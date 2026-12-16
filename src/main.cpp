@@ -187,6 +187,10 @@ void openSettings()
                                          "Other calls in the county every few minutes while you're free.", [] {
                                            duty::save();
                                          }));
+              items.push_back(ui::toggle("People talk", &radio::pedVoices,
+                                         "Drivers, suspects and officers say things out loud (Windows voices).", [] {
+                                           duty::save();
+                                         }));
               items.push_back(ui::toggle("Sounds", &radio::sounds, "Radio chirps, dispatch tones and menu sounds.", [] {
                 duty::save();
               }));

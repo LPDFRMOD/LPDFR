@@ -5,15 +5,23 @@ namespace input
 namespace
 {
 // XInput button bits (same layout as XINPUT_GAMEPAD, as getPadState reports them).
-constexpr WORD kDpadUp = 0x0001, kDpadDown = 0x0002, kDpadLeft = 0x0004, kDpadRight = 0x0008;
-constexpr WORD kMenuBtn = 0x0010, kView = 0x0020, kLS = 0x0040, kRS = 0x0080;
-constexpr WORD kLB = 0x0100, kRB = 0x0200, kA = 0x1000, kB = 0x2000, kX = 0x4000, kY = 0x8000;
+// The triggers count as two more buttons (pressed past half way), above the XInput bits.
+using Buttons = uint32_t;
+constexpr Buttons kDpadUp = 0x0001, kDpadDown = 0x0002, kDpadLeft = 0x0004, kDpadRight = 0x0008;
+constexpr Buttons kMenuBtn = 0x0010, kView = 0x0020, kLS = 0x0040, kRS = 0x0080;
+constexpr Buttons kLB = 0x0100, kRB = 0x0200, kA = 0x1000, kB = 0x2000, kX = 0x4000, kY = 0x8000;
+constexpr Buttons kLT = 0x10000, kRT = 0x20000;
+
+Buttons buttonsOf(const VhPad& pad)
+{
+  return Buttons(pad.buttons) | (pad.leftTrigger > 110 ? kLT : 0u) | (pad.rightTrigger > 110 ? kRT : 0u);
+}
 
 struct PadButton
 {
   const char* name;
   const char* label;
-  WORD bit;
+  Buttons bit;
 };
 const PadButton kPadButtons[] = {
     {"NONE", "", 0},
@@ -23,6 +31,8 @@ const PadButton kPadButtons[] = {
     {"Y", "Y", kY},
     {"LB", "LB", kLB},
     {"RB", "RB", kRB},
+    {"LT", "LT", kLT},
+    {"RT", "RT", kRT},
     {"LS", "L3", kLS},
     {"RS", "R3", kRS},
     {"VIEW", "View", kView},
@@ -40,9 +50,12 @@ const char* const kIniPad[] = {"pad_menu", "pad_interact", "pad_traffic", "pad_r
 
 // Defaults avoid what VODKA, larp and the other installed mods already use: F1-F12 are taken by
 // emulators and menus, and VODKA maps arrows, E, Q, R, F, G, H, N, X, C, V, Tab and Space to pad buttons.
+// On a pad every action is held LT (aim) + a button: RB is the game's cover button and RB + D-pad left
+// opens Kerosene. While LT is held the d-pad, A and B are kept from the game.
 int g_keys[int(Action::Count)] = {'M', 'Y', 'B', 'T', 'E'};
-WORD g_pad[int(Action::Count)] = {kDpadRight, kDpadUp, kX, kDpadDown, kA}; // RB + D-pad left is Kerosene's menu
-WORD g_modifier = kRB;
+Buttons g_pad[int(Action::Count)] = {kDpadRight, kDpadUp, kDpadLeft, kDpadDown, kA};
+Buttons g_modifier = kLT;
+constexpr int kPadLayout = 2; // bump when the pad defaults change: older saved pad bindings are dropped
 int g_promptMode = 0; // 0 auto, 1 keyboard, 2 pad
 
 volatile bool g_down[256] = {};
@@ -60,7 +73,7 @@ bool g_capturePad = false;
 double g_captureUntil = 0;
 bool g_captureDone = false;
 
-WORD g_padPrev = 0;
+Buttons g_padPrev = 0;
 double g_padRepeatAt = 0;
 int g_stickPrevY = 0, g_stickPrevX = 0;
 double g_stickRepeatAt = 0;
@@ -95,7 +108,7 @@ bool kbPressed(int vk, double now, bool repeat)
   return false;
 }
 
-const PadButton* padButton(WORD bit)
+const PadButton* padButton(Buttons bit)
 {
   for (const PadButton& b : kPadButtons)
     if (b.bit == bit)
@@ -103,7 +116,7 @@ const PadButton* padButton(WORD bit)
   return &kPadButtons[0];
 }
 
-WORD parsePad(const std::string& s, WORD def)
+Buttons parsePad(const std::string& s, Buttons def)
 {
   std::string u;
   for (char c : s)
@@ -130,6 +143,7 @@ WORD parsePad(const std::string& s, WORD def)
 
 void load(const core::Ini& ini)
 {
+  const bool padLayoutOk = ini.geti("pad_layout", 1) >= kPadLayout;
   for (int i = 0; i < int(Action::Count); ++i)
   {
     const std::string k = ini.get(kIniKey[i]);
@@ -139,9 +153,11 @@ void load(const core::Ini& ini)
       if (vk >= 0)
         g_keys[i] = vk;
     }
-    g_pad[i] = parsePad(ini.get(kIniPad[i]), g_pad[i]);
+    if (padLayoutOk)
+      g_pad[i] = parsePad(ini.get(kIniPad[i]), g_pad[i]);
   }
-  g_modifier = parsePad(ini.get("pad_modifier"), g_modifier);
+  if (padLayoutOk)
+    g_modifier = parsePad(ini.get("pad_modifier"), g_modifier);
   const std::string mode = ini.get("prompts", "auto");
   g_promptMode = mode == "keyboard" ? 1 : mode == "pad" ? 2 : 0;
 }
@@ -154,6 +170,7 @@ void save(core::Ini& ini)
     ini.set(kIniPad[i], padButton(g_pad[i])->name);
   }
   ini.set("pad_modifier", padButton(g_modifier)->name);
+  ini.seti("pad_layout", kPadLayout);
   ini.set("prompts", g_promptMode == 1 ? "keyboard" : g_promptMode == 2 ? "pad" : "auto");
 }
 
@@ -203,8 +220,9 @@ void tick(double now, bool menuOpen)
       PadFn fn = padFn();
       if (fn && fn(&pad))
       {
-        const WORD fresh = WORD(pad.buttons & ~g_padPrev);
-        g_padPrev = pad.buttons;
+        const Buttons now_ = buttonsOf(pad);
+        const Buttons fresh = now_ & ~g_padPrev;
+        g_padPrev = now_;
         for (const PadButton& b : kPadButtons)
           if (b.bit && b.bit != g_modifier && (fresh & b.bit))
           {
@@ -261,14 +279,17 @@ void tick(double now, bool menuOpen)
     for (int k = 0; k < 256; ++k)
       g_down[k] = false;
   }
-  const WORD b = pad.buttons, was = g_padPrev;
+  const Buttons b = buttonsOf(pad), was = g_padPrev;
   g_padPrev = b;
   if (echo)
     return;
-  auto edge = [&](WORD bit) {
+  // Holding the modifier: the d-pad, A and B belong to LPDFR, not the game (no phone or weapon wheel).
+  if (g_modifier && (b & g_modifier))
+    blockGameInput(VH_BLOCK_PAD_NAV);
+  auto edge = [&](Buttons bit) {
     return bit && (b & bit) && !(was & bit);
   };
-  auto held = [&](WORD bit) {
+  auto held = [&](Buttons bit) {
     if (edge(bit))
     {
       g_padRepeatAt = now + 0.35;
@@ -396,7 +417,7 @@ void beginCapture(Action a, bool pad)
   g_captureDone = false;
   VhPad p{};
   if (PadFn fn = padFn(); fn && fn(&p))
-    g_padPrev = p.buttons; // a button held right now (the A that picked this) doesn't count
+    g_padPrev = buttonsOf(p); // a button held right now (the A that picked this) doesn't count
 }
 
 bool capturing()

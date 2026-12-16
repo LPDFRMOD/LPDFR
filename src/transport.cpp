@@ -24,7 +24,10 @@ enum class Stage
 
 constexpr uint64_t kClosestNodeWithHeading = 0x34DBCCABDC3002B3ull;
 constexpr uint64_t kMaxPassengers = 0xEA19D1F9563AA0E3ull;
-constexpr double kDriveLimit = 150.0; // the car gives up if it hasn't reached you by then
+constexpr uint64_t kDoorOpen = 0x5B98DBEDAAF31C6Dull, kDoorShut = 0xE02F15F695C3DB46ull;
+constexpr double kDriveLimit = 120.0; // the car gives up if it hasn't reached you by then
+// Code 2: urgent, no lights. Fast and pushing through traffic, slowing only for the last stretch.
+constexpr float kCode2Speed = 30.f;
 
 Stage g_stage = Stage::None;
 Ped g_driver;
@@ -39,6 +42,10 @@ double g_deadline = 0, g_nextTask = 0;
 Vector3 g_leaveFrom{};
 float g_bestDistance = 1e9f;
 double g_progressAt = 0;
+Vector3 g_parkAt{};        // the curb beside you where the car stops
+bool g_hasPark = false;
+double g_slowSince = 0;    // the car has been (nearly) still since
+bool g_altStyle = false;   // switched to the more aggressive driving style after getting stuck
 
 void setStage(Stage s, double now, double limit)
 {
@@ -140,12 +147,48 @@ bool roadNear(Vector3 around, float distance, Vector3* out, float* heading)
   return false;
 }
 
+// The road beside the suspects, pulled in to the right-hand curb: where the car parks.
+bool curbNear(Vector3 around, Vector3* out)
+{
+  if (!game::has(kClosestNodeWithHeading))
+    return false;
+  alignas(16) float pos[4] = {0, 0, 0, 0};
+  alignas(16) float h[4] = {0, 0, 0, 0};
+  if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(around, Any(reinterpret_cast<uintptr_t>(pos)),
+                                                       Any(reinterpret_cast<uintptr_t>(h)), 1, 3.f, FALSE))
+    return false;
+  const Vector3 node = game::vec(pos[0], pos[1], pos[2]);
+  if ((node.x == 0.f && node.y == 0.f) || game::dist2d(node, around) > 40.f)
+    return false;
+  // Heading 0 is north and turns anticlockwise: the right-hand side is (cos h, sin h).
+  const float a = h[0] * 0.0174533f;
+  *out = game::vec(node.x + std::cos(a) * 3.5f, node.y + std::sin(a) * 3.5f, node.z);
+  return true;
+}
+
+Vector3 parkTarget()
+{
+  return g_hasPark ? g_parkAt : loadCentre();
+}
+
+void openRearDoor(bool open)
+{
+  if (!game::exists(g_car))
+    return;
+  // Doors 2 and 3 are the rear left and right.
+  for (int door : {3, 2})
+    if (open && game::has(kDoorOpen))
+      VEHICLE::SET_VEHICLE_DOOR_OPEN(g_car, door, FALSE, FALSE);
+    else if (!open && game::has(kDoorShut))
+      VEHICLE::SET_VEHICLE_DOOR_SHUT(g_car, door, FALSE);
+}
+
 // An officer of your department in a patrol car, out of sight on a road near you.
 bool spawnUnit(Vector3 around)
 {
   Vector3 at;
   float heading = 0.f;
-  if (!roadNear(around, 140.f, &at, &heading) && !roadNear(around, 70.f, &at, &heading))
+  if (!roadNear(around, 110.f, &at, &heading) && !roadNear(around, 60.f, &at, &heading))
   {
     core::log("transport: no road found to bring a car in on");
     return false;
@@ -222,7 +265,7 @@ bool recruitUnit()
 
 int rearSeat(size_t index)
 {
-  static const int seats[] = {1, 2};
+  static const int seats[] = {2, 1}; // the curb side (rear right) first
   for (size_t i = 0; i < 2; ++i)
   {
     const int s = seats[(index + i) % 2];
@@ -241,6 +284,12 @@ void finishAll(const char* how)
 
 void depart(double now)
 {
+  openRearDoor(false);
+  game::indicators(g_car, true, false); // signal out of the curb
+  const Vehicle car = g_car;
+  radio::later(4.0, [car] {
+    game::indicators(car, false, false);
+  });
   game::driveWander(g_driver, g_car, 16.f, game::drive::kNormal);
   g_leaveFrom = game::pos(g_car);
   setStage(Stage::Leaving, now, 45.0);
@@ -286,17 +335,23 @@ void request()
   game::keep(g_driver);
   game::ignoreWorld(g_driver, true);
   for (const Ped& p : g_load)
+  {
     game::clearTasks(p, false);
+    game::standStill(p, -1); // wait where they are for the car
+  }
+  g_hasPark = curbNear(loadCentre(), &g_parkAt);
+  g_slowSince = 0;
+  g_altStyle = false;
   g_blip = game::blipAdd(game::pos(g_car), "blip_style_cop_persistent", "blip_car");
-  game::driveTo(g_driver, g_car, loadCentre(), 18.f, game::drive::kRushed, 9.f);
+  game::driveTo(g_driver, g_car, parkTarget(), kCode2Speed, game::drive::kRushed, 4.f);
   g_next = 0;
   g_bestDistance = 1e9f;
   g_progressAt = now;
   setStage(Stage::Driving, now, 120.0);
   const float d = game::distTo(g_car);
-  core::notify("Dispatch: a transport unit is %.0f m away and on its way to you.", d);
-  const int minutes = std::max(1, int(d / 300.f));
-  radio::say(core::fmt("Copy %s, transport unit en route to your location in %s, E T A %d minute%s.",
+  core::notify("Dispatch: a transport unit is responding Code 2, %.0f m away.", d);
+  const int minutes = std::max(1, int(d / 600.f));
+  radio::say(core::fmt("Copy %s, transport unit responding code two to your location in %s, E T A %d minute%s.",
                        radio::callsignSpoken().c_str(), radio::district(loadCentre()).c_str(), minutes,
                        minutes == 1 ? "" : "s"));
 }
@@ -364,12 +419,21 @@ void tick(double now)
   {
   case Stage::Driving:
   {
-    const float d = game::dist(game::pos(g_car), loadCentre());
+    const float d = game::dist(game::pos(g_car), parkTarget());
+    const float dSuspects = game::dist(game::pos(g_car), loadCentre());
     if (d < g_bestDistance - 8.f)
       g_bestDistance = d, g_progressAt = now;
-    if (d < 18.f || (d < 35.f && game::stopped(g_car)))
+    if (game::speed(g_car) < 1.f)
+    {
+      if (g_slowSince == 0)
+        g_slowSince = now;
+    }
+    else
+      g_slowSince = 0;
+    if (d < 7.f || (dSuspects < 30.f && game::stopped(g_car)))
     {
       game::haltVehicle(g_car, officer);
+      game::indicators(g_car, true, true); // hazards while parked
       game::leaveVehicle(officer);
       setStage(Stage::Exiting, now, 8.0);
       core::notify("The transport unit has arrived.");
@@ -382,7 +446,15 @@ void tick(double now)
       clear();
       return;
     }
-    else if (now >= g_deadline || now - g_progressAt > 35.0)
+    else if (g_slowSince != 0 && now - g_slowSince > 6.0 && d > 40.f && !g_altStyle)
+    {
+      // Sitting still in traffic: push through harder.
+      g_altStyle = true;
+      g_slowSince = 0;
+      game::driveTo(officer, g_car, parkTarget(), kCode2Speed, game::drive::kReckless, 4.f);
+      core::log("transport: stuck, more aggressive driving");
+    }
+    else if (now >= g_deadline || now - g_progressAt > 20.0)
     {
       // Stuck in traffic or lost: bring it in on a road near you.
       Vector3 at;
@@ -396,12 +468,18 @@ void tick(double now)
       g_progressAt = now;
       g_bestDistance = 1e9f;
       g_deadline = now + 40.0;
-      game::driveTo(officer, g_car, loadCentre(), 12.f, game::drive::kNormal, 9.f);
+      g_altStyle = false;
+      game::driveTo(officer, g_car, parkTarget(), 12.f, game::drive::kNormal, 4.f);
     }
     else if (now >= g_nextTask)
     {
-      game::driveTo(officer, g_car, loadCentre(), 18.f, game::drive::kRushed, 9.f);
-      g_nextTask = now + 8.0;
+      // Full speed until the last 80 m, then ease in to stop beside you.
+      // Re-aim at the curb if the suspects moved.
+      if (game::dist(loadCentre(), g_parkAt) > 45.f)
+        g_hasPark = curbNear(loadCentre(), &g_parkAt);
+      game::driveTo(officer, g_car, parkTarget(), d > 80.f ? kCode2Speed : 10.f,
+                    g_altStyle ? game::drive::kReckless : game::drive::kRushed, 4.f);
+      g_nextTask = now + (d > 80.f ? 6.0 : 3.0);
     }
     break;
   }
@@ -410,6 +488,8 @@ void tick(double now)
     {
       if (game::inVehicle(officer))
         game::teleport(officer, game::offset(g_car, -2.2f, 0.f, 0.f));
+      radio::react(officer, radio::Line::TransportArrive);
+      openRearDoor(true);
       g_next = 0;
       setStage(Stage::ToSuspect, now, 25.0);
     }
@@ -429,6 +509,7 @@ void tick(double now)
       if (d >= 2.2f)
         game::teleport(officer, game::offset(s, 0.8f, -0.8f, 0.f));
       // The officer takes the suspect by the arm and walks them to the car.
+      radio::react(officer, radio::Line::TransportOfficer);
       game::follow(s, officer, game::vec(0.5f, -0.7f, 0.f), 1.f);
       game::goTo(officer, g_car, 2.5f, 1.f);
       setStage(Stage::Escort, now, 30.0);

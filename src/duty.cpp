@@ -301,7 +301,8 @@ void set(bool want)
     radio::say(core::fmt("%s, copy %s, ten eight, in service in %s.", shortName(g_department).c_str(),
                          radio::callsignSpoken().c_str(), radio::district(game::pos(game::me())).c_str()));
     const int n = armory::equip(game::me());
-    core::notify(n > 0 ? "Duty weapons issued: %d." : "No duty weapons could be issued (see lpdfr.log).", n);
+    if (n == 0)
+      core::notify("No duty weapons could be issued (see lpdfr.log).");
     core::notify("%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.",
                  input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Interact).c_str(),
                  input::prompt(input::Action::Traffic).c_str(), input::prompt(input::Action::Radio).c_str());

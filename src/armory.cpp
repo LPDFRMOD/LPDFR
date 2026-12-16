@@ -240,11 +240,34 @@ bool give(const Ped& p, uint32_t w)
 }
 
 // One weapon per slot: the first hash this build accepts.
-// The duty loadout: slots separated by commas, each slot a list of weapon hashes separated by '/', the
-// first one this build accepts is given (so a slot can name fallbacks). duty_loadout in lpdfr.ini changes it.
-// Klose K17 is the game's Glock 17; GTA VI fits attachments as inventory items whose ids aren't known yet,
-// so the flashlight comes as the game's own handheld flashlight.
-const char* const kDefaultLoadout = "0x857A5CD9/0x7F0243FE/0xBA5C92A6, 0x5BCC9B46, 0x304358ED, 0xEBA4BBDE";
+// The duty loadout: slots separated by commas, each slot a list of weapon hashes separated by '/' (the game
+// lists most guns twice, as a brand name and a model name, and only one of them may be a weapon in this build).
+// The first one the game gives is kept. duty_loadout in lpdfr.ini changes it.
+// Slot 1 is the Glock (Klose K17, then its MCD variant, then the Service and Compact pistols: never the plain
+// Pistol). Slot 2 the taser (Coil Shocker / Shocker Stun Gun). GTA VI fits attachments as inventory items
+// whose ids aren't known yet, so the flashlight comes as the handheld one.
+const char* const kDefaultLoadout = "0x5875B5DC/0x857A5CD9/0x58A6DAA2/0xA3A53E1C/0xC79AFBE5/0xC911BFE8, "
+                                    "0xF591E1D5/0x5BCC9B46, 0x304358ED, 0xEBA4BBDE";
+
+const char* weaponName(uint32_t h)
+{
+  switch (h)
+  {
+  case 0x5875B5DCu:
+  case 0x857A5CD9u: return "Klose K17 (Glock)";
+  case 0x58A6DAA2u:
+  case 0xA3A53E1Cu: return "Klose K17 MCD (Glock)";
+  case 0xC79AFBE5u: return "Service Pistol";
+  case 0xC911BFE8u: return "Compact Pistol";
+  case 0xF591E1D5u: return "Coil Shocker taser";
+  case 0x5BCC9B46u: return "Shocker stun gun";
+  case 0x304358EDu: return "Baton";
+  case 0xEBA4BBDEu: return "Flashlight";
+  case 0x7F0243FEu:
+  case 0xBA5C92A6u: return "Pistol";
+  default: return nullptr;
+  }
+}
 
 std::vector<std::vector<uint32_t>> parseLoadout(const std::string& text)
 {
@@ -288,21 +311,29 @@ int equip(const Ped& p)
   if (text.empty())
     text = kDefaultLoadout;
   int given = 0;
+  std::string names;
   for (const std::vector<uint32_t>& slot : parseLoadout(text))
+  {
+    // Hashes the game calls weapons first; the others only if none of those could be given (a failed
+    // give takes a few seconds).
+    std::vector<uint32_t> order, later;
     for (uint32_t h : slot)
-    {
-      if (!WEAPON::IS_WEAPON_VALID(h))
-      {
-        core::log("duty weapon %08X: not a weapon in this build", h);
-        continue;
-      }
+      (WEAPON::IS_WEAPON_VALID(h) ? order : later).push_back(h);
+    for (uint32_t h : later)
+      core::log("duty weapon %08X: the game doesn't list it as a weapon, tried last", h);
+    order.insert(order.end(), later.begin(), later.begin() + long(std::min<size_t>(later.size(), 2)));
+    for (uint32_t h : order)
       if (give(p, h))
       {
         ++given;
-        core::log("duty weapon: %08X", h);
+        const char* n = weaponName(h);
+        names += (names.empty() ? "" : ", ") + (n ? std::string(n) : core::fmt("%08X", h));
+        core::log("duty weapon: %08X (%s)", h, n ? n : "?");
         break;
       }
-    }
+  }
+  if (!names.empty())
+    core::notify("Issued: %s.", names.c_str());
   return given;
 }
 }

@@ -18,7 +18,7 @@ struct Contact
   Ped ped;
   Role role = Role::Stopped;
   bool idChecked = false, searched = false, cuffed = false, breathTested = false, vehicleChecked = false;
-  bool vehicleSearched = false, engineOff = false;
+  bool vehicleSearched = false, engineOff = false, greeted = false;
   double since = 0, nextTask = 0;
   double arrestUntil = 0; // the arrest animation runs until this time
   Vehicle vehicle;        // the car this person was pulled over in
@@ -209,6 +209,7 @@ void showId(const Ped& p, Contact& c)
 void patDown(const Ped& p)
 {
   const persona::Record r = persona::of(p);
+  radio::react(p, radio::Line::PatDown);
   std::vector<std::string> lines;
   for (const std::string& s : r.pockets)
     lines.push_back("- " + s);
@@ -288,6 +289,7 @@ void breathalyze(const Ped& p, Contact& c)
 {
   const persona::Record r = persona::of(p);
   c.breathTested = true;
+  radio::react(p, radio::Line::Breathalyzer);
   const bool over = r.bac >= 0.08f;
   if (over && game::exists(c.vehicle))
     persona::conduct(p).dui = true;
@@ -299,6 +301,7 @@ void breathalyze(const Ped& p, Contact& c)
 void ask(const Ped& p, persona::Question q)
 {
   const std::string a = persona::answer(p, q);
+  radio::pedSay(p, a);
   ui::toast(persona::name(p), {std::string("You: ") + persona::questionText(q), "\"" + a + "\""}, 8.0);
   core::log("question to %s: %s -> %s", persona::name(p).c_str(), persona::questionText(q), a.c_str());
 }
@@ -317,6 +320,7 @@ void writeNotes(double seconds)
 
 void book(const Ped& p)
 {
+  radio::react(p, radio::Line::Booked);
   Ped copy = p;
   const std::string who = persona::name(p);
   const std::vector<std::string> list = persona::charges(p);
@@ -492,13 +496,20 @@ void stop(const Ped& p, bool mayFlee)
     game::clearTasks(p, false);
     game::standStill(p, -1);
     core::notify("You stopped %s.", persona::name(p).c_str());
+    radio::react(p, radio::Line::Stopped);
+    c.greeted = true;
   }
   c.nextTask = now + 4.0;
   duty::countStop();
 }
 
+bool g_quietRelease = false; // the caller already said something (a warning)
+
 void release(const Ped& p, bool cited)
 {
+  if (!g_quietRelease && game::exists(p))
+    radio::react(p, cited ? radio::Line::Cited : radio::Line::Released);
+  g_quietRelease = false;
   Contact* c = find(p);
   const Vehicle car = c ? c->vehicle : Vehicle{};
   if (c && c->cuffed)
@@ -566,6 +577,7 @@ void arrest(const Ped& p)
     c.nextTask = core::now() + (game::inVehicle(p) ? 3.0 : 1.0);
   }
   core::notify("%s is under arrest.", persona::name(p).c_str());
+  radio::react(p, radio::Line::Arrested);
   radio::say(core::fmt("Copy %s, one in custody.", radio::callsignSpoken().c_str()));
 }
 
@@ -642,6 +654,12 @@ Vehicle lastVehicle()
 void openFor(const Ped& target)
 {
   const Ped p = target;
+  if (Contact* c = find(p))
+    if (!c->greeted && c->role == Role::Stopped && game::exists(c->vehicle) && game::distTo(p) < 12.f)
+    {
+      c->greeted = true;
+      radio::react(p, radio::Line::PulledOver);
+    }
   ui::push({persona::name(p), [p](ui::Items& items) {
               if (!game::exists(p) || game::dead(p))
               {
@@ -703,6 +721,7 @@ void openFor(const Ped& target)
                       {
                         game::engine(cc->vehicle, false);
                         cc->engineOff = true;
+                        radio::react(p, radio::Line::EngineOff);
                         core::notify("%s turns off the engine.", persona::name(p).c_str());
                       }
                     }));
@@ -716,6 +735,7 @@ void openFor(const Ped& target)
                                                  game::keep(p);
                                                  game::ignoreWorld(p, true);
                                                  game::leaveVehicle(p);
+                                                 radio::react(p, radio::Line::OrderedOut);
                                                  cc.nextTask = core::now() + 3.0;
                                                }));
                   else
@@ -745,6 +765,7 @@ void openFor(const Ped& target)
                   game::keep(p);
                   game::ignoreWorld(p, true);
                   game::handsUp(p, game::me(), 15000);
+                  radio::react(p, radio::Line::HandsUp);
                   if (Contact* cc = find(p))
                     cc->nextTask = core::now() + 15.0;
                 }));
@@ -769,6 +790,8 @@ void openFor(const Ped& target)
                   items.push_back(ui::action("Let go with a warning", "No ticket this time.", [p] {
                     duty::countWarning();
                     core::notify("You gave %s a verbal warning.", persona::name(p).c_str());
+                    radio::react(p, radio::Line::Warned);
+                    g_quietRelease = true;
                     release(p, false);
                     ui::pop();
                   }));

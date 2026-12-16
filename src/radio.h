@@ -15,6 +15,36 @@ void save(core::Ini& ini);
 
 // The dispatcher says this (queued; one line at a time).
 void say(const std::string& spoken);
+// A person near you says this out loud (their own voice: male or female from the model, a pitch of their own;
+// quieter with distance, silent past 35 m).
+void pedSay(const Ped& p, const std::string& line);
+
+enum class Line
+{
+  PulledOver,  // driver as you walk up
+  Stopped,     // pedestrian stopped
+  HandsUp,
+  Arrested,
+  Cited,
+  Warned,
+  Released,
+  Fleeing,
+  Fighting,
+  Surrender,
+  PatDown,
+  OrderedOut,
+  EngineOff,
+  Breathalyzer,
+  Booked,
+  TransportOfficer, // the transport officer to the suspect
+  TransportArrive,  // the transport officer to you on arrival
+  BackupOfficer     // a backup officer arriving
+};
+// A random line for this moment, in this person's mood (0 calm, 1 nervous, 2 hostile).
+std::string line(Line l, int attitude);
+// Says a line for this moment in the person's own mood.
+void react(const Ped& p, Line l);
+
 // The key-up chirp alone (you keying your radio).
 void chirp();
 
@@ -54,6 +84,6 @@ std::string describe(const Ped& p, int age);
 void later(double seconds, std::function<void()> fn);
 void clearLater();
 
-extern bool voice, sounds, chatter;
+extern bool voice, sounds, chatter, pedVoices;
 extern int volume; // 0..100
 }

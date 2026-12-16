@@ -21,16 +21,16 @@ carried over the first time.
 ## Controls
 
 Every binding can be changed in game (**Menu → Controls**: select an action, press the new key or
-button) or in `lpdfr.ini`. Controller actions are chords: hold the modifier (**RB** by default),
-then press the button.
+button) or in `lpdfr.ini`. Controller actions are chords: hold **LT** (aim), then press the button.
+While LT is held the d-pad, A and B go to LPDFR, not the game. (RB is the game's cover button.)
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |
-| Police menu | **M** | **RB + D-pad right** |
-| Interact (talk to the person you face or aim at) | **Y** | **RB + D-pad up** |
-| Pull over the car in front / open the traffic stop | **B** | **RB + X** |
-| Radio: respond to a call, backup, pursuit units, transport | **T** | **RB + D-pad down** |
-| World prompts (locker room, motor pool) | **E** | **RB + A** |
+| Police menu | **M** | **LT + D-pad right** |
+| Interact (talk to the person you face or aim at) | **Y** | **LT + D-pad up** |
+| Pull over the car in front / open the traffic stop | **B** | **LT + D-pad left** |
+| Radio: respond to a call, backup, pursuit units, transport | **T** | **LT + D-pad down** |
+| World prompts (locker room, motor pool) | **E** | **LT + A** |
 | Menus: move / select / back / change value | Arrows, Enter, Backspace | D-pad or left stick, A, B |
 
 These defaults avoid F5–F10 (VODKA and larp hotkeys) and the keys VODKA maps to the pad.
@@ -43,7 +43,7 @@ Prompts along the bottom of the screen always show what to press on the device y
    Capri PD, Belville PD, Leonard County Sheriff, Waning Sands PD, Ambrosia PD, Watson Bay PD,
    Kelly County Sheriff, Port Gellhorn PD, Lummox County Sheriff or Mariana County Sheriff, in that
    department's uniform (male, female or random: **Settings → Officer**). You're issued a
-   Klose K17 (the game's Glock), a Shocker stun gun, a baton and a flashlight. Get out of your car first. At the Hamlet locker room (press **E**) you can also pick any
+   Klose K17 (the game's Glock), a taser, a baton and a flashlight. Get out of your car first. At the Hamlet locker room (press **E**) you can also pick any
    uniform, and the motor pool officer outside gives you a patrol car.
 2. **Callouts**: dispatch sends you calls every few minutes. Press **T** to respond. The suspect
    is marked on the map. When you arrive they comply, run or fight, depending on the call.
@@ -56,9 +56,11 @@ Prompts along the bottom of the screen always show what to press on the device y
    police cars join the chase and officers on foot run the suspect down. Cornered drivers bail
    out, give up, or (if armed and hostile) fight. Stay close or aim at a runner to make them give up.
 5. **Arrests**: arrest a suspect and they follow you and get in the back of your car. Book them
-   at a station, or call a **transport unit** from the radio: an officer drives to you, walks each
-   suspect to the car, puts them in the back and drives them to jail. A patrol car nearby takes the
-   job when there is one; otherwise one comes in on a road out of sight. The
+   at a station, or call a **transport unit** from the radio. It responds Code 2: it pushes through
+   traffic to the curb beside you and parks with its hazards on. The officer greets you, opens the
+   curbside rear door, walks each suspect over and seats them, then signals and pulls away to jail.
+   A patrol car nearby takes the job when there is one; otherwise one comes in on a road out of
+   sight. A car stuck in traffic drives harder, then is brought in closer. The
    charges come from what happened: warrants, DUI, contraband, evading, assault on an officer.
    Every department's station (stars on the map) is a booking point. Station positions come from
    the community map at map.gtadb.org, so they are approximate: booking works within 80 m.
@@ -72,17 +74,21 @@ Dispatch talks to you over the radio: calls with the district and a suspect desc
 registration checks answered a few seconds after you run them, traffic stops, pursuits, backup and
 transport, all addressed to your callsign (shown in the HUD, kept between shifts). Between calls you
 hear other traffic in the county. The voice is Windows text-to-speech filtered to sound like a
-handheld radio, with key-up chirps and squelch; menus click as you use them. **Settings → Radio &
+handheld radio, with key-up chirps and squelch; menus click as you use them.
+
+People talk too: drivers greet you when you walk up, answer your questions out loud, and react
+when they're told to get out, searched, cited, warned, arrested, chased or caught, in their own
+mood (calm, nervous or hostile). Each person has their own voice (male or female, their own pitch)
+and gets quieter with distance. **Settings → People talk** turns it off. **Settings → Radio &
 sound** turns the voice, chatter and sounds on or off and sets the volume. If Windows has no
 text-to-speech voice installed you still get the radio tones.
 
 ## Duty loadout
 
 `duty_loadout` in `lpdfr.ini` sets what you're issued: slots separated by commas, each slot a list of
-weapon hashes separated by `/` (the first one the game accepts is given). The default is
-`0x857A5CD9/0x7F0243FE/0xBA5C92A6, 0x5BCC9B46, 0x304358ED, 0xEBA4BBDE`: Klose K17 (falling back to
-the standard pistol), Shocker stun gun, baton, flashlight. GTA VI fits weapon attachments as
-inventory items whose ids aren't known yet, so the flashlight is the handheld one.
+weapon hashes separated by `/` (the first one the game accepts is given). The default gives the Klose K17 (the game's Glock; the Klose K17 MCD, Service Pistol or Compact
+Pistol if this build won't give it, never the plain Pistol), the Coil Shocker taser, a baton and a
+flashlight. GTA VI fits weapon attachments as inventory items whose ids aren't known yet, so the flashlight is the handheld one.
 
 ## Callouts
 

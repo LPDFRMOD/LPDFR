@@ -8,7 +8,7 @@
 
 namespace radio
 {
-bool voice = true, sounds = true, chatter = true;
+bool voice = true, sounds = true, chatter = true, pedVoices = true;
 int volume = 80;
 
 namespace
@@ -23,6 +23,13 @@ const GUID kIidSpStream = {0x12E3CCA9, 0x7518, 0x44C5, {0xA5, 0xE7, 0xBA, 0x5A, 
 const GUID kWaveFormatEx = {0xC31ADBAE, 0x527F, 0x4FF5, {0xA2, 0x30, 0xF6, 0x2B, 0xB6, 0x1F, 0xF7, 0x0C}};
 
 std::deque<std::string> g_queue;
+struct PedLine
+{
+  std::string xml;
+  float gain;
+};
+std::deque<PedLine> g_pedQueue;
+volatile LONG g_pedBusy = 0;
 volatile LONG g_voiceBusy = 0;
 volatile LONG g_sfxThreads = 0;
 volatile LONG g_ttsFails = 0;  // in a row; after 3 the voice stays off until you switch it on again
@@ -149,7 +156,7 @@ std::wstring widen(const std::string& s)
 }
 
 // Text to 22 kHz mono samples through SAPI. Empty when Windows has no voice.
-std::vector<float> speak(const std::string& text)
+std::vector<float> speak(const std::string& text, bool xml = false)
 {
   std::vector<float> out;
   ISpVoice* v = nullptr;
@@ -171,7 +178,7 @@ std::vector<float> speak(const std::string& text)
     v->SetRate(2);
     v->SetVolume(100);
     const std::wstring w = widen(text);
-    if (SUCCEEDED(v->Speak(w.c_str(), SPF_DEFAULT, nullptr)))
+    if (SUCCEEDED(v->Speak(w.c_str(), xml ? DWORD(SPF_IS_XML) : DWORD(SPF_DEFAULT), nullptr)))
     {
       LARGE_INTEGER zero{};
       ULARGE_INTEGER end{};
@@ -250,6 +257,42 @@ template <typename Fn> bool runDetached(Fn fn)
   return true;
 }
 
+std::string xmlEscape(const std::string& s)
+{
+  std::string out;
+  for (char c : s)
+  {
+    if (c == '&')
+      out += "&amp;";
+    else if (c == '<')
+      out += "&lt;";
+    else if (c == '>')
+      out += "&gt;";
+    else
+      out += c;
+  }
+  return out;
+}
+
+// A person talking in front of you: plain voice (no radio), their own pitch, quieter farther away.
+void startPed(const PedLine& line)
+{
+  const float gain = line.gain * float(volume) / 100.f;
+  const std::string xml = line.xml;
+  if (!runDetached([xml, gain] {
+        if (g_ttsFails < 3 && !g_stop)
+        {
+          const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+          std::vector<float> words = SUCCEEDED(co) ? speak(xml, true) : std::vector<float>{};
+          if (SUCCEEDED(co))
+            CoUninitialize();
+          play(toPcm(words, gain));
+        }
+        InterlockedExchange(&g_pedBusy, 0);
+      }))
+    InterlockedExchange(&g_pedBusy, 0);
+}
+
 void startVoice(const std::string& text)
 {
   const float gain = float(volume) / 100.f;
@@ -324,6 +367,7 @@ void load(const core::Ini& ini)
   voice = ini.geti("radio_voice", 1) != 0;
   sounds = ini.geti("sounds", 1) != 0;
   chatter = ini.geti("radio_chatter", 1) != 0;
+  pedVoices = ini.geti("ped_voices", 1) != 0;
   volume = std::max(0, std::min(100, ini.geti("radio_volume", 80)));
   const std::string saved = ini.get("callsign");
   if (!saved.empty())
@@ -339,6 +383,7 @@ void save(core::Ini& ini)
   ini.seti("radio_voice", voice ? 1 : 0);
   ini.seti("sounds", sounds ? 1 : 0);
   ini.seti("radio_chatter", chatter ? 1 : 0);
+  ini.seti("ped_voices", pedVoices ? 1 : 0);
   ini.seti("radio_volume", volume);
   ini.set("callsign", g_callsign);
 }
@@ -356,6 +401,31 @@ void shutdown(bool processExit)
     return;
   for (int waited = 0; g_workers > 0 && waited < 3000; waited += 5)
     Sleep(5);
+}
+
+void pedSay(const Ped& p, const std::string& line)
+{
+  if (line.empty() || !game::exists(p))
+    return;
+  core::log("%s says: %s", game::ref(p).c_str(), line.c_str());
+  if (!pedVoices)
+    return;
+  const float d = game::distTo(p);
+  if (d > 35.f)
+    return;
+  constexpr uint64_t kIsPedMale = 0x8B7745B99260A055ull;
+  const bool male = !game::has(kIsPedMale) || PED::IS_PED_MALE(p) != FALSE;
+  // Each person keeps their own pitch and pace.
+  const uint64_t seed = core::mix64(p.a ^ core::mix64(p.b));
+  const int pitch = int(seed % 13) - 6;   // -6 .. +6
+  const int rate = int((seed >> 8) % 5) - 1; // -1 .. +3
+  PedLine l;
+  l.xml = core::fmt("<voice required=\"Gender=%s\"><rate absspeed=\"%d\"><pitch absmiddle=\"%d\">%s</pitch></rate></voice>",
+                    male ? "Male" : "Female", rate, pitch, xmlEscape(line).c_str());
+  l.gain = std::max(0.25f, 1.f - d / 40.f);
+  if (g_pedQueue.size() >= 3)
+    g_pedQueue.pop_front();
+  g_pedQueue.push_back(l);
 }
 
 void say(const std::string& spoken)
@@ -441,6 +511,12 @@ void tick(double now)
       continue;
     }
     ++i;
+  }
+  if (!g_pedQueue.empty() && InterlockedCompareExchange(&g_pedBusy, 1, 0) == 0)
+  {
+    const PedLine line = g_pedQueue.front();
+    g_pedQueue.pop_front();
+    startPed(line);
   }
   if (!g_queue.empty() && now >= g_quietUntil && InterlockedCompareExchange(&g_voiceBusy, 1, 0) == 0)
   {

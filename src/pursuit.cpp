@@ -102,6 +102,7 @@ void surrender(Runner& r)
   const Ped p = r.ped;
   core::notify("%s gives up!", persona::name(p).c_str());
   radio::say(core::fmt("Copy %s, suspect stopped. All units, slow it down.", radio::callsignSpoken().c_str()));
+  radio::react(p, radio::Line::Surrender);
   if (game::inVehicle(p))
   {
     game::haltVehicle(game::vehicleOf(p), p);
@@ -260,6 +261,7 @@ void start(const Ped& suspect, const char* reason)
   contacts::addSuspect(suspect);
   g_runners.push_back(r);
   fleeTask(g_runners.back(), now);
+  radio::react(suspect, radio::Line::Fleeing);
   core::notify("Pursuit: %s %s! %s opens pursuit options, %s calls for units.", persona::name(suspect).c_str(),
                r.onFoot ? "is running on foot" : "is fleeing in a vehicle",
                input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Radio).c_str());
@@ -481,6 +483,7 @@ void tick(double now)
           r.onFoot = true;
           r.nextTask = now + 10.0;
           core::notify("The suspect is getting out to fight!");
+          radio::react(r.ped, radio::Line::Fighting);
         }
         else if (roll < 65)
           bailOut(r, now);
@@ -527,6 +530,7 @@ void tick(double now)
         persona::conduct(r.ped).fought = true;
         game::fight(r.ped, self);
         core::notify("The suspect is fighting back!");
+        radio::react(r.ped, radio::Line::Fighting);
       }
     }
   }

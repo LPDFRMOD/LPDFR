@@ -630,6 +630,7 @@ void act(Suspect& s, Act a)
     game::fight(s.ped, self);
     persona::conduct(s.ped).fought = true;
     core::notify("The suspect is attacking!");
+    radio::react(s.ped, radio::Line::Fighting);
     break;
   case Act::Waiting:
     break;
@@ -644,6 +645,7 @@ void surrender(Suspect& s)
   contacts::hold(s.ped, 20.0);
   s.act = Act::Comply;
   core::notify("The suspect gives up.");
+  radio::react(s.ped, radio::Line::Surrender);
 }
 
 void resolve(Suspect& s, const char* outcome)
