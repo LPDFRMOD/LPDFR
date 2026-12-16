@@ -1269,7 +1269,10 @@ void tick(double now)
     if (!game::exists(c.ped) || game::dead(c.ped))
     {
       if (game::exists(c.ped))
+      {
+        game::noteCasualty(c.ped);
         game::release(c.ped);
+      }
       if (game::exists(c.vehicle))
         game::release(c.vehicle);
       // Callouts see for themselves that the suspect is dead or gone.

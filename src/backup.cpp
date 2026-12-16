@@ -18,6 +18,10 @@ struct Member
 {
   Ped ped;
   Ped target;
+  Ped patient;          // EMS: the one this medic is treating
+  double workUntil = 0; // EMS: treatment done at
+  double walkSince = 0; // EMS: walking to the patient since
+  bool working = false;
   int seat = -1;
   int slot = 0;
   double nextTask = 0;
@@ -41,10 +45,9 @@ struct Unit
   double deadline = 0, nextTask = 0, progressAt = 0, nextSiren = 0, leaveAt = 0;
   float best = 1e9f;
   Vector3 leaveFrom{};
-  // EMS
-  std::vector<Ped> patients;
-  double workUntil = 0;
-  bool working = false;
+  // EMS: who needs them, and what each medic is doing
+  std::vector<Ped> patients, treated;
+  double nextScan = 0, idleSince = 0;
 };
 std::vector<Unit> g_units;
 int g_nextSlot = 0;
@@ -219,7 +222,7 @@ bool spawn(Type t, bool forPursuit)
   u.blip = game::blipAdd(game::pos(u.car), t == Type::Ems ? "blip_style_friendly" : "blip_style_cop_persistent", nullptr);
   const double now = core::now();
   u.progressAt = now;
-  u.deadline = now + 150.0;
+  u.deadline = now + 90.0; // not there by then: brought in close
   if (t == Type::Air && game::has(kHeliChase))
     TASK::TASK_HELI_CHASE(driverOf(u), game::me(), game::vec(0.f, 0.f, 45.f));
   core::log("backup: %s dispatched %.0f m away", kNames[int(t)], game::dist(here, at));
@@ -366,34 +369,19 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
       u.mounted = false;
       u.stage = Stage::OnScene;
       radio::say(core::fmt("%s on scene.", u.type == Type::Ems ? "Medic unit" : u.type == Type::Swat ? "SWAT" : "Backup unit"));
-      if (u.type == Type::Ems)
-      {
-        // Patients: you if you're hurt, and anyone dead near you.
-        const Ped me = game::me();
-        if (ENTITY::GET_ENTITY_HEALTH(me) < ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE))
-          u.patients.push_back(me);
-        for (const Ped& p : game::nearbyPeds(50.f, 24))
-          if (game::dead(p) && !game::isPlayer(p))
-            u.patients.push_back(p);
-      }
-      else
+      if (u.type != Type::Ems)
         radio::react(driver, radio::Line::BackupOfficer);
       return;
     }
     if (now - u.progressAt > 25.0 || now >= u.deadline)
     {
-      // Stuck or lost: bring it in on a road near you.
-      Vector3 at;
-      float h = 0.f;
-      if (fleet::roadNear(goal, 60.f, &at, &h))
-      {
-        game::teleport(u.car, at);
-        game::setHeading(u.car, h);
-        core::log("backup: %s was stuck, moved closer", kNames[int(u.type)]);
-      }
+      // Stuck, lost or just too slow: it's brought in close to you and finishes the drive from there.
+      fleet::bringClose(u.car, goal);
+      core::log("backup: %s brought in close", kNames[int(u.type)]);
       u.progressAt = now;
       u.best = 1e9f;
       u.deadline = now + 60.0;
+      u.nextTask = now; // drive on at once
     }
     if (now >= u.nextTask)
     {
@@ -412,6 +400,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     Member& m = u.crew[i];
     if (!game::exists(m.ped) || game::dead(m.ped))
     {
+      game::noteCasualty(m.ped);
       game::unclaim(m.ped);
       if (game::exists(m.ped))
         game::release(m.ped);
@@ -428,50 +417,118 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     return;
   }
 
-  // EMS: treat the patients, then leave.
+  // EMS: find the dead and the hurt around you, each medic treats one, then they leave.
   if (u.type == Type::Ems)
   {
-    Member& medic = u.crew.front();
-    while (!u.patients.empty() && !game::exists(u.patients.front()))
-      u.patients.erase(u.patients.begin());
-    if (u.patients.empty())
+    const Ped me = game::me();
+    if (now >= u.nextScan)
     {
-      core::notify("EMS is clearing the scene.");
-      startLeaving(u, now);
-      return;
-    }
-    const Ped patient = u.patients.front();
-    const float d = game::dist(game::pos(medic.ped), game::pos(patient));
-    if (!u.working)
-    {
-      if (d < 2.2f)
+      u.nextScan = now + 3.0;
+      auto add = [&](const Ped& p) {
+        if (game::exists(p) && std::find(u.patients.begin(), u.patients.end(), p) == u.patients.end() &&
+            std::find(u.treated.begin(), u.treated.end(), p) == u.treated.end() && !ours(p))
+          u.patients.push_back(p);
+      };
+      if (ENTITY::GET_ENTITY_HEALTH(me) < ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE) * 8 / 10)
+        add(me);
+      const Vector3 here = game::pos(me);
+      for (const Ped& p : game::casualties(here, 60.f))
+        add(p);
+      for (const Ped& p : game::nearbyPeds(50.f, 32))
       {
-        u.working = true;
-        u.workUntil = now + 7.0;
-        game::standStill(medic.ped, 7000);
-        game::turnToFace(medic.ped, patient);
-      }
-      else if (now >= medic.nextTask)
-      {
-        game::goTo(medic.ped, patient, 1.2f, 2.f);
-        medic.nextTask = now + 4.0;
+        if (!game::isHuman(p))
+          continue;
+        const bool hurt = !game::dead(p) && ENTITY::GET_ENTITY_HEALTH(p) < ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE) * 3 / 4;
+        if (game::dead(p) || hurt)
+          add(p);
       }
     }
-    else if (now >= u.workUntil)
+    u.patients.erase(std::remove_if(u.patients.begin(), u.patients.end(), [](const Ped& p) { return !game::exists(p); }),
+                     u.patients.end());
+    bool busy = false;
+    for (Member& m : u.crew)
     {
-      u.working = false;
-      if (patient == game::me())
+      if (!m.patient.valid() || !game::exists(m.patient))
       {
-        ENTITY::SET_ENTITY_HEALTH(patient, ENTITY::GET_ENTITY_MAX_HEALTH(patient, FALSE), Entity{}, FALSE, FALSE);
+        m.patient = Ped{};
+        m.working = false;
+        // The nearest patient nobody else is on.
+        float bestD = 1e9f;
+        for (const Ped& p : u.patients)
+        {
+          bool taken = false;
+          for (const Member& o : u.crew)
+            taken = taken || o.patient == p;
+          const float d = game::dist(game::pos(m.ped), game::pos(p));
+          if (!taken && d < bestD)
+            bestD = d, m.patient = p;
+        }
+        m.walkSince = now;
+        m.nextTask = 0;
+      }
+      if (!m.patient.valid())
+        continue;
+      busy = true;
+      const Ped patient = m.patient;
+      const float d = game::dist(game::pos(m.ped), game::pos(patient));
+      if (!m.working)
+      {
+        if (d < 2.0f)
+        {
+          m.working = true;
+          m.workUntil = now + 6.0;
+          game::clearTasks(m.ped, false);
+          game::turnToFace(m.ped, patient);
+          game::standStill(m.ped, 6000);
+          core::notify("EMS is treating %s.", patient == me ? "you" : persona::name(patient).c_str());
+        }
+        else if (now - m.walkSince > 15.0 || (now - m.walkSince > 6.0 && game::speed(m.ped) < 0.3f))
+        {
+          // Couldn't get to them (a body is no walking target for the game): put the medic beside them.
+          game::teleport(m.ped, game::offset(patient, 0.9f, 0.f, 0.f));
+          m.walkSince = now;
+        }
+        else if (now >= m.nextTask)
+        {
+          game::goTo(m.ped, patient, 0.8f, d > 10.f ? 2.f : 1.f);
+          m.nextTask = now + 3.0;
+        }
+        continue;
+      }
+      if (now < m.workUntil)
+        continue;
+      // Treatment done.
+      m.working = false;
+      u.treated.push_back(patient);
+      u.patients.erase(std::remove(u.patients.begin(), u.patients.end(), patient), u.patients.end());
+      m.patient = Ped{};
+      if (patient == me)
+      {
+        ENTITY::SET_ENTITY_HEALTH(me, ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE), Entity{}, FALSE, FALSE);
         core::notify("EMS patched you up.");
+      }
+      else if (game::dead(patient))
+      {
+        const std::string who = persona::name(patient);
+        game::forgetCasualty(patient);
+        Ped body = patient;
+        game::removePed(body);
+        core::notify("EMS pronounced %s dead at the scene. The body was taken away.", who.c_str());
       }
       else
       {
-        Ped body = patient;
-        game::removePed(body);
-        core::notify("EMS took the body away.");
+        ENTITY::SET_ENTITY_HEALTH(patient, ENTITY::GET_ENTITY_MAX_HEALTH(patient, FALSE), Entity{}, FALSE, FALSE);
+        core::notify("EMS treated %s.", persona::name(patient).c_str());
       }
-      u.patients.erase(u.patients.begin());
+    }
+    if (busy || !u.patients.empty())
+      u.idleSince = 0;
+    else if (u.idleSince == 0)
+      u.idleSince = now;
+    else if (now - u.idleSince > 8.0)
+    {
+      core::notify("EMS is clearing the scene.");
+      startLeaving(u, now);
     }
     return;
   }

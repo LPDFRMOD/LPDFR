@@ -788,6 +788,35 @@ bool speak(const Ped& p, uint32_t context, const Entity& to)
   return ok;
 }
 
+namespace
+{
+std::vector<Entity> g_casualties;
+}
+
+void noteCasualty(const Ped& p)
+{
+  if (p.valid() && std::find(g_casualties.begin(), g_casualties.end(), p) == g_casualties.end())
+    g_casualties.push_back(p);
+  if (g_casualties.size() > 64)
+    g_casualties.erase(g_casualties.begin());
+}
+
+std::vector<Ped> casualties(Vector3 around, float radius)
+{
+  g_casualties.erase(std::remove_if(g_casualties.begin(), g_casualties.end(), [](const Entity& e) { return !exists(e); }),
+                     g_casualties.end());
+  std::vector<Ped> out;
+  for (const Entity& e : g_casualties)
+    if (dist(pos(e), around) < radius)
+      out.push_back(e);
+  return out;
+}
+
+void forgetCasualty(const Ped& p)
+{
+  g_casualties.erase(std::remove(g_casualties.begin(), g_casualties.end(), p), g_casualties.end());
+}
+
 bool has(uint64_t id)
 {
   for (Known& k : g_known)

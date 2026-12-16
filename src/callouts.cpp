@@ -899,6 +899,7 @@ void tick(double now)
     }
     if (game::dead(s.ped))
     {
+      game::noteCasualty(s.ped);
       resolve(s, "Suspect neutralized");
       continue;
     }

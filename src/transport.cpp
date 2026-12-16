@@ -25,7 +25,7 @@ enum class Stage
 
 constexpr uint64_t kMaxPassengers = 0xEA19D1F9563AA0E3ull;
 constexpr uint64_t kDoorOpen = 0x5B98DBEDAAF31C6Dull, kDoorShut = 0xE02F15F695C3DB46ull;
-constexpr double kDriveLimit = 120.0; // the car gives up if it hasn't reached you by then
+constexpr double kDriveLimit = 120.0; // not there by then: brought in close to you
 // Code 3: lights and siren, expedited. Fast and pushing through traffic, slowing only for the last stretch.
 constexpr float kCode3Speed = 36.f;
 
@@ -393,10 +393,12 @@ void tick(double now)
     }
     else if (now - g_requestedAt > kDriveLimit)
     {
-      core::notify("Dispatch: the transport unit can't reach you. Book the suspects yourself.");
-      radio::say(core::fmt("%s, transport unit unable to reach your location.", radio::callsignSpoken().c_str()));
-      clear();
-      return;
+      // Too slow: brought in close to you, never cancelled.
+      fleet::bringClose(g_car, parkTarget());
+      g_requestedAt = now;
+      g_progressAt = now;
+      g_bestDistance = 1e9f;
+      g_nextTask = now;
     }
     else if (g_slowSince != 0 && now - g_slowSince > 6.0 && d > 40.f && !g_altStyle)
     {
@@ -406,17 +408,10 @@ void tick(double now)
       game::driveTo(officer, g_car, parkTarget(), kCode3Speed, game::drive::kReckless, 4.f);
       core::log("transport: stuck, more aggressive driving");
     }
-    else if (now >= g_deadline || now - g_progressAt > 20.0)
+    else if (now >= g_deadline || now - g_progressAt > 25.0)
     {
-      // Stuck in traffic or lost: bring it in on a road near you.
-      Vector3 at;
-      float h = 0.f;
-      if (roadNear(loadCentre(), 35.f, &at, &h))
-      {
-        game::teleport(g_car, at);
-        game::setHeading(g_car, h);
-        core::log("transport: the car was stuck, moved to a road near you");
-      }
+      // Stuck in traffic or lost: brought in close to you.
+      fleet::bringClose(g_car, parkTarget());
       g_progressAt = now;
       g_bestDistance = 1e9f;
       g_deadline = now + 40.0;

@@ -444,6 +444,22 @@ bool curbNear(Vector3 around, Vector3* out)
   return true;
 }
 
+void bringClose(const Vehicle& v, Vector3 around)
+{
+  if (!game::exists(v))
+    return;
+  Vector3 at;
+  float h = game::heading(game::me());
+  if (!roadNear(around, 60.f, &at, &h) && !curbNear(around, &at))
+  {
+    const Vector3 behind = game::offset(game::me(), 0.f, -30.f, 0.f);
+    at = game::vec(behind.x, behind.y, around.z);
+  }
+  game::teleport(v, game::vec(at.x, at.y, at.z + 0.5f));
+  game::setHeading(v, h);
+  core::log("fleet: a unit that couldn't get through was brought %.0f m from you", game::dist2d(at, around));
+}
+
 Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading, const std::string& presetKey)
 {
   Vehicle car;

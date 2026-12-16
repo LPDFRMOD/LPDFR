@@ -125,6 +125,12 @@ constexpr uint32_t kInsult = 0xA2BF3AD2u;
 constexpr uint32_t kCheer = 0x8A9AE125u;
 }
 
+// People who died around you this shift (suspects, officers): EMS looks for them even when the game's
+// nearby-ped list leaves bodies out.
+void noteCasualty(const Ped& p);
+std::vector<Ped> casualties(Vector3 around, float radius);
+void forgetCasualty(const Ped& p);
+
 // TRUE when this game build has the native (looked up once).
 bool has(uint64_t id);
 

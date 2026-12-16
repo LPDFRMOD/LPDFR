@@ -26,6 +26,9 @@ bool roadNear(Vector3 around, float distance, Vector3* out, float* heading);
 bool roadAt(Vector3 probe, Vector3* out, float* heading);
 // A spot for a person on foot near `around` (pavement, the game gives the height).
 bool footSpot(Vector3 around, Vector3* out);
+// A place to put a unit that couldn't get through: a road ~60 m away, else the curb beside you, else a
+// spot 30 m behind you at your height. Always gives somewhere.
+void bringClose(const Vehicle& v, Vector3 around);
 // The right-hand curb of the road beside `around`.
 bool curbNear(Vector3 around, Vector3* out);
 
