@@ -81,7 +81,12 @@ void fleeTask(Runner& r, double now)
   }
   else
   {
-    game::flee(r.ped, self);
+    // Alternate between fleeing from you and from where you stand, and run flat out.
+    if (r.taskTries % 2 == 1)
+      game::flee(r.ped, self);
+    else
+      game::fleeFrom(r.ped, game::pos(self));
+    game::sprint(r.ped);
     core::log("pursuit %s: foot flee (try %d)", game::ref(r.ped).c_str(), r.taskTries);
   }
   r.nextTask = now + (r.onFoot ? 2.5 : 9.0);
@@ -453,7 +458,9 @@ void tick(double now)
       }
       else
         r.slowSince = 0;
-      const bool wrecked = game::engineHealth(r.vehicle) < 150.f;
+      // GTA VI reports engine health 0..1 (VISE's notes); older-style 0..1000 is handled too.
+      const float eh = game::engineHealth(r.vehicle);
+      const bool wrecked = eh <= 1.f ? eh < 0.15f : eh < 150.f;
       const bool stuck = r.slowSince != 0 && now - r.slowSince > 3.0;
       if ((wrecked || stuck) && d < 45.f)
       {
@@ -484,6 +491,9 @@ void tick(double now)
         fleeTask(r, now); // stopped far from you: the task was dropped
     }
 
+    // Keep a runner running: the flee task lets them drop to a walk.
+    if (r.onFoot && !r.fighting && game::speed(r.ped) > 0.5f)
+      game::sprint(r.ped);
     if (r.onFoot && !r.fighting && now >= r.nextTask)
     {
       // Slowed to a walk (the flee ended) or stopped: run again.

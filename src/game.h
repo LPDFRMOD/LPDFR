@@ -73,6 +73,10 @@ void fight(const Ped& p, const Ped& target);
 void follow(const Ped& p, const Ped& leader, Vector3 off, float pace);
 void leaveVehicle(const Ped& p);
 void flee(const Ped& p, const Ped& from);
+// Away from a point (the other flee task, for when the first one doesn't take).
+void fleeFrom(const Ped& p, Vector3 from);
+// Run flat out (re-applied while running: tasks reset it).
+void sprint(const Ped& p);
 void handsUp(const Ped& p, const Ped& facing, int ms);
 void cuff(const Ped& p);
 // You walk up and cuff the suspect with the game's own arrest animation.

@@ -451,6 +451,22 @@ void flee(const Ped& p, const Ped& from)
   TASK::TASK_FLEE_PED(p, from, 1000, -1); // far enough that the game does not call it done after a block
 }
 
+void fleeFrom(const Ped& p, Vector3 from)
+{
+  constexpr uint64_t kFleeCoord = 0x40B49B1BA7BD7DB7ull;
+  if (has(kFleeCoord))
+    TASK::TASK_FLEE_COORD(p, from, 1000, -1);
+  else
+    flee(p, me());
+}
+
+void sprint(const Ped& p)
+{
+  constexpr uint64_t kMoveBlend = 0x8E96ED3AE167D537ull;
+  if (exists(p) && has(kMoveBlend))
+    TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(p, 3.0f);
+}
+
 void handsUp(const Ped& p, const Ped& facing, int ms)
 {
   TASK::TASK_HANDS_UP(p, ms, facing, -1, 0);
