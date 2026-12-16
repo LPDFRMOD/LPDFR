@@ -392,11 +392,11 @@ void buildRoot(ui::Items& items)
     items.push_back(ui::info("Unit", [] {
       return radio::callsign();
     }, "Your callsign on the radio."));
-    items.push_back(ui::colored(ui::action("Go on duty here",
+    items.push_back(ui::colored(ui::action("Go on duty here...",
                                            "Change into a " + duty::shortName(duty::jurisdiction()) +
                                                " uniform and start your shift right where you stand.",
                                            [] {
-                                             duty::clockInHere();
+                                             duty::openClockIn();
                                            }),
                                 ui::kGreen));
     if (duty::atStation())

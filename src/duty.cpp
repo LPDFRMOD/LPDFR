@@ -753,7 +753,7 @@ void setGender(int g)
 }
 
 // On duty right where you are, as an officer of the department whose jurisdiction you are in.
-void clockInHere()
+void clockInHere(const std::string& chosenModel)
 {
   if (g_on)
     return;
@@ -764,6 +764,8 @@ void clockInHere()
   const std::string code = s ? s->code : "vb";
   const bool female = g_gender == 1 || (g_gender == 2 && core::chance(0.5f));
   std::vector<std::string> models;
+  if (!chosenModel.empty())
+    models.push_back(chosenModel);
   const char* sex = female ? "f" : "m";
   const char* other = female ? "m" : "f";
   models.push_back(core::fmt("s_%s_x_%s_policeambient_00", sex, code.c_str()));
@@ -777,6 +779,8 @@ void clockInHere()
     {
       dressed = true;
       core::log("on duty with %s as %s", dept.c_str(), m.c_str());
+      if (!chosenModel.empty() && m != chosenModel)
+        core::notify("That uniform isn't worn in this department: you're in the patrol uniform instead.");
       break;
     }
   if (!dressed)
@@ -784,6 +788,76 @@ void clockInHere()
   g_department = dept;
   set(true);
   ui::close();
+}
+
+// Going on duty where you stand: pick the uniform and the car for this jurisdiction, then start.
+void openClockIn()
+{
+  if (g_on)
+    return;
+  static int s_uniform = 0;
+  ui::push({"Go on duty: " + shortName(jurisdiction()), [](ui::Items& items) {
+              const std::string code = jurisdictionCode(), key = jurisdictionKey();
+              const bool sheriff = jurisdiction().find("Sheriff") != std::string::npos;
+              // Uniforms of this department (a model the game doesn't have just won't load).
+              struct Uni
+              {
+                std::string label, model;
+              };
+              const std::vector<Uni> unis = {
+                  {"Choose for me", ""},
+                  {"Patrol officer (male)", core::fmt("s_m_x_%s_policeambient_00", code.c_str())},
+                  {"Patrol officer (female)", core::fmt("s_f_x_%s_policeambient_00", code.c_str())},
+                  {"Tactical (light)", core::fmt("s_m_x_%s_tacticallight_00", code.c_str())},
+                  {"Tactical (heavy)", core::fmt("s_m_x_%s_tacticalheavy_00", code.c_str())},
+              };
+              std::vector<std::string> uniNames;
+              for (const Uni& u : unis)
+                uniNames.push_back(u.label);
+              items.push_back(ui::info("Department", [] { return jurisdiction(); }));
+              items.push_back(ui::section("Uniform"));
+              items.push_back(ui::choice("Uniform", uniNames, &s_uniform,
+                                         "Choose for me: the patrol uniform (Settings > Officer picks male or female)."));
+              items.push_back(ui::section("Patrol car"));
+              std::vector<std::string> cars = {"Automatic"};
+              for (const fleet::Model& m : fleet::choices())
+                cars.push_back(m.name);
+              items.push_back(ui::choice("Vehicle", cars, &fleet::chosenModel(key),
+                                         "Automatic: the car learned from this department's officers, else what "
+                                         "they're known to drive."));
+              items.back().adjust = [key, code, sheriff, n = int(cars.size())](int dir) {
+                int& m = fleet::chosenModel(key);
+                m = (m + dir + n) % n;
+                save();
+                fleet::preview(key, code, sheriff);
+              };
+              items.push_back(ui::action("Livery", "Each police livery of the car; the preview follows.", [key, code, sheriff] {
+                fleet::chosenLivery(key) = fleet::chosenLivery(key) % 6 + 1;
+                save();
+                fleet::preview(key, code, sheriff);
+              }));
+              items.back().value = [key] {
+                const int l = fleet::chosenLivery(key);
+                return "< " + (l == 0 ? std::string("Automatic") : std::to_string(l)) + " >";
+              };
+              items.back().adjust = [key, code, sheriff](int dir) {
+                int& l = fleet::chosenLivery(key);
+                l = (l + dir + 7) % 7;
+                save();
+                fleet::preview(key, code, sheriff);
+              };
+              items.push_back(ui::action("Show me the car", "Park it in front of you.", [key, code, sheriff] {
+                fleet::preview(key, code, sheriff);
+              }));
+              items.push_back(ui::section(""));
+              items.push_back(ui::colored(ui::action("Start shift", "Change into the uniform; your car is parked at the curb.",
+                                                     [unis] {
+                                                       fleet::clearPreview();
+                                                       const int i = std::max(0, std::min(int(unis.size()) - 1, s_uniform));
+                                                       clockInHere(unis[size_t(i)].model);
+                                                     }),
+                                          ui::kGreen));
+            }});
 }
 
 void clockIn()

@@ -90,7 +90,9 @@ void shutdown();
 // Pick a uniform (at a locker room).
 void clockIn();
 // Go on duty where you stand, in the uniform of the department with jurisdiction here.
-void clockInHere();
+void clockInHere(const std::string& chosenModel = "");
+// The go-on-duty page: uniform and car for this jurisdiction, then start.
+void openClockIn();
 void clockOut();
 // The department whose jurisdiction you are in (nearest station), and the one you are on duty for.
 std::string jurisdiction();
