@@ -32,6 +32,7 @@ constexpr uint64_t kRemoveModItem = 0xBAF45734DD937C4Eull; // _REMOVE_MOD_ITEM_F
 std::vector<uint32_t> g_noLights;
 std::vector<std::pair<std::string, uint32_t>> g_lastPreset; // department -> preset of its last car
 std::vector<std::string> g_forgotten;                        // looks to blank out in lpdfr.ini
+std::vector<std::pair<uint32_t, std::string>> g_assigned;    // livery lab: preset -> department key
 std::vector<Vehicle> g_ours; // vehicles LPDFR made: never learned from
 constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull; // _ADD_MOD_ITEM_TO_VEHICLE (VISE)
 
@@ -164,6 +165,7 @@ void load(const core::Ini& ini)
   g_choices.clear();
   g_learned.clear();
   g_looks.clear();
+  g_assigned.clear();
   g_noLights.clear();
   {
     const std::string v = ini.get("slicktop_presets");
@@ -186,6 +188,8 @@ void load(const core::Ini& ini)
     }
     else if (kv.first.rfind("dept_model_", 0) == 0)
       g_learned.push_back({kv.first.substr(11), std::strtoull(kv.second.c_str(), nullptr, 16)});
+    else if (kv.first.rfind("livery_", 0) == 0 && kv.first.size() == 15)
+      g_assigned.push_back({uint32_t(std::strtoul(kv.first.c_str() + 7, nullptr, 16)), kv.second});
     else if (kv.first.rfind("dept_look_", 0) == 0)
     {
       // model:slot=item,slot=item...
@@ -219,6 +223,8 @@ void save(core::Ini& ini)
       v += core::fmt("%s%08X", v.empty() ? "" : ",", p);
     ini.set("slicktop_presets", v);
   }
+  for (const auto& a : g_assigned)
+    ini.set(core::fmt("livery_%08X", a.first), a.second);
   for (const std::string& code : g_forgotten)
     ini.set("dept_look_" + code, "");
   g_forgotten.clear();
@@ -314,8 +320,12 @@ std::vector<Model> forDepartment(const std::string& code, const std::string& uni
     // Presets marked as slicktops are left out (unless that's all there is).
     std::vector<uint32_t> lit;
     for (uint32_t p : m.presets)
-      if (std::find(g_noLights.begin(), g_noLights.end(), p) == g_noLights.end())
+    {
+      const std::string a = assignment(p);
+      if (std::find(g_noLights.begin(), g_noLights.end(), p) == g_noLights.end() && a != "!" && a != "-" &&
+          (a.empty() || a == code))
         lit.push_back(p);
+    }
     if (!lit.empty())
       m.presets = lit;
     if (!m.presets.empty())
@@ -328,6 +338,12 @@ std::vector<Model> forDepartment(const std::string& code, const std::string& uni
   };
   if (c.model > 0 && size_t(c.model - 1) < all.size())
     out.push_back(withLivery(all[size_t(c.model - 1)]));
+  // Versions you assigned to this department in the livery lab: exactly those.
+  for (const Model& m : all)
+    for (uint32_t p : m.presets)
+      for (const auto& a : g_assigned)
+        if (a.first == p && a.second == code)
+          out.push_back(Model{m.key, {p}, m.name});
   // A car of theirs whose look was learned (from officers in their uniform), then what they drive, then
   // any cruiser.
   for (const Look& l : g_looks)
@@ -362,6 +378,52 @@ std::string learnedName(const std::string& uniform)
     if (m.key == seen)
       return m.name;
   return "not seen yet";
+}
+
+std::string assignment(uint32_t preset)
+{
+  for (const auto& a : g_assigned)
+    if (a.first == preset)
+      return a.second;
+  return std::string();
+}
+
+void assign(uint32_t preset, const std::string& deptKey)
+{
+  g_assigned.erase(std::remove_if(g_assigned.begin(), g_assigned.end(),
+                                  [&](const std::pair<uint32_t, std::string>& a) { return a.first == preset; }),
+                   g_assigned.end());
+  if (!deptKey.empty())
+    g_assigned.push_back({preset, deptKey});
+  core::log("livery lab: preset %08X -> %s", preset, deptKey.empty() ? "(unassigned)" : deptKey.c_str());
+}
+
+std::vector<Variant> variants()
+{
+  std::vector<Variant> out;
+  for (const Model& m : choices())
+    for (size_t i = 0; i < m.presets.size(); ++i)
+      out.push_back({Model{m.key, {m.presets[i]}, m.name}, int(i) + 1, int(m.presets.size())});
+  return out;
+}
+
+void labShow(int i)
+{
+  const std::vector<Variant> v = variants();
+  if (i < 0 || size_t(i) >= v.size())
+    return;
+  clearPreview();
+  if (game::inVehicle(game::me()))
+    return core::notify("Get out of your vehicle to see the cars.");
+  const Vector3 at = game::offset(game::me(), 0.f, 7.f, 0.f);
+  g_preview = spawnVehicle({v[size_t(i)].model}, at, game::heading(game::me()) + 90.f, "");
+  if (game::exists(g_preview))
+  {
+    game::keep(g_preview);
+    lightsOnly(g_preview);
+    core::log("livery lab: showing %s livery %d of %d (preset %08X, livery part %08X)", v[size_t(i)].model.name,
+              v[size_t(i)].index, v[size_t(i)].count, v[size_t(i)].model.presets[0], liveryOf(g_preview));
+  }
 }
 
 bool markNoLights(const std::string& code)

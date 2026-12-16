@@ -148,6 +148,60 @@ void openControls()
             }});
 }
 
+// Livery lab: you look at every police car version and say which department it is.
+void openLiveryLab()
+{
+  static int s_index = 0;
+  static int s_dept = 0;
+  ui::push({"Livery lab", [](ui::Items& items) {
+              const std::vector<fleet::Variant> v = fleet::variants();
+              if (v.empty())
+                return;
+              s_index = std::max(0, std::min(int(v.size()) - 1, s_index));
+              std::vector<std::pair<std::string, std::string>> depts = duty::departmentList();
+              depts.insert(depts.begin(), {"(not set)", ""});
+              depts.push_back({"Not police", "-"});
+              depts.push_back({"Slicktop (no lights)", "!"});
+              std::vector<std::string> names;
+              for (const auto& d : depts)
+                names.push_back(d.first);
+              items.push_back(ui::info("How it works", [] { return std::string(); },
+                                       "Left/right on Car parks each police version in front of you. Set Belongs to; "
+                                       "your answers are saved and written to lpdfr.log."));
+              std::vector<std::string> labels;
+              for (const auto& x : v)
+                labels.push_back(core::fmt("%s %d/%d", x.model.name, x.index, x.count));
+              items.push_back(ui::choice("Car", labels, &s_index, "Each model with each of its police liveries."));
+              items.back().adjust = [n = int(v.size())](int dir) {
+                s_index = (s_index + dir + n) % n;
+                fleet::labShow(s_index);
+                // Show what this one is set to.
+                const std::vector<fleet::Variant> vv = fleet::variants();
+                const std::string a = fleet::assignment(vv[size_t(s_index)].model.presets[0]);
+                std::vector<std::pair<std::string, std::string>> d = duty::departmentList();
+                d.insert(d.begin(), {"", ""});
+                d.push_back({"", "-"});
+                d.push_back({"", "!"});
+                s_dept = 0;
+                for (size_t i = 0; i < d.size(); ++i)
+                  if (d[i].second == a)
+                    s_dept = int(i);
+              };
+              items.push_back(ui::action("Show this car", "Park it in front of you (lights on).", [] {
+                fleet::labShow(s_index);
+              }));
+              const uint32_t preset = v[size_t(s_index)].model.presets[0];
+              items.push_back(ui::choice("Belongs to", names, &s_dept, "Which department this livery is."));
+              items.back().adjust = [preset, depts](int dir) {
+                const int n = int(depts.size());
+                s_dept = (s_dept + dir + n) % n;
+                fleet::assign(preset, depts[size_t(s_dept)].second);
+                duty::save();
+              };
+              items.push_back(ui::info("Preset", [preset] { return core::fmt("%08X", preset); }));
+            }});
+}
+
 void openVehicles()
 {
   ui::push({"Department vehicles", [](ui::Items& items) {
@@ -310,6 +364,8 @@ void openSettings()
               items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
               items.push_back(ui::section("World"));
               items.push_back(ui::link("Department vehicles", "Which car each department's units drive.", openVehicles));
+              items.push_back(ui::link("Livery lab", "Look at every police car version and say which department it is.",
+                                       openLiveryLab));
               items.push_back(ui::action(core::fmt("Use this vehicle as patrol car (%d on file)", motorpool::modelCount()),
                                          "The motor pool hands out cars of this model.", [] {
                                            motorpool::useCurrentVehicle();

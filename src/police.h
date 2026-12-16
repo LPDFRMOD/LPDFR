@@ -108,6 +108,8 @@ std::string jurisdictionCode();
 // The department as a key for its cars ("Vice_Beach_PD"): the one you work for / whose area you're in.
 std::string departmentKey();
 std::string jurisdictionKey();
+// Every department: (name for menus, key for its cars).
+std::vector<std::pair<std::string, std::string>> departmentList();
 void setGender(int g);
 bool atStation();
 // Close enough to the nearest station to book suspects (booking_range in lpdfr.ini, default 80 m).

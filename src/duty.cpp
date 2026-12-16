@@ -707,6 +707,24 @@ std::string keyOf(const std::string& name)
 }
 }
 
+std::vector<std::pair<std::string, std::string>> departmentList()
+{
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const Station& s : g_stations)
+    if (s.builtIn)
+    {
+      const std::string key = keyOf(s.name);
+      bool dup = false;
+      for (const auto& o : out)
+        dup = dup || o.second == key;
+      if (!dup)
+        out.push_back({shortName(s.name), key});
+    }
+  out.push_back({"Vice-Dale County PD", "Vice_Dale_PD"});
+  out.push_back({"Leonida Highway Patrol", "Highway_Patrol"});
+  return out;
+}
+
 std::string departmentKey()
 {
   return keyOf(department());
