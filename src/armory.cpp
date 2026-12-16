@@ -240,34 +240,67 @@ bool give(const Ped& p, uint32_t w)
 }
 
 // One weapon per slot: the first hash this build accepts.
-struct Slot
+// The duty loadout: slots separated by commas, each slot a list of weapon hashes separated by '/', the
+// first one this build accepts is given (so a slot can name fallbacks). duty_loadout in lpdfr.ini changes it.
+// Klose K17 is the game's Glock 17; GTA VI fits attachments as inventory items whose ids aren't known yet,
+// so the flashlight comes as the game's own handheld flashlight.
+const char* const kDefaultLoadout = "0x857A5CD9/0x7F0243FE/0xBA5C92A6, 0x5BCC9B46, 0x304358ED, 0xEBA4BBDE";
+
+std::vector<std::vector<uint32_t>> parseLoadout(const std::string& text)
 {
-  const char* name;
-  uint32_t hashes[2];
-};
-const Slot kLoadout[] = {
-    {"pistol", {0x7F0243FEu, 0xBA5C92A6u}},
-    {"baton", {0x304358EDu, 0}},
-};
+  std::vector<std::vector<uint32_t>> out(1);
+  std::string tok;
+  auto flush = [&] {
+    const size_t a = tok.find_first_not_of(" \t");
+    if (a != std::string::npos)
+    {
+      const uint32_t h = uint32_t(std::strtoul(tok.c_str() + a, nullptr, 0));
+      if (h)
+        out.back().push_back(h);
+    }
+    tok.clear();
+  };
+  for (char c : text)
+  {
+    if (c == '/')
+      flush();
+    else if (c == ',')
+    {
+      flush();
+      out.emplace_back();
+    }
+    else
+      tok += c;
+  }
+  flush();
+  out.erase(std::remove_if(out.begin(), out.end(), [](const std::vector<uint32_t>& v) { return v.empty(); }), out.end());
+  return out;
+}
 }
 
 int equip(const Ped& p)
 {
+  core::Ini ini;
+  ini.load(core::iniPath());
+  std::string text = ini.get("duty_loadout");
+  if (text.empty())
+    text = kDefaultLoadout;
   int given = 0;
-  for (const Slot& s : kLoadout)
-  {
-    for (uint32_t h : s.hashes)
+  for (const std::vector<uint32_t>& slot : parseLoadout(text))
+    for (uint32_t h : slot)
     {
-      if (!h || !WEAPON::IS_WEAPON_VALID(h))
+      if (!WEAPON::IS_WEAPON_VALID(h))
+      {
+        core::log("duty weapon %08X: not a weapon in this build", h);
         continue;
+      }
       if (give(p, h))
       {
         ++given;
-        core::log("duty weapon: %s (%08X)", s.name, h);
+        core::log("duty weapon: %08X", h);
+        break;
       }
-      break;
     }
-  }
   return given;
 }
 }

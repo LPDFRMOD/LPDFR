@@ -89,7 +89,11 @@ void clockOut();
 // The department whose jurisdiction you are in (nearest station), and the one you are on duty for.
 std::string jurisdiction();
 std::string department();
+// "Capri PD" for "Capri Police Department" (menus and the HUD).
+std::string shortName(const std::string& name);
 int gender(); // 0 male, 1 female, 2 random
+// A patrol officer of the department you work for (or whose jurisdiction you're in).
+std::string officerModel();
 void setGender(int g);
 bool atStation();
 // Close enough to the nearest station to book suspects (booking_range in lpdfr.ini, default 80 m).
@@ -232,6 +236,8 @@ void shutdown();
 void useCurrentVehicle();
 void forgetModels();
 int modelCount();
+// The patrol car models you put on file (newest last).
+std::vector<uint64_t> patrolModels();
 }
 
 namespace armory

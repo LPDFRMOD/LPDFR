@@ -220,6 +220,14 @@ void forgetModels()
   core::notify("Motor pool: patrol car list cleared.");
 }
 
+std::vector<uint64_t> patrolModels()
+{
+  std::vector<uint64_t> out;
+  for (const Pattern& p : g_models)
+    out.push_back(p.model);
+  return out;
+}
+
 int modelCount()
 {
   return int(g_models.size());

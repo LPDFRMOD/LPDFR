@@ -4,6 +4,7 @@
 // The chase and flee tasks come from the native names (not checked in game yet), so every task is
 // watched: a suspect who doesn't move gets a simpler task, and the log says which one worked.
 #include "police.h"
+#include "radio.h"
 
 namespace pursuit
 {
@@ -100,6 +101,7 @@ void surrender(Runner& r)
 {
   const Ped p = r.ped;
   core::notify("%s gives up!", persona::name(p).c_str());
+  radio::say(core::fmt("Copy %s, suspect stopped. All units, slow it down.", radio::callsignSpoken().c_str()));
   if (game::inVehicle(p))
   {
     game::haltVehicle(game::vehicleOf(p), p);
@@ -262,6 +264,12 @@ void start(const Ped& suspect, const char* reason)
                r.onFoot ? "is running on foot" : "is fleeing in a vehicle",
                input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Radio).c_str());
   core::log("pursuit started: %s (%s)", game::ref(suspect).c_str(), g_reason.c_str());
+  const Vector3 at = game::pos(suspect);
+  radio::say(core::fmt("All units, %s in pursuit of %s %s, heading %s in %s.", radio::callsignSpoken().c_str(),
+                       r.onFoot ? "a suspect on foot," : "a vehicle,",
+                       radio::describe(suspect, persona::of(suspect).age).c_str(),
+                       radio::headingWord(game::heading(r.onFoot ? Entity(suspect) : Entity(r.vehicle))),
+                       radio::district(at).c_str()));
 }
 
 bool active()
@@ -331,9 +339,18 @@ void requestUnits()
       g_units.push_back(u);
       ++added;
     }
+  radio::chirp();
   if (added == 0)
+  {
     core::notify("Dispatch: no units close enough to join. Keep them in sight!");
+    radio::say(core::fmt("%s, no units available in your area. Keep the suspect in sight.", radio::callsignSpoken().c_str()));
+  }
   else
+  {
+    radio::say(core::fmt("Copy %s, %d unit%s joining the pursuit.", radio::callsignSpoken().c_str(), added,
+                         added == 1 ? "" : "s"));
+  }
+  if (added)
     core::notify(added == 1 ? "Dispatch: %d unit is joining the pursuit." : "Dispatch: %d units are joining the pursuit.",
                  added);
 }
@@ -416,6 +433,8 @@ void tick(double now)
       else if (now - r.farSince > kLoseTime)
       {
         core::notify("Dispatch: all units, we lost %s. Suspect escaped.", persona::name(r.ped).c_str());
+        radio::say(core::fmt("All units, suspect lost, last seen in %s. Resume normal patrol.",
+                             radio::district(r.lastSeen).c_str()));
         resolve(r, "Suspect escaped");
         g_lost.push_back({r.ped, now});
         contacts::dropSuspect(r.ped);

@@ -1,4 +1,5 @@
 #include "police.h"
+#include "radio.h"
 
 namespace backup
 {
@@ -74,6 +75,10 @@ void request()
     g_units.push_back(u);
     ++added;
   }
+  radio::chirp();
+  radio::say(added ? core::fmt("All available units, %s requesting backup in %s. Units responding.",
+                               radio::callsignSpoken().c_str(), radio::district(game::pos(game::me())).c_str())
+                   : core::fmt("%s, no units available near you at this time.", radio::callsignSpoken().c_str()));
   if (added == 0)
     core::notify("Dispatch: no units close enough. Try again near other officers.");
   else

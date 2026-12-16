@@ -1,0 +1,521 @@
+#include "radio.h"
+
+#include <mmsystem.h>
+#include <objbase.h>
+#include <sapi.h>
+
+#include <deque>
+
+namespace radio
+{
+bool voice = true, sounds = true, chatter = true;
+int volume = 80;
+
+namespace
+{
+constexpr int kRate = 22050;
+
+// GUIDs written out here so no SAPI import library is needed.
+const GUID kClsidSpVoice = {0x96749377, 0x3391, 0x11D2, {0x9E, 0xE3, 0x00, 0xC0, 0x4F, 0x79, 0x73, 0x96}};
+const GUID kIidSpVoice = {0x6C44DF74, 0x72B9, 0x4992, {0xA1, 0xEC, 0xEF, 0x99, 0x6E, 0x04, 0x22, 0xD4}};
+const GUID kClsidSpStream = {0x715D9C59, 0x4442, 0x11D2, {0x96, 0x05, 0x00, 0xC0, 0x4F, 0x8E, 0xE6, 0x28}};
+const GUID kIidSpStream = {0x12E3CCA9, 0x7518, 0x44C5, {0xA5, 0xE7, 0xBA, 0x5A, 0x79, 0xCB, 0x92, 0x9E}};
+const GUID kWaveFormatEx = {0xC31ADBAE, 0x527F, 0x4FF5, {0xA2, 0x30, 0xF6, 0x2B, 0xB6, 0x1F, 0xF7, 0x0C}};
+
+std::deque<std::string> g_queue;
+volatile LONG g_voiceBusy = 0;
+volatile LONG g_sfxThreads = 0;
+volatile LONG g_ttsBroken = 0;
+double g_nextChatter = 0;
+double g_quietUntil = 0; // the dispatcher waits for your chirp or an alert tone to finish
+std::string g_callsign;
+
+struct Later
+{
+  double at;
+  std::function<void()> fn;
+};
+std::vector<Later> g_later;
+
+// ---- Sound synthesis (22 kHz mono, floats -1..1) ----
+struct Rng
+{
+  uint32_t s = 0x1234567u;
+  float next()
+  {
+    s ^= s << 13, s ^= s >> 17, s ^= s << 5;
+    return float(s & 0xFFFF) / 32767.5f - 1.f;
+  }
+};
+
+void tone(std::vector<float>& out, float hz, float seconds, float amp)
+{
+  const int n = int(seconds * kRate);
+  const int fade = std::min(n / 4, kRate / 400);
+  for (int i = 0; i < n; ++i)
+  {
+    float env = 1.f;
+    if (i < fade)
+      env = float(i) / float(fade);
+    else if (i > n - fade)
+      env = float(n - i) / float(fade);
+    out.push_back(amp * env * std::sin(6.2831853f * hz * float(i) / kRate));
+  }
+}
+
+void noise(std::vector<float>& out, float seconds, float amp, bool decay, Rng& rng)
+{
+  const int n = int(seconds * kRate);
+  float lp = 0;
+  for (int i = 0; i < n; ++i)
+  {
+    lp += 0.35f * (rng.next() - lp);
+    const float env = decay ? std::pow(1.f - float(i) / float(n), 2.f) : 1.f;
+    out.push_back(amp * env * lp * 1.8f);
+  }
+}
+
+void silence(std::vector<float>& out, float seconds)
+{
+  out.insert(out.end(), size_t(seconds * kRate), 0.f);
+}
+
+// A handheld radio: narrow band (about 350-2800 Hz), driven a little hard, with a hiss under it.
+void radioFilter(std::vector<float>& s, Rng& rng)
+{
+  const float dt = 1.f / kRate;
+  const float rcHp = 1.f / (6.2831853f * 350.f), aHp = rcHp / (rcHp + dt);
+  const float rcLp = 1.f / (6.2831853f * 2800.f), aLp = dt / (rcLp + dt);
+  float hpY = 0, hpX = 0, lp1 = 0, lp2 = 0;
+  for (float& x : s)
+  {
+    hpY = aHp * (hpY + x - hpX);
+    hpX = x;
+    lp1 += aLp * (hpY - lp1);
+    lp2 += aLp * (lp1 - lp2);
+    float y = std::tanh(lp2 * 2.6f) * 0.85f;
+    y += rng.next() * 0.018f;
+    y = std::round(y * 110.f) / 110.f; // a touch of grit
+    x = y;
+  }
+}
+
+std::vector<int16_t> toPcm(const std::vector<float>& s, float gain)
+{
+  std::vector<int16_t> pcm(s.size());
+  for (size_t i = 0; i < s.size(); ++i)
+    pcm[i] = int16_t(std::max(-1.f, std::min(1.f, s[i] * gain)) * 32000.f);
+  return pcm;
+}
+
+void play(const std::vector<int16_t>& pcm)
+{
+  if (pcm.empty())
+    return;
+  WAVEFORMATEX wf{};
+  wf.wFormatTag = WAVE_FORMAT_PCM;
+  wf.nChannels = 1;
+  wf.nSamplesPerSec = kRate;
+  wf.wBitsPerSample = 16;
+  wf.nBlockAlign = 2;
+  wf.nAvgBytesPerSec = kRate * 2;
+  HWAVEOUT h = nullptr;
+  if (waveOutOpen(&h, WAVE_MAPPER, &wf, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)
+    return;
+  WAVEHDR hdr{};
+  hdr.lpData = reinterpret_cast<LPSTR>(const_cast<int16_t*>(pcm.data()));
+  hdr.dwBufferLength = DWORD(pcm.size() * 2);
+  if (waveOutPrepareHeader(h, &hdr, sizeof(hdr)) == MMSYSERR_NOERROR)
+  {
+    if (waveOutWrite(h, &hdr, sizeof(hdr)) == MMSYSERR_NOERROR)
+      for (int waited = 0; !(hdr.dwFlags & WHDR_DONE) && waited < 30000; waited += 10)
+        Sleep(10);
+    waveOutReset(h);
+    waveOutUnprepareHeader(h, &hdr, sizeof(hdr));
+  }
+  waveOutClose(h);
+}
+
+std::wstring widen(const std::string& s)
+{
+  if (s.empty())
+    return {};
+  const int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), nullptr, 0);
+  std::wstring w(size_t(n), L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, s.c_str(), int(s.size()), &w[0], n);
+  return w;
+}
+
+// Text to 22 kHz mono samples through SAPI. Empty when Windows has no voice.
+std::vector<float> speak(const std::string& text)
+{
+  std::vector<float> out;
+  ISpVoice* v = nullptr;
+  ISpStream* sp = nullptr;
+  IStream* mem = nullptr;
+  if (FAILED(CoCreateInstance(kClsidSpVoice, nullptr, CLSCTX_ALL, kIidSpVoice, reinterpret_cast<void**>(&v))))
+    return out;
+  WAVEFORMATEX wf{};
+  wf.wFormatTag = WAVE_FORMAT_PCM;
+  wf.nChannels = 1;
+  wf.nSamplesPerSec = kRate;
+  wf.wBitsPerSample = 16;
+  wf.nBlockAlign = 2;
+  wf.nAvgBytesPerSec = kRate * 2;
+  if (SUCCEEDED(CoCreateInstance(kClsidSpStream, nullptr, CLSCTX_ALL, kIidSpStream, reinterpret_cast<void**>(&sp))) &&
+      SUCCEEDED(CreateStreamOnHGlobal(nullptr, TRUE, &mem)) && SUCCEEDED(sp->SetBaseStream(mem, kWaveFormatEx, &wf)) &&
+      SUCCEEDED(v->SetOutput(sp, TRUE)))
+  {
+    v->SetRate(2);
+    v->SetVolume(100);
+    const std::wstring w = widen(text);
+    if (SUCCEEDED(v->Speak(w.c_str(), SPF_DEFAULT, nullptr)))
+    {
+      LARGE_INTEGER zero{};
+      ULARGE_INTEGER end{};
+      mem->Seek(zero, STREAM_SEEK_CUR, &end);
+      HGLOBAL g = nullptr;
+      if (SUCCEEDED(GetHGlobalFromStream(mem, &g)) && g)
+      {
+        const int16_t* p = static_cast<const int16_t*>(GlobalLock(g));
+        const size_t n = size_t(end.QuadPart / 2);
+        if (p)
+        {
+          out.reserve(n);
+          for (size_t i = 0; i < n; ++i)
+            out.push_back(float(p[i]) / 32768.f);
+          GlobalUnlock(g);
+        }
+      }
+    }
+  }
+  if (sp)
+    sp->Release();
+  if (mem)
+    mem->Release();
+  v->Release();
+  return out;
+}
+
+std::vector<float> keyUp(Rng& rng)
+{
+  std::vector<float> s;
+  tone(s, 1450.f, 0.075f, 0.28f);
+  silence(s, 0.02f);
+  noise(s, 0.06f, 0.22f, false, rng);
+  return s;
+}
+
+std::vector<float> squelchTail(Rng& rng)
+{
+  std::vector<float> s;
+  silence(s, 0.05f);
+  noise(s, 0.20f, 0.32f, true, rng);
+  return s;
+}
+
+// Background threads keep a reference to this module (released as they exit), so a plugin reload
+// can't unmap code a thread is still running.
+template <typename Fn> bool runDetached(Fn fn)
+{
+  struct Job
+  {
+    Fn fn;
+    HMODULE self;
+  };
+  HMODULE self = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&radio::tick), &self))
+    return false;
+  Job* job = new Job{fn, self};
+  HANDLE t = CreateThread(
+      nullptr, 0,
+      [](LPVOID p) -> DWORD {
+        Job* j = static_cast<Job*>(p);
+        HMODULE m = j->self;
+        j->fn();
+        delete j;
+        FreeLibraryAndExitThread(m, 0);
+        return 0;
+      },
+      job, 0, nullptr);
+  if (!t)
+  {
+    delete job;
+    FreeLibrary(self);
+    return false;
+  }
+  CloseHandle(t);
+  return true;
+}
+
+void startVoice(const std::string& text)
+{
+  const float gain = float(volume) / 100.f;
+  const bool tts = voice;
+  if (!runDetached([text, gain, tts] {
+        Rng rng;
+        rng.s ^= GetTickCount();
+        std::vector<float> s = keyUp(rng);
+        if (tts && !g_ttsBroken)
+        {
+          CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+          std::vector<float> words = speak(text);
+          CoUninitialize();
+          if (words.empty())
+            InterlockedExchange(&g_ttsBroken, 1);
+          radioFilter(words, rng);
+          s.insert(s.end(), words.begin(), words.end());
+        }
+        const std::vector<float> tail = squelchTail(rng);
+        s.insert(s.end(), tail.begin(), tail.end());
+        play(toPcm(s, gain));
+        InterlockedExchange(&g_voiceBusy, 0);
+      }))
+    InterlockedExchange(&g_voiceBusy, 0);
+}
+
+struct District
+{
+  const char* name;
+  float x, y;
+};
+// Centres of the named districts in the GTA VI landmarks data (map.gtadb.org, CC BY 4.0).
+const District kDistricts[] = {
+    {"the Airport", -2578, -564},      {"Ambrosia", -2753, 4076},        {"Balsero", -2269, 536},
+    {"Bayside", -416, 970},            {"Belville", -1300, 2833},        {"Buckskin", -3842, 717},
+    {"Capri", -6799, 148},             {"Crosstown", -582, 1298},        {"the Decor District", -252, 2195},
+    {"Downtown", -607, -156},          {"Emerald Springs", -4084, 2311}, {"Grayson", -5679, 6766},
+    {"Hamlet", -2614, -3248},          {"Kelly County", -5268, 3844},    {"Key Lento", -2453, -5787},
+    {"La Perle", -1047, 1344},         {"Leonard County", -1011, 3950},  {"Little Cuba", -1192, 76},
+    {"Lummox County", -3194, 7006},    {"Mariana County", -4356, -3791}, {"Millport", -1041, 6498},
+    {"Ocean Beach", 1746, 782},        {"Peacock Bay", -1162, -1836},    {"Peregrine Bay", -1593, -3547},
+    {"Port Gellhorn", -6598, 3742},    {"Rockridge", -1259, 907},        {"Salton", -1521, -348},
+    {"Shoreline", -171, 79},           {"Southside", -1831, -2139},      {"Southwind", -6376, -6394},
+    {"Stockyard", -356, 1793},         {"Tequesta Retreat", -183, -1069}, {"Tequesta", -873, -1061},
+    {"Vice-Dale County", 90, 209},     {"Waning Sands", -158, 4197},     {"Washington Beach", 1787, 1870},
+    {"Washington Island", 1536, 2086}, {"Watson Bay", -4980, -3283},
+};
+
+const char* const kPhonetic[] = {"Adam", "Boy",  "Charles", "David",  "Edward", "Frank", "George", "Henry",
+                                 "John", "King", "Lincoln", "Mary",   "Nora",   "Ocean", "Paul",   "Robert",
+                                 "Sam",  "Tom",  "Union",   "Victor", "William"};
+
+const char* const kChatter[] = {
+    "Any unit in %s, report of a loud party. Caller is a neighbor.",
+    "All units, be on the lookout for a dark sedan, last seen in %s, wanted in connection with a robbery.",
+    "Any unit available, alarm activation at a business in %s. Keyholder is en route.",
+    "Units in %s, traffic hazard reported, debris in the roadway.",
+    "Any unit in %s, report of a suspicious vehicle parked for several hours.",
+    "All units, missing juvenile, last seen in %s, wearing a red shirt.",
+    "Any unit near %s, caller reports a man shouting at traffic.",
+    "Units in %s, minor traffic collision, no injuries reported.",
+    "All units, be advised, power outage reported in %s. Traffic signals are out.",
+    "Any unit in %s, report of shoplifting, suspect has left the area on foot.",
+};
+}
+
+void load(const core::Ini& ini)
+{
+  voice = ini.geti("radio_voice", 1) != 0;
+  sounds = ini.geti("sounds", 1) != 0;
+  chatter = ini.geti("radio_chatter", 1) != 0;
+  volume = std::max(0, std::min(100, ini.geti("radio_volume", 80)));
+  g_callsign = ini.get("callsign");
+  if (g_callsign.empty())
+    g_callsign = core::fmt("%d-%s-%d", core::randInt(1, 9),
+                           kPhonetic[core::randInt(0, int(sizeof(kPhonetic) / sizeof(kPhonetic[0])) - 1)],
+                           core::randInt(10, 39));
+}
+
+void save(core::Ini& ini)
+{
+  ini.seti("radio_voice", voice ? 1 : 0);
+  ini.seti("sounds", sounds ? 1 : 0);
+  ini.seti("radio_chatter", chatter ? 1 : 0);
+  ini.seti("radio_volume", volume);
+  ini.set("callsign", g_callsign);
+}
+
+void say(const std::string& spoken)
+{
+  core::log("radio: %s", spoken.c_str());
+  if (!voice && !sounds)
+    return;
+  if (g_queue.size() >= 4)
+    g_queue.pop_front();
+  g_queue.push_back(spoken);
+}
+
+void chirp()
+{
+  g_quietUntil = std::max(g_quietUntil, core::now() + 0.45);
+  if (!sounds || g_sfxThreads >= 3)
+    return;
+  const float gain = float(volume) / 100.f;
+  InterlockedIncrement(&g_sfxThreads);
+  if (!runDetached([gain] {
+        Rng rng;
+        std::vector<float> s = keyUp(rng);
+        play(toPcm(s, gain * 0.8f));
+        InterlockedDecrement(&g_sfxThreads);
+      }))
+    InterlockedDecrement(&g_sfxThreads);
+}
+
+void sfx(Sfx kind)
+{
+  if (kind == Sfx::Alert)
+    g_quietUntil = std::max(g_quietUntil, core::now() + 1.3);
+  if (!sounds || g_sfxThreads >= 3)
+    return;
+  const float gain = float(volume) / 100.f;
+  InterlockedIncrement(&g_sfxThreads);
+  if (!runDetached([kind, gain] {
+        std::vector<float> s;
+        switch (kind)
+        {
+        case Sfx::Move:
+          tone(s, 1900.f, 0.018f, 0.10f);
+          break;
+        case Sfx::Select:
+          tone(s, 1000.f, 0.03f, 0.16f);
+          tone(s, 1500.f, 0.04f, 0.16f);
+          break;
+        case Sfx::Back:
+          tone(s, 1500.f, 0.03f, 0.14f);
+          tone(s, 1000.f, 0.04f, 0.14f);
+          break;
+        case Sfx::Open:
+          tone(s, 1200.f, 0.035f, 0.15f);
+          tone(s, 1800.f, 0.05f, 0.15f);
+          break;
+        case Sfx::Close:
+          tone(s, 1800.f, 0.035f, 0.13f);
+          tone(s, 1200.f, 0.05f, 0.13f);
+          break;
+        case Sfx::Alert:
+          for (int i = 0; i < 3; ++i)
+          {
+            tone(s, 880.f, 0.09f, 0.22f);
+            tone(s, 1320.f, 0.09f, 0.22f);
+          }
+          break;
+        }
+        play(toPcm(s, gain));
+        InterlockedDecrement(&g_sfxThreads);
+      }))
+    InterlockedDecrement(&g_sfxThreads);
+}
+
+void tick(double now)
+{
+  for (size_t i = 0; i < g_later.size();)
+  {
+    if (now >= g_later[i].at)
+    {
+      std::function<void()> fn = std::move(g_later[i].fn);
+      g_later.erase(g_later.begin() + long(i));
+      fn(); // may add more
+      continue;
+    }
+    ++i;
+  }
+  if (!g_queue.empty() && now >= g_quietUntil && InterlockedCompareExchange(&g_voiceBusy, 1, 0) == 0)
+  {
+    const std::string text = g_queue.front();
+    g_queue.pop_front();
+    if (voice || sounds)
+      startVoice(text);
+    else
+      InterlockedExchange(&g_voiceBusy, 0);
+  }
+}
+
+void chatterTick(double now, bool onDuty, bool busy)
+{
+  if (g_nextChatter == 0)
+    g_nextChatter = now + core::randFloat(60.f, 120.f);
+  if (now < g_nextChatter)
+    return;
+  g_nextChatter = now + core::randFloat(90.f, 210.f);
+  if (!onDuty || busy || !chatter || !voice || !g_queue.empty())
+    return;
+  const Vector3 here = game::pos(game::me());
+  // Somewhere else in the county, not where you stand.
+  const Vector3 elsewhere = game::vec(here.x + core::randFloat(-2500.f, 2500.f), here.y + core::randFloat(-2500.f, 2500.f), 0.f);
+  const char* line = kChatter[core::randInt(0, int(sizeof(kChatter) / sizeof(kChatter[0])) - 1)];
+  say(core::fmt(line, district(elsewhere).c_str()));
+}
+
+std::string district(Vector3 at)
+{
+  const District* best = nullptr;
+  float bestD = 1700.f;
+  for (const District& d : kDistricts)
+  {
+    const float dx = d.x - at.x, dy = d.y - at.y;
+    const float dist = std::sqrt(dx * dx + dy * dy);
+    if (dist < bestD)
+      bestD = dist, best = &d;
+  }
+  return best ? best->name : "Leonida";
+}
+
+const char* headingWord(float h)
+{
+  // Game headings turn anticlockwise from north: 90 is west.
+  static const char* const k[] = {"north", "north-west", "west", "south-west",
+                                  "south", "south-east", "east", "north-east"};
+  while (h < 0)
+    h += 360.f;
+  return k[int((std::fmod(h, 360.f) + 22.5f) / 45.f) % 8];
+}
+
+const char* directionWord(Vector3 from, Vector3 to)
+{
+  static const char* const k[] = {"north", "north-east", "east", "south-east",
+                                  "south", "south-west", "west", "north-west"};
+  float deg = std::atan2(to.x - from.x, to.y - from.y) * 57.29578f;
+  if (deg < 0)
+    deg += 360.f;
+  return k[int((deg + 22.5f) / 45.f) % 8];
+}
+
+std::string callsign()
+{
+  return g_callsign;
+}
+
+std::string callsignSpoken()
+{
+  std::string s = g_callsign;
+  for (char& c : s)
+    if (c == '-')
+      c = ' ';
+  return s;
+}
+
+std::string describe(const Ped& p, int age)
+{
+  constexpr uint64_t kIsPedMale = 0x8B7745B99260A055ull;
+  const bool knowSex = game::has(kIsPedMale);
+  const bool male = knowSex && PED::IS_PED_MALE(p) != FALSE;
+  const int decade = std::max(2, std::min(6, age / 10));
+  const char* teen = age < 20 ? "late teens" : nullptr;
+  if (!knowSex)
+    return teen ? core::fmt("a person in their %s", teen) : core::fmt("a person in their %d0s", decade);
+  if (teen)
+    return core::fmt("a %s in %s %s", male ? "male" : "female", male ? "his" : "her", teen);
+  return core::fmt("a %s in %s %d0s", male ? "male" : "female", male ? "his" : "her", decade);
+}
+
+void later(double seconds, std::function<void()> fn)
+{
+  g_later.push_back({core::now() + seconds, std::move(fn)});
+}
+
+void clearLater()
+{
+  g_later.clear();
+}
+}

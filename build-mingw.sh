@@ -9,5 +9,5 @@ mkdir -p build
 dlltool -d "$SDK/ViceHook.def" -l build/libViceHook.a -D ViceHook.dll
 echo "Building LPDFR.asi..."
 g++ -std=c++17 -O2 -Wall -Wno-unused-function -Wno-missing-braces -Wno-class-memaccess -shared -static -static-libgcc -static-libstdc++ \
-  -D_CRT_SECURE_NO_WARNINGS -I"$SDK/inc" -Isrc src/*.cpp -Lbuild -lViceHook -luser32 -o build/LPDFR.asi
+  -D_CRT_SECURE_NO_WARNINGS -I"$SDK/inc" -Isrc src/*.cpp -Lbuild -lViceHook -luser32 -lwinmm -lole32 -o build/LPDFR.asi
 echo "Built build/LPDFR.asi"

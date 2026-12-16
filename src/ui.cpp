@@ -1,5 +1,7 @@
 #include "ui.h"
 
+#include "radio.h"
+
 namespace ui
 {
 namespace
@@ -35,6 +37,21 @@ std::vector<Hint> g_hints;
 std::string g_toastTitle;
 std::vector<std::string> g_toastLines;
 double g_toastUntil = 0;
+
+// Roughly how wide text is on screen (window widths) at this height: average glyph of the overlay font.
+float textWidth(const std::string& s, float size)
+{
+  return float(s.size()) * size * 0.31f;
+}
+
+// Shortens text to fit a width, ending in "..".
+std::string fit(const std::string& s, float size, float width)
+{
+  if (textWidth(s, size) <= width)
+    return s;
+  const int keep = std::max(1, int(width / (size * 0.31f)) - 2);
+  return s.substr(0, size_t(keep)) + "..";
+}
 
 void textAt(const std::string& s, float x, float rowY, float rowH, uint32_t rgba, int align)
 {
@@ -258,6 +275,7 @@ void toggle()
     g_stack.push_back({g_root, 0, 0});
   }
   g_open = !g_open;
+  radio::sfx(g_open ? radio::Sfx::Open : radio::Sfx::Close);
 }
 
 void panel(float x, float y, float w, const std::vector<std::pair<std::string, uint32_t>>& lines, float size)
@@ -358,13 +376,19 @@ void tick(double)
     move(lv, items, -1);
   if (in.down)
     move(lv, items, 1);
+  if (in.up || in.down)
+    radio::sfx(radio::Sfx::Move);
   if (!items.empty())
   {
     Item& it = items[size_t(lv.sel)];
     if ((in.left || in.right) && it.adjust)
+    {
       it.adjust(in.left ? -1 : 1);
+      radio::sfx(radio::Sfx::Move);
+    }
     if (in.ok && it.select)
     {
+      radio::sfx(radio::Sfx::Select);
       const size_t depth = g_stack.size();
       const Level* before = &g_stack.back();
       it.select();
@@ -374,6 +398,7 @@ void tick(double)
   }
   if (in.back)
   {
+    radio::sfx(g_stack.size() > 1 ? radio::Sfx::Back : radio::Sfx::Close);
     pop();
     return;
   }
@@ -397,7 +422,7 @@ void tick(double)
   y += kHeaderH;
 
   drawRect(kX, y, kW, kSubH, kBar);
-  textAt(top.page.title, kX + 0.008f, y, kSubH, kGrey, 0);
+  textAt(fit(top.page.title, kText, kW * 0.72f), kX + 0.008f, y, kSubH, kGrey, 0);
   int selectable = 0, selIndex = 0;
   for (int i = 0; i < n; ++i)
     if (!items[size_t(i)].header)
@@ -424,9 +449,16 @@ void tick(double)
       if (sel)
         drawRect(kX, y, 0.004f, kRowH, kBlue);
       const uint32_t col = sel ? kSelText : (it.color ? it.color : kWhite);
-      textAt(it.label, kX + 0.010f, y, kRowH, col, 0);
-      if (it.value)
-        textAt(it.value(), kX + kW - 0.008f, y, kRowH, sel ? kSelText : kGrey, 2);
+      // Label first; the value gets what is left (at least a third of the row) so the two never overlap.
+      const float room = kW - 0.018f - 0.012f;
+      std::string value = it.value ? it.value() : std::string();
+      float valueW = value.empty() ? 0.f : std::min(textWidth(value, kText), std::max(room * 0.34f, room - textWidth(it.label, kText)));
+      if (!value.empty())
+        value = fit(value, kText, valueW);
+      const std::string label = fit(it.label, kText, room - (value.empty() ? 0.f : textWidth(value, kText)));
+      textAt(label, kX + 0.010f, y, kRowH, col, 0);
+      if (!value.empty())
+        textAt(value, kX + kW - 0.008f, y, kRowH, sel ? kSelText : kGrey, 2);
     }
     y += kRowH;
   }

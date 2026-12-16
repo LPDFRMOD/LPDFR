@@ -1,4 +1,5 @@
 #include "police.h"
+#include "radio.h"
 
 HMODULE g_module = nullptr;
 
@@ -176,6 +177,26 @@ void openSettings()
                                          "OFF: LPDFR waits until you type lpdfr in the ViceHook console.", [] {
                                            duty::save();
                                          }));
+              items.push_back(ui::section("Radio & sound"));
+              items.push_back(ui::toggle("Dispatcher voice", &radio::voice,
+                                         "Dispatch speaks over the radio (Windows text-to-speech, radio filtered).", [] {
+                                           duty::save();
+                                         }));
+              items.push_back(ui::toggle("Radio chatter", &radio::chatter,
+                                         "Other calls in the county every few minutes while you're free.", [] {
+                                           duty::save();
+                                         }));
+              items.push_back(ui::toggle("Sounds", &radio::sounds, "Radio chirps, dispatch tones and menu sounds.", [] {
+                duty::save();
+              }));
+              items.push_back(ui::number("Radio volume", &radio::volume, 0, 100, 10, "%",
+                                         "Volume of the dispatcher and all LPDFR sounds.", [] {
+                                           duty::save();
+                                           radio::chirp();
+                                         }));
+              items.push_back(ui::action("Radio check", "Hear the dispatcher.", [] {
+                radio::say(core::fmt("%s, radio check, loud and clear.", radio::callsignSpoken().c_str()));
+              }));
               items.push_back(ui::section("Screen"));
               items.push_back(ui::toggle("Button prompts", &duty::showPrompts,
                                          "Show what to press along the bottom of the screen.", [] {
@@ -263,16 +284,23 @@ void buildRoot(ui::Items& items)
 {
   if (!duty::on())
   {
+    items.push_back(ui::section("Off duty"));
+    items.push_back(ui::info(
+        "Jurisdiction",
+        [] {
+          return duty::shortName(duty::jurisdiction());
+        },
+        "The department whose station is closest: " + duty::jurisdiction() + "."));
+    items.push_back(ui::info("Unit", [] {
+      return radio::callsign();
+    }, "Your callsign on the radio."));
     items.push_back(ui::colored(ui::action("Go on duty here",
-                                           "Change into the uniform of " + duty::jurisdiction() +
-                                               ", whose jurisdiction you are in, and start your shift.",
+                                           "Change into a " + duty::shortName(duty::jurisdiction()) +
+                                               " uniform and start your shift right where you stand.",
                                            [] {
                                              duty::clockInHere();
                                            }),
                                 ui::kGreen));
-    items.back().value = [] {
-      return duty::jurisdiction();
-    };
     if (duty::atStation())
       items.push_back(ui::action("Choose a uniform and go on duty", "Pick any uniform in the locker room.", [] {
         duty::clockIn();
@@ -417,7 +445,9 @@ void drawHud()
   if (!duty::on())
     return;
   std::vector<std::pair<std::string, uint32_t>> lines;
-  lines.push_back({core::fmt("%s  ON DUTY  %s", duty::department().c_str(), duty::shiftTime().c_str()), ui::kBlue});
+  lines.push_back({core::fmt("%s  %s  ON DUTY  %s", duty::shortName(duty::department()).c_str(),
+                             radio::callsign().c_str(), duty::shiftTime().c_str()),
+                   ui::kBlue});
   uint32_t color = ui::kWhite;
   const std::string chase = pursuit::hudLine(&color);
   if (!chase.empty())
@@ -503,6 +533,7 @@ std::vector<std::string> consoleCommands()
 
 void stopWorld()
 {
+  radio::clearLater();
   shutdownWorld();
   uniform::takeOff();
   ui::close();
@@ -625,9 +656,11 @@ void scriptMain()
       pursuit::tick(now);
       transport::tick(now);
       backup::tick(now);
+      radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending());
       handleKeys();
       addHints();
     }
+    radio::tick(now);
     ui::tick(now);
     drawHud();
     ui::drawToast(now);

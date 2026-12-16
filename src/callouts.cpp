@@ -3,6 +3,7 @@
 // officer), how they behave when you arrive (comply / flee / fight weights), and what they carry (a gun, a
 // warrant, drink, a stolen car). Edit the file, or add your own sections, while the game is closed.
 #include "police.h"
+#include "radio.h"
 
 namespace callouts
 {
@@ -576,9 +577,21 @@ bool offer()
     if (build(o.second))
     {
       const Vector3 at = focus();
-      core::notify("Dispatch: %s, %.0f m %s of you%s. %s to respond.", def().title.c_str(), focusDistance(),
-                   compass(game::pos(game::me()), at), def().code == 3 ? ", Code 3" : "",
+      const std::string where = radio::district(at);
+      core::notify("Dispatch: %s in %s, %.0f m %s of you%s. %s to respond.", def().title.c_str(), where.c_str(),
+                   focusDistance(), compass(game::pos(game::me()), at), def().code == 3 ? ", Code 3" : "",
                    input::prompt(input::Action::Radio).c_str());
+      radio::sfx(radio::Sfx::Alert);
+      const Ped s0 = g.suspects[0].ped;
+      std::string spoken = core::fmt("%s, %s, report of a %s in %s.", radio::callsignSpoken().c_str(),
+                                     def().code == 3 ? "code three" : "code two", def().title.c_str(), where.c_str());
+      if (drivers(def().kind))
+        spoken += " Driver is " + radio::describe(s0, persona::of(s0).age) + ".";
+      else if (def().kind != Kind::Group)
+        spoken += " Suspect described as " + radio::describe(s0, persona::of(s0).age) + ".";
+      if (def().armed >= 50)
+        spoken += " Suspect may be armed.";
+      radio::say(spoken);
       core::log("callout offered: %s (%s), suspect %s", def().title.c_str(), def().id.c_str(),
                 game::ref(g.suspects[0].ped).c_str());
       return true;
@@ -791,6 +804,8 @@ void tick(double now)
   {
     g.state = State::OnScene;
     core::log("callout on scene: %s", def().title.c_str());
+    radio::chirp();
+    radio::say(core::fmt("Copy %s, on scene at %s.", radio::callsignSpoken().c_str(), radio::district(focus()).c_str()));
     if (!def().onScene.empty())
       core::notify("%s", def().onScene.c_str());
     // The fight stops when you arrive: everyone reacts to you instead.
@@ -878,6 +893,9 @@ void accept()
         game::driveWander(s.ped, game::vehicleOf(s.ped), 30.f, game::drive::kRushed);
       }
   core::notify("Responding%s: %s. %s", d.code == 3 ? " Code 3" : "", d.title.c_str(), d.details.c_str());
+  radio::chirp();
+  radio::say(core::fmt("Copy %s, show you en route%s.", radio::callsignSpoken().c_str(), d.code == 3 ? ", code three" : ""));
+  ui::close();
 }
 
 void decline()
@@ -885,6 +903,7 @@ void decline()
   if (g.state != State::Pending)
     return;
   core::notify("Dispatch: understood, call reassigned.");
+  radio::say("Copy, call reassigned.");
   releaseAll();
   scheduleNext(core::now());
 }
@@ -895,6 +914,8 @@ void finish(const char* how)
     return;
   const bool counted = g.state == State::EnRoute || g.state == State::OnScene;
   core::notify("Callout over (%s): %s.", def().title.c_str(), how);
+  if (counted)
+    radio::say(core::fmt("Copy %s, code four, back in service.", radio::callsignSpoken().c_str()));
   if (counted && strcmp(how, "Code 4") != 0)
     duty::countCallout();
   releaseAll();

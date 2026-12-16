@@ -1,7 +1,10 @@
-// Transport: another unit picks up the people in your custody and takes them to jail, so you can stay on
-// patrol. A police car near you is sent over; when none is around (or it can't get to you), dispatch sends
-// one from the station and it collects them when it arrives.
+// Transport: an officer drives to you, walks each suspect in your custody to the car, puts them in the back
+// and drives them to jail. A police car on patrol nearby is sent when there is one; otherwise one is made on
+// a road out of sight (an officer of your department in a patrol car). Every step has a time limit: a step
+// that doesn't happen in game (a blocked door, a ped that won't walk) is done for them, so a transport
+// always finishes.
 #include "police.h"
+#include "radio.h"
 
 namespace transport
 {
@@ -10,19 +13,35 @@ namespace
 enum class Stage
 {
   None,
-  Driving,   // a real police car is on its way
-  Boarding,  // suspects get in
-  Leaving,   // the car drives off with them
-  Virtual    // a unit from the station: arrives after a while
+  Driving,   // the car is on its way to you
+  Exiting,   // the officer gets out
+  ToSuspect, // the officer walks up to the next suspect
+  Escort,    // the suspect walks with the officer to the car
+  Boarding,  // the suspect gets in the back
+  Return,    // the officer gets back in
+  Leaving    // drives off
 };
+
+constexpr uint64_t kClosestNodeWithHeading = 0x34DBCCABDC3002B3ull;
 
 Stage g_stage = Stage::None;
 Ped g_driver;
 Vehicle g_car;
+bool g_spawned = false;
 int g_blip = 0;
 std::vector<Ped> g_load;
-double g_deadline = 0, g_nextTask = 0, g_eta = 0;
+size_t g_next = 0; // the suspect being escorted
+double g_deadline = 0, g_nextTask = 0;
 Vector3 g_leaveFrom{};
+float g_bestDistance = 1e9f;
+double g_progressAt = 0;
+
+void setStage(Stage s, double now, double limit)
+{
+  g_stage = s;
+  g_deadline = now + limit;
+  g_nextTask = now;
+}
 
 void collect(const char* how)
 {
@@ -32,16 +51,15 @@ void collect(const char* how)
     if (!game::exists(p) || game::dead(p))
       continue;
     const std::string who = persona::name(p);
-    const std::vector<std::string> charges = persona::charges(p);
-    core::log("transport: %s collected (%s), %d charge(s)", who.c_str(), how, int(charges.size()));
+    core::log("transport: %s collected (%s), %d charge(s)", who.c_str(), how, int(persona::charges(p).size()));
     contacts::handOver(p);
     game::removePed(p);
     duty::countArrest();
     ++n;
   }
   if (n)
-    core::notify(n == 1 ? "Transport: %d suspect is on the way to jail. Arrest counted."
-                        : "Transport: %d suspects are on the way to jail. Arrests counted.",
+    core::notify(n == 1 ? "Transport: %d suspect booked into jail. Arrest counted."
+                        : "Transport: %d suspects booked into jail. Arrests counted.",
                  n);
   g_load.clear();
 }
@@ -50,25 +68,25 @@ void releaseCar()
 {
   game::blipRemove(g_blip);
   game::unclaim(g_driver);
-  if (game::exists(g_driver))
+  if (g_spawned)
   {
-    game::ignoreWorld(g_driver, false);
-    game::release(g_driver);
+    // Ours: take them out of the world (out of sight by now).
+    game::removePed(g_driver);
+    game::removeVehicle(g_car);
   }
-  if (game::exists(g_car))
-    game::release(g_car);
+  else
+  {
+    if (game::exists(g_driver))
+    {
+      game::ignoreWorld(g_driver, false);
+      game::release(g_driver);
+    }
+    if (game::exists(g_car))
+      game::release(g_car);
+  }
   g_driver = Ped{};
   g_car = Vehicle{};
-}
-
-void goVirtual(double now, const char* why)
-{
-  core::log("transport: %s, a unit from the station comes instead", why);
-  releaseCar();
-  g_stage = Stage::Virtual;
-  g_eta = now + core::randFloat(35.f, 55.f);
-  core::notify("Dispatch: a transport unit is on the way from the station, about %d seconds out.",
-               int(g_eta - now));
+  g_spawned = false;
 }
 
 Vector3 loadCentre()
@@ -78,21 +96,89 @@ Vector3 loadCentre()
       return game::pos(p);
   return game::pos(game::me());
 }
+
+// A road point roughly `distance` from `around`, preferring the side behind you.
+bool roadNear(Vector3 around, float distance, Vector3* out, float* heading)
+{
+  if (!game::has(kClosestNodeWithHeading))
+    return false;
+  const float back = game::heading(game::me()) + 180.f;
+  for (float turn : {0.f, 60.f, -60.f, 120.f, -120.f, 180.f})
+  {
+    const float a = (back + turn) * 0.0174533f;
+    // Game headings: 0 north (+y), 90 west (-x).
+    const Vector3 probe = game::vec(around.x - std::sin(a) * distance, around.y + std::cos(a) * distance, around.z);
+    alignas(16) float pos[4] = {0, 0, 0, 0};
+    alignas(16) float h[4] = {0, 0, 0, 0};
+    if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(probe, Any(reinterpret_cast<uintptr_t>(pos)),
+                                                         Any(reinterpret_cast<uintptr_t>(h)), 1, 3.f, FALSE))
+      continue;
+    const Vector3 at = game::vec(pos[0], pos[1], pos[2]);
+    const float d = game::dist2d(at, around);
+    if ((at.x == 0.f && at.y == 0.f) || d < distance * 0.4f || d > distance * 2.5f)
+      continue;
+    *out = at;
+    *heading = h[0];
+    return true;
+  }
+  return false;
 }
 
-void request()
+// An officer of your department in a patrol car, out of sight on a road near you.
+bool spawnUnit(Vector3 around)
 {
-  if (!duty::on())
-    return core::notify("Go on duty first.");
-  if (g_stage != Stage::None)
-    return core::notify("A transport unit is already on its way.");
-  g_load = contacts::custodyOnFoot();
-  if (g_load.empty())
-    return core::notify(contacts::custodyCount() ? "Take the suspects out of your car first: transport picks up "
-                                                   "people standing with you."
-                                                 : "Nobody is in custody.");
-  const double now = core::now();
-  // A police car with an officer at the wheel within 400 m.
+  Vector3 at;
+  float heading = 0.f;
+  if (!roadNear(around, 140.f, &at, &heading) && !roadNear(around, 70.f, &at, &heading))
+  {
+    core::log("transport: no road found to bring a car in on");
+    return false;
+  }
+  std::vector<uint64_t> cars = motorpool::patrolModels();
+  cars.push_back(game::modelKey("buffalo6"));
+  cars.push_back(game::modelKey("brigade"));
+  Vehicle car;
+  for (uint64_t key : cars)
+  {
+    if (!game::loadModel(key, 4000))
+      continue;
+    const bool made = game::createVehicle(key, game::vec(at.x, at.y, at.z + 0.5f), heading, &car);
+    game::releaseModel(key);
+    if (made)
+      break;
+  }
+  if (!game::exists(car))
+  {
+    core::log("transport: no patrol car model could be made");
+    return false;
+  }
+  Ped officer;
+  for (const std::string& m : {duty::officerModel(), std::string("s_m_x_vb_policeambient_00")})
+  {
+    const uint64_t key = game::modelKey(m.c_str());
+    if (!game::loadModel(key, 4000))
+      continue;
+    const bool made = game::createPed(key, game::offset(car, -2.5f, 0.f, 0.f), heading, &officer);
+    game::releaseModel(key);
+    if (made)
+      break;
+  }
+  if (!game::exists(officer))
+  {
+    core::log("transport: no officer model could be made");
+    game::removeVehicle(car);
+    return false;
+  }
+  game::seatIn(officer, car, -1);
+  g_car = car;
+  g_driver = officer;
+  g_spawned = true;
+  core::log("transport: unit made on the road %.0f m away", game::dist2d(at, around));
+  return true;
+}
+
+bool recruitUnit()
+{
   const Vehicle mine = game::myVehicle();
   Vehicle best;
   float bestD = 400.f;
@@ -108,22 +194,80 @@ void request()
       bestD = dist, best = v;
   }
   if (!game::exists(best))
-  {
-    goVirtual(now, "no police car nearby");
-    return;
-  }
+    return false;
   g_car = best;
   g_driver = game::driverOf(best);
+  g_spawned = false;
+  return true;
+}
+
+int rearSeat(size_t index)
+{
+  static const int seats[] = {1, 2, 0};
+  for (size_t i = 0; i < 3; ++i)
+  {
+    const int s = seats[(index + i) % 3];
+    if (game::seatFree(g_car, s))
+      return s;
+  }
+  return 1;
+}
+
+void finishAll(const char* how)
+{
+  collect(how);
+  releaseCar();
+  g_stage = Stage::None;
+}
+
+void depart(double now)
+{
+  game::driveWander(g_driver, g_car, 16.f, game::drive::kNormal);
+  g_leaveFrom = game::pos(g_car);
+  setStage(Stage::Leaving, now, 45.0);
+  core::notify("The transport unit is leaving with %d suspect%s.", int(g_load.size()), g_load.size() == 1 ? "" : "s");
+  radio::say(core::fmt("Transport unit en route to county jail with %d.", int(g_load.size())));
+}
+}
+
+void request()
+{
+  if (!duty::on())
+    return core::notify("Go on duty first.");
+  if (g_stage != Stage::None)
+    return core::notify("A transport unit is already on its way.");
+  g_load = contacts::custodyOnFoot();
+  if (g_load.empty())
+    return core::notify(contacts::custodyCount() ? "Take the suspects out of your car first: transport picks up "
+                                                   "people standing with you."
+                                                 : "Nobody is in custody.");
+  const double now = core::now();
+  radio::chirp();
+  if (!recruitUnit() && !spawnUnit(loadCentre()))
+  {
+    core::notify("Dispatch: no transport unit available right now. Book the suspects yourself.");
+    radio::say(core::fmt("%s, negative, no transport available at this time.", radio::callsignSpoken().c_str()));
+    g_load.clear();
+    return;
+  }
   game::claim(g_driver);
   game::keep(g_car);
   game::keep(g_driver);
   game::ignoreWorld(g_driver, true);
+  for (const Ped& p : g_load)
+    game::clearTasks(p, false);
   g_blip = game::blipAdd(game::pos(g_car), "blip_style_cop_persistent", "blip_car");
-  game::driveTo(g_driver, g_car, loadCentre(), 18.f, game::drive::kRushed, 8.f);
-  g_stage = Stage::Driving;
-  g_deadline = now + 75.0;
-  g_nextTask = now + 6.0;
-  core::notify("Dispatch: a transport unit is %.0f m away and on its way to you.", bestD);
+  game::driveTo(g_driver, g_car, loadCentre(), 18.f, game::drive::kRushed, 9.f);
+  g_next = 0;
+  g_bestDistance = 1e9f;
+  g_progressAt = now;
+  setStage(Stage::Driving, now, 120.0);
+  const float d = game::distTo(g_car);
+  core::notify("Dispatch: a transport unit is %.0f m away and on its way to you.", d);
+  const int minutes = std::max(1, int(d / 300.f));
+  radio::say(core::fmt("Copy %s, transport unit en route to your location in %s, E T A %d minute%s.",
+                       radio::callsignSpoken().c_str(), radio::district(loadCentre()).c_str(), minutes,
+                       minutes == 1 ? "" : "s"));
 }
 
 bool busy()
@@ -151,88 +295,156 @@ void tick(double now)
     clear();
     return;
   }
+  if (!game::exists(g_car) || !game::exists(g_driver) || game::dead(g_driver))
+  {
+    if (g_stage == Stage::Leaving)
+      finishAll("transport car");
+    else
+    {
+      core::notify("Dispatch: the transport unit can't make it. Book the suspects yourself.");
+      clear();
+    }
+    return;
+  }
+  game::blipMove(g_blip, game::pos(g_car));
+  const Ped officer = g_driver;
+  if (g_next > g_load.size())
+    g_next = g_load.size();
 
   switch (g_stage)
   {
-  case Stage::Virtual:
-    if (now >= g_eta)
-    {
-      if (game::dist(loadCentre(), game::pos(game::me())) > 150.f)
-      {
-        g_eta = now + 10.0;
-        break;
-      }
-      collect("unit from the station");
-      g_stage = Stage::None;
-    }
-    break;
   case Stage::Driving:
   {
-    if (!game::exists(g_car) || !game::exists(g_driver) || game::dead(g_driver))
-    {
-      goVirtual(now, "the car is gone");
-      break;
-    }
-    game::blipMove(g_blip, game::pos(g_car));
     const float d = game::dist(game::pos(g_car), loadCentre());
-    if (d < 14.f || (d < 30.f && game::stopped(g_car)))
+    if (d < g_bestDistance - 8.f)
+      g_bestDistance = d, g_progressAt = now;
+    if (d < 18.f || (d < 35.f && game::stopped(g_car)))
     {
-      // Suspects get in on their own; whoever can't (blocked doors) is seated directly.
-      int seat = 1;
-      for (const Ped& p : g_load)
-      {
-        game::clearTasks(p, false);
-        if (!game::enterVehicle(p, g_car, seat, 1.f))
-          game::seatIn(p, g_car, seat);
-        ++seat;
-      }
-      g_stage = Stage::Boarding;
-      g_deadline = now + 15.0;
+      game::haltVehicle(g_car, officer);
+      game::leaveVehicle(officer);
+      setStage(Stage::Exiting, now, 8.0);
       core::notify("The transport unit has arrived.");
+      radio::say("Transport unit on scene.");
     }
-    else if (now >= g_deadline)
-      goVirtual(now, "the car could not reach you");
+    else if (now >= g_deadline || now - g_progressAt > 35.0)
+    {
+      // Stuck in traffic or lost: bring it in on a road near you.
+      Vector3 at;
+      float h = 0.f;
+      if (roadNear(loadCentre(), 35.f, &at, &h))
+      {
+        game::teleport(g_car, at);
+        game::setHeading(g_car, h);
+        core::log("transport: the car was stuck, moved to a road near you");
+      }
+      g_progressAt = now;
+      g_bestDistance = 1e9f;
+      g_deadline = now + 40.0;
+      game::driveTo(officer, g_car, loadCentre(), 12.f, game::drive::kNormal, 9.f);
+    }
     else if (now >= g_nextTask)
     {
-      game::driveTo(g_driver, g_car, loadCentre(), 18.f, game::drive::kRushed, 8.f);
+      game::driveTo(officer, g_car, loadCentre(), 18.f, game::drive::kRushed, 9.f);
       g_nextTask = now + 8.0;
+    }
+    break;
+  }
+  case Stage::Exiting:
+    if (!game::inVehicle(officer) || now >= g_deadline)
+    {
+      if (game::inVehicle(officer))
+        game::teleport(officer, game::offset(g_car, -2.2f, 0.f, 0.f));
+      g_next = 0;
+      setStage(Stage::ToSuspect, now, 25.0);
+    }
+    break;
+  case Stage::ToSuspect:
+  {
+    if (g_next >= g_load.size())
+    {
+      game::enterVehicle(officer, g_car, -1, 1.f);
+      setStage(Stage::Return, now, 12.0);
+      break;
+    }
+    const Ped s = g_load[g_next];
+    const float d = game::dist(game::pos(officer), game::pos(s));
+    if (d < 2.2f || now >= g_deadline)
+    {
+      if (d >= 2.2f)
+        game::teleport(officer, game::offset(s, 0.8f, -0.8f, 0.f));
+      // The officer takes the suspect by the arm and walks them to the car.
+      game::follow(s, officer, game::vec(0.5f, -0.7f, 0.f), 1.f);
+      game::goTo(officer, g_car, 2.5f, 1.f);
+      setStage(Stage::Escort, now, 30.0);
+    }
+    else if (now >= g_nextTask)
+    {
+      game::goTo(officer, s, 1.2f, d > 12.f ? 2.f : 1.f);
+      g_nextTask = now + 4.0;
+    }
+    break;
+  }
+  case Stage::Escort:
+  {
+    if (g_next >= g_load.size())
+    {
+      setStage(Stage::ToSuspect, now, 25.0);
+      break;
+    }
+    const Ped s = g_load[g_next];
+    const bool there = game::dist(game::pos(officer), game::pos(g_car)) < 4.f &&
+                       game::dist(game::pos(s), game::pos(g_car)) < 5.f;
+    if (there || now >= g_deadline)
+    {
+      const int seat = rearSeat(g_next);
+      if (!there || !game::enterVehicle(s, g_car, seat, 1.f))
+        game::seatIn(s, g_car, seat);
+      setStage(Stage::Boarding, now, 12.0);
+    }
+    else if (now >= g_nextTask)
+    {
+      game::goTo(officer, g_car, 2.5f, 1.f);
+      if (game::dist(game::pos(s), game::pos(officer)) > 3.f)
+        game::follow(s, officer, game::vec(0.5f, -0.7f, 0.f), 1.f);
+      g_nextTask = now + 4.0;
     }
     break;
   }
   case Stage::Boarding:
   {
-    bool all = true;
-    int seat = 1;
-    for (const Ped& p : g_load)
+    if (g_next >= g_load.size())
     {
-      const bool in = game::inVehicle(p) && game::vehicleOf(p) == g_car;
-      if (!in && now >= g_deadline)
-        game::seatIn(p, g_car, seat);
-      all = all && (in || (game::inVehicle(p) && game::vehicleOf(p) == g_car));
-      ++seat;
+      setStage(Stage::ToSuspect, now, 25.0);
+      break;
     }
-    if (all || now >= g_deadline + 3.0)
+    const Ped s = g_load[g_next];
+    const bool in = game::inVehicle(s) && game::vehicleOf(s) == g_car;
+    if (in || now >= g_deadline)
     {
-      game::driveWander(g_driver, g_car, 16.f, game::drive::kNormal);
-      g_leaveFrom = game::pos(g_car);
-      g_stage = Stage::Leaving;
-      g_deadline = now + 30.0;
-      core::notify("The transport unit is leaving with the suspects.");
+      if (!in)
+        game::seatIn(s, g_car, rearSeat(g_next));
+      core::notify("%s is in the transport car.", persona::name(s).c_str());
+      ++g_next;
+      setStage(Stage::ToSuspect, now, 25.0);
+    }
+    break;
+  }
+  case Stage::Return:
+  {
+    const bool in = game::inVehicle(officer) && game::vehicleOf(officer) == g_car;
+    if (in || now >= g_deadline)
+    {
+      if (!in)
+        game::seatIn(officer, g_car, -1);
+      depart(now);
     }
     break;
   }
   case Stage::Leaving:
   {
-    const bool away = !game::exists(g_car) || game::dist(game::pos(g_car), g_leaveFrom) > 120.f ||
-                     game::distTo(g_car) > 150.f;
+    const bool away = game::dist(game::pos(g_car), g_leaveFrom) > 140.f || game::distTo(g_car) > 160.f;
     if (away || now >= g_deadline)
-    {
-      collect("transport car");
-      releaseCar();
-      g_stage = Stage::None;
-    }
-    else if (game::exists(g_car))
-      game::blipMove(g_blip, game::pos(g_car));
+      finishAll("transport car");
     break;
   }
   case Stage::None:
@@ -242,6 +454,10 @@ void tick(double now)
 
 void clear()
 {
+  // Anyone already sitting in the transport car stays in your custody: get them out first.
+  for (const Ped& p : g_load)
+    if (game::exists(p) && game::exists(g_car) && game::inVehicle(p) && game::vehicleOf(p) == g_car)
+      game::leaveVehicle(p);
   releaseCar();
   g_load.clear();
   g_stage = Stage::None;
@@ -253,12 +469,15 @@ std::string hudLine()
   {
   case Stage::Driving:
     return core::fmt("Transport unit en route  %.0f m", game::exists(g_car) ? game::distTo(g_car) : 0.f);
+  case Stage::Exiting:
+  case Stage::ToSuspect:
+  case Stage::Escort:
   case Stage::Boarding:
-    return "Transport unit loading suspects";
+  case Stage::Return:
+    return core::fmt("Transport officer loading suspects  %d / %d", int(std::min(g_next, g_load.size())),
+                     int(g_load.size()));
   case Stage::Leaving:
     return "Transport unit leaving";
-  case Stage::Virtual:
-    return core::fmt("Transport unit from the station  %ds", std::max(0, int(g_eta - core::now())));
   case Stage::None:
     break;
   }

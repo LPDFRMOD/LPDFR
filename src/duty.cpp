@@ -1,4 +1,5 @@
 #include "police.h"
+#include "radio.h"
 
 namespace duty
 {
@@ -53,6 +54,23 @@ std::vector<Station> g_stations = {
     {"Port Gellhorn Police Department", -6598.f, 3742.f, 0.f, true, "pg", false},
     {"Lummox County Sheriff's Office", -3194.f, 7006.f, 0.f, true, "lx", false},
     {"Mariana County Sheriff's Office", -4356.f, -3791.f, 0.f, true, "mc", false},
+};
+const std::pair<const char*, const char*> kShortNames[] = {
+    {"Hamlet Police Department", "Hamlet PD"},
+    {"Vice City Police Department", "Vice City PD"},
+    {"Vice Beach Police Department", "Vice Beach PD"},
+    {"Vice Beach Police (Washington Beach)", "Vice Beach PD"},
+    {"Capri Police Department", "Capri PD"},
+    {"Belville Police Department", "Belville PD"},
+    {"Leonard County Sheriff's Office", "Leonard Co. Sheriff"},
+    {"Leonard County Sheriff (Waning Sands)", "Leonard Co. Sheriff"},
+    {"Waning Sands Police Department", "Waning Sands PD"},
+    {"Ambrosia Police Department", "Ambrosia PD"},
+    {"Watson Bay Police Department", "Watson Bay PD"},
+    {"Kelly County Sheriff (State Prison)", "Kelly Co. Sheriff"},
+    {"Port Gellhorn Police Department", "Port Gellhorn PD"},
+    {"Lummox County Sheriff's Office", "Lummox Co. Sheriff"},
+    {"Mariana County Sheriff's Office", "Mariana Co. Sheriff"},
 };
 int g_gender = 0; // 0 male, 1 female, 2 random
 std::string g_department;
@@ -215,6 +233,7 @@ void load()
   core::Ini ini;
   ini.load(core::iniPath());
   input::load(ini);
+  radio::load(ini);
   g_mapStyle = ini.get("station_map_style", "blip_style_friendly");
   g_bookingRange = (std::max)(10.f, float(ini.geti("booking_range", 80)));
   autoCallouts = ini.geti("auto_callouts", 1) != 0;
@@ -239,6 +258,7 @@ void save()
   core::Ini ini;
   ini.load(core::iniPath());
   input::save(ini);
+  radio::save(ini);
   ini.seti("auto_start", autoStart ? 1 : 0);
   ini.set("officer_gender", g_gender == 1 ? "female" : g_gender == 2 ? "random" : "male");
   ini.seti("auto_callouts", autoCallouts ? 1 : 0);
@@ -276,7 +296,10 @@ void set(bool want)
     game::storyPaused(true);
     if (g_department.empty())
       g_department = jurisdiction();
-    core::notify("Dispatch: %s unit, you're on the board. Stay safe out there.", g_department.c_str());
+    core::notify("Dispatch: %s, %s is 10-8, in service. Stay safe out there.", shortName(g_department).c_str(),
+                 radio::callsign().c_str());
+    radio::say(core::fmt("%s, copy %s, ten eight, in service in %s.", shortName(g_department).c_str(),
+                         radio::callsignSpoken().c_str(), radio::district(game::pos(game::me())).c_str()));
     const int n = armory::equip(game::me());
     core::notify(n > 0 ? "Duty weapons issued: %d." : "No duty weapons could be issued (see lpdfr.log).", n);
     core::notify("%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.",
@@ -301,6 +324,13 @@ void set(bool want)
     g_department.clear();
     core::notify("Off duty. Shift: %d arrests, %d citations, %d calls, %d pursuits.", g_shift.arrests,
                  g_shift.citations, g_shift.callouts, g_shift.pursuits);
+    radio::say(core::fmt("%s, ten seven, end of watch. Good work today.", radio::callsignSpoken().c_str()));
+    ui::toast("End of watch: " + radio::callsign(),
+              {core::fmt("Time on duty: %d:%02d", int(core::now() - g_shiftStart) / 3600,
+                         (int(core::now() - g_shiftStart) / 60) % 60),
+               core::fmt("Arrests %d   Citations %d   Warnings %d", g_shift.arrests, g_shift.citations, g_shift.warnings),
+               core::fmt("Calls %d   Pursuits %d   Stops %d", g_shift.callouts, g_shift.pursuits, g_shift.stops)},
+              10.0);
   }
   save();
 }
@@ -419,6 +449,24 @@ std::string jurisdiction()
 std::string department()
 {
   return g_department.empty() ? jurisdiction() : g_department;
+}
+
+std::string officerModel()
+{
+  const std::string dept = department();
+  for (const Station& s : g_stations)
+    if (s.name == dept && s.builtIn)
+      return core::fmt("s_m_x_%s_policeambient_00", s.code);
+  const Station* s = nearest(nullptr, true);
+  return core::fmt("s_m_x_%s_policeambient_00", s ? s->code : "vb");
+}
+
+std::string shortName(const std::string& name)
+{
+  for (const auto& n : kShortNames)
+    if (name == n.first)
+      return n.second;
+  return name;
 }
 
 int gender()

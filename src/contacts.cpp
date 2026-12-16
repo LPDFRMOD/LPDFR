@@ -1,5 +1,6 @@
 // People you deal with: stops on foot, traffic stops, questioning, searches, citations, arrests and booking.
 #include "police.h"
+#include "radio.h"
 
 namespace contacts
 {
@@ -171,20 +172,38 @@ std::string statusOf(const Ped& p)
 void showId(const Ped& p, Contact& c)
 {
   const persona::Record r = persona::of(p);
-  records::addPerson(p);
-  std::vector<std::string> lines;
-  lines.push_back(core::fmt("Born %02d/%02d/%d (age %d)", r.month, r.day, r.year, r.age));
-  lines.push_back("Driver license: " + r.license);
-  lines.push_back(r.priorArrests ? core::fmt("Prior arrests: %d", r.priorArrests) : std::string("No prior arrests"));
-  lines.push_back(r.warrant.empty() ? std::string("Dispatch: no outstanding warrants.")
-                                    : "Dispatch: WANTED for " + r.warrant + ".");
-  ui::toast(r.first + " " + r.last, lines, 9.0);
-  core::log("id check %s: license %s, warrant %s", (r.first + " " + r.last).c_str(), r.license.c_str(),
-            r.warrant.empty() ? "none" : r.warrant.c_str());
-  if (!r.warrant.empty())
-    core::notify("Dispatch: %s %s is WANTED for %s.", r.first.c_str(), r.last.c_str(), r.warrant.c_str());
   if (game::exists(c.vehicle) && r.license != "Valid")
     persona::conduct(p).licenseIssue = true;
+  // You read the ID out over the radio; dispatch runs it and answers a few seconds later.
+  ui::toast("ID: " + r.first + " " + r.last,
+            {core::fmt("Born %02d/%02d/%d (age %d)", r.month, r.day, r.year, r.age), "Running the name through dispatch..."},
+            4.0);
+  radio::chirp();
+  const Ped who = p;
+  radio::later(core::randFloat(2.5f, 4.0f), [who, r] {
+    if (game::exists(who))
+      records::addPerson(who);
+    std::vector<std::string> lines;
+    lines.push_back(core::fmt("Born %02d/%02d/%d (age %d)", r.month, r.day, r.year, r.age));
+    lines.push_back("Driver license: " + r.license);
+    lines.push_back(r.priorArrests ? core::fmt("Prior arrests: %d", r.priorArrests) : std::string("No prior arrests"));
+    lines.push_back(r.warrant.empty() ? std::string("Dispatch: no wants or warrants.")
+                                      : "Dispatch: ACTIVE WARRANT for " + r.warrant + ".");
+    ui::toast(r.first + " " + r.last, lines, 9.0);
+    core::log("id check %s: license %s, warrant %s", (r.first + " " + r.last).c_str(), r.license.c_str(),
+              r.warrant.empty() ? "none" : r.warrant.c_str());
+    std::string spoken = core::fmt("%s, %s %s comes back", radio::callsignSpoken().c_str(), r.first.c_str(), r.last.c_str());
+    if (r.license != "Valid")
+      spoken += r.license == "None" ? " with no license on file," : " with a " + r.license + " license,";
+    if (r.warrant.empty())
+      spoken += r.priorArrests ? " no wants, prior arrests on file." : " clear, no wants or warrants.";
+    else
+    {
+      spoken += " with an active warrant for " + r.warrant + ". Use caution.";
+      core::notify("Dispatch: %s %s has an ACTIVE WARRANT for %s.", r.first.c_str(), r.last.c_str(), r.warrant.c_str());
+    }
+    radio::say(spoken);
+  });
 }
 
 void patDown(const Ped& p)
@@ -209,19 +228,36 @@ void runVehicle(const Ped& p, Contact* c)
   if (!game::exists(v))
     return core::notify("There is no vehicle to run.");
   const persona::VehicleRecord r = persona::vehicle(v, p);
-  records::addVehicle(v, p);
   if (c)
     c->vehicleChecked = true;
-  std::vector<std::string> lines;
-  lines.push_back("Registered owner: " + r.owner + (r.ownerIsDriver ? " (the driver)" : ""));
-  lines.push_back("Registration: " + r.registration + "   Insurance: " + r.insurance);
-  lines.push_back(r.stolen ? "Dispatch: this vehicle is REPORTED STOLEN." : "Dispatch: not reported stolen.");
-  ui::toast("Vehicle registration", lines, 9.0);
   if (r.stolen)
-  {
     persona::conduct(p).stolenVehicle = true;
-    core::notify("Dispatch: the vehicle is reported stolen. Treat the driver as a felony suspect.");
-  }
+  ui::toast("Vehicle registration", {"Running the vehicle through dispatch..."}, 3.5);
+  radio::chirp();
+  const Ped who = p;
+  const Vehicle car = v;
+  radio::later(core::randFloat(2.5f, 4.0f), [who, car, r] {
+    if (game::exists(car))
+      records::addVehicle(car, who);
+    std::vector<std::string> lines;
+    lines.push_back("Registered owner: " + r.owner + (r.ownerIsDriver ? " (the driver)" : ""));
+    lines.push_back("Registration: " + r.registration + "   Insurance: " + r.insurance);
+    lines.push_back(r.stolen ? "Dispatch: this vehicle is REPORTED STOLEN." : "Dispatch: no stolen report.");
+    ui::toast("Vehicle registration", lines, 9.0);
+    std::string spoken = core::fmt("%s, vehicle comes back registered to %s", radio::callsignSpoken().c_str(), r.owner.c_str());
+    if (r.registration != "Valid")
+      spoken += ", registration " + r.registration;
+    if (r.insurance != "Insured")
+      spoken += ", no insurance on file";
+    if (r.stolen)
+    {
+      spoken += ". Be advised, the vehicle is reported stolen. Felony stop.";
+      core::notify("Dispatch: the vehicle is reported stolen. Treat the driver as a felony suspect.");
+    }
+    else
+      spoken += ", no stolen report.";
+    radio::say(spoken);
+  });
 }
 
 void searchVehicle(const Ped& p, Contact* c)
@@ -292,6 +328,8 @@ void book(const Ped& p)
   game::removePed(copy);
   duty::countArrest();
   core::notify("%s was booked at %s.", who.c_str(), duty::stationName().c_str());
+  radio::say(core::fmt("%s, copy, %s booked at %s.", radio::callsignSpoken().c_str(), who.c_str(),
+                       duty::shortName(duty::stationName()).c_str()));
 }
 
 // Would this driver rather run than pull over? A warrant, a stolen car, drugs or drink make it likelier.
@@ -446,6 +484,9 @@ void stop(const Ped& p, bool mayFlee)
       c.pull = Pull::Parked;
     }
     core::notify("You signalled %s to pull over.", persona::name(p).c_str());
+    radio::chirp();
+    radio::say(core::fmt("Copy %s, show you on a traffic stop in %s.", radio::callsignSpoken().c_str(),
+                         radio::district(game::pos(v)).c_str()));
   }
   else
   {
@@ -526,6 +567,7 @@ void arrest(const Ped& p)
     c.nextTask = core::now() + (game::inVehicle(p) ? 3.0 : 1.0);
   }
   core::notify("%s is under arrest.", persona::name(p).c_str());
+  radio::say(core::fmt("Copy %s, one in custody.", radio::callsignSpoken().c_str()));
 }
 
 void hold(const Ped& p, double seconds)
