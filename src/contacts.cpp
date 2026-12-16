@@ -13,9 +13,22 @@ enum class Pull
   Parked
 };
 
+// What someone in custody does: follow you (and get in your car), walk at your side held by the arm,
+// or stay put where you left them.
+enum class Hold
+{
+  Follow,
+  Drag,
+  Stay
+};
+
 struct Contact
 {
   Ped ped;
+  Hold hold = Hold::Follow;
+  Vehicle placedIn;      // a car you put them in (not yours): they stay there
+  double boardUntil = 0; // walking to a car door; seated directly after this
+  double nextDrag = 0;
   Role role = Role::Stopped;
   bool idChecked = false, searched = false, cuffed = false, breathTested = false, vehicleChecked = false;
   bool vehicleSearched = false, engineOff = false, greeted = false;
@@ -404,6 +417,194 @@ void openCharges(const Ped& p)
                 }));
             }});
 }
+}
+
+namespace
+{
+// The vehicle to put someone in: yours if it is close to them, else the nearest one with a free back seat.
+Vehicle vehicleFor(const Ped& p)
+{
+  if (game::exists(g_lastVehicle) && game::dist(game::pos(g_lastVehicle), game::pos(p)) < 9.f)
+    return g_lastVehicle;
+  Vehicle best;
+  float bestD = 9.f;
+  for (const Vehicle& v : game::nearbyVehicles(14.f, 16))
+  {
+    const float d = game::dist(game::pos(v), game::pos(p));
+    if (d < bestD && freeRearSeat(v) >= -1 && !game::exists(game::driverOf(v)))
+      bestD = d, best = v;
+  }
+  return best;
+}
+
+void putIn(const Ped& p)
+{
+  Contact* c = find(p);
+  if (!c)
+    return;
+  const Vehicle v = vehicleFor(p);
+  const int seat = game::exists(v) ? freeRearSeat(v) : -2;
+  if (seat < -1)
+    return core::notify("No vehicle with a free back seat next to %s.", persona::name(p).c_str());
+  c->hold = Hold::Follow;
+  c->placedIn = v;
+  game::clearTasks(p, false);
+  if (game::enterVehicle(p, v, seat, 1.f))
+    c->boardUntil = core::now() + 7.0;
+  else
+    game::seatIn(p, v, seat);
+  c->nextTask = core::now() + 8.0;
+}
+
+void takeOut(const Ped& p)
+{
+  Contact* c = find(p);
+  game::leaveVehicle(p);
+  if (c)
+  {
+    c->placedIn = Vehicle{};
+    c->hold = Hold::Stay;
+    c->nextTask = core::now() + 3.0;
+  }
+}
+
+void setHold(const Ped& p, Hold h)
+{
+  Contact* c = find(p);
+  if (!c)
+    return;
+  c->hold = h;
+  c->nextDrag = 0;
+  c->nextTask = core::now();
+  const std::string n = persona::name(p);
+  if (h == Hold::Drag)
+    core::notify("You take %s by the arm.", n.c_str());
+  else if (h == Hold::Stay)
+  {
+    game::clearTasks(p, false);
+    game::standStill(p, -1);
+    core::notify("%s waits here.", n.c_str());
+  }
+  else
+    core::notify("%s follows you.", n.c_str());
+}
+
+// Takes the cuffs off; the person stays detained (stopped) until you let them go.
+void uncuffPerson(const Ped& p)
+{
+  Contact* c = find(p);
+  if (!c || c->role != Role::Custody)
+    return;
+  if (game::inVehicle(p))
+    game::leaveVehicle(p);
+  game::uncuff(p);
+  game::showCuffs(p, false);
+  c->cuffed = false;
+  c->role = Role::Stopped;
+  c->hold = Hold::Follow;
+  c->placedIn = Vehicle{};
+  c->nextTask = core::now() + 2.0;
+  core::notify("You take the cuffs off %s. They're still detained.", persona::name(p).c_str());
+}
+
+void idCheck(const Ped& p)
+{
+  Contact& cc = ensure(p, Role::Stopped);
+  cc.idChecked = true;
+  writeNotes(4.0);
+  showId(p, cc);
+}
+
+void handsUpOrder(const Ped& p)
+{
+  ensure(p, Role::Stopped);
+  game::keep(p);
+  game::ignoreWorld(p, true);
+  game::handsUp(p, game::me(), 15000);
+  radio::react(p, radio::Line::HandsUp);
+  if (Contact* cc = find(p))
+    cc->nextTask = core::now() + 15.0;
+}
+
+void orderOut(const Ped& p)
+{
+  Contact& cc = ensure(p, Role::Stopped);
+  if (!game::exists(cc.vehicle))
+    cc.vehicle = game::vehicleOf(p);
+  cc.pull = Pull::None;
+  game::keep(p);
+  game::ignoreWorld(p, true);
+  game::leaveVehicle(p);
+  radio::react(p, radio::Line::OrderedOut);
+  cc.nextTask = core::now() + 3.0;
+}
+}
+
+std::string status(const Ped& p)
+{
+  const Contact* c = find(p);
+  std::string s = statusOf(p);
+  if (c && c->role == Role::Custody && !game::inVehicle(p))
+    s += c->hold == Hold::Drag ? ", held by the arm" : c->hold == Hold::Stay ? ", waiting" : ", following";
+  return s;
+}
+
+std::vector<ContextAction> contextActions(const Ped& p)
+{
+  std::vector<ContextAction> out;
+  if (!game::exists(p) || game::dead(p) || pursuit::involves(p))
+    return out;
+  Contact* c = find(p);
+  const bool inCar = game::inVehicle(p);
+  if (!c || c->role == Role::Suspect)
+  {
+    out.push_back({inCar ? "Pull over" : "Stop", [p] { stop(p); }});
+    if (!inCar)
+      out.push_back({"Hands up", [p] { handsUpOrder(p); }});
+    out.push_back({"Ask for ID", [p] { idCheck(p); }});
+    return out;
+  }
+  if (c->role == Role::Stopped)
+  {
+    out.push_back({"Ask for ID", [p] { idCheck(p); }});
+    if (inCar)
+    {
+      out.push_back({"Order out", [p] { orderOut(p); }});
+      out.push_back({"Run the plate", [p] { runVehicle(p, find(p)); }});
+    }
+    else
+    {
+      out.push_back({"Cuff", [p] { arrest(p); }});
+      out.push_back({"Pat down", [p] {
+                       ensure(p, Role::Stopped).searched = true;
+                       patDown(p);
+                     }});
+    }
+    return out;
+  }
+  // In custody.
+  if (inCar)
+  {
+    out.push_back({"Take out", [p] { takeOut(p); }});
+    return out;
+  }
+  if (c->arrestUntil != 0)
+    return out; // still being cuffed
+  out.push_back({c->hold == Hold::Drag ? "Let go" : "Drag", [p] {
+                   Contact* cc = find(p);
+                   if (cc)
+                     setHold(p, cc->hold == Hold::Drag ? Hold::Stay : Hold::Drag);
+                 }});
+  out.push_back({"Uncuff", [p] { uncuffPerson(p); }});
+  if (game::exists(vehicleFor(p)))
+    out.push_back({"Put in vehicle", [p] { putIn(p); }});
+  else
+    out.push_back({c->hold == Hold::Stay ? "Follow me" : "Stay here", [p] {
+                     Contact* cc = find(p);
+                     if (cc)
+                       setHold(p, cc->hold == Hold::Stay ? Hold::Follow : Hold::Stay);
+                   }});
+  return out;
 }
 
 void bookAll()
@@ -806,6 +1007,30 @@ void openFor(const Ped& target)
                 items.push_back(ui::link("View charges", "What this person will be booked for.", [p] {
                   openCharges(p);
                 }));
+                if (!game::inVehicle(p) && c->arrestUntil == 0)
+                {
+                  const Hold h = c->hold;
+                  if (h != Hold::Drag)
+                    items.push_back(ui::action("Drag", "Hold them by the arm: they walk at your side wherever you go.", [p] {
+                      setHold(p, Hold::Drag);
+                    }));
+                  if (h != Hold::Follow)
+                    items.push_back(ui::action("Follow me", "They follow a few steps behind you.", [p] {
+                      setHold(p, Hold::Follow);
+                    }));
+                  if (h != Hold::Stay)
+                    items.push_back(ui::action("Stay here", "They wait where they are.", [p] {
+                      setHold(p, Hold::Stay);
+                    }));
+                  if (game::exists(vehicleFor(p)))
+                    items.push_back(ui::action("Put in the nearest vehicle", "Seat them in the back of the car beside them.",
+                                               [p] {
+                                                 putIn(p);
+                                               }));
+                }
+                items.push_back(ui::action("Uncuff", "Take the cuffs off. They stay detained until you let them go.", [p] {
+                  uncuffPerson(p);
+                }));
                 const bool seated = seatedIn(p, g_lastVehicle);
                 if (!seated && game::exists(g_lastVehicle) && game::dist(game::pos(g_lastVehicle), game::pos(p)) < 20.f)
                   items.push_back(ui::action("Place in your vehicle", "Seat the suspect in the back of your vehicle.",
@@ -920,6 +1145,49 @@ void tick(double now)
       c.nextHold = now + 15.0;
     }
 
+    // Walking to a car you put them in: seat them if it takes too long (cuffed peds can be slow at doors).
+    if (c.role == Role::Custody && c.boardUntil != 0)
+    {
+      if (game::exists(c.placedIn) && seatedIn(c.ped, c.placedIn))
+        c.boardUntil = 0;
+      else if (now >= c.boardUntil)
+      {
+        c.boardUntil = 0;
+        if (game::exists(c.placedIn))
+        {
+          const int s = freeRearSeat(c.placedIn);
+          if (s >= -1)
+            game::seatIn(c.ped, c.placedIn, s);
+        }
+      }
+      ++i;
+      continue;
+    }
+    // Held by the arm: they walk at your side at your pace; if they fall behind they are pulled along.
+    if (c.role == Role::Custody && c.hold == Hold::Drag && !game::inVehicle(c.ped))
+    {
+      if (game::inVehicle(self))
+        c.hold = Hold::Follow; // you got in a car: they come along as usual
+      else
+      {
+        const Vector3 want = game::offset(self, 0.45f, 0.55f, 0.f);
+        const float off = game::dist(game::pos(c.ped), want);
+        if (off > 2.8f)
+        {
+          game::teleport(c.ped, want);
+          game::setHeading(c.ped, game::heading(self));
+          c.nextDrag = 0;
+        }
+        if (now >= c.nextDrag && off > 0.6f)
+        {
+          const float sp = game::speed(self);
+          game::follow(c.ped, self, game::vec(0.45f, 0.55f, 0.f), sp > 5.f ? 3.f : sp > 2.f ? 2.f : 1.f);
+          c.nextDrag = now + 0.8;
+        }
+        ++i;
+        continue;
+      }
+    }
     if (now >= c.nextTask)
     {
       if (c.role == Role::Stopped && !game::inVehicle(c.ped))
@@ -929,7 +1197,10 @@ void tick(double now)
       }
       else if (c.role == Role::Custody)
       {
-        if (game::exists(mine) && !seatedIn(c.ped, mine) && d < 15.f)
+        const bool placed = game::exists(c.placedIn) && seatedIn(c.ped, c.placedIn);
+        if (placed || c.hold == Hold::Stay)
+          c.nextTask = now + 2.0; // where you left them
+        else if (game::exists(mine) && !seatedIn(c.ped, mine) && d < 15.f)
         {
           const int s = freeRearSeat(mine);
           if (s >= -1)

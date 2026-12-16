@@ -417,6 +417,40 @@ void handleKeys()
   }
 }
 
+// Hold LT (or the right mouse button) on someone close: commands for them on the right of the screen.
+void handleContext()
+{
+  const Ped self = game::me();
+  Ped target;
+  if (duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld())
+  {
+    const Ped t = contacts::interactionTarget();
+    if (t.valid() && game::distTo(t) < 20.f)
+      target = t;
+  }
+  input::setContextMode(target.valid());
+  if (!target.valid())
+    return;
+  const std::vector<contacts::ContextAction> acts = contacts::contextActions(target);
+  std::vector<std::pair<std::string, std::string>> rows;
+  for (size_t i = 0; i < acts.size() && i < 3; ++i)
+    rows.push_back({input::contextPrompt(int(i)), acts[i].label});
+  rows.push_back({input::contextPrompt(3), "More..."});
+  ui::commandPanel(persona::name(target), contacts::status(target), rows);
+  for (size_t i = 0; i < acts.size() && i < 3; ++i)
+    if (input::contextPressed(int(i)))
+    {
+      radio::sfx(radio::Sfx::Select);
+      acts[i].run();
+      return;
+    }
+  if (input::contextPressed(3))
+  {
+    radio::sfx(radio::Sfx::Open);
+    openInteraction(target);
+  }
+}
+
 void addHints()
 {
   if (!duty::showPrompts || ui::isOpen())
@@ -435,7 +469,11 @@ void addHints()
       ui::hint(input::Action::Traffic, "Pull over " + persona::name(target));
   }
   else if (target.valid() && !pursuit::involves(target))
-    ui::hint(input::Action::Interact, "Talk to " + persona::name(target));
+  {
+    if (input::contextHeld())
+      return; // the command panel is showing
+    ui::hintRaw(input::device() == input::Device::Pad ? "Hold LT" : "Hold right mouse", "Commands: " + persona::name(target));
+  }
   const Ped driver = contacts::stoppedDriverNear(25.f);
   if (driver.valid() && driver != target)
     ui::hint(input::Action::Traffic, "Traffic stop");
@@ -662,6 +700,7 @@ void scriptMain()
       transport::tick(now);
       backup::tick(now);
       radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending());
+      handleContext();
       handleKeys();
       addHints();
     }

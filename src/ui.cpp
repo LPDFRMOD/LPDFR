@@ -341,6 +341,27 @@ void drawHints()
   g_hints.clear();
 }
 
+void commandPanel(const std::string& title, const std::string& status,
+                  const std::vector<std::pair<std::string, std::string>>& rows)
+{
+  constexpr float x = 0.78f, w = 0.20f, size = 0.0195f, rowH = 0.034f;
+  float y = 0.56f;
+  const float h = 0.064f + rowH * float(rows.size()) + 0.008f;
+  drawRect(x, y, w, h, 0x05070DD8);
+  drawRect(x, y, 0.003f, h, kBlue);
+  drawText(fit(title, 0.021f, w - 0.02f).c_str(), x + 0.010f, y + 0.008f, 0.021f, kWhite, 0);
+  drawText(fit(status, 0.016f, w - 0.02f).c_str(), x + 0.010f, y + 0.036f, 0.016f, kGrey, 0);
+  y += 0.064f;
+  for (const auto& r : rows)
+  {
+    const float bw = std::max(0.028f, textWidth(r.first, size) + 0.012f);
+    drawRect(x + 0.010f, y + 0.003f, bw, rowH - 0.006f, 0xF2F5FAF0);
+    drawText(r.first.c_str(), x + 0.010f + bw * 0.5f, y + (rowH - size) * 0.5f, size, kSelText, 1);
+    drawText(fit(r.second, size, w - bw - 0.03f).c_str(), x + 0.018f + bw, y + (rowH - size) * 0.5f, size, kWhite, 0);
+    y += rowH;
+  }
+}
+
 void toast(const std::string& title, const std::vector<std::string>& lines, double seconds)
 {
   g_toastTitle = title;

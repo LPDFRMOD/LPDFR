@@ -1,5 +1,7 @@
 #include "input.h"
 
+#include "game.h"
+
 namespace input
 {
 namespace
@@ -65,6 +67,11 @@ volatile LONG g_keysDown = 0;
 double g_lastKeyboard = -10;
 
 Device g_device = Device::Keyboard;
+bool g_contextMode = false, g_contextHeld = false;
+bool g_ctx[4] = {};
+// Context slots in button order: the Interact, Traffic and Action buttons, then Menu ("more").
+constexpr Action kCtxActions[4] = {Action::Interact, Action::Traffic, Action::Context, Action::Menu};
+constexpr int kCtxKeys[4] = {'1', '2', '3', '4'};
 bool g_fired[int(Action::Count)] = {};
 Nav g_nav;
 
@@ -206,6 +213,9 @@ void tick(double now, bool menuOpen)
 {
   for (bool& f : g_fired)
     f = false;
+  for (bool& f : g_ctx)
+    f = false;
+  g_contextHeld = false;
   g_nav = Nav{};
   if (g_capture >= 0)
   {
@@ -240,6 +250,17 @@ void tick(double now, bool menuOpen)
 
   // Keyboard. Action keys are read every frame (an unread press is dropped, so it cannot fire later).
   bool kbAny = false;
+  const bool rmb = !menuOpen && game::keyDown(VK_RBUTTON);
+  if (rmb)
+  {
+    g_contextHeld = true;
+    for (int i = 0; i < 4; ++i)
+      if (kbPressed(kCtxKeys[i], now, false) && g_contextMode)
+        g_ctx[i] = kbAny = true;
+  }
+  else
+    for (int k : kCtxKeys)
+      InterlockedExchange(&g_presses[k], 0);
   for (int i = 0; i < int(Action::Count); ++i)
     if (kbPressed(g_keys[i], now, false))
       g_fired[i] = kbAny = true;
@@ -304,10 +325,22 @@ void tick(double now, bool menuOpen)
   };
 
   const bool modHeld = g_modifier == 0 || (b & g_modifier);
+  if (g_modifier && (b & g_modifier) && !menuOpen)
+    g_contextHeld = true;
   bool chord = false;
   for (int i = 0; i < int(Action::Count); ++i)
     if (modHeld && edge(g_pad[i]))
-      g_fired[i] = chord = true;
+    {
+      int slot = -1;
+      for (int k = 0; k < 4; ++k)
+        if (kCtxActions[k] == Action(i))
+          slot = k;
+      if (g_contextMode && slot >= 0 && !menuOpen)
+        g_ctx[slot] = true;
+      else
+        g_fired[i] = true;
+      chord = true;
+    }
   if (chord)
     g_device = Device::Pad;
   if (!menuOpen || (g_modifier && (b & g_modifier)))
@@ -407,6 +440,34 @@ std::string promptAdjust()
 const char* actionName(Action a)
 {
   return kActionNames[int(a)];
+}
+
+void setContextMode(bool on)
+{
+  g_contextMode = on;
+}
+
+bool contextHeld()
+{
+  return g_contextHeld;
+}
+
+bool contextPressed(int slot)
+{
+  if (slot < 0 || slot > 3)
+    return false;
+  const bool f = g_ctx[slot];
+  g_ctx[slot] = false;
+  return f;
+}
+
+std::string contextPrompt(int slot)
+{
+  if (slot < 0 || slot > 3)
+    return "";
+  if (device() == Device::Pad)
+    return padButton(g_pad[int(kCtxActions[slot])])->label;
+  return std::string(1, char(kCtxKeys[slot]));
 }
 
 void beginCapture(Action a, bool pad)

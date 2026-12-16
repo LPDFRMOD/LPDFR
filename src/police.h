@@ -157,6 +157,16 @@ Ped interactionTarget();
 Ped stoppedDriverNear(float radius);
 Vehicle lastVehicle();
 void openFor(const Ped& p);
+// Up to three commands for this person right now (hold LT on them): Stop / Hands up / ID, Cuff / Pat down,
+// Drag / Uncuff / Put in vehicle...
+struct ContextAction
+{
+  std::string label;
+  std::function<void()> run;
+};
+std::vector<ContextAction> contextActions(const Ped& p);
+// "Stopped", "In custody (dragging)"...
+std::string status(const Ped& p);
 void tick(double now);
 void clearAll();
 }

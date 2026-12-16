@@ -55,6 +55,11 @@ void hint(input::Action a, const std::string& text);
 void hintRaw(const std::string& button, const std::string& text);
 void drawHints();
 
+// The commands you can give the person you hold LT on, on the right of the screen like the game's own
+// prompts: a title, a status line, and rows of [button] command.
+void commandPanel(const std::string& title, const std::string& status,
+                  const std::vector<std::pair<std::string, std::string>>& rows);
+
 // A short message under the HUD for a few seconds (for things you need to read, like a person's answer).
 void toast(const std::string& title, const std::vector<std::string>& lines, double seconds = 7.0);
 void drawToast(double now);

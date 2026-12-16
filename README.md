@@ -36,7 +36,26 @@ While LT is held the d-pad, A and B go to LPDFR, not the game. (RB is the game's
 These defaults avoid F5–F10 (VODKA and larp hotkeys) and the keys VODKA maps to the pad.
 Prompts along the bottom of the screen always show what to press on the device you used last.
 
-## Playing
+## Commands on a person
+
+Hold **LT** (keyboard: hold the right mouse button) on someone near you. A panel on the right shows
+what you can tell them; press the button beside a command. **D-pad right** (key **4**) opens
+everything else for that person. While LT is held the game's own d-pad options are kept out of the way.
+
+| Situation | D-pad up / 1 | D-pad left / 2 | A / 3 |
+| --- | --- | --- | --- |
+| Someone on the street | Stop | Hands up | Ask for ID |
+| Stopped, on foot | Ask for ID | Cuff | Pat down |
+| Stopped, in their car | Ask for ID | Order out | Run the plate |
+| In custody | Drag / Let go | Uncuff | Put in vehicle (next to a car) or Follow me / Stay here |
+| In custody, in a car | Take out | | |
+
+**Drag** holds them by the arm: they walk at your side at your pace wherever you go. **Follow me**
+has them walk behind you (and get into your car when you do); **Stay here** leaves them waiting.
+**Put in vehicle** seats them in the back of whatever car is next to them. **Uncuff** takes the cuffs
+off but keeps them detained, so you can still cite or release them.
+
+
 
 1. **Go on duty anywhere**: open the menu (**M**) and choose **Go on duty here**. You become an
    officer of the department whose station is closest: Vice City PD, Vice Beach PD, Hamlet PD,

@@ -61,6 +61,14 @@ bool captureFinished();
 std::string promptModeName();
 void cyclePromptMode();
 
+// Commands on a person: while you hold LT (or the right mouse button) with someone in front of you, the
+// buttons of Interact, Traffic and Action (d-pad up, left, A; keys 1, 2, 3) pick commands for that person
+// and Menu (d-pad right; key 4) opens their full menu. main sets the mode from the frame before.
+void setContextMode(bool on);
+bool contextHeld();          // LT / right mouse held
+bool contextPressed(int slot); // 0..3, once
+std::string contextPrompt(int slot);
+
 int key(Action a);
 std::string keyName(int vk);
 int parseKey(const std::string& s);
