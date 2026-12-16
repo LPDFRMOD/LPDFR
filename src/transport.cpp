@@ -170,8 +170,7 @@ bool spawnUnit(Vector3 around)
     core::log("transport: no patrol car model could be made");
     return false;
   }
-  Ped officer = fleet::spawnPed({core::fmt("s_m_x_%s_policeambient_00", duty::jurisdictionCode().c_str()),
-                                 duty::officerModel(), "s_m_x_vb_policeambient_00"},
+  Ped officer = fleet::spawnPed(duty::streetOfficers(duty::jurisdictionCode(), false),
                                       game::offset(car, -2.5f, 0.f, 0.f), heading);
   if (!game::exists(officer))
   {

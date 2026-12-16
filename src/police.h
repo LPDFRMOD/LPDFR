@@ -102,6 +102,11 @@ std::string shortName(const std::string& name);
 int gender(); // 0 male, 1 female, 2 random
 // A patrol officer of the department you work for (or whose jurisdiction you're in).
 std::string officerModel();
+// The game's police officer models; a department's uniforms (label, model); the models to use for a
+// street officer of a department, best first (falls back to Vice Beach patrol).
+const std::vector<std::string>& policeModels();
+std::vector<std::pair<std::string, std::string>> uniformsOf(const std::string& code);
+std::vector<std::string> streetOfficers(const std::string& code, bool female);
 // The model code ("ha", "vb", "lc"...) of the department you work for, and of the area you are in.
 std::string departmentCode();
 std::string jurisdictionCode();

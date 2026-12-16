@@ -1,5 +1,6 @@
 #include "fleet.h"
 #include "slots.inc"
+#include "police.h"
 
 namespace fleet
 {
@@ -357,9 +358,8 @@ std::string uniformCode(uint64_t pedModel)
 {
   static std::vector<std::pair<uint64_t, std::string>> table;
   if (table.empty())
-    for (const char* c : {"ab", "bv", "ca", "ha", "kc", "kl", "lc", "lx", "mc", "pg", "vb", "vc", "vd", "wb", "ws"})
-      for (const char* sex : {"m", "f"})
-        table.push_back({game::modelKey(core::fmt("s_%s_x_%s_policeambient_00", sex, c).c_str()), c});
+    for (const std::string& m : duty::policeModels())
+      table.push_back({game::modelKey(m.c_str()), m.substr(6, 2)}); // s_m_x_<code>_...
   for (const auto& t : table)
     if (t.first == pedModel)
       return t.second;
@@ -446,14 +446,24 @@ std::vector<Model> forDepartment(const std::string& code, const std::string& uni
     }
     return m;
   };
-  if (c.model > 0 && size_t(c.model - 1) < all.size())
-    out.push_back(withLivery(all[size_t(c.model - 1)]));
-  // Cars you saved for this department in the livery lab.
+  // Cars you saved for this department in the livery lab come first (in a random order, so units use
+  // all of them); a model you picked yourself goes first only if it's one of them, or none are saved.
+  std::vector<Model> saved;
   for (const Look& l : g_saved)
     if (l.code == code)
       for (const Model& m : all)
-        if (m.key == l.model)
-          out.push_back(withLivery(m));
+        if (m.key == l.model && std::none_of(saved.begin(), saved.end(), [&](const Model& x) { return x.key == m.key; }))
+          saved.push_back(withLivery(m));
+  if (!saved.empty())
+    std::rotate(saved.begin(), saved.begin() + long(size_t(std::rand()) % saved.size()), saved.end());
+  if (c.model > 0 && size_t(c.model - 1) < all.size())
+  {
+    const Model& chosen = all[size_t(c.model - 1)];
+    if (saved.empty() || std::any_of(saved.begin(), saved.end(), [&](const Model& x) { return x.key == chosen.key; }))
+      out.push_back(withLivery(chosen));
+  }
+  for (const Model& m : saved)
+    out.push_back(m);
   // A car of theirs whose look was learned (from officers in their uniform), then what they drive, then
   // any cruiser.
   for (const Look& l : g_looks)

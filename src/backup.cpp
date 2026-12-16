@@ -141,15 +141,12 @@ bool spawn(Type t, bool forPursuit)
   float heading = 0.f;
   std::vector<fleet::Model> models;
   std::vector<std::vector<std::string>> crew;
-  const std::string officer = core::fmt("s_m_x_%s_policeambient_00", code.c_str());
-  const std::string officerF = core::fmt("s_f_x_%s_policeambient_00", code.c_str());
   switch (t)
   {
   case Type::Patrol2:
   case Type::Patrol3:
     models = fleet::forDepartment(duty::jurisdictionKey(), code, sheriff);
-    crew = {{officer, "s_m_x_vb_policeambient_00"},
-            {core::chance(0.4f) ? officerF : officer, officer, "s_m_x_vb_policeambient_00"}};
+    crew = {duty::streetOfficers(code, false), duty::streetOfficers(code, core::chance(0.4f))};
     break;
   case Type::Swat:
     models = {fleet::riotVan()};
@@ -166,7 +163,7 @@ bool spawn(Type t, bool forPursuit)
     break;
   case Type::Air:
     models = {fleet::helicopter()};
-    crew = {{"s_m_x_vc_policehelicopter_00", officer}};
+    crew = {{"s_m_x_vc_policehelicopter_00", duty::streetOfficers(code, false).front()}};
     break;
   case Type::Count:
     return false;

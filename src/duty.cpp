@@ -41,7 +41,7 @@ struct Station
 const char* const kSergeantModel = "s_m_x_vc_policedispatch_00";
 std::vector<Station> g_stations = {
     {"Hamlet Police Department", -2646.4f, -3536.8f, 10.4f, true, "ha", true, true},
-    {"Vice City Police Department", -1252.6f, -1412.4f, 0.f, true, "vb"},
+    {"Vice City Police Department", -1252.6f, -1412.4f, 0.f, true, "vc"},
     {"Vice Beach Police Department", 1494.9f, 400.2f, 0.f, true, "vb"},
     {"Vice Beach Police (Washington Beach)", 1383.1f, 2579.0f, 0.f, true, "wb"},
     {"Capri Police Department", -7041.9f, 192.6f, 0.f, true, "ca"},
@@ -745,14 +745,91 @@ std::string jurisdictionCode()
   return s ? s->code : "vb";
 }
 
+// Every police officer model the game has (VISE's ped catalog), dispatchers left out. Departments differ:
+// Vice City has no patrol officer on foot, only motorcycle, tactical and air units.
+const std::vector<std::string>& policeModels()
+{
+  static const std::vector<std::string> all = {
+    "s_f_x_ab_policeboat_00", "s_f_x_bv_policeambient_00", "s_f_x_ca_policeambient_00",
+    "s_f_x_ca_policeboat_00", "s_f_x_ha_policeambient_00", "s_f_x_kc_policeambient_00",
+    "s_f_x_kc_policeboat_00", "s_f_x_kl_policeboat_00", "s_f_x_lc_policeambient_00",
+    "s_f_x_lc_policeboat_00", "s_f_x_lx_policeambient_00", "s_f_x_lx_policeboat_00",
+    "s_f_x_mc_policeambient_00", "s_f_x_mc_policeboat_00", "s_f_x_pg_policeambient_00",
+    "s_f_x_pg_policeboat_00", "s_f_x_vb_policeambient_00", "s_f_x_vb_policebeach_00",
+    "s_f_x_vb_policebike_00", "s_f_x_vc_policebike_00", "s_f_x_vd_policeairport_00",
+    "s_f_x_vd_policebike_00", "s_f_x_vd_policeboat_00", "s_f_x_wb_policeambient_00",
+    "s_m_x_ab_policeboat_00", "s_m_x_bv_policeambient_00", "s_m_x_bv_tacticallight_00",
+    "s_m_x_ca_policeambient_00", "s_m_x_ca_policeboat_00", "s_m_x_ca_tacticalheavy_00",
+    "s_m_x_ca_tacticallight_00", "s_m_x_ha_policeambient_00", "s_m_x_kc_policeambient_00",
+    "s_m_x_kc_policeboat_00", "s_m_x_kc_policehelicopter_00", "s_m_x_kc_tacticalheavy_00",
+    "s_m_x_kc_tacticallight_00", "s_m_x_kl_policeboat_00", "s_m_x_lc_policeambient_00",
+    "s_m_x_lc_policeboat_00", "s_m_x_lc_policehelicopter_00", "s_m_x_lc_tacticalheavy_00",
+    "s_m_x_lc_tacticallight_00", "s_m_x_lx_policeambient_00", "s_m_x_lx_policeboat_00",
+    "s_m_x_lx_policehelicopter_00", "s_m_x_lx_policelighttactical_00", "s_m_x_lx_tacticalheavy_00",
+    "s_m_x_mc_policeambient_00", "s_m_x_mc_policeboat_00", "s_m_x_mc_policehelicopter_00",
+    "s_m_x_mc_tacticalheavy_00", "s_m_x_mc_tacticallight_00", "s_m_x_pg_policeambient_00",
+    "s_m_x_pg_policeboat_00", "s_m_x_pg_tacticallight_00", "s_m_x_vb_policeambient_00",
+    "s_m_x_vb_policebeach_00", "s_m_x_vb_policebike_00", "s_m_x_vb_tacticallight_00",
+    "s_m_x_vc_policebike_00", "s_m_x_vc_policehelicopter_00", "s_m_x_vc_tacticallight_00",
+    "s_m_x_vd_policeairport_00", "s_m_x_vd_policeairporttacticallight_00", "s_m_x_vd_policebike_00",
+    "s_m_x_vd_policeboat_00", "s_m_x_vd_policehelicopter_00", "s_m_x_vd_tacticalheavy_00",
+    "s_m_x_vd_tacticallight_00", "s_m_x_wb_policeambient_00"};
+  return all;
+}
+
+std::vector<std::pair<std::string, std::string>> uniformsOf(const std::string& code)
+{
+  struct Role
+  {
+    const char* key;
+    const char* label;
+  };
+  static const Role roles[] = {{"policeambient", "Patrol officer"},
+                               {"policebike", "Motorcycle officer"},
+                               {"policebeach", "Beach patrol"},
+                               {"policeairport", "Airport police"},
+                               {"tacticallight", "Tactical (light)"},
+                               {"policelighttactical", "Tactical (light)"},
+                               {"policeairporttacticallight", "Airport tactical"},
+                               {"tacticalheavy", "Tactical (heavy)"},
+                               {"policehelicopter", "Air unit"},
+                               {"policeboat", "Marine unit"}};
+  std::vector<std::pair<std::string, std::string>> out;
+  for (const Role& r : roles)
+    for (const char* sex : {"m", "f"})
+    {
+      const std::string model = core::fmt("s_%s_x_%s_%s_00", sex, code.c_str(), r.key);
+      if (std::find(policeModels().begin(), policeModels().end(), model) != policeModels().end())
+        out.push_back({core::fmt("%s (%s)", r.label, *sex == 'm' ? "male" : "female"), model});
+    }
+  return out;
+}
+
+std::vector<std::string> streetOfficers(const std::string& code, bool female)
+{
+  const char* a = female ? "f" : "m";
+  const char* b = female ? "m" : "f";
+  std::vector<std::string> want = {
+      core::fmt("s_%s_x_%s_policeambient_00", a, code.c_str()), core::fmt("s_%s_x_%s_policeambient_00", b, code.c_str()),
+      core::fmt("s_%s_x_%s_policebike_00", a, code.c_str()),    core::fmt("s_%s_x_%s_policebike_00", b, code.c_str()),
+      core::fmt("s_m_x_%s_tacticallight_00", code.c_str()),     core::fmt("s_m_x_%s_policelighttactical_00", code.c_str())};
+  std::vector<std::string> out;
+  for (const std::string& m : want)
+    if (std::find(policeModels().begin(), policeModels().end(), m) != policeModels().end())
+      out.push_back(m);
+  out.push_back(female ? "s_f_x_vb_policeambient_00" : "s_m_x_vb_policeambient_00");
+  out.push_back("s_m_x_vb_policeambient_00");
+  return out;
+}
+
 std::string officerModel()
 {
   const std::string dept = department();
   for (const Station& s : g_stations)
     if (s.name == dept && s.builtIn)
-      return core::fmt("s_m_x_%s_policeambient_00", s.code);
+      return streetOfficers(s.code, false).front();
   const Station* s = nearest(nullptr, true);
-  return core::fmt("s_m_x_%s_policeambient_00", s ? s->code : "vb");
+  return streetOfficers(s ? s->code : "vb", false).front();
 }
 
 std::string shortName(const std::string& name)
@@ -788,12 +865,8 @@ void clockInHere(const std::string& chosenModel)
   std::vector<std::string> models;
   if (!chosenModel.empty())
     models.push_back(chosenModel);
-  const char* sex = female ? "f" : "m";
-  const char* other = female ? "m" : "f";
-  models.push_back(core::fmt("s_%s_x_%s_policeambient_00", sex, code.c_str()));
-  models.push_back(core::fmt("s_%s_x_%s_policeambient_00", other, code.c_str()));
-  models.push_back(core::fmt("s_%s_x_vb_policeambient_00", sex));
-  models.push_back("s_m_x_vb_policeambient_00");
+  for (const std::string& m : streetOfficers(code, female))
+    models.push_back(m);
   bool dressed = false;
   core::notify("Changing into a %s uniform...", dept.c_str());
   for (const std::string& m : models)
@@ -826,13 +899,9 @@ void openClockIn()
               {
                 std::string label, model;
               };
-              const std::vector<Uni> unis = {
-                  {"Choose for me", ""},
-                  {"Patrol officer (male)", core::fmt("s_m_x_%s_policeambient_00", code.c_str())},
-                  {"Patrol officer (female)", core::fmt("s_f_x_%s_policeambient_00", code.c_str())},
-                  {"Tactical (light)", core::fmt("s_m_x_%s_tacticallight_00", code.c_str())},
-                  {"Tactical (heavy)", core::fmt("s_m_x_%s_tacticalheavy_00", code.c_str())},
-              };
+              std::vector<Uni> unis = {{"Choose for me", ""}};
+              for (const auto& u : uniformsOf(code))
+                unis.push_back({u.first, u.second});
               std::vector<std::string> uniNames;
               for (const Uni& u : unis)
                 uniNames.push_back(u.label);
