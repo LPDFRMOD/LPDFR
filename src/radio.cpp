@@ -224,27 +224,34 @@ std::vector<float> squelchTail(Rng& rng)
   return s;
 }
 
-// Background threads. ViceHook unloads plugins on a reload and asks that their threads be stopped in
-// DLL_PROCESS_DETACH: radio::shutdown sets g_stop (playback ends within 10 ms) and waits for g_workers to
-// reach zero; nothing after the decrement touches this module's data.
+// Background threads. Each one holds a reference to this module and lets go of it as its very last step
+// (FreeLibraryAndExitThread), so a plugin reload can never unmap code a sound thread is about to run (a
+// thread created just before the unload can't even start until the unload finishes: waiting for it there
+// would never work). g_stop ends playback early when the plugin is going away.
 template <typename Fn> bool runDetached(Fn fn)
 {
   if (g_stop)
     return false;
+  HMODULE self = nullptr;
+  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&radio::tick), &self))
+    return false;
   struct Job
   {
     Fn fn;
+    HMODULE self;
   };
-  Job* job = new Job{fn};
+  Job* job = new Job{fn, self};
   InterlockedIncrement(&g_workers);
   HANDLE t = CreateThread(
       nullptr, 0,
       [](LPVOID p) -> DWORD {
         Job* j = static_cast<Job*>(p);
+        HMODULE m = j->self;
         if (!g_stop)
           j->fn();
         delete j;
         InterlockedDecrement(&g_workers);
+        FreeLibraryAndExitThread(m, 0);
         return 0;
       },
       job, 0, nullptr);
@@ -252,6 +259,7 @@ template <typename Fn> bool runDetached(Fn fn)
   {
     delete job;
     InterlockedDecrement(&g_workers);
+    FreeLibrary(self);
     return false;
   }
   CloseHandle(t);
@@ -397,13 +405,18 @@ void resetVoice()
   InterlockedExchange(&g_ttsFails, 0);
 }
 
-void shutdown(bool processExit)
+void shutdown(bool)
 {
+  // Under the loader lock: never wait here. Running sounds stop within 10 ms; the threads keep the module
+  // loaded until they are done.
   InterlockedExchange(&g_stop, 1);
-  // At process exit the threads are already gone; on a reload give them up to 3 s to finish.
-  if (processExit)
-    return;
-  for (int waited = 0; g_workers > 0 && waited < 3000; waited += 5)
+}
+
+void drain()
+{
+  // Before a reload (not under the loader lock): stop sounds and let the threads finish.
+  InterlockedExchange(&g_stop, 1);
+  for (int waited = 0; g_workers > 0 && waited < 1500; waited += 5)
     Sleep(5);
 }
 

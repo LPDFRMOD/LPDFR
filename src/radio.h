@@ -62,6 +62,8 @@ void sfx(Sfx s);
 void tick(double now);
 // From DLL_PROCESS_DETACH: stops every sound thread (they must not outlive the plugin).
 void shutdown(bool processExit);
+// Just before a plugin reload, on the script thread: stops every sound and lets their threads finish.
+void drain();
 // Gives the voice another try after it failed (switching it on in Settings).
 void resetVoice();
 // Background dispatch traffic every few minutes while you are on duty and not busy.

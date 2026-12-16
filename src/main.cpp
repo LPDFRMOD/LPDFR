@@ -925,6 +925,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
       uniform::bind(g_shared->uniform);
     }
     scriptRegister(module, scriptMain);
+    // ViceHook 0.10.0+: a handler run just before a reload, outside the loader lock.
+    if (auto reg = reinterpret_cast<void (*)(HMODULE, void (*)())>(
+            GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "unloadHandlerRegister")))
+      reg(module, [] { radio::drain(); });
     keyboardHandlerRegister(input::onKeyboard);
     loaderNote(module, "loaded");
     break;
