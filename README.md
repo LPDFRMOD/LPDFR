@@ -167,6 +167,16 @@ guarded: LPDFR checks the native exists, watches whether the ped actually moves,
 to a simpler behaviour (stop in place, wander at speed, a transport unit from the station) when
 it doesn't. `lpdfr.log` records which path was taken. Please report what you see.
 
+## Known issues
+
+- **Game voice lines are not used.** GTA VI's ambient speech native (`PLAY_PED_AMBIENT_SPEECH_NATIVE`)
+  refused every line LPDFR asked for, and two game crashes happened 11-16 s after such a request
+  (an access violation inside the game's script code), consistent with the game keeping a pointer
+  to the request. People speak with Windows voices instead.
+- **Police liveries** aren't labelled by department in the game data. LPDFR copies the look of real
+  local police cars by their driver's uniform, and the livery lab (Settings > World) lets you assign
+  each version to a department by hand.
+
 ## Credits
 
 - **VCPDFR**: the original police mod this is forked from (duty, uniforms, armory, motor pool,
