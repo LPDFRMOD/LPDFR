@@ -915,6 +915,41 @@ void siren(const Vehicle& v, bool on)
     vh::invoke<void>(kSetSiren, v, on ? TRUE : FALSE);
 }
 
+bool sirenOn(const Vehicle& v)
+{
+  constexpr uint64_t kIsSirenOn = 0x2BD8340A7E0612F6ull;
+  return exists(v) && has(kIsSirenOn) && VEHICLE::IS_VEHICLE_SIREN_ON(v) != FALSE;
+}
+
+void setWaypoint(Vector3 at)
+{
+  constexpr uint64_t kSetWaypoint = 0x43D5F41AED047FF0ull; // HUD::_SET_NEW_WAYPOINT_AT_COORD (VISE)
+  if (has(kSetWaypoint))
+    vh::invoke<void>(kSetWaypoint, at.x, at.y, at.z, int32_t(0));
+}
+
+void clearWaypoint()
+{
+  constexpr uint64_t kWaypointOff = 0xFDF2CBC60573BE17ull;
+  if (has(kWaypointOff))
+    vh::invoke<void>(kWaypointOff);
+}
+
+bool screenPos(Vector3 at, float* x, float* y)
+{
+  constexpr uint64_t kWorldToScreen = 0x3374F13934AF2850ull;
+  if (!has(kWorldToScreen))
+    return false;
+  alignas(16) float sx[4] = {0, 0, 0, 0}, sy[4] = {0, 0, 0, 0};
+  if (!GRAPHICS::GET_SCREEN_COORD_FROM_WORLD_COORD(at, Any(reinterpret_cast<uintptr_t>(sx)), Any(reinterpret_cast<uintptr_t>(sy))))
+    return false;
+  if (sx[0] <= 0.f || sx[0] >= 1.f || sy[0] <= 0.f || sy[0] >= 1.f)
+    return false;
+  *x = sx[0];
+  *y = sy[0];
+  return true;
+}
+
 bool applyPreset(const Vehicle& v, uint32_t preset)
 {
   constexpr uint64_t kApplyPreset = 0x6641A3E95C5A9BCFull; // VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH (VISE)

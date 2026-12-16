@@ -5,6 +5,7 @@
 // always finishes.
 #include "police.h"
 #include "radio.h"
+#include "fleet.h"
 
 namespace transport
 {
@@ -22,7 +23,6 @@ enum class Stage
   Leaving    // drives off
 };
 
-constexpr uint64_t kClosestNodeWithHeading = 0x34DBCCABDC3002B3ull;
 constexpr uint64_t kMaxPassengers = 0xEA19D1F9563AA0E3ull;
 constexpr uint64_t kDoorOpen = 0x5B98DBEDAAF31C6Dull, kDoorShut = 0xE02F15F695C3DB46ull;
 constexpr double kDriveLimit = 120.0; // the car gives up if it hasn't reached you by then
@@ -122,50 +122,14 @@ Vector3 loadCentre()
   return game::pos(game::me());
 }
 
-// A road point roughly `distance` from `around`, preferring the side behind you.
 bool roadNear(Vector3 around, float distance, Vector3* out, float* heading)
 {
-  if (!game::has(kClosestNodeWithHeading))
-    return false;
-  const float back = game::heading(game::me()) + 180.f;
-  for (float turn : {0.f, 60.f, -60.f, 120.f, -120.f, 180.f})
-  {
-    const float a = (back + turn) * 0.0174533f;
-    // Game headings: 0 north (+y), 90 west (-x).
-    const Vector3 probe = game::vec(around.x - std::sin(a) * distance, around.y + std::cos(a) * distance, around.z);
-    alignas(16) float pos[4] = {0, 0, 0, 0};
-    alignas(16) float h[4] = {0, 0, 0, 0};
-    if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(probe, Any(reinterpret_cast<uintptr_t>(pos)),
-                                                         Any(reinterpret_cast<uintptr_t>(h)), 1, 3.f, FALSE))
-      continue;
-    const Vector3 at = game::vec(pos[0], pos[1], pos[2]);
-    const float d = game::dist2d(at, around);
-    if ((at.x == 0.f && at.y == 0.f) || d < distance * 0.4f || d > distance * 2.5f)
-      continue;
-    *out = at;
-    *heading = h[0];
-    return true;
-  }
-  return false;
+  return fleet::roadNear(around, distance, out, heading);
 }
 
-// The road beside the suspects, pulled in to the right-hand curb: where the car parks.
 bool curbNear(Vector3 around, Vector3* out)
 {
-  if (!game::has(kClosestNodeWithHeading))
-    return false;
-  alignas(16) float pos[4] = {0, 0, 0, 0};
-  alignas(16) float h[4] = {0, 0, 0, 0};
-  if (!PATHFIND::GET_CLOSEST_VEHICLE_NODE_WITH_HEADING(around, Any(reinterpret_cast<uintptr_t>(pos)),
-                                                       Any(reinterpret_cast<uintptr_t>(h)), 1, 3.f, FALSE))
-    return false;
-  const Vector3 node = game::vec(pos[0], pos[1], pos[2]);
-  if ((node.x == 0.f && node.y == 0.f) || game::dist2d(node, around) > 40.f)
-    return false;
-  // Heading 0 is north and turns anticlockwise: the right-hand side is (cos h, sin h).
-  const float a = h[0] * 0.0174533f;
-  *out = game::vec(node.x + std::cos(a) * 3.5f, node.y + std::sin(a) * 3.5f, node.z);
-  return true;
+  return fleet::curbNear(around, out);
 }
 
 Vector3 parkTarget()
@@ -195,53 +159,19 @@ bool spawnUnit(Vector3 around)
     core::log("transport: no road found to bring a car in on");
     return false;
   }
-  // A real patrol car: the model with one of its police presets (light bar, sirens, livery). Models and
-  // preset hashes from Kerosene's vehicles.txt. Sheriff's offices get the Granger first.
-  struct Cruiser
-  {
-    uint64_t key;
-    std::vector<uint32_t> presets;
-    const char* name;
-  };
-  std::vector<Cruiser> cruisers = {
-      {0xBF0A70C52349C98Full, {0x8BDE041Cu, 0x2CA274DEu, 0x7F8AE636u, 0xD75192A7u}, "Police Stanier"},
-      {0x006FB8715D528CAEull, {0x845C4327u, 0x84F29776u, 0x6FCFC207u}, "Police Buffalo"},
-      {0x4A107770FE63D53Aull, {0x1FD2CC6Cu}, "Police Buffalo Classic"},
-      {0x1226EFAFEE3CCE80ull, {0xF6263CCAu}, "Police Granger"},
-  };
-  if (duty::department().find("Sheriff") != std::string::npos)
-    std::rotate(cruisers.begin(), cruisers.end() - 1, cruisers.end());
-  Vehicle car;
-  for (const Cruiser& c : cruisers)
-  {
-    if (!game::loadModel(c.key, 4000))
-      continue;
-    const bool made = game::createVehicle(c.key, game::vec(at.x, at.y, at.z + 0.5f), heading, &car);
-    game::releaseModel(c.key);
-    if (!made)
-      continue;
-    // The same preset for the same department, so its cars look alike.
-    const uint32_t preset = c.presets[std::hash<std::string>{}(duty::department()) % c.presets.size()];
-    const bool applied = game::applyPreset(car, preset);
-    core::log("transport: %s with police preset %08X (%s)", c.name, preset, applied ? "applied" : "preset native missing");
-    break;
-  }
+  // A real patrol car: the model with one of its police presets (light bar, sirens, livery).
+  Vehicle car =
+      fleet::spawnVehicle(fleet::forDepartment(duty::jurisdictionCode(),
+                                               duty::jurisdiction().find("Sheriff") != std::string::npos),
+                          at, heading, duty::jurisdictionCode());
   if (!game::exists(car))
   {
     core::log("transport: no patrol car model could be made");
     return false;
   }
-  Ped officer;
-  for (const std::string& m : {duty::officerModel(), std::string("s_m_x_vb_policeambient_00")})
-  {
-    const uint64_t key = game::modelKey(m.c_str());
-    if (!game::loadModel(key, 4000))
-      continue;
-    const bool made = game::createPed(key, game::offset(car, -2.5f, 0.f, 0.f), heading, &officer);
-    game::releaseModel(key);
-    if (made)
-      break;
-  }
+  Ped officer = fleet::spawnPed({core::fmt("s_m_x_%s_policeambient_00", duty::jurisdictionCode().c_str()),
+                                 duty::officerModel(), "s_m_x_vb_policeambient_00"},
+                                      game::offset(car, -2.5f, 0.f, 0.f), heading);
   if (!game::exists(officer))
   {
     core::log("transport: no officer model could be made");

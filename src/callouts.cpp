@@ -4,9 +4,11 @@
 // warrant, drink, a stolen car). Edit the file, or add your own sections, while the game is closed.
 #include "police.h"
 #include "radio.h"
+#include "fleet.h"
 
 namespace callouts
 {
+extern int distance;
 namespace
 {
 enum class Kind
@@ -252,9 +254,27 @@ struct Call
   std::vector<Suspect> suspects;
   Ped victim;    // assault victim or attacked officer
   double offeredAt = 0, acceptedAt = 0;
+  // A call away from you: the people are made at the scene when you get close.
+  bool atScene = false, spawned = false;
+  Vector3 scene{};
+  float sceneHeading = 0.f;
+  int sceneBlip = 0;
+  std::vector<uint64_t> pedModels, carModels; // what people and cars look like around here
 };
 Call g;
 double g_nextOffer = 0;
+bool spawnActors(); // the people of a call away from you, made when you get close
+void startScene();
+bool g_waypoint = false; // LPDFR set the map waypoint for this call
+Vector3 g_waypointAt{};
+double g_nextWaypoint = 0;
+
+void dropWaypoint()
+{
+  if (g_waypoint)
+    game::clearWaypoint();
+  g_waypoint = false;
+}
 bool g_wasOnDuty = false;
 
 const Def& def()
@@ -385,6 +405,8 @@ Vector3 focus()
   for (const Suspect& s : g.suspects)
     if (!s.resolved && game::exists(s.ped))
       return game::pos(s.ped);
+  if (g.atScene && !g.spawned)
+    return g.scene;
   return game::pos(game::me());
 }
 
@@ -401,6 +423,8 @@ void scheduleNext(double now)
 
 void releaseAll()
 {
+  dropWaypoint();
+  game::blipRemove(g.sceneBlip);
   for (Suspect& s : g.suspects)
   {
     game::blipRemove(s.blip);
@@ -443,7 +467,33 @@ std::vector<Ped> driverPool(float minD, float maxD)
   return pool;
 }
 
-bool build(int index)
+// Who they are for this call: a warrant, drink, a temper, a stolen car.
+void prepare(Call& c, const Def& d)
+{
+  for (const Suspect& s : c.suspects)
+  {
+    game::keep(s.ped);
+    persona::Override o;
+    if (d.warrant && persona::of(s.ped).warrant.empty())
+      o.warrant = persona::randomWarrant();
+    if (d.drunk)
+      o.bac = core::randFloat(0.09f, 0.22f);
+    if (d.kind == Kind::Group || d.kind == Kind::Assault || d.kind == Kind::Officer)
+      o.attitude = 2;
+    persona::setOverride(s.ped, o);
+    if (d.stolen && game::inVehicle(s.ped))
+      persona::setVehicleOverride(game::vehicleOf(s.ped), {true, false});
+  }
+  if (game::exists(c.victim))
+  {
+    game::keep(c.victim);
+    if (d.kind == Kind::Officer)
+      game::claim(c.victim);
+  }
+}
+
+// A call with the people already around you (the fallback when no scene away from you can be found).
+bool buildNear(int index)
 {
   const Def& d = g_defs[size_t(index)];
   Call c;
@@ -535,31 +585,92 @@ bool build(int index)
   }
   if (c.suspects.empty())
     return false;
-
-  for (const Suspect& s : c.suspects)
-  {
-    game::keep(s.ped);
-    persona::Override o;
-    if (d.warrant && persona::of(s.ped).warrant.empty())
-      o.warrant = persona::randomWarrant();
-    if (d.drunk)
-      o.bac = core::randFloat(0.09f, 0.22f);
-    if (d.kind == Kind::Group || d.kind == Kind::Assault || d.kind == Kind::Officer)
-      o.attitude = 2;
-    persona::setOverride(s.ped, o);
-    if (d.stolen && game::inVehicle(s.ped))
-      persona::setVehicleOverride(game::vehicleOf(s.ped), {true, false});
-  }
-  if (game::exists(c.victim))
-  {
-    game::keep(c.victim);
-    if (d.kind == Kind::Officer)
-      game::claim(c.victim);
-  }
+  prepare(c, d);
   c.state = State::Pending;
   c.offeredAt = core::now();
   g = c;
   return true;
+}
+
+// The distance band for calls (Settings: near / medium / far).
+void distanceBand(float* lo, float* hi)
+{
+  switch (distance)
+  {
+  case 0: *lo = 150.f, *hi = 350.f; break;
+  case 2: *lo = 700.f, *hi = 1400.f; break;
+  default: *lo = 350.f, *hi = 800.f; break;
+  }
+}
+
+// A call away from you: a scene on a road some distance off, with the kind of people and cars seen here.
+bool buildScene(int index)
+{
+  Call c;
+  c.def = index;
+  const Vector3 here = game::pos(game::me());
+  float lo = 0, hi = 0;
+  distanceBand(&lo, &hi);
+  bool found = false;
+  for (int tries = 0; tries < 8 && !found; ++tries)
+  {
+    const float a = core::randFloat(0.f, 6.2832f), d = core::randFloat(lo, hi);
+    const Vector3 probe = game::vec(here.x + std::cos(a) * d, here.y + std::sin(a) * d, here.z);
+    Vector3 node;
+    float h = 0.f;
+    if (fleet::roadAt(probe, &node, &h) && game::dist2d(node, here) > lo * 0.7f && game::dist2d(node, probe) < 300.f)
+    {
+      c.scene = node;
+      c.sceneHeading = h;
+      found = true;
+    }
+  }
+  if (!found)
+    return false;
+  for (const Ped& p : game::nearbyPeds(120.f, 48))
+    if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p))
+    {
+      const uint64_t m = game::model(p);
+      if (m && std::find(c.pedModels.begin(), c.pedModels.end(), m) == c.pedModels.end())
+        c.pedModels.push_back(m);
+    }
+  for (const Vehicle& v : game::nearbyVehicles(160.f, 32))
+  {
+    const Ped dr = game::driverOf(v);
+    if (game::exists(dr) && !game::isCop(dr))
+    {
+      const uint64_t m = game::model(v);
+      if (m && std::find(c.carModels.begin(), c.carModels.end(), m) == c.carModels.end())
+        c.carModels.push_back(m);
+    }
+  }
+  if (c.pedModels.empty() || (drivers(g_defs[size_t(index)].kind) && c.carModels.empty()))
+    return false;
+  c.atScene = true;
+  c.state = State::Pending;
+  c.offeredAt = core::now();
+  g = c;
+  return true;
+}
+
+bool build(int index)
+{
+  return buildScene(index) || buildNear(index);
+}
+
+Ped spawnKey(uint64_t key, Vector3 at, float heading)
+{
+  Ped p;
+  if (!game::loadModel(key, 4000))
+    return p;
+  game::createPed(key, at, heading, &p);
+  game::releaseModel(key);
+  return p;
+}
+
+uint64_t anyOf(const std::vector<uint64_t>& v)
+{
+  return v.empty() ? 0 : v[size_t(core::randInt(0, int(v.size()) - 1))];
 }
 
 bool offer()
@@ -582,18 +693,21 @@ bool offer()
                    focusDistance(), compass(game::pos(game::me()), at), def().code == 3 ? ", Code 3" : "",
                    input::prompt(input::Action::Radio).c_str());
       radio::sfx(radio::Sfx::Alert);
-      const Ped s0 = g.suspects[0].ped;
       std::string spoken = core::fmt("%s, %s, report of a %s in %s.", radio::callsignSpoken().c_str(),
                                      def().code == 3 ? "code three" : "code two", def().title.c_str(), where.c_str());
-      if (drivers(def().kind))
-        spoken += " Driver is " + radio::describe(s0, persona::of(s0).age) + ".";
-      else if (def().kind != Kind::Group)
-        spoken += " Suspect described as " + radio::describe(s0, persona::of(s0).age) + ".";
+      if (!g.suspects.empty())
+      {
+        const Ped s0 = g.suspects[0].ped;
+        if (drivers(def().kind))
+          spoken += " Driver is " + radio::describe(s0, persona::of(s0).age) + ".";
+        else if (def().kind != Kind::Group)
+          spoken += " Suspect described as " + radio::describe(s0, persona::of(s0).age) + ".";
+      }
       if (def().armed >= 50)
         spoken += " Suspect may be armed.";
       radio::say(spoken);
-      core::log("callout offered: %s (%s), suspect %s", def().title.c_str(), def().id.c_str(),
-                game::ref(g.suspects[0].ped).c_str());
+      core::log("callout offered: %s (%s), %s %.0f m away", def().title.c_str(), def().id.c_str(),
+                g.atScene ? "scene" : "suspect nearby", focusDistance());
       return true;
     }
   return false;
@@ -702,6 +816,8 @@ void load()
   core::log("%d callouts loaded", int(g_defs.size()));
 }
 
+int distance = 1;
+
 std::string reasonFor(const Ped& p)
 {
   if (g.state == State::None)
@@ -755,6 +871,18 @@ void tick(double now)
 
   const Ped self = game::me();
   const Vector3 here = game::pos(self);
+  if (g.atScene && !g.spawned)
+  {
+    // On the way: the people appear when you're close enough for the game to have the area loaded.
+    if (g_waypoint && now >= g_nextWaypoint)
+      g_nextWaypoint = now + 10.0;
+    if (game::dist2d(g.scene, here) < 170.f && !spawnActors())
+    {
+      core::notify("Dispatch: the caller hung up. Nothing found at the location.");
+      finish("Nothing found");
+    }
+    return;
+  }
   for (Suspect& s : g.suspects)
   {
     if (s.resolved)
@@ -811,10 +939,22 @@ void tick(double now)
     }
   }
 
+  // The waypoint follows a scene that moves (a driver on the road).
+  if (g.state == State::EnRoute && g_waypoint && now >= g_nextWaypoint)
+  {
+    g_nextWaypoint = now + 10.0;
+    const Vector3 at = focus();
+    if (game::dist2d(at, g_waypointAt) > 60.f)
+    {
+      g_waypointAt = at;
+      game::setWaypoint(at);
+    }
+  }
   const float sceneRange = drivers(def().kind) ? 60.f : 35.f;
   if (g.state == State::EnRoute && focusDistance() < sceneRange)
   {
     g.state = State::OnScene;
+    dropWaypoint();
     core::log("callout on scene: %s", def().title.c_str());
     radio::chirp();
     radio::say(core::fmt("Copy %s, on scene at %s.", radio::callsignSpoken().c_str(), radio::district(focus()).c_str()));
@@ -858,12 +998,11 @@ void request()
     core::notify("Dispatch: nothing to report close you. Try a busier area.");
 }
 
-void accept()
+namespace
 {
-  if (g.state != State::Pending)
-    return;
-  g.state = State::EnRoute;
-  g.acceptedAt = core::now();
+// The suspects get their blips and weapons, and whatever was going on starts (a fight, a getaway).
+void startScene()
+{
   const Def& d = def();
   for (size_t i = 0; i < g.suspects.size(); ++i)
   {
@@ -904,7 +1043,104 @@ void accept()
         game::ignoreWorld(s.ped, true);
         game::driveWander(s.ped, game::vehicleOf(s.ped), 30.f, game::drive::kRushed);
       }
+}
+
+// You're close to the scene: the people of the call are made there.
+bool spawnActors()
+{
+  const Def& d = def();
+  const Vector3 node = g.scene;
+  const float h = g.sceneHeading;
+  auto onFoot = [&](float dx, float dy) {
+    Vector3 spot;
+    if (!fleet::footSpot(game::vec(node.x + dx, node.y + dy, node.z), &spot))
+      spot = game::vec(node.x + dx, node.y + dy, node.z);
+    return spawnKey(anyOf(g.pedModels), spot, core::randFloat(0.f, 360.f));
+  };
+  auto driver = [&](float along) {
+    const float a = h * 0.0174533f;
+    // Along the road (heading 0 north, anticlockwise): forward is (-sin, cos).
+    const Vector3 at = game::vec(node.x - std::sin(a) * along, node.y + std::cos(a) * along, node.z + 0.5f);
+    Vehicle car;
+    const uint64_t cm = anyOf(g.carModels);
+    if (!cm || !game::loadModel(cm, 4000))
+      return Ped{};
+    game::createVehicle(cm, at, h, &car);
+    game::releaseModel(cm);
+    if (!game::exists(car))
+      return Ped{};
+    Ped p = spawnKey(anyOf(g.pedModels), game::offset(car, -2.f, 0.f, 0.f), h);
+    if (!game::exists(p))
+    {
+      game::removeVehicle(car);
+      return Ped{};
+    }
+    game::seatIn(p, car, -1);
+    game::keep(car);
+    game::driveWander(p, car, 14.f, game::drive::kNormal);
+    return p;
+  };
+  switch (d.kind)
+  {
+  case Kind::Single:
+    g.suspects.push_back({onFoot(0.f, 0.f)});
+    break;
+  case Kind::Assault:
+    g.suspects.push_back({onFoot(0.f, 0.f)});
+    g.victim = onFoot(1.5f, 1.0f);
+    break;
+  case Kind::Group:
+    for (int i = 0; i < 3; ++i)
+      g.suspects.push_back({onFoot(float(i) * 1.4f, float(i % 2) * 1.2f)});
+    break;
+  case Kind::Driver:
+    g.suspects.push_back({driver(0.f)});
+    break;
+  case Kind::Racers:
+    g.suspects.push_back({driver(0.f)});
+    g.suspects.push_back({driver(12.f)});
+    break;
+  case Kind::Officer:
+  {
+    g.suspects.push_back({onFoot(0.f, 0.f)});
+    Vector3 spot = node;
+    fleet::footSpot(game::vec(node.x + 2.f, node.y, node.z), &spot);
+    g.victim = fleet::spawnPed({duty::officerModel(), "s_m_x_vb_policeambient_00"}, spot, 0.f);
+    if (game::exists(g.victim))
+      game::armBasic(g.victim);
+    break;
+  }
+  }
+  g.suspects.erase(std::remove_if(g.suspects.begin(), g.suspects.end(),
+                                  [](const Suspect& s) { return !game::exists(s.ped); }),
+                   g.suspects.end());
+  g.spawned = true;
+  game::blipRemove(g.sceneBlip);
+  if (g.suspects.empty())
+    return false;
+  prepare(g, d);
+  startScene();
+  core::log("callout scene: %d people made at the scene", int(g.suspects.size()));
+  return true;
+}
+}
+
+void accept()
+{
+  if (g.state != State::Pending)
+    return;
+  g.state = State::EnRoute;
+  g.acceptedAt = core::now();
+  const Def& d = def();
+  if (g.atScene)
+    g.sceneBlip = game::blipAdd(g.scene, "blip_style_heat_vehicle", "blip_npc_target");
+  else
+    startScene();
   core::notify("Responding%s: %s. %s", d.code == 3 ? " Code 3" : "", d.title.c_str(), d.details.c_str());
+  g_waypointAt = focus();
+  game::setWaypoint(g_waypointAt);
+  g_waypoint = true;
+  g_nextWaypoint = core::now() + 10.0;
   radio::chirp();
   radio::say(core::fmt("Copy %s, show you en route%s.", radio::callsignSpoken().c_str(), d.code == 3 ? ", code three" : ""));
   ui::close();

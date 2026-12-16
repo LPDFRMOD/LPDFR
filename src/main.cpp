@@ -1,5 +1,6 @@
 #include "police.h"
 #include "radio.h"
+#include "fleet.h"
 
 HMODULE g_module = nullptr;
 
@@ -147,6 +148,51 @@ void openControls()
             }});
 }
 
+void openVehicles()
+{
+  ui::push({"Department vehicles", [](ui::Items& items) {
+              const std::string code = duty::jurisdictionCode();
+              const bool sheriff = duty::jurisdiction().find("Sheriff") != std::string::npos;
+              const std::vector<fleet::Model> all = fleet::choices();
+              items.push_back(ui::info("Jurisdiction", [] {
+                return duty::shortName(duty::jurisdiction());
+              }));
+              items.push_back(ui::info("Seen on its streets", [code] {
+                return fleet::learnedName(code);
+              }, "LPDFR notes which police cars drive around here while you're on duty."));
+              items.push_back(ui::section("Its units come in"));
+              std::vector<std::string> names = {"Automatic"};
+              for (const auto& m : all)
+                names.push_back(m.name);
+              items.push_back(ui::choice("Car", names, &fleet::chosenModel(code),
+                                         "Automatic: the car seen on its streets, else a Stanier (Granger for sheriffs).",
+                                         [](int) {}));
+              items.back().adjust = [code, n = int(names.size())](int dir) {
+                int& m = fleet::chosenModel(code);
+                m = (m + dir + n) % n;
+                duty::save();
+              };
+              items.push_back(ui::action("Livery", "Each police preset of the car. Pick the one that matches this department.",
+                                         [code] {
+                                           fleet::chosenLivery(code) = fleet::chosenLivery(code) % 6 + 1;
+                                           duty::save();
+                                         }));
+              items.back().value = [code] {
+                const int l = fleet::chosenLivery(code);
+                return "< " + (l == 0 ? std::string("Automatic") : std::to_string(l)) + " >";
+              };
+              items.back().adjust = [code](int dir) {
+                int& l = fleet::chosenLivery(code);
+                l = (l + dir + 7) % 7;
+                duty::save();
+              };
+              items.push_back(ui::action("Show me", "Park this department's car in front of you to check it.",
+                                         [code, sheriff] {
+                                           fleet::preview(code, sheriff);
+                                         }));
+            }});
+}
+
 void openSettings()
 {
   ui::push({"Settings", [](ui::Items& items) {
@@ -159,6 +205,12 @@ void openSettings()
                                          "Roughly how long dispatch waits between calls.", [] {
                                            duty::save();
                                          }));
+              items.push_back(ui::choice("Callout distance", {"Near", "Medium", "Far"}, &callouts::distance,
+                                         "How far away calls happen: near 150-350 m, medium 350-800 m, far 700-1400 m."));
+              items.back().adjust = [](int dir) {
+                callouts::distance = (callouts::distance + dir + 3) % 3;
+                duty::save();
+              };
               items.push_back(ui::toggle("No wanted level on duty", &duty::neverWantedOnDuty,
                                          "Other police leave you alone while you are on duty.", [] {
                                            duty::save();
@@ -232,6 +284,7 @@ void openSettings()
               };
               items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
               items.push_back(ui::section("World"));
+              items.push_back(ui::link("Department vehicles", "Which car each department's units drive.", openVehicles));
               items.push_back(ui::action(core::fmt("Use this vehicle as patrol car (%d on file)", motorpool::modelCount()),
                                          "The motor pool hands out cars of this model.", [] {
                                            motorpool::useCurrentVehicle();
@@ -273,15 +326,20 @@ void openRadio()
               }
               callouts::addRows(items);
               pursuit::addRows(items);
-              items.push_back(ui::section("Units"));
-              if (backup::count() < 3)
-                items.push_back(ui::action("Request backup", "Nearby officers join you and help with hostile suspects.",
-                                           [] {
-                                             backup::request();
-                                           }));
+              items.push_back(ui::section("Request backup"));
+              const char* const desc[] = {
+                  "A patrol car with two officers, urgent but no siren.",
+                  "A patrol car with two officers, lights and siren.",
+                  "A van of four armed tactical officers, lights and siren.",
+                  "A police helicopter over you, or over the suspect in a pursuit.",
+                  "An ambulance: treats you and takes the dead away."};
+              for (int t = 0; t < int(backup::Type::Count); ++t)
+                items.push_back(ui::action(backup::typeName(backup::Type(t)), desc[t], [t] {
+                  backup::request(backup::Type(t));
+                }));
               if (backup::count() > 0)
-                items.push_back(ui::action(core::fmt("Release backup (%d)", backup::count()),
-                                           "Send your backup officers back on patrol.", [] {
+                items.push_back(ui::action(core::fmt("Release units (%d)", backup::count()),
+                                           "Send every unit with you back to patrol.", [] {
                                              backup::dismiss();
                                            }));
               if (contacts::custodyCount() > 0 && !transport::busy())
@@ -486,6 +544,53 @@ void handleContext()
   {
     radio::sfx(radio::Sfx::Select);
     acts[size_t(s_selected)].run();
+  }
+}
+
+// The person you'd talk to gets a marker over their head (on foot, on duty).
+void drawTargetMarker()
+{
+  if (!duty::on() || game::inVehicle(game::me()))
+    return;
+  const Ped t = contacts::interactionTarget();
+  if (!t.valid() || game::distTo(t) > 25.f)
+    return;
+  float x = 0, y = 0;
+  if (game::screenPos(game::offset(t, 0.f, 0.f, 1.15f), &x, &y))
+    ui::worldMarker(x, y, persona::name(t));
+}
+
+// Your light bar stays on when you get out (the game turns it off with the engine's driver gone).
+void keepLightBar(double now)
+{
+  static Vehicle s_car;
+  static bool s_wasOn = false, s_inside = false;
+  static double s_reapplyUntil = 0, s_nextReapply = 0;
+  const Vehicle v = game::myVehicle();
+  if (game::exists(v))
+  {
+    if (!s_inside && v == s_car)
+    {
+      // Back in: the siren is yours again (heard when you switch it on).
+      constexpr uint64_t kMutedSirens = 0xA8F21F3C1960BF50ull;
+      if (game::has(kMutedSirens))
+        vh::invoke<void>(kMutedSirens, v, FALSE);
+    }
+    s_inside = true;
+    s_car = v;
+    s_wasOn = game::sirenOn(v);
+    return;
+  }
+  if (s_inside)
+  {
+    s_inside = false;
+    if (s_wasOn && game::exists(s_car))
+      s_reapplyUntil = now + 2.0;
+  }
+  if (now < s_reapplyUntil && now >= s_nextReapply && game::exists(s_car))
+  {
+    s_nextReapply = now + 0.4;
+    fleet::lightsOnly(s_car);
   }
 }
 
@@ -741,8 +846,11 @@ void scriptMain()
       handleContext();
       handleKeys();
       addHints();
+      keepLightBar(now);
     }
     radio::tick(now);
+    if (game::exists(game::me()) && !ui::isOpen())
+      drawTargetMarker();
     ui::tick(now);
     drawHud();
     ui::drawToast(now);

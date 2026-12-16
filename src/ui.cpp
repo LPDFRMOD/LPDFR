@@ -417,6 +417,26 @@ void commandPanel(const std::string& title, const std::string& status,
   }
 }
 
+void worldMarker(float x, float y, const std::string& label)
+{
+  // A diamond pointing down at the person, with the name above it.
+  const float s = 0.010f;
+  for (int i = 0; i < 4; ++i)
+  {
+    const float w = s * float(4 - i) * 0.5f;
+    drawRect(x - w * 0.5f - 0.0012f, y - 0.004f - float(i) * 0.004f, w + 0.0024f, 0.0045f, 0x000000A0);
+    drawRect(x - w * 0.5f, y - 0.0035f - float(i) * 0.004f, w, 0.0035f, i == 0 ? 0xFFFFFFFF : kBlue);
+  }
+  if (!label.empty())
+  {
+    const float size = 0.0165f, tw = textWidth(label, size) + 0.012f, h = 0.026f, ty = y - 0.022f - h;
+    shadow(x - tw * 0.5f, ty, tw, h);
+    drawRect(x - tw * 0.5f, ty, tw, h, kPanel);
+    drawRect(x - tw * 0.5f, ty + h - 0.002f, tw, 0.002f, kBlue);
+    drawText(label.c_str(), x, ty + (h - size) * 0.5f, size, kWhite, 1);
+  }
+}
+
 void toast(const std::string& title, const std::vector<std::string>& lines, double seconds)
 {
   g_toastTitle = title;

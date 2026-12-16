@@ -145,6 +145,12 @@ bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target);
 void indicators(const Vehicle& v, bool left, bool right);
 // Emergency lights and siren (cars with a light bar; VISE's SET_VEHICLE_SIREN).
 void siren(const Vehicle& v, bool on);
+bool sirenOn(const Vehicle& v);
+// The map waypoint (the game draws its GPS route to it).
+void setWaypoint(Vector3 at);
+void clearWaypoint();
+// Where a world position is on screen (0..1). FALSE when it is behind you or off screen.
+bool screenPos(Vector3 at, float* x, float* y);
 // Applies one of the model's own presets (a police preset fits the light bar, sirens and livery).
 bool applyPreset(const Vehicle& v, uint32_t preset);
 // A driver you held at the roadside drives on: the halt is lifted, the engine restarted, and the drive task

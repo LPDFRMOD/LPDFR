@@ -1,5 +1,6 @@
 #include "police.h"
 #include "radio.h"
+#include "fleet.h"
 
 namespace duty
 {
@@ -79,6 +80,51 @@ int g_gender = 0; // 0 male, 1 female, 2 random
 constexpr int kRespect = 1, kNeutral = 3;
 std::vector<std::pair<Hash, Hash>> g_respected; // (their group, your group)
 double g_nextRespect = 0;
+
+// Your patrol car for the shift, parked at the curb where you went on duty.
+Vehicle g_patrolCar;
+int g_patrolBlip = 0;
+
+void removePatrolCar()
+{
+  game::blipRemove(g_patrolBlip);
+  if (game::exists(g_patrolCar))
+  {
+    if (game::myVehicle() == g_patrolCar)
+      game::release(g_patrolCar); // you're in it: it stays
+    else
+      game::removeVehicle(g_patrolCar);
+  }
+  g_patrolCar = Vehicle{};
+}
+
+void spawnPatrolCar()
+{
+  removePatrolCar();
+  const Vector3 here = game::pos(game::me());
+  Vector3 at;
+  float heading = 0.f;
+  if (!fleet::roadNear(here, 14.f, &at, &heading) && !fleet::roadNear(here, 30.f, &at, &heading))
+  {
+    core::log("patrol car: no road near you");
+    return;
+  }
+  // Pulled in to the right-hand curb, facing along the road.
+  const float a = heading * 0.0174533f;
+  at = game::vec(at.x + std::cos(a) * 3.2f, at.y + std::sin(a) * 3.2f, at.z);
+  const std::string code = departmentCode();
+  g_patrolCar = fleet::spawnVehicle(fleet::forDepartment(code, department().find("Sheriff") != std::string::npos), at,
+                                    heading, code);
+  if (!game::exists(g_patrolCar))
+  {
+    core::log("patrol car: none could be made");
+    return;
+  }
+  game::keep(g_patrolCar);
+  VEHICLE::SET_VEHICLE_DOORS_LOCKED(g_patrolCar, 1);
+  g_patrolBlip = game::blipAdd(game::pos(g_patrolCar), "blip_style_personal_vehicle", "blip_car");
+  core::notify("Your patrol car is parked %.0f m away (marked on the map).", game::distTo(g_patrolCar));
+}
 
 void setRelation(int rel, Hash a, Hash b)
 {
@@ -282,6 +328,8 @@ void load()
   ini.load(core::iniPath());
   input::load(ini);
   radio::load(ini);
+  fleet::load(ini);
+  callouts::distance = std::max(0, std::min(2, ini.geti("callout_distance", 1)));
   g_mapStyle = ini.get("station_map_style", "blip_style_friendly");
   g_bookingRange = (std::max)(10.f, float(ini.geti("booking_range", 80)));
   autoCallouts = ini.geti("auto_callouts", 1) != 0;
@@ -307,6 +355,8 @@ void save()
   ini.load(core::iniPath());
   input::save(ini);
   radio::save(ini);
+  fleet::save(ini);
+  ini.seti("callout_distance", callouts::distance);
   ini.seti("auto_start", autoStart ? 1 : 0);
   ini.set("officer_gender", g_gender == 1 ? "female" : g_gender == 2 ? "random" : "male");
   ini.seti("auto_callouts", autoCallouts ? 1 : 0);
@@ -351,6 +401,7 @@ void set(bool want)
     const int n = armory::equip(game::me());
     if (n == 0)
       core::notify("No duty weapons could be issued (see lpdfr.log).");
+    spawnPatrolCar();
     core::notify("%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.",
                  input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Interact).c_str(),
                  input::prompt(input::Action::Traffic).c_str(), input::prompt(input::Action::Radio).c_str());
@@ -363,6 +414,7 @@ void set(bool want)
     backup::clear();
     contacts::clearAll();
     respectClear();
+    removePatrolCar();
     game::storyPaused(false);
     if (g_wantedSuppressed)
     {
@@ -467,6 +519,7 @@ void onRespawned()
   contacts::clearAll();
   armory::equip(game::me());
   game::neverWanted(true);
+  spawnPatrolCar();
   const std::string where = shortName(stationName());
   core::notify("You were taken to %s. Back in service.", where.c_str());
   radio::say(core::fmt("All units, officer down. %s, report to %s when able. Ten eight.", radio::callsignSpoken().c_str(),
@@ -504,8 +557,21 @@ void tick(double now)
     if (st.locker)
       keepSergeant(st, now);
 
+  if (g_on && game::exists(g_patrolCar))
+  {
+    const bool in = game::myVehicle() == g_patrolCar;
+    if (in && g_patrolBlip)
+      game::blipRemove(g_patrolBlip);
+    else if (!in && !g_patrolBlip)
+      g_patrolBlip = game::blipAdd(game::pos(g_patrolCar), "blip_style_personal_vehicle", "blip_car");
+    else if (g_patrolBlip)
+      game::blipMove(g_patrolBlip, game::pos(g_patrolCar));
+  }
   if (g_on)
+  {
     respectTick(now);
+    fleet::learnTick(now, jurisdictionCode());
+  }
   if (now >= g_nextWanted)
   {
     if (g_on && neverWantedOnDuty)
@@ -553,6 +619,23 @@ std::string jurisdiction()
 std::string department()
 {
   return g_department.empty() ? jurisdiction() : g_department;
+}
+
+std::string departmentCode()
+{
+  // The department you're on duty for, else the one whose jurisdiction you're in.
+  if (!g_department.empty())
+    for (const Station& s : g_stations)
+      if (s.name == g_department && s.builtIn)
+        return s.code;
+  const Station* s = nearest(nullptr, true);
+  return s ? s->code : "vb";
+}
+
+std::string jurisdictionCode()
+{
+  const Station* s = nearest(nullptr, true);
+  return s ? s->code : "vb";
 }
 
 std::string officerModel()
@@ -670,6 +753,7 @@ void blipTest()
 void shutdown()
 {
   respectClear();
+  removePatrolCar();
   for (int& b : g_testBlips)
     game::blipRemove(b);
   g_testBlips.clear();

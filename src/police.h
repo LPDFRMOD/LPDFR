@@ -100,6 +100,9 @@ std::string shortName(const std::string& name);
 int gender(); // 0 male, 1 female, 2 random
 // A patrol officer of the department you work for (or whose jurisdiction you're in).
 std::string officerModel();
+// The model code ("ha", "vb", "lc"...) of the department you work for, and of the area you are in.
+std::string departmentCode();
+std::string jurisdictionCode();
 void setGender(int g);
 bool atStation();
 // Close enough to the nearest station to book suspects (booking_range in lpdfr.ini, default 80 m).
@@ -199,6 +202,8 @@ std::string hudLine(uint32_t* color);
 int definitionCount();
 // The call this person is a suspect in ("assault", "dui", ... the callouts.ini section), or "".
 std::string reasonFor(const Ped& p);
+// How far away calls happen: 0 near, 1 medium (default), 2 far.
+extern int distance;
 }
 
 namespace pursuit
@@ -212,6 +217,8 @@ bool lost(const Ped& p);
 void requestUnits();
 int unitCount();
 std::vector<Ped> runnersOnFoot();
+// Every suspect still running, in a car or on foot.
+std::vector<Ped> runnersAll();
 std::vector<Ped> fighters();
 void tick(double now);
 void end(const char* how);
@@ -274,9 +281,24 @@ int equip(const Ped& p);
 
 namespace backup
 {
-void request();
+enum class Type
+{
+  Patrol2, // a patrol car, Code 2 (urgent, no siren)
+  Patrol3, // a patrol car, Code 3 (lights and siren)
+  Swat,    // a SWAT van with four tactical officers
+  Air,     // a police helicopter
+  Ems,     // an ambulance with two EMTs
+  Count
+};
+const char* typeName(Type t);
+void request(Type t);
+void request(); // Code 3 patrol
+// Patrol units that join a pursuit (chase the suspect, not you). Returns how many were sent.
+int requestPursuit(int cars);
 void dismiss();
 int count();
+// Officers of your units on the ground (for catching runners).
+std::vector<Ped> officers();
 void tick(double now);
 void clear();
 }

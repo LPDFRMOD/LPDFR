@@ -297,69 +297,32 @@ void requestUnits()
 {
   if (!g_active)
     return core::notify("There is no pursuit to join.");
-  if (int(g_units.size()) >= kMaxUnits)
-    return core::notify("Dispatch: %d units are already in the pursuit.", kMaxUnits);
-  int added = 0;
-  const Vehicle mine = game::myVehicle();
-  for (const Vehicle& v : game::nearbyVehicles(350.f, 64))
-  {
-    if (int(g_units.size()) >= kMaxUnits)
-      break;
-    if (v == mine)
-      continue;
-    const Ped d = game::driverOf(v);
-    if (!game::exists(d) || !game::isCop(d) || game::dead(d) || game::isPlayer(d) || isUnit(d) || contacts::known(d) ||
-        game::claimed(d))
-      continue;
-    Unit u;
-    u.driver = d;
-    u.vehicle = v;
-    game::claim(d);
-    game::keep(d);
-    game::keep(v);
-    game::ignoreWorld(d, true);
-    u.blip = game::blipAdd(game::pos(d), "blip_style_cop_persistent", nullptr);
-    g_units.push_back(u);
-    ++added;
-  }
-  // Officers on foot nearby join too: they run the suspect down.
-  if (int(g_units.size()) < kMaxUnits)
-    for (const Ped& p : game::nearbyPeds(120.f, 48))
-    {
-      if (int(g_units.size()) >= kMaxUnits)
-        break;
-      if (!game::isCop(p) || game::dead(p) || game::isPlayer(p) || isUnit(p) || contacts::known(p) ||
-          game::inVehicle(p) || game::claimed(p))
-        continue;
-      Unit u;
-      u.driver = p;
-      game::claim(p);
-      u.onFoot = true;
-      game::keep(p);
-      game::ignoreWorld(p, true);
-      u.blip = game::blipAdd(game::pos(p), "blip_style_cop_persistent", nullptr);
-      g_units.push_back(u);
-      ++added;
-    }
   radio::chirp();
+  const int added = backup::requestPursuit(2);
   if (added == 0)
   {
-    core::notify("Dispatch: no units close enough to join. Keep them in sight!");
+    core::notify("Dispatch: no units available to join. Keep them in sight!");
     radio::say(core::fmt("%s, no units available in your area. Keep the suspect in sight.", radio::callsignSpoken().c_str()));
+    return;
   }
-  else
-  {
-    radio::say(core::fmt("Copy %s, %d unit%s joining the pursuit.", radio::callsignSpoken().c_str(), added,
-                         added == 1 ? "" : "s"));
-  }
-  if (added)
-    core::notify(added == 1 ? "Dispatch: %d unit is joining the pursuit." : "Dispatch: %d units are joining the pursuit.",
-                 added);
+  core::notify(added == 1 ? "Dispatch: %d unit is joining the pursuit, Code 3." : "Dispatch: %d units are joining the pursuit, Code 3.",
+               added);
+  radio::say(core::fmt("Copy %s, %d unit%s joining the pursuit, code three.", radio::callsignSpoken().c_str(), added,
+                       added == 1 ? "" : "s"));
 }
 
 int unitCount()
 {
-  return int(g_units.size());
+  return backup::count();
+}
+
+std::vector<Ped> runnersAll()
+{
+  std::vector<Ped> out;
+  for (const Runner& r : g_runners)
+    if (!r.resolved && game::exists(r.ped) && !game::dead(r.ped))
+      out.push_back(r.ped);
+  return out;
 }
 
 std::vector<Ped> runnersOnFoot()
@@ -511,9 +474,8 @@ void tick(double now)
     {
       r.nextSurrender = now + 1.5;
       bool caught = !game::inVehicle(self) && d < 2.6f;
-      for (const Unit& u : g_units)
-        caught = caught || (game::exists(u.driver) && !game::inVehicle(u.driver) &&
-                            game::dist(game::pos(u.driver), at) < 2.2f);
+      for (const Ped& o : backup::officers())
+        caught = caught || (!game::inVehicle(o) && game::dist(game::pos(o), at) < 2.2f);
       const bool aimed = game::aimedAt() == r.ped && d < 20.f;
       if ((caught && core::chance(r.fighting ? 0.2f : 0.55f)) || (aimed && core::chance(r.fighting ? 0.1f : 0.3f)))
       {
@@ -609,8 +571,8 @@ void addRows(ui::Items& items)
                                       g_reason),
                                   ui::kRed));
     }
-  if (int(g_units.size()) < kMaxUnits)
-    items.push_back(ui::action(core::fmt("Request pursuit units (%d in)", int(g_units.size())),
+  if (backup::count() < 4)
+    items.push_back(ui::action(core::fmt("Request pursuit units (%d with you)", backup::count()),
                                "Police cars and officers nearby join the chase.", [] {
                                  requestUnits();
                                }));

@@ -55,6 +55,9 @@ void hint(input::Action a, const std::string& text);
 void hintRaw(const std::string& button, const std::string& text);
 void drawHints();
 
+// A marker over a person in the world: a diamond and a name chip (screen position from the game).
+void worldMarker(float x, float y, const std::string& label);
+
 // The commands you can give the person you hold LT on, on the right of the screen like the game's own
 // prompts: a title, a status line, and rows of [button] command.
 void commandPanel(const std::string& title, const std::string& status,
