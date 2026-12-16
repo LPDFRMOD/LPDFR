@@ -13,54 +13,35 @@ struct DeptChoice
 };
 std::vector<std::pair<std::string, DeptChoice>> g_choices;
 std::vector<std::pair<std::string, uint64_t>> g_learned;
-std::vector<std::pair<std::string, int>> g_learnedLivery; // department -> preset number (1-based)
-bool g_liveryBusy = false;
+// The livery part a department's real cars carry: (department, (model, livery item)). Fitted on top of a
+// police preset (the preset gives the police kit and light bar).
+std::vector<std::pair<std::string, std::pair<uint64_t, uint32_t>>> g_liveryItem;
+std::vector<Vehicle> g_ours; // vehicles LPDFR made: never learned from
+constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull; // _ADD_MOD_ITEM_TO_VEHICLE (VISE)
+
+bool isOurs(const Vehicle& v)
+{
+  g_ours.erase(std::remove_if(g_ours.begin(), g_ours.end(), [](const Vehicle& o) { return !game::exists(o); }),
+               g_ours.end());
+  return std::find(g_ours.begin(), g_ours.end(), v) != g_ours.end();
+}
+
+uint32_t liveryItemFor(const std::string& code, uint64_t model)
+{
+  for (const auto& l : g_liveryItem)
+    if (l.first == code && l.second.first == model)
+      return l.second.second;
+  return 0;
+}
 constexpr uint64_t kModInSlot = 0x5F92584040AFFA8Bull; // _GET_CURRENT_MOD_ITEM_IN_SLOT_ON_VEHICLE
 constexpr uint32_t kLiverySlot = 0x805D8F10u;          // "Livery / Wrap" (Kerosene's part list)
 
-int learnedLivery(const std::string& code)
-{
-  for (const auto& l : g_learnedLivery)
-    if (l.first == code)
-      return l.second;
-  return 0;
-}
 
 uint32_t liveryOf(const Vehicle& v)
 {
   return game::has(kModInSlot) ? vh::invoke<uint32_t>(kModInSlot, v, kLiverySlot) : 0u;
 }
 
-// Which of the model's police presets gives this livery: a hidden test car (below you, frozen, invisible)
-// gets each preset in turn.
-int identifyLivery(const Model& m, uint32_t livery)
-{
-  if (!livery || livery == 0xFFFFFFFFu || m.presets.size() < 2)
-    return 0;
-  const Vector3 below = game::offset(game::me(), 0.f, 0.f, -40.f);
-  if (!game::loadModel(m.key, 4000))
-    return 0;
-  Vehicle test;
-  game::createVehicle(m.key, below, 0.f, &test);
-  game::releaseModel(m.key);
-  if (!game::exists(test))
-    return 0;
-  ENTITY::SET_ENTITY_VISIBLE(test, FALSE);
-  ENTITY::SET_ENTITY_COLLISION(test, FALSE, FALSE, FALSE);
-  ENTITY::FREEZE_ENTITY_POSITION(test, TRUE);
-  int found = 0;
-  for (size_t i = 0; i < m.presets.size() && !found; ++i)
-  {
-    game::applyPreset(test, m.presets[i]);
-    WAIT(0);
-    const uint32_t got = liveryOf(test);
-    core::log("fleet: %s preset %08X has livery %08X (looking for %08X)", m.name, m.presets[i], got, livery);
-    if (got == livery)
-      found = int(i) + 1;
-  }
-  game::removeVehicle(test);
-  return found;
-}
 double g_nextLearn = 0;
 Vehicle g_preview;
 
@@ -93,7 +74,7 @@ void load(const core::Ini& ini)
 {
   g_choices.clear();
   g_learned.clear();
-  g_learnedLivery.clear();
+  g_liveryItem.clear();
   for (const auto& kv : ini.kv)
   {
     if (kv.first.rfind("dept_car_", 0) == 0)
@@ -102,10 +83,15 @@ void load(const core::Ini& ini)
       sscanf(kv.second.c_str(), "%d:%d", &c.model, &c.livery);
       g_choices.push_back({kv.first.substr(9), c});
     }
-    else if (kv.first.rfind("dept_seen_", 0) == 0)
-      g_learned.push_back({kv.first.substr(10), std::strtoull(kv.second.c_str(), nullptr, 16)});
-    else if (kv.first.rfind("dept_livery_", 0) == 0)
-      g_learnedLivery.push_back({kv.first.substr(12), atoi(kv.second.c_str())});
+    else if (kv.first.rfind("dept_model_", 0) == 0)
+      g_learned.push_back({kv.first.substr(11), std::strtoull(kv.second.c_str(), nullptr, 16)});
+    else if (kv.first.rfind("dept_liveryitem_", 0) == 0)
+    {
+      unsigned long long m = 0;
+      unsigned int item = 0;
+      if (sscanf(kv.second.c_str(), "%llx:%x", &m, &item) == 2)
+        g_liveryItem.push_back({kv.first.substr(16), {m, item}});
+    }
   }
 }
 
@@ -114,9 +100,10 @@ void save(core::Ini& ini)
   for (const auto& c : g_choices)
     ini.set("dept_car_" + c.first, core::fmt("%d:%d", c.second.model, c.second.livery));
   for (const auto& l : g_learned)
-    ini.set("dept_seen_" + l.first, core::fmt("%016llX", (unsigned long long)l.second));
-  for (const auto& l : g_learnedLivery)
-    ini.seti("dept_livery_" + l.first, l.second);
+    ini.set("dept_model_" + l.first, core::fmt("%016llX", (unsigned long long)l.second));
+  for (const auto& l : g_liveryItem)
+    ini.set("dept_liveryitem_" + l.first,
+            core::fmt("%016llX:%08X", (unsigned long long)l.second.first, l.second.second));
 }
 
 void learnTick(double now, const std::string& code)
@@ -128,7 +115,7 @@ void learnTick(double now, const std::string& code)
   for (const Vehicle& v : game::nearbyVehicles(160.f, 32))
   {
     const Ped d = game::driverOf(v);
-    if (!game::exists(d) || !game::isCop(d) || game::isPlayer(d))
+    if (!game::exists(d) || !game::isCop(d) || game::isPlayer(d) || game::claimed(d) || isOurs(v))
       continue;
     const uint64_t m = game::model(v);
     for (const Model& k : known)
@@ -145,22 +132,16 @@ void learnTick(double now, const std::string& code)
           g_learned.push_back({code, m});
         core::log("fleet: the %s police drive the %s", code.c_str(), k.name);
       }
-      // And which of its liveries is theirs.
-      if (!learnedLivery(code) && !g_liveryBusy && game::distTo(v) < 120.f)
+      // And the livery part their cars carry.
+      if (!liveryItemFor(code, m) && game::distTo(v) < 120.f)
       {
         const uint32_t livery = liveryOf(v);
-        core::log("fleet: a %s %s has livery %08X", code.c_str(), k.name, livery);
-        g_liveryBusy = true;
-        const int n = identifyLivery(k, livery);
-        g_liveryBusy = false;
-        if (n)
+        if (livery && livery != 0xFFFFFFFFu)
         {
-          g_learnedLivery.push_back({code, n});
-          core::log("fleet: the %s livery is preset %d of the %s", code.c_str(), n, k.name);
+          g_liveryItem.push_back({code, {m, livery}});
+          core::log("fleet: the %s %s livery is part %08X", code.c_str(), k.name, livery);
           core::notify("LPDFR learned this department's patrol car livery.");
         }
-        else
-          g_nextLearn = now + 60.0; // try again on another car in a minute
       }
       return;
     }
@@ -175,10 +156,8 @@ std::vector<Model> forDepartment(const std::string& code, bool sheriff)
   auto withLivery = [&](Model m) {
     if (!m.presets.empty())
     {
-      const int learnedN = learnedLivery(code);
-      const size_t i = c.livery > 0    ? size_t(c.livery - 1) % m.presets.size()
-                       : learnedN > 0 ? size_t(learnedN - 1) % m.presets.size()
-                                      : std::hash<std::string>{}(code) % m.presets.size();
+      const size_t i = c.livery > 0 ? size_t(c.livery - 1) % m.presets.size()
+                                    : std::hash<std::string>{}(code) % m.presets.size();
       m.presets = {m.presets[i]};
     }
     return m;
@@ -360,6 +339,7 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     game::releaseModel(m.key);
     if (!made)
       continue;
+    g_ours.push_back(car);
     if (!m.presets.empty())
     {
       const uint32_t preset = m.presets[std::hash<std::string>{}(presetKey) % m.presets.size()];
@@ -368,6 +348,13 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     }
     else
       core::log("fleet: %s", m.name);
+    // The department's own livery part, as seen on its cars.
+    if (const uint32_t item = liveryItemFor(presetKey, m.key))
+      if (game::has(kAddModItem))
+      {
+        vh::invoke<void>(kAddModItem, car, item);
+        core::log("fleet: fitted the %s livery %08X (now %08X)", presetKey.c_str(), item, liveryOf(car));
+      }
     return car;
   }
   return Vehicle{};

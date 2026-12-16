@@ -907,8 +907,9 @@ void siren(const Vehicle& v, bool on)
                      kMutedSirens = 0xA8F21F3C1960BF50ull;
   if (!exists(v))
     return;
+  // LPDFR runs the lights itself: the AI driver would switch the light bar off again.
   if (has(kAiCanUseSiren))
-    vh::invoke<void>(kAiCanUseSiren, v, on ? TRUE : FALSE);
+    vh::invoke<void>(kAiCanUseSiren, v, FALSE);
   if (has(kMutedSirens))
     vh::invoke<void>(kMutedSirens, v, FALSE);
   if (has(kSetSiren))

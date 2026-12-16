@@ -112,33 +112,145 @@ std::string line(Line l, int attitude)
 
 namespace
 {
-// The game's own line for a moment, in the person's mood: 0 when the game has nothing that fits.
-uint32_t contextFor(Line l, int mood)
+// A speech context's hash: the game's name hash of the line name without its last mixing step (checked
+// against VISE's heard contexts: "generic_greet" -> 0x9C023ECA).
+uint32_t contextHash(const char* name)
 {
-  using namespace game::speech;
+  uint32_t h = 0;
+  for (const char* c = name; *c; ++c)
+  {
+    h += uint8_t(*c >= 'A' && *c <= 'Z' ? *c + 32 : *c);
+    h += h << 10;
+    h ^= h >> 6;
+  }
+  return h;
+}
+
+enum class Kind
+{
+  Greet,
+  Thanks,
+  Bye,
+  Insult,
+  Taunt,
+  Fear,
+  Curt,
+  None
+};
+
+// Candidate lines for each kind: the contexts VISE heard first, then common names to try. The game only
+// plays some of them through its speech native; which ones is learned as people talk.
+const std::vector<uint32_t>& candidates(Kind k)
+{
+  static std::vector<std::vector<uint32_t>> table;
+  if (table.empty())
+  {
+    auto list = [](std::initializer_list<uint32_t> known, std::initializer_list<const char*> names) {
+      std::vector<uint32_t> v(known);
+      for (const char* n : names)
+      {
+        const uint32_t h = contextHash(n);
+        if (std::find(v.begin(), v.end(), h) == v.end())
+          v.push_back(h);
+      }
+      return v;
+    };
+    using namespace game::speech;
+    table.push_back(list({kGreetFriendly, kGreet}, {"generic_hi", "generic_hello", "generic_howsitgoing",
+                                                     "generic_how_are_you", "chat_state", "hi", "hello", "greet"}));
+    table.push_back(list({kThanks}, {"generic_thanks", "generic_thank_you", "thanks", "thank_you", "generic_cheers"}));
+    table.push_back(list({kBye}, {"generic_bye", "generic_goodbye", "bye", "goodbye", "generic_see_you"}));
+    table.push_back(list({kInsult}, {"generic_insult_high", "generic_insult_med", "generic_insult", "generic_curse_high",
+                                     "generic_curse_med", "generic_curse", "generic_fuck_you", "insult", "curse",
+                                     "provoke_generic", "provoke"}));
+    table.push_back(list({kTaunt, kCheer}, {"generic_taunt", "taunt", "generic_war_cry", "fight"}));
+    table.push_back(list({}, {"generic_frightened_high", "generic_frightened_med", "generic_frightened",
+                              "generic_shocked_high", "generic_shocked_med", "generic_shocked", "shocked", "scared",
+                              "frightened", "generic_surrender", "surrender", "generic_panic", "panic"}));
+    table.push_back(list({}, {"generic_yes", "generic_no", "generic_whatever", "whatever", "generic_ok", "ok"}));
+  }
+  static const std::vector<uint32_t> none;
+  return k == Kind::None ? none : table[size_t(k)];
+}
+
+Kind kindFor(Line l, int mood)
+{
   const bool hostile = mood >= 2;
   switch (l)
   {
   case Line::PulledOver:
-  case Line::Stopped: return hostile ? kInsult : mood == 1 ? kGreet : kGreetFriendly;
-  case Line::HandsUp: return hostile ? kInsult : 0;
-  case Line::Arrested: return hostile ? kInsult : 0;
-  case Line::Cited: return hostile ? kInsult : kBye;
-  case Line::Warned: return hostile ? kBye : kThanks;
-  case Line::Released: return hostile ? kBye : kThanks;
-  case Line::Fleeing: return kTaunt;
-  case Line::Fighting: return hostile ? kTaunt : kInsult;
-  case Line::Surrender: return 0;
-  case Line::PatDown: return hostile ? kInsult : 0;
-  case Line::OrderedOut: return hostile ? kInsult : 0;
-  case Line::EngineOff: return 0;
-  case Line::Breathalyzer: return hostile ? kInsult : 0;
-  case Line::Booked: return hostile ? kInsult : 0;
-  case Line::TransportOfficer: return 0;
-  case Line::TransportArrive: return kGreetFriendly;
-  case Line::BackupOfficer: return kGreetFriendly;
+  case Line::Stopped: return hostile ? Kind::Insult : Kind::Greet;
+  case Line::HandsUp: return hostile ? Kind::Insult : Kind::Fear;
+  case Line::Arrested: return hostile ? Kind::Insult : Kind::Fear;
+  case Line::Cited: return hostile ? Kind::Insult : Kind::Bye;
+  case Line::Warned:
+  case Line::Released: return hostile ? Kind::Bye : Kind::Thanks;
+  case Line::Fleeing: return hostile ? Kind::Taunt : Kind::Fear;
+  case Line::Fighting: return hostile ? Kind::Taunt : Kind::Insult;
+  case Line::Surrender: return Kind::Fear;
+  case Line::PatDown:
+  case Line::OrderedOut:
+  case Line::Breathalyzer: return hostile ? Kind::Insult : Kind::Curt;
+  case Line::EngineOff: return Kind::Curt;
+  case Line::Booked: return hostile ? Kind::Insult : Kind::Fear;
+  case Line::TransportOfficer: return Kind::None;
+  case Line::TransportArrive:
+  case Line::BackupOfficer: return Kind::Greet;
   }
-  return 0;
+  return Kind::None;
+}
+
+struct Score
+{
+  int played = 0, refused = 0;
+};
+std::vector<std::pair<uint32_t, Score>> g_scores;
+
+Score& score(uint32_t ctx)
+{
+  for (auto& s : g_scores)
+    if (s.first == ctx)
+      return s.second;
+  g_scores.push_back({ctx, Score{}});
+  return g_scores.back().second;
+}
+
+// Says a line of this kind in the ped's own voice: lines the game played before first, then one untried
+// candidate. FALSE when the game played nothing.
+bool gameLine(const Ped& p, Kind k)
+{
+  const std::vector<uint32_t>& list = candidates(k);
+  std::vector<uint32_t> known, untried;
+  for (uint32_t c : list)
+  {
+    const Score& s = score(c);
+    if (s.played > 0)
+      known.push_back(c);
+    else if (s.refused < 3)
+      untried.push_back(c);
+  }
+  // A random known one (variety), then one new candidate.
+  if (!known.empty())
+  {
+    const uint32_t c = known[size_t(core::randInt(0, int(known.size()) - 1))];
+    if (game::speak(p, c, game::me()))
+    {
+      ++score(c).played;
+      return true;
+    }
+  }
+  if (!untried.empty())
+  {
+    const uint32_t c = untried.front();
+    if (game::speak(p, c, game::me()))
+    {
+      ++score(c).played;
+      core::log("speech: context %08X plays", c);
+      return true;
+    }
+    ++score(c).refused;
+  }
+  return false;
 }
 }
 
@@ -149,9 +261,11 @@ void react(const Ped& p, Line l)
   const int mood = game::isCop(p) ? 0 : persona::of(p).attitude;
   if (pedVoices == 0)
   {
-    // The game's own voice: the ped says a line of its own kind, in its own voice.
-    if (const uint32_t ctx = contextFor(l, mood))
-      game::speak(p, ctx, game::me());
+    // The game's own voice when it has a line for this; otherwise LPDFR's line in a Windows voice.
+    const Kind k = kindFor(l, mood);
+    if (k != Kind::None && gameLine(p, k))
+      return;
+    pedSay(p, line(l, mood), true);
     return;
   }
   pedSay(p, line(l, mood));

@@ -322,7 +322,7 @@ void breathalyze(const Ped& p, Contact& c)
 
 void ask(const Ped& p, const questions::Question& q)
 {
-  radio::pedSay(p, q.answer);
+  radio::pedSay(p, q.answer, true); // the game has no lines for answers: always spoken
   ui::toast(persona::name(p), {"You: " + q.text, "\"" + q.answer + "\""}, 8.0);
   core::log("question to %s: %s -> %s", persona::realName(p).c_str(), q.text.c_str(), q.answer.c_str());
 }

@@ -407,13 +407,14 @@ void shutdown(bool processExit)
     Sleep(5);
 }
 
-void pedSay(const Ped& p, const std::string& line)
+void pedSay(const Ped& p, const std::string& line, bool fallback)
 {
   if (line.empty() || !game::exists(p))
     return;
   core::log("%s says: %s", game::ref(p).c_str(), line.c_str());
-  if (pedVoices != 1)
-    return; // Windows voices only
+  // Windows voices: always. Game voices: only when the game had no line for this (fallback).
+  if (pedVoices == 2 || (pedVoices == 0 && !fallback))
+    return;
   const float d = game::distTo(p);
   if (d > 35.f)
     return;

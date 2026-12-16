@@ -17,7 +17,7 @@ void save(core::Ini& ini);
 void say(const std::string& spoken);
 // A person near you says this out loud (their own voice: male or female from the model, a pitch of their own;
 // quieter with distance, silent past 35 m).
-void pedSay(const Ped& p, const std::string& line);
+void pedSay(const Ped& p, const std::string& line, bool fallback = false);
 
 enum class Line
 {
