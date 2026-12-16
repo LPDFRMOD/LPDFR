@@ -213,6 +213,8 @@ namespace records
 {
 void addPerson(const Ped& p);
 void addVehicle(const Vehicle& v, const Ped& driver);
+// The record exactly as dispatch read it out.
+void addVehicleRecord(const persona::VehicleRecord& r);
 void open();
 }
 

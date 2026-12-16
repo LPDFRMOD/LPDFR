@@ -25,7 +25,9 @@ const GUID kWaveFormatEx = {0xC31ADBAE, 0x527F, 0x4FF5, {0xA2, 0x30, 0xF6, 0x2B,
 std::deque<std::string> g_queue;
 volatile LONG g_voiceBusy = 0;
 volatile LONG g_sfxThreads = 0;
-volatile LONG g_ttsBroken = 0;
+volatile LONG g_ttsFails = 0;  // in a row; after 3 the voice stays off until you switch it on again
+volatile LONG g_stop = 0;      // set when the plugin unloads: workers stop playing and finish
+volatile LONG g_workers = 0;   // worker threads still running code in this module
 double g_nextChatter = 0;
 double g_quietUntil = 0; // the dispatcher waits for your chirp or an alert tone to finish
 std::string g_callsign;
@@ -128,7 +130,7 @@ void play(const std::vector<int16_t>& pcm)
   if (waveOutPrepareHeader(h, &hdr, sizeof(hdr)) == MMSYSERR_NOERROR)
   {
     if (waveOutWrite(h, &hdr, sizeof(hdr)) == MMSYSERR_NOERROR)
-      for (int waited = 0; !(hdr.dwFlags & WHDR_DONE) && waited < 30000; waited += 10)
+      for (int waited = 0; !(hdr.dwFlags & WHDR_DONE) && waited < 30000 && !g_stop; waited += 10)
         Sleep(10);
     waveOutReset(h);
     waveOutUnprepareHeader(h, &hdr, sizeof(hdr));
@@ -214,34 +216,34 @@ std::vector<float> squelchTail(Rng& rng)
   return s;
 }
 
-// Background threads keep a reference to this module (released as they exit), so a plugin reload
-// can't unmap code a thread is still running.
+// Background threads. ViceHook unloads plugins on a reload and asks that their threads be stopped in
+// DLL_PROCESS_DETACH: radio::shutdown sets g_stop (playback ends within 10 ms) and waits for g_workers to
+// reach zero; nothing after the decrement touches this module's data.
 template <typename Fn> bool runDetached(Fn fn)
 {
+  if (g_stop)
+    return false;
   struct Job
   {
     Fn fn;
-    HMODULE self;
   };
-  HMODULE self = nullptr;
-  if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(&radio::tick), &self))
-    return false;
-  Job* job = new Job{fn, self};
+  Job* job = new Job{fn};
+  InterlockedIncrement(&g_workers);
   HANDLE t = CreateThread(
       nullptr, 0,
       [](LPVOID p) -> DWORD {
         Job* j = static_cast<Job*>(p);
-        HMODULE m = j->self;
-        j->fn();
+        if (!g_stop)
+          j->fn();
         delete j;
-        FreeLibraryAndExitThread(m, 0);
+        InterlockedDecrement(&g_workers);
         return 0;
       },
       job, 0, nullptr);
   if (!t)
   {
     delete job;
-    FreeLibrary(self);
+    InterlockedDecrement(&g_workers);
     return false;
   }
   CloseHandle(t);
@@ -256,13 +258,16 @@ void startVoice(const std::string& text)
         Rng rng;
         rng.s ^= GetTickCount();
         std::vector<float> s = keyUp(rng);
-        if (tts && !g_ttsBroken)
+        if (tts && g_ttsFails < 3 && !g_stop)
         {
-          CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-          std::vector<float> words = speak(text);
-          CoUninitialize();
+          const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+          std::vector<float> words = SUCCEEDED(co) ? speak(text) : std::vector<float>{};
+          if (SUCCEEDED(co))
+            CoUninitialize();
           if (words.empty())
-            InterlockedExchange(&g_ttsBroken, 1);
+            InterlockedIncrement(&g_ttsFails);
+          else
+            InterlockedExchange(&g_ttsFails, 0);
           radioFilter(words, rng);
           s.insert(s.end(), words.begin(), words.end());
         }
@@ -320,7 +325,9 @@ void load(const core::Ini& ini)
   sounds = ini.geti("sounds", 1) != 0;
   chatter = ini.geti("radio_chatter", 1) != 0;
   volume = std::max(0, std::min(100, ini.geti("radio_volume", 80)));
-  g_callsign = ini.get("callsign");
+  const std::string saved = ini.get("callsign");
+  if (!saved.empty())
+    g_callsign = saved;
   if (g_callsign.empty())
     g_callsign = core::fmt("%d-%s-%d", core::randInt(1, 9),
                            kPhonetic[core::randInt(0, int(sizeof(kPhonetic) / sizeof(kPhonetic[0])) - 1)],
@@ -334,6 +341,21 @@ void save(core::Ini& ini)
   ini.seti("radio_chatter", chatter ? 1 : 0);
   ini.seti("radio_volume", volume);
   ini.set("callsign", g_callsign);
+}
+
+void resetVoice()
+{
+  InterlockedExchange(&g_ttsFails, 0);
+}
+
+void shutdown(bool processExit)
+{
+  InterlockedExchange(&g_stop, 1);
+  // At process exit the threads are already gone; on a reload give them up to 3 s to finish.
+  if (processExit)
+    return;
+  for (int waited = 0; g_workers > 0 && waited < 3000; waited += 5)
+    Sleep(5);
 }
 
 void say(const std::string& spoken)

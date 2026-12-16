@@ -180,6 +180,7 @@ void openSettings()
               items.push_back(ui::section("Radio & sound"));
               items.push_back(ui::toggle("Dispatcher voice", &radio::voice,
                                          "Dispatch speaks over the radio (Windows text-to-speech, radio filtered).", [] {
+                                           radio::resetVoice();
                                            duty::save();
                                          }));
               items.push_back(ui::toggle("Radio chatter", &radio::chatter,
@@ -697,7 +698,7 @@ void loaderNote(HMODULE module, const char* what)
   CloseHandle(h);
 }
 
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
 {
   switch (reason)
   {
@@ -717,6 +718,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
     break;
   case DLL_PROCESS_DETACH:
     loaderNote(module, "unloading");
+    radio::shutdown(reserved != nullptr);
     if (g_shared)
     {
       InterlockedCompareExchange64(&g_shared->owner, 0, g_token);

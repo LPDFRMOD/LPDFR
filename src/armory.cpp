@@ -257,6 +257,8 @@ std::vector<std::vector<uint32_t>> parseLoadout(const std::string& text)
       const uint32_t h = uint32_t(std::strtoul(tok.c_str() + a, nullptr, 0));
       if (h)
         out.back().push_back(h);
+      else
+        core::log("duty_loadout: '%s' is not a weapon hash (write it like 0x857A5CD9)", tok.c_str() + a);
     }
     tok.clear();
   };

@@ -237,8 +237,7 @@ void runVehicle(const Ped& p, Contact* c)
   const Ped who = p;
   const Vehicle car = v;
   radio::later(core::randFloat(2.5f, 4.0f), [who, car, r] {
-    if (game::exists(car))
-      records::addVehicle(car, who);
+    records::addVehicleRecord(r);
     std::vector<std::string> lines;
     lines.push_back("Registered owner: " + r.owner + (r.ownerIsDriver ? " (the driver)" : ""));
     lines.push_back("Registration: " + r.registration + "   Insurance: " + r.insurance);

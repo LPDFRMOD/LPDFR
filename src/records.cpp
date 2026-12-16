@@ -50,7 +50,11 @@ void addPerson(const Ped& p)
 
 void addVehicle(const Vehicle& v, const Ped& driver)
 {
-  const persona::VehicleRecord r = persona::vehicle(v, driver);
+  addVehicleRecord(persona::vehicle(v, driver));
+}
+
+void addVehicleRecord(const persona::VehicleRecord& r)
+{
   Entry e;
   e.title = "Vehicle of " + r.owner;
   e.flagged = r.stolen || r.registration != "Valid" || r.insurance != "Insured";

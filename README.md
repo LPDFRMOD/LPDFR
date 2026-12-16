@@ -42,8 +42,8 @@ Prompts along the bottom of the screen always show what to press on the device y
    officer of the department whose station is closest: Vice City PD, Vice Beach PD, Hamlet PD,
    Capri PD, Belville PD, Leonard County Sheriff, Waning Sands PD, Ambrosia PD, Watson Bay PD,
    Kelly County Sheriff, Port Gellhorn PD, Lummox County Sheriff or Mariana County Sheriff, in that
-   department's uniform (male, female or random: **Settings → Officer**). You get a pistol and a
-   baton. Get out of your car first. At the Hamlet locker room (press **E**) you can also pick any
+   department's uniform (male, female or random: **Settings → Officer**). You're issued a
+   Klose K17 (the game's Glock), a Shocker stun gun, a baton and a flashlight. Get out of your car first. At the Hamlet locker room (press **E**) you can also pick any
    uniform, and the motor pool officer outside gives you a patrol car.
 2. **Callouts**: dispatch sends you calls every few minutes. Press **T** to respond. The suspect
    is marked on the map. When you arrive they comply, run or fight, depending on the call.
@@ -56,13 +56,33 @@ Prompts along the bottom of the screen always show what to press on the device y
    police cars join the chase and officers on foot run the suspect down. Cornered drivers bail
    out, give up, or (if armed and hostile) fight. Stay close or aim at a runner to make them give up.
 5. **Arrests**: arrest a suspect and they follow you and get in the back of your car. Book them
-   at a station, or call a **transport unit** from the radio to take them to jail for you. The
+   at a station, or call a **transport unit** from the radio: an officer drives to you, walks each
+   suspect to the car, puts them in the back and drives them to jail. A patrol car nearby takes the
+   job when there is one; otherwise one comes in on a road out of sight. The
    charges come from what happened: warrants, DUI, contraband, evading, assault on an officer.
    Every department's station (stars on the map) is a booking point. Station positions come from
    the community map at map.gtadb.org, so they are approximate: booking works within 80 m.
 6. **Police computer** (menu): every person and vehicle you ran this session.
 7. **More stations**: stand where a duty sergeant should be and choose
    **Settings → Add a police station here**. You can then go on duty and book suspects there.
+
+## Radio
+
+Dispatch talks to you over the radio: calls with the district and a suspect description, ID and
+registration checks answered a few seconds after you run them, traffic stops, pursuits, backup and
+transport, all addressed to your callsign (shown in the HUD, kept between shifts). Between calls you
+hear other traffic in the county. The voice is Windows text-to-speech filtered to sound like a
+handheld radio, with key-up chirps and squelch; menus click as you use them. **Settings → Radio &
+sound** turns the voice, chatter and sounds on or off and sets the volume. If Windows has no
+text-to-speech voice installed you still get the radio tones.
+
+## Duty loadout
+
+`duty_loadout` in `lpdfr.ini` sets what you're issued: slots separated by commas, each slot a list of
+weapon hashes separated by `/` (the first one the game accepts is given). The default is
+`0x857A5CD9/0x7F0243FE/0xBA5C92A6, 0x5BCC9B46, 0x304358ED, 0xEBA4BBDE`: Klose K17 (falling back to
+the standard pistol), Shocker stun gun, baton, flashlight. GTA VI fits weapon attachments as
+inventory items whose ids aren't known yet, so the flashlight is the handheld one.
 
 ## Callouts
 

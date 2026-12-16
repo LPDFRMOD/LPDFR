@@ -49,8 +49,10 @@ std::string fit(const std::string& s, float size, float width)
 {
   if (textWidth(s, size) <= width)
     return s;
-  const int keep = std::max(1, int(width / (size * 0.31f)) - 2);
-  return s.substr(0, size_t(keep)) + "..";
+  size_t keep = size_t(std::max(1, int(width / (size * 0.31f)) - 2));
+  while (keep > 0 && keep < s.size() && (static_cast<unsigned char>(s[keep]) & 0xC0) == 0x80)
+    --keep; // don't cut a UTF-8 character in half
+  return s.substr(0, keep) + "..";
 }
 
 void textAt(const std::string& s, float x, float rowY, float rowH, uint32_t rgba, int align)
