@@ -102,4 +102,35 @@ void blipRemove(int& blip);
 
 bool keyDown(int vk);
 bool gameFocused();
+
+// Officers and drivers one module has taken over (backup, pursuit unit, transport, callout victim):
+// the other modules leave them alone.
+void claim(const Entity& e);
+void unclaim(const Entity& e);
+bool claimed(const Entity& e);
+
+// TRUE when this game build has the native (looked up once).
+bool has(uint64_t id);
+
+// ---- Driving and pursuit tasks. Names come from code layout, not checks in game: each call
+// checks that the native is there and the pursuit code watches whether the ped really moves.
+namespace drive
+{
+constexpr int kNormal = 786603;      // obeys lights, avoids cars
+constexpr int kRushed = 1074528293;  // fast, passes cars, ignores lights
+constexpr int kReckless = 786468;    // avoids cars, ignores lights
+}
+bool driveTo(const Ped& driver, const Vehicle& v, Vector3 at, float speed, int style, float stopRange);
+bool driveWander(const Ped& driver, const Vehicle& v, float speed, int style);
+// Flee from a ped by car (vehicle mission "flee").
+bool driveFlee(const Ped& driver, const Vehicle& v, const Ped& from, float speed);
+// Chase a ped by car (police chase task, or vehicle mission "follow" when that is missing).
+bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target);
+void indicators(const Vehicle& v, bool left, bool right);
+void engine(const Vehicle& v, bool on);
+float engineHealth(const Vehicle& v);
+bool stopped(const Vehicle& v);
+bool goTo(const Ped& p, const Entity& target, float stopDistance, float pace);
+bool enterVehicle(const Ped& p, const Vehicle& v, int seat, float pace);
+bool armed(const Ped& p);
 }

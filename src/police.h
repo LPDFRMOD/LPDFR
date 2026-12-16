@@ -14,9 +14,63 @@ struct Record
   std::vector<std::string> pockets;
   bool contraband = false;
   bool armed = false;
+  float bac = 0.f;       // blood alcohol
+  int priorArrests = 0;
+  int attitude = 0;      // 0 calm, 1 nervous, 2 hostile
 };
 Record of(const Ped& p);
 std::string name(const Ped& p);
+std::string randomWarrant();
+
+// Callouts set up who a person is: a wanted person, a drunk, an armed suspect.
+struct Override
+{
+  std::string warrant;
+  float bac = -1.f;
+  int armed = -1;
+  int attitude = -1;
+};
+void setOverride(const Ped& p, const Override& o);
+
+struct VehicleRecord
+{
+  std::string owner;
+  bool ownerIsDriver = false;
+  std::string registration, insurance;
+  bool stolen = false;
+  std::vector<std::string> trunk;
+  bool contraband = false;
+};
+VehicleRecord vehicle(const Vehicle& v, const Ped& driver);
+struct VehicleOverride
+{
+  bool stolen = false, contraband = false;
+};
+void setVehicleOverride(const Vehicle& v, const VehicleOverride& o);
+
+// What happened while you dealt with someone: becomes their charges.
+struct Conduct
+{
+  bool fled = false, fledVehicle = false, fought = false, attacked = false, dui = false;
+  bool contrabandFound = false, weaponFound = false, stolenVehicle = false, licenseIssue = false;
+  std::vector<std::string> extra;
+};
+Conduct& conduct(const Ped& p);
+std::vector<std::string> charges(const Ped& p);
+void forget(const Ped& p);
+void clearAll();
+
+enum class Question
+{
+  WhyStopped,
+  Destination,
+  Drinking,
+  Illegal,
+  Warrants,
+  Count
+};
+std::string answer(const Ped& p, Question q);
+const char* questionText(Question q);
 }
 
 namespace duty
@@ -28,18 +82,20 @@ void set(bool on);
 void tick(double now);
 void shutdown();
 void clockIn();
-void blipTest();
 void clockOut();
 bool atStation();
-// Close enough to the nearest station to book suspects (booking_range in vcpdfr.ini, default 80 m).
+// Close enough to the nearest station to book suspects (booking_range in lpdfr.ini, default 80 m).
 bool canBook();
 std::string stationName();
 std::string stationDistance();
 std::string shiftTime();
+void addStationHere();
+int stationCount();
+void blipTest();
 
 struct Stats
 {
-  int arrests = 0, citations = 0, callouts = 0, shifts = 0, stops = 0;
+  int arrests = 0, citations = 0, callouts = 0, shifts = 0, stops = 0, pursuits = 0, warnings = 0;
 };
 Stats& career();
 Stats& shift();
@@ -47,9 +103,14 @@ void countArrest();
 void countCitation();
 void countCallout();
 void countStop();
+void countPursuit();
+void countWarning();
 
 extern bool autoCallouts;
 extern int calloutMinutes;
+extern bool showPrompts;
+extern bool neverWantedOnDuty;
+extern bool autoStart;
 }
 
 namespace contacts
@@ -63,15 +124,26 @@ enum class Role
 bool known(const Ped& p);
 bool inCustody(const Ped& p);
 bool isSuspect(const Ped& p);
+bool isStopped(const Ped& p);
 void addSuspect(const Ped& p);
 void dropSuspect(const Ped& p);
-void stop(const Ped& p);
+// Stops a person on foot or pulls over a driver. A driver with something to hide may run instead.
+void stop(const Ped& p, bool mayFlee = true);
 void release(const Ped& p, bool cited);
 void arrest(const Ped& p);
+// Hands someone over without booking them at the station (transport unit took them).
+void handOver(const Ped& p);
+// Leave this person's current task alone for a while (hands up after a surrender).
+void hold(const Ped& p, double seconds);
 int custodyCount();
 std::vector<Ped> custody();
+// Those in custody who are not in your vehicle.
+std::vector<Ped> custodyOnFoot();
 void bookAll();
 Ped interactionTarget();
+// The driver of a car you pulled over, if one is close.
+Ped stoppedDriverNear(float radius);
+Vehicle lastVehicle();
 void openFor(const Ped& p);
 void tick(double now);
 void clearAll();
@@ -79,6 +151,7 @@ void clearAll();
 
 namespace callouts
 {
+void load();
 void tick(double now);
 bool pending();
 bool active();
@@ -91,6 +164,44 @@ void clear();
 std::vector<Ped> hostiles();
 void addRows(ui::Items& items);
 std::string hudLine(uint32_t* color);
+int definitionCount();
+}
+
+namespace pursuit
+{
+// Starts (or joins) a pursuit of this person, in a vehicle or on foot.
+void start(const Ped& suspect, const char* reason);
+bool active();
+bool involves(const Ped& p);
+// Someone this pursuit lost: callouts end with "escaped".
+bool lost(const Ped& p);
+void requestUnits();
+int unitCount();
+std::vector<Ped> runnersOnFoot();
+std::vector<Ped> fighters();
+void tick(double now);
+void end(const char* how);
+void clear();
+void addRows(ui::Items& items);
+std::string hudLine(uint32_t* color);
+}
+
+namespace transport
+{
+void request();
+bool busy();
+// TRUE for someone the transport unit has taken over (contacts leaves them alone).
+bool carrying(const Ped& p);
+void tick(double now);
+void clear();
+std::string hudLine();
+}
+
+namespace records
+{
+void addPerson(const Ped& p);
+void addVehicle(const Vehicle& v, const Ped& driver);
+void open();
 }
 
 namespace uniform

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core.h"
+#include "input.h"
 
 namespace ui
 {
@@ -12,6 +13,7 @@ struct Item
   std::function<void(int)> adjust;
   std::function<std::string()> value;
   bool header = false;
+  uint32_t color = 0; // label colour, 0 = default
 };
 
 using Items = std::vector<Item>;
@@ -21,8 +23,12 @@ Item info(std::string label, std::function<std::string()> value, std::string des
 Item toggle(std::string label, bool* v, std::string desc, std::function<void()> changed = {});
 Item number(std::string label, int* v, int lo, int hi, int step, const char* unit, std::string desc,
             std::function<void()> changed = {});
+// Left / right cycles through the options; select runs `chosen` with the current one.
+Item choice(std::string label, std::vector<std::string> options, int* index, std::string desc,
+            std::function<void(int)> chosen = {});
 Item link(std::string label, std::string desc, std::function<void()> open);
 Item section(std::string label);
+Item colored(Item it, uint32_t color);
 
 struct Page
 {
@@ -36,16 +42,22 @@ void push(const Page& page);
 void pop();
 void close();
 bool isOpen();
-
-void onKeyboard(DWORD key, WORD repeats, BYTE scan, BOOL ext, BOOL alt, BOOL wasDown, BOOL isUp);
-bool keyPressed(int vk);
-int menuKey();
-void setMenuKey(int vk);
-std::string keyName(int vk);
+void toggle();
 
 void tick(double now);
 
+// A centred panel of coloured lines (x < 0 centres it).
 void panel(float x, float y, float w, const std::vector<std::pair<std::string, uint32_t>>& lines, float size);
+
+// Button prompts along the bottom of the screen ("[Y] Talk to Omar Ibarra"). Add them every frame you
+// want them; drawHints shows and clears them.
+void hint(input::Action a, const std::string& text);
+void hintRaw(const std::string& button, const std::string& text);
+void drawHints();
+
+// A short message under the HUD for a few seconds (for things you need to read, like a person's answer).
+void toast(const std::string& title, const std::vector<std::string>& lines, double seconds = 7.0);
+void drawToast(double now);
 
 constexpr uint32_t kWhite = 0xFFFFFFFF;
 constexpr uint32_t kGrey = 0xB8C2D0FF;

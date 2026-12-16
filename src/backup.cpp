@@ -32,6 +32,7 @@ Vector3 slotOffset(int slot)
 void letGo(Unit& u)
 {
   game::blipRemove(u.blip);
+  game::unclaim(u.ped);
   if (game::exists(u.ped))
   {
     game::ignoreWorld(u.ped, false);
@@ -60,10 +61,11 @@ void request()
   {
     if (int(g_units.size()) >= kMax)
       break;
-    if (!game::isCop(p) || game::dead(p) || game::isPlayer(p) || ours(p) || contacts::known(p))
+    if (!game::isCop(p) || game::dead(p) || game::isPlayer(p) || ours(p) || contacts::known(p) || game::claimed(p))
       continue;
     Unit u;
     u.ped = p;
+    game::claim(p);
     u.slot = int(g_units.size());
     game::keep(p);
     game::ignoreWorld(p, true);
@@ -98,7 +100,10 @@ void tick(double now)
 {
   const Ped self = game::me();
   const Vehicle mine = game::myVehicle();
-  const std::vector<Ped> threats = callouts::hostiles();
+  std::vector<Ped> threats = callouts::hostiles();
+  for (const Ped& p : pursuit::fighters())
+    threats.push_back(p);
+  const std::vector<Ped> runners = pursuit::runnersOnFoot();
   for (size_t i = 0; i < g_units.size();)
   {
     Unit& u = g_units[i];
@@ -127,6 +132,29 @@ void tick(double now)
           game::fight(u.ped, best);
         u.target = best;
         u.nextTask = now + 8.0;
+      }
+      ++i;
+      continue;
+    }
+    // A suspect running on foot nearby: run them down (no shooting).
+    Ped runner;
+    float runnerD = 70.f;
+    for (const Ped& r : runners)
+    {
+      const float d = game::dist(game::pos(r), game::pos(u.ped));
+      if (d < runnerD)
+        runnerD = d, runner = r;
+    }
+    if (runner.valid())
+    {
+      if (runner != u.target || now >= u.nextTask)
+      {
+        if (game::inVehicle(u.ped))
+          game::leaveVehicle(u.ped);
+        else
+          game::goTo(u.ped, runner, 1.0f, 3.f);
+        u.target = runner;
+        u.nextTask = now + 3.0;
       }
       ++i;
       continue;

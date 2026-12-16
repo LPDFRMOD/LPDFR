@@ -719,4 +719,156 @@ bool keyDown(int vk)
 {
   return gameFocused() && (GetAsyncKeyState(vk) & 0x8000) != 0;
 }
+
+namespace
+{
+constexpr uint64_t kTaskVehicleChase = 0xFC9C4CACC3F7571Cull;
+constexpr uint64_t kTaskVehicleDriveToCoord = 0x9A6288581D5D55D0ull;
+constexpr uint64_t kTaskVehicleDriveWander = 0x62CC82FFB7FEBD6Aull;
+constexpr uint64_t kTaskVehicleMissionPed = 0x0EA29A856BABAD72ull;
+constexpr uint64_t kTaskEnterVehicle = 0xB92F63573DF1AF55ull;
+constexpr uint64_t kTaskGoToEntity = 0x14F2E77D95F8EDBAull;
+constexpr uint64_t kSetIndicators = 0x1561A233A564614Aull;
+constexpr uint64_t kSetEngineOn = 0x3465D18749B305EBull;
+constexpr uint64_t kEngineHealth = 0xBC4DDF7E6F240053ull;
+constexpr uint64_t kIsPedArmed = 0xF5C1568E3496F097ull;
+constexpr uint64_t kIsVehicleStopped = 0x8CECADBE873CCEE5ull;
+
+struct Known
+{
+  uint64_t id;
+  int state; // 0 unknown, 1 there, 2 missing
+};
+std::vector<Known> g_known;
+}
+
+namespace
+{
+std::vector<Entity> g_claims;
+}
+
+void claim(const Entity& e)
+{
+  if (e.valid() && !claimed(e))
+    g_claims.push_back(e);
+}
+
+void unclaim(const Entity& e)
+{
+  g_claims.erase(std::remove(g_claims.begin(), g_claims.end(), e), g_claims.end());
+}
+
+bool claimed(const Entity& e)
+{
+  return std::find(g_claims.begin(), g_claims.end(), e) != g_claims.end();
+}
+
+bool has(uint64_t id)
+{
+  for (Known& k : g_known)
+    if (k.id == id)
+      return k.state == 1;
+  const bool there = nativeExists(id) != FALSE;
+  g_known.push_back({id, there ? 1 : 2});
+  if (!there)
+    core::log("native %016llX is not in this game build", (unsigned long long)id);
+  return there;
+}
+
+bool driveTo(const Ped& driver, const Vehicle& v, Vector3 at, float speed, int style, float stopRange)
+{
+  if (!exists(driver) || !exists(v) || !has(kTaskVehicleDriveToCoord))
+    return false;
+  TASK::TASK_VEHICLE_DRIVE_TO_COORD(driver, v, at, speed, 0, 0, style, stopRange, -1.f);
+  return true;
+}
+
+bool driveWander(const Ped& driver, const Vehicle& v, float speed, int style)
+{
+  if (!exists(driver) || !exists(v) || !has(kTaskVehicleDriveWander))
+    return false;
+  TASK::TASK_VEHICLE_DRIVE_WANDER(driver, v, speed, Hash(style), FALSE);
+  return true;
+}
+
+bool driveFlee(const Ped& driver, const Vehicle& v, const Ped& from, float speed)
+{
+  if (!exists(driver) || !exists(v))
+    return false;
+  if (has(kTaskVehicleMissionPed))
+  {
+    TASK::TASK_VEHICLE_MISSION_PED_TARGET(driver, v, from, 8, speed, Hash(drive::kRushed), 300.f, -1.f, TRUE);
+    return true;
+  }
+  return driveWander(driver, v, speed, drive::kRushed);
+}
+
+bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target)
+{
+  if (!exists(driver) || !exists(target))
+    return false;
+  if (has(kTaskVehicleChase))
+  {
+    TASK::TASK_VEHICLE_CHASE(driver, target, 0);
+    return true;
+  }
+  if (exists(v) && has(kTaskVehicleMissionPed))
+  {
+    TASK::TASK_VEHICLE_MISSION_PED_TARGET(driver, v, target, 7, 40.f, Hash(drive::kRushed), 8.f, -1.f, TRUE);
+    return true;
+  }
+  return false;
+}
+
+void indicators(const Vehicle& v, bool left, bool right)
+{
+  if (!exists(v) || !has(kSetIndicators))
+    return;
+  // Light 0 is the right side, 1 the left (as in earlier games).
+  VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(v, 1, left ? TRUE : FALSE);
+  VEHICLE::SET_VEHICLE_INDICATOR_LIGHTS(v, 0, right ? TRUE : FALSE);
+}
+
+void engine(const Vehicle& v, bool on)
+{
+  if (exists(v) && has(kSetEngineOn))
+    VEHICLE::SET_VEHICLE_ENGINE_ON(v, on ? TRUE : FALSE, TRUE, TRUE);
+}
+
+float engineHealth(const Vehicle& v)
+{
+  if (!exists(v) || !has(kEngineHealth))
+    return 1000.f;
+  return VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v);
+}
+
+bool stopped(const Vehicle& v)
+{
+  if (!exists(v))
+    return true;
+  if (has(kIsVehicleStopped))
+    return VEHICLE::IS_VEHICLE_STOPPED(v) != FALSE;
+  return speed(v) < 0.5f;
+}
+
+bool goTo(const Ped& p, const Entity& target, float stopDistance, float pace)
+{
+  if (!exists(p) || !exists(target) || !has(kTaskGoToEntity))
+    return false;
+  TASK::TASK_GO_TO_ENTITY(p, target, -1, stopDistance, pace);
+  return true;
+}
+
+bool enterVehicle(const Ped& p, const Vehicle& v, int seat, float pace)
+{
+  if (!exists(p) || !exists(v) || !has(kTaskEnterVehicle))
+    return false;
+  TASK::TASK_ENTER_VEHICLE(p, v, 20000, seat, pace, 1);
+  return true;
+}
+
+bool armed(const Ped& p)
+{
+  return exists(p) && has(kIsPedArmed) && WEAPON::IS_PED_ARMED(p, 6) != FALSE;
+}
 }

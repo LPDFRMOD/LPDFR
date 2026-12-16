@@ -35,10 +35,10 @@ void log(const char* f, ...)
   va_start(ap, f);
   const std::string s = vformat(f, ap);
   va_end(ap);
-  logLine(("[VCPDFR] " + s).c_str());
+  logLine(("[" MOD_NAME "] " + s).c_str());
   SYSTEMTIME t;
   GetLocalTime(&t);
-  if (FILE* fp = _wfopen((dataDir() + L"vcpdfr.log").c_str(), L"a"))
+  if (FILE* fp = _wfopen((dataDir() + L"lpdfr.log").c_str(), L"a"))
   {
     fprintf(fp, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, s.c_str());
     fclose(fp);
@@ -133,10 +133,30 @@ std::wstring dataDir()
     const DWORD n = GetModuleFileNameW(g_module, buf, MAX_PATH);
     std::wstring path(buf, n < MAX_PATH ? n : 0);
     const size_t slash = path.find_last_of(L"\\/");
-    dir = (slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1)) + L"vcpdfr\\";
+    const std::wstring base = slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1);
+    dir = base + MOD_DIR L"\\";
     CreateDirectoryW(dir.c_str(), nullptr);
+    // First run after VCPDFR: carry the career over (settings and keys start fresh, the old menu key
+    // F5 is VODKA's on-foot mode key).
+    const std::wstring ini = dir + L"lpdfr.ini", old = base + L"vcpdfr\\vcpdfr.ini";
+    if (GetFileAttributesW(ini.c_str()) == INVALID_FILE_ATTRIBUTES &&
+        GetFileAttributesW(old.c_str()) != INVALID_FILE_ATTRIBUTES)
+    {
+      Ini from, to;
+      from.load(old);
+      for (const char* k : {"career_arrests", "career_citations", "career_callouts", "career_shifts",
+                            "career_stops", "patrol_car_models"})
+        if (!from.get(k).empty())
+          to.set(k, from.get(k));
+      to.save(ini);
+    }
   }
   return dir;
+}
+
+std::wstring iniPath()
+{
+  return dataDir() + L"lpdfr.ini";
 }
 
 bool Ini::load(const std::wstring& path)
@@ -172,7 +192,7 @@ bool Ini::save(const std::wstring& path) const
   FILE* fp = _wfopen(path.c_str(), L"w");
   if (!fp)
     return false;
-  fprintf(fp, "# VCPDFR settings and career stats\n");
+  fprintf(fp, "# " MOD_NAME " settings, key bindings and career stats. Edit while the game is closed.\n");
   for (const auto& p : kv)
     fprintf(fp, "%s=%s\n", p.first.c_str(), p.second.c_str());
   fclose(fp);

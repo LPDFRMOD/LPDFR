@@ -1,0 +1,507 @@
+#include "input.h"
+
+namespace input
+{
+namespace
+{
+// XInput button bits (same layout as XINPUT_GAMEPAD, as getPadState reports them).
+constexpr WORD kDpadUp = 0x0001, kDpadDown = 0x0002, kDpadLeft = 0x0004, kDpadRight = 0x0008;
+constexpr WORD kMenuBtn = 0x0010, kView = 0x0020, kLS = 0x0040, kRS = 0x0080;
+constexpr WORD kLB = 0x0100, kRB = 0x0200, kA = 0x1000, kB = 0x2000, kX = 0x4000, kY = 0x8000;
+
+struct PadButton
+{
+  const char* name;
+  const char* label;
+  WORD bit;
+};
+const PadButton kPadButtons[] = {
+    {"NONE", "", 0},
+    {"A", "A", kA},
+    {"B", "B", kB},
+    {"X", "X", kX},
+    {"Y", "Y", kY},
+    {"LB", "LB", kLB},
+    {"RB", "RB", kRB},
+    {"LS", "L3", kLS},
+    {"RS", "R3", kRS},
+    {"VIEW", "View", kView},
+    {"MENU", "Menu", kMenuBtn},
+    {"DPAD_UP", "D-pad up", kDpadUp},
+    {"DPAD_DOWN", "D-pad down", kDpadDown},
+    {"DPAD_LEFT", "D-pad left", kDpadLeft},
+    {"DPAD_RIGHT", "D-pad right", kDpadRight},
+};
+
+const char* const kActionNames[] = {"Police menu", "Interact", "Traffic stop / pursuit", "Radio (dispatch)",
+                                    "Action (world prompts)"};
+const char* const kIniKey[] = {"key_menu", "key_interact", "key_traffic", "key_radio", "key_action"};
+const char* const kIniPad[] = {"pad_menu", "pad_interact", "pad_traffic", "pad_radio", "pad_action"};
+
+// Defaults avoid what VODKA, larp and the other installed mods already use: F1-F12 are taken by
+// emulators and menus, and VODKA maps arrows, E, Q, R, F, G, H, N, X, C, V, Tab and Space to pad buttons.
+int g_keys[int(Action::Count)] = {'M', 'Y', 'B', 'T', 'E'};
+WORD g_pad[int(Action::Count)] = {kDpadRight, kDpadUp, kDpadLeft, kDpadDown, kA};
+WORD g_modifier = kRB;
+int g_promptMode = 0; // 0 auto, 1 keyboard, 2 pad
+
+volatile bool g_down[256] = {};
+volatile LONG g_presses[256] = {};
+double g_repeatAt[256] = {};
+volatile LONG g_keysDown = 0;
+double g_lastKeyboard = -10;
+
+Device g_device = Device::Keyboard;
+bool g_fired[int(Action::Count)] = {};
+Nav g_nav;
+
+int g_capture = -1;      // action being rebound, -1 none
+bool g_capturePad = false;
+double g_captureUntil = 0;
+bool g_captureDone = false;
+
+WORD g_padPrev = 0;
+double g_padRepeatAt = 0;
+int g_stickPrevY = 0, g_stickPrevX = 0;
+double g_stickRepeatAt = 0;
+
+using PadFn = BOOL (*)(VhPad*);
+PadFn padFn()
+{
+  static PadFn fn = reinterpret_cast<PadFn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "getPadState"));
+  return fn;
+}
+
+bool isGamepadVk(DWORD k)
+{
+  return k >= 0xC3 && k <= 0xDA; // VK_GAMEPAD_A ... VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT
+}
+
+bool kbPressed(int vk, double now, bool repeat)
+{
+  vk &= 0xFF;
+  if (vk == 0)
+    return false;
+  if (InterlockedExchange(&g_presses[vk], 0) > 0)
+  {
+    g_repeatAt[vk] = now + 0.35;
+    return true;
+  }
+  if (repeat && g_down[vk] && now >= g_repeatAt[vk])
+  {
+    g_repeatAt[vk] = now + 0.07;
+    return true;
+  }
+  return false;
+}
+
+const PadButton* padButton(WORD bit)
+{
+  for (const PadButton& b : kPadButtons)
+    if (b.bit == bit)
+      return &b;
+  return &kPadButtons[0];
+}
+
+WORD parsePad(const std::string& s, WORD def)
+{
+  std::string u;
+  for (char c : s)
+    if (c != ' ' && c != '-')
+      u += char(toupper(static_cast<unsigned char>(c)));
+  if (u.empty())
+    return def;
+  for (const PadButton& b : kPadButtons)
+  {
+    std::string n;
+    for (const char* p = b.name; *p; ++p)
+      if (*p != '_')
+        n += *p;
+    std::string v;
+    for (char c : u)
+      if (c != '_')
+        v += c;
+    if (v == n)
+      return b.bit;
+  }
+  return def;
+}
+}
+
+void load(const core::Ini& ini)
+{
+  for (int i = 0; i < int(Action::Count); ++i)
+  {
+    const std::string k = ini.get(kIniKey[i]);
+    if (!k.empty())
+    {
+      const int vk = parseKey(k);
+      if (vk >= 0)
+        g_keys[i] = vk;
+    }
+    g_pad[i] = parsePad(ini.get(kIniPad[i]), g_pad[i]);
+  }
+  g_modifier = parsePad(ini.get("pad_modifier"), g_modifier);
+  const std::string mode = ini.get("prompts", "auto");
+  g_promptMode = mode == "keyboard" ? 1 : mode == "pad" ? 2 : 0;
+}
+
+void save(core::Ini& ini)
+{
+  for (int i = 0; i < int(Action::Count); ++i)
+  {
+    ini.set(kIniKey[i], keyName(g_keys[i]));
+    ini.set(kIniPad[i], padButton(g_pad[i])->name);
+  }
+  ini.set("pad_modifier", padButton(g_modifier)->name);
+  ini.set("prompts", g_promptMode == 1 ? "keyboard" : g_promptMode == 2 ? "pad" : "auto");
+}
+
+void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp)
+{
+  if (key >= 256 || isGamepadVk(key))
+    return;
+  if (g_capture >= 0 && !g_capturePad && !isUp && !wasDown)
+  {
+    if (key != VK_ESCAPE)
+    {
+      g_keys[g_capture] = int(key);
+      g_captureDone = true;
+    }
+    g_capture = -1;
+    g_lastKeyboard = core::now();
+    g_down[key] = true;
+    InterlockedIncrement(&g_keysDown);
+    return;
+  }
+  const bool was = g_down[key];
+  g_down[key] = !isUp;
+  if (!isUp && !was)
+    InterlockedIncrement(&g_keysDown);
+  else if (isUp && was && g_keysDown > 0)
+    InterlockedDecrement(&g_keysDown);
+  if (!isUp && !wasDown)
+    InterlockedIncrement(&g_presses[key]);
+  g_lastKeyboard = core::now();
+}
+
+void tick(double now, bool menuOpen)
+{
+  for (bool& f : g_fired)
+    f = false;
+  g_nav = Nav{};
+  if (g_capture >= 0)
+  {
+    const bool escape = InterlockedExchange(&g_presses[VK_ESCAPE], 0) > 0;
+    if (now >= g_captureUntil || escape)
+      g_capture = -1;
+    // Keys VODKA turns into pad buttons (Esc is Menu) must not be taken for a button press.
+    const bool echo = now - g_lastKeyboard < 0.3;
+    if (g_capture >= 0 && g_capturePad && !echo)
+    {
+      VhPad pad{};
+      PadFn fn = padFn();
+      if (fn && fn(&pad))
+      {
+        const WORD fresh = WORD(pad.buttons & ~g_padPrev);
+        g_padPrev = pad.buttons;
+        for (const PadButton& b : kPadButtons)
+          if (b.bit && b.bit != g_modifier && (fresh & b.bit))
+          {
+            g_pad[g_capture] = b.bit;
+            g_captureDone = true;
+            g_capture = -1;
+            break;
+          }
+      }
+    }
+    for (int k = 0; k < 256; ++k)
+      InterlockedExchange(&g_presses[k], 0);
+    return;
+  }
+
+  // Keyboard. Action keys are read every frame (an unread press is dropped, so it cannot fire later).
+  bool kbAny = false;
+  for (int i = 0; i < int(Action::Count); ++i)
+    if (kbPressed(g_keys[i], now, false))
+      g_fired[i] = kbAny = true;
+  if (menuOpen)
+  {
+    g_nav.up = kbPressed(VK_UP, now, true) | kbPressed(VK_NUMPAD8, now, true);
+    g_nav.down = kbPressed(VK_DOWN, now, true) | kbPressed(VK_NUMPAD2, now, true);
+    g_nav.left = kbPressed(VK_LEFT, now, true) | kbPressed(VK_NUMPAD4, now, true);
+    g_nav.right = kbPressed(VK_RIGHT, now, true) | kbPressed(VK_NUMPAD6, now, true);
+    g_nav.ok = kbPressed(VK_RETURN, now, false) | kbPressed(VK_NUMPAD5, now, false);
+    g_nav.back = kbPressed(VK_BACK, now, false) | kbPressed(VK_NUMPAD0, now, false) |
+                 kbPressed(VK_ESCAPE, now, false);
+  }
+  else
+    for (int vk : {VK_UP, VK_DOWN, VK_LEFT, VK_RIGHT, VK_RETURN, VK_BACK, VK_ESCAPE, VK_NUMPAD0, VK_NUMPAD2,
+                   VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD8})
+      InterlockedExchange(&g_presses[vk], 0);
+  if (kbAny || g_nav.up || g_nav.down || g_nav.left || g_nav.right || g_nav.ok || g_nav.back)
+    g_device = Device::Keyboard;
+
+  // Pad. VODKA turns keys into pad buttons too (arrows are the d-pad, Enter is A, ...): pad input that
+  // shows up while a key is down, or just after one, is the keyboard's echo and is left alone.
+  VhPad pad{};
+  PadFn fn = padFn();
+  if (!fn || !fn(&pad))
+  {
+    g_padPrev = 0;
+    return;
+  }
+  // A key held down repeats about every 30 ms after half a second; a missed key-up (focus lost) must not
+  // keep the pad blocked for good, so "a key is down" only counts within a second of the last key event.
+  const bool echo = (g_keysDown > 0 && now - g_lastKeyboard < 1.0) || now - g_lastKeyboard < 0.3;
+  if (g_keysDown > 0 && now - g_lastKeyboard > 5.0)
+  {
+    // A key-up went missing (focus lost): forget every held key, or menus keep scrolling.
+    InterlockedExchange(&g_keysDown, 0);
+    for (int k = 0; k < 256; ++k)
+      g_down[k] = false;
+  }
+  const WORD b = pad.buttons, was = g_padPrev;
+  g_padPrev = b;
+  if (echo)
+    return;
+  auto edge = [&](WORD bit) {
+    return bit && (b & bit) && !(was & bit);
+  };
+  auto held = [&](WORD bit) {
+    if (edge(bit))
+    {
+      g_padRepeatAt = now + 0.35;
+      return true;
+    }
+    if ((b & bit) && now >= g_padRepeatAt)
+    {
+      g_padRepeatAt = now + 0.08;
+      return true;
+    }
+    return false;
+  };
+
+  const bool modHeld = g_modifier == 0 || (b & g_modifier);
+  bool chord = false;
+  for (int i = 0; i < int(Action::Count); ++i)
+    if (modHeld && edge(g_pad[i]))
+      g_fired[i] = chord = true;
+  if (chord)
+    g_device = Device::Pad;
+  if (!menuOpen || (g_modifier && (b & g_modifier)))
+    return;
+
+  Nav p;
+  p.up = held(kDpadUp);
+  p.down = held(kDpadDown);
+  p.left = edge(kDpadLeft);
+  p.right = edge(kDpadRight);
+  p.ok = edge(kA);
+  p.back = edge(kB);
+
+  // Left stick: up / down repeat like the d-pad, left / right change a value once per push.
+  const int sy = pad.thumbLY > 20000 ? 1 : pad.thumbLY < -20000 ? -1 : 0;
+  const int sx = pad.thumbLX > 20000 ? 1 : pad.thumbLX < -20000 ? -1 : 0;
+  if (sy != 0)
+  {
+    if (sy != g_stickPrevY)
+    {
+      g_stickRepeatAt = now + 0.35;
+      (sy > 0 ? p.up : p.down) = true;
+    }
+    else if (now >= g_stickRepeatAt)
+    {
+      g_stickRepeatAt = now + 0.09;
+      (sy > 0 ? p.up : p.down) = true;
+    }
+  }
+  if (sx != 0 && sx != g_stickPrevX)
+    (sx > 0 ? p.right : p.left) = true;
+  g_stickPrevY = sy;
+  g_stickPrevX = sx;
+
+  if (p.up || p.down || p.left || p.right || p.ok || p.back)
+    g_device = Device::Pad;
+  g_nav.up |= p.up;
+  g_nav.down |= p.down;
+  g_nav.left |= p.left;
+  g_nav.right |= p.right;
+  g_nav.ok |= p.ok;
+  g_nav.back |= p.back;
+}
+
+bool pressed(Action a)
+{
+  const int i = int(a);
+  const bool f = g_fired[i];
+  g_fired[i] = false;
+  return f;
+}
+
+Nav nav()
+{
+  return g_nav;
+}
+
+Device device()
+{
+  if (g_promptMode == 1)
+    return Device::Keyboard;
+  if (g_promptMode == 2)
+    return Device::Pad;
+  return g_device;
+}
+
+std::string padName(Action a)
+{
+  const PadButton* b = padButton(g_pad[int(a)]);
+  if (!b->bit)
+    return "none";
+  if (!g_modifier)
+    return b->label;
+  return std::string(padButton(g_modifier)->label) + " + " + b->label;
+}
+
+std::string prompt(Action a)
+{
+  return device() == Device::Pad ? padName(a) : keyName(g_keys[int(a)]);
+}
+
+std::string promptOk()
+{
+  return device() == Device::Pad ? "A" : "Enter";
+}
+
+std::string promptBack()
+{
+  return device() == Device::Pad ? "B" : "Backspace";
+}
+
+std::string promptAdjust()
+{
+  return device() == Device::Pad ? "D-pad left/right" : "Left/Right";
+}
+
+const char* actionName(Action a)
+{
+  return kActionNames[int(a)];
+}
+
+void beginCapture(Action a, bool pad)
+{
+  g_capture = int(a);
+  g_capturePad = pad;
+  g_captureUntil = core::now() + 10.0;
+  g_captureDone = false;
+  VhPad p{};
+  if (PadFn fn = padFn(); fn && fn(&p))
+    g_padPrev = p.buttons; // a button held right now (the A that picked this) doesn't count
+}
+
+bool capturing()
+{
+  return g_capture >= 0;
+}
+
+bool captureFinished()
+{
+  const bool d = g_captureDone;
+  g_captureDone = false;
+  return d;
+}
+
+std::string promptModeName()
+{
+  return g_promptMode == 1 ? "Keyboard" : g_promptMode == 2 ? "Controller" : "Automatic";
+}
+
+void cyclePromptMode()
+{
+  g_promptMode = (g_promptMode + 1) % 3;
+}
+
+int key(Action a)
+{
+  return g_keys[int(a)];
+}
+
+std::string keyName(int vk)
+{
+  if (vk == 0)
+    return "none";
+  if (vk >= VK_F1 && vk <= VK_F24)
+    return "F" + std::to_string(vk - VK_F1 + 1);
+  if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z'))
+    return std::string(1, char(vk));
+  if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9)
+    return "Num" + std::to_string(vk - VK_NUMPAD0);
+  switch (vk)
+  {
+  case VK_RETURN: return "Enter";
+  case VK_BACK: return "Backspace";
+  case VK_TAB: return "Tab";
+  case VK_SPACE: return "Space";
+  case VK_INSERT: return "Insert";
+  case VK_DELETE: return "Delete";
+  case VK_HOME: return "Home";
+  case VK_END: return "End";
+  case VK_PRIOR: return "PageUp";
+  case VK_NEXT: return "PageDown";
+  case VK_UP: return "Up";
+  case VK_DOWN: return "Down";
+  case VK_LEFT: return "Left";
+  case VK_RIGHT: return "Right";
+  case VK_MULTIPLY: return "Num*";
+  case VK_DIVIDE: return "Num/";
+  case VK_ADD: return "Num+";
+  case VK_SUBTRACT: return "Num-";
+  case VK_DECIMAL: return "Num.";
+  case VK_PAUSE: return "Pause";
+  case VK_SCROLL: return "ScrollLock";
+  default: return core::fmt("0x%02X", vk);
+  }
+}
+
+// "M", "F6", "Num5", "PageUp", "none", 77 or 0x4D. -1 when the name is unknown.
+int parseKey(const std::string& raw)
+{
+  std::string s;
+  for (char c : raw)
+    if (c != ' ')
+      s += char(toupper(static_cast<unsigned char>(c)));
+  if (s.empty())
+    return -1;
+  if (s == "NONE")
+    return 0;
+  if (s.size() == 1 && ((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= '0' && s[0] <= '9')))
+    return s[0];
+  if (s.size() > 2 && s[0] == '0' && s[1] == 'X')
+    return int(std::strtol(s.c_str() + 2, nullptr, 16)) & 0xFF;
+  if (std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; }))
+    return atoi(s.c_str()) & 0xFF;
+  if (s[0] == 'F' && s.size() <= 3)
+  {
+    const int n = atoi(s.c_str() + 1);
+    if (n >= 1 && n <= 24)
+      return VK_F1 + n - 1;
+  }
+  for (const char* pre : {"NUMPAD", "NUM"})
+  {
+    const size_t len = strlen(pre);
+    if (s.compare(0, len, pre) == 0 && s.size() == len + 1 && s[len] >= '0' && s[len] <= '9')
+      return VK_NUMPAD0 + (s[len] - '0');
+  }
+  static const std::pair<const char*, int> kNames[] = {
+      {"ENTER", VK_RETURN}, {"RETURN", VK_RETURN}, {"BACK", VK_BACK},       {"BACKSPACE", VK_BACK},
+      {"TAB", VK_TAB},      {"SPACE", VK_SPACE},   {"INSERT", VK_INSERT},   {"DELETE", VK_DELETE},
+      {"HOME", VK_HOME},    {"END", VK_END},       {"PAGEUP", VK_PRIOR},    {"PAGEDOWN", VK_NEXT},
+      {"UP", VK_UP},        {"DOWN", VK_DOWN},     {"LEFT", VK_LEFT},       {"RIGHT", VK_RIGHT},
+      {"NUM*", VK_MULTIPLY}, {"NUM/", VK_DIVIDE},  {"NUM+", VK_ADD},        {"NUM-", VK_SUBTRACT},
+      {"NUM.", VK_DECIMAL}, {"PAUSE", VK_PAUSE},   {"SCROLLLOCK", VK_SCROLL}};
+  for (const auto& n : kNames)
+    if (s == n.first)
+      return n.second;
+  return -1;
+}
+}

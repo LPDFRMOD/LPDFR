@@ -18,7 +18,9 @@
 
 #include "main.h"
 
-#define VCPDFR_VERSION "0.1.0"
+#define MOD_NAME "LPDFR"
+#define MOD_VERSION "0.2.0"
+#define MOD_DIR L"lpdfr"
 
 extern HMODULE g_module;
 
@@ -37,6 +39,8 @@ uint32_t joaat(const char* s);
 uint64_t mix64(uint64_t x);
 
 std::wstring dataDir();
+// Everything LPDFR keeps between sessions: settings, key bindings and career stats.
+std::wstring iniPath();
 std::string toUtf8(const std::wstring& w);
 
 struct Ini

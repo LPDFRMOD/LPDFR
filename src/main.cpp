@@ -19,7 +19,7 @@ LONGLONG g_token = 0;
 bool attach()
 {
   wchar_t name[64];
-  swprintf(name, 64, L"Local\\VCPDFR.Shared.%lu", GetCurrentProcessId());
+  swprintf(name, 64, L"Local\\LPDFR.Shared.%lu", GetCurrentProcessId());
   g_mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(Shared), name);
   if (!g_mapping)
     return false;
@@ -34,6 +34,8 @@ bool owner()
 
 void shutdownWorld()
 {
+  pursuit::clear();
+  transport::clear();
   callouts::clear();
   backup::clear();
   contacts::clearAll();
@@ -41,6 +43,11 @@ void shutdownWorld()
     duty::set(false);
   duty::shutdown();
   motorpool::shutdown();
+}
+
+std::string yesNo(bool b)
+{
+  return b ? "ON" : "OFF";
 }
 
 void openCustodyList()
@@ -61,36 +68,80 @@ void openCustodyList()
 void openReport()
 {
   ui::push({"Shift report", [](ui::Items& items) {
-              const duty::Stats& s = duty::shift();
-              const duty::Stats& c = duty::career();
+              const duty::Stats s = duty::shift();
+              const duty::Stats c = duty::career();
+              auto row = [&](const char* label, int v) {
+                items.push_back(ui::info(label, [v] {
+                  return std::to_string(v);
+                }));
+              };
               items.push_back(ui::section("This shift"));
               items.push_back(ui::info("Time on duty", [] {
                 return duty::shiftTime();
               }));
-              items.push_back(ui::info("Arrests", [s] {
-                return std::to_string(s.arrests);
-              }));
-              items.push_back(ui::info("Citations", [s] {
-                return std::to_string(s.citations);
-              }));
-              items.push_back(ui::info("Calls handled", [s] {
-                return std::to_string(s.callouts);
-              }));
-              items.push_back(ui::info("People stopped", [s] {
-                return std::to_string(s.stops);
-              }));
+              row("Arrests", s.arrests);
+              row("Citations", s.citations);
+              row("Warnings", s.warnings);
+              row("Calls handled", s.callouts);
+              row("Pursuits", s.pursuits);
+              row("People stopped", s.stops);
               items.push_back(ui::section("Career"));
-              items.push_back(ui::info("Shifts", [c] {
-                return std::to_string(c.shifts);
+              row("Shifts", c.shifts);
+              row("Arrests", c.arrests);
+              row("Citations", c.citations);
+              row("Warnings", c.warnings);
+              row("Calls handled", c.callouts);
+              row("Pursuits", c.pursuits);
+              row("People stopped", c.stops);
+            }});
+}
+
+void openControls()
+{
+  ui::push({"Controls", [](ui::Items& items) {
+              using input::Action;
+              if (input::capturing())
+              {
+                items.push_back(ui::colored(ui::info("Press the new key or button now", [] {
+                                              return std::string("Esc cancels");
+                                            }),
+                                            ui::kAmber));
+                return;
+              }
+              items.push_back(ui::section("Keyboard  (select to change)"));
+              for (int i = 0; i < int(Action::Count); ++i)
+              {
+                const Action a = Action(i);
+                items.push_back(ui::action(input::actionName(a), "Select, then press the key you want. Esc cancels.", [a] {
+                  input::beginCapture(a, false);
+                }));
+                items.back().value = [a] {
+                  return input::keyName(input::key(a));
+                };
+              }
+              items.push_back(ui::section("Controller  (select to change)"));
+              for (int i = 0; i < int(Action::Count); ++i)
+              {
+                const Action a = Action(i);
+                items.push_back(ui::action(input::actionName(a),
+                                           "Select, then press the button you want (held together with the modifier, "
+                                           "pad_modifier in lpdfr.ini).",
+                                           [a] {
+                                             input::beginCapture(a, true);
+                                           }));
+                items.back().value = [a] {
+                  return input::padName(a);
+                };
+              }
+              items.push_back(ui::section("In menus"));
+              items.push_back(ui::info("Move", [] {
+                return std::string("Up/Down, D-pad, left stick");
               }));
-              items.push_back(ui::info("Arrests", [c] {
-                return std::to_string(c.arrests);
+              items.push_back(ui::info("Select / back", [] {
+                return std::string("Enter, A  /  Backspace, B");
               }));
-              items.push_back(ui::info("Citations", [c] {
-                return std::to_string(c.citations);
-              }));
-              items.push_back(ui::info("Calls handled", [c] {
-                return std::to_string(c.callouts);
+              items.push_back(ui::info("Change a value", [] {
+                return std::string("Left/Right, D-pad");
               }));
             }});
 }
@@ -98,6 +149,7 @@ void openReport()
 void openSettings()
 {
   ui::push({"Settings", [](ui::Items& items) {
+              items.push_back(ui::section("Gameplay"));
               items.push_back(ui::toggle("Automatic callouts", &duty::autoCallouts,
                                          "Dispatch sends you calls on its own while you are on duty.", [] {
                                            duty::save();
@@ -106,12 +158,34 @@ void openSettings()
                                          "Roughly how long dispatch waits between calls.", [] {
                                            duty::save();
                                          }));
-              items.push_back(ui::info(
-                  "Menu key",
-                  [] {
-                    return ui::keyName(ui::menuKey());
-                  },
-                  "Change menu_key in mods\\vcpdfr\\vcpdfr.ini (a Windows virtual-key code)."));
+              items.push_back(ui::toggle("No wanted level on duty", &duty::neverWantedOnDuty,
+                                         "Other police leave you alone while you are on duty.", [] {
+                                           duty::save();
+                                         }));
+              items.push_back(ui::toggle("Start with the game", &duty::autoStart,
+                                         "OFF: LPDFR waits until you type lpdfr in the ViceHook console.", [] {
+                                           duty::save();
+                                         }));
+              items.push_back(ui::section("Screen"));
+              items.push_back(ui::toggle("Button prompts", &duty::showPrompts,
+                                         "Show what to press along the bottom of the screen.", [] {
+                                           duty::save();
+                                         }));
+              items.push_back(ui::action("Prompts show", "Which buttons the prompts show. Automatic follows what you "
+                                                         "used last.",
+                                         [] {
+                                           input::cyclePromptMode();
+                                           duty::save();
+                                         }));
+              items.back().value = [] {
+                return "< " + input::promptModeName() + " >";
+              };
+              items.back().adjust = [](int) {
+                input::cyclePromptMode();
+                duty::save();
+              };
+              items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
+              items.push_back(ui::section("World"));
               items.push_back(ui::action(core::fmt("Use this vehicle as patrol car (%d on file)", motorpool::modelCount()),
                                          "The motor pool hands out cars of this model.", [] {
                                            motorpool::useCurrentVehicle();
@@ -120,12 +194,57 @@ void openSettings()
                 items.push_back(ui::action("Forget patrol cars", "Clear the motor pool's list of car models.", [] {
                   motorpool::forgetModels();
                 }));
-              items.push_back(ui::action("Blip style test", "Temporary: shows every known blip style east of the station.",
+              items.push_back(ui::action(core::fmt("Add a police station here (%d)", duty::stationCount()),
+                                         "Stand where the duty sergeant should be. You can go on duty and book "
+                                         "suspects there.",
+                                         [] {
+                                           duty::addStationHere();
+                                         }));
+              items.push_back(ui::action(core::fmt("Reload callouts.ini (%d calls)", callouts::definitionCount()),
+                                         "Read mods\\lpdfr\\callouts.ini again after editing it.", [] {
+                                           callouts::load();
+                                           core::notify("%d callouts loaded.", callouts::definitionCount());
+                                         }));
+              items.push_back(ui::action("Blip style test", "Debug: shows every known blip style east of the station.",
                                          [] {
                                            duty::blipTest();
                                          }));
               items.push_back(ui::info("Version", [] {
-                return std::string(VCPDFR_VERSION);
+                return std::string(MOD_VERSION);
+              }));
+            }});
+}
+
+void openRadio()
+{
+  ui::push({"Radio", [](ui::Items& items) {
+              if (!duty::on())
+              {
+                items.push_back(ui::info("Go on duty to use the radio", [] {
+                  return std::string();
+                }));
+                return;
+              }
+              callouts::addRows(items);
+              pursuit::addRows(items);
+              items.push_back(ui::section("Units"));
+              if (backup::count() < 3)
+                items.push_back(ui::action("Request backup", "Nearby officers join you and help with hostile suspects.",
+                                           [] {
+                                             backup::request();
+                                           }));
+              if (backup::count() > 0)
+                items.push_back(ui::action(core::fmt("Release backup (%d)", backup::count()),
+                                           "Send your backup officers back on patrol.", [] {
+                                             backup::dismiss();
+                                           }));
+              if (contacts::custodyCount() > 0 && !transport::busy())
+                items.push_back(ui::action("Request a transport unit",
+                                           "Another unit takes everyone in custody to jail.", [] {
+                                             transport::request();
+                                           }));
+              items.push_back(ui::link("Police computer", "People and vehicles you ran this shift.", [] {
+                records::open();
               }));
             }});
 }
@@ -144,52 +263,141 @@ void buildRoot(ui::Items& items)
           [] {
             return duty::stationDistance();
           },
-          "Go to the locker room of " + duty::stationName() +
-              " (marked on the map) and press E to go on duty."));
+          "Go to the locker room of " + duty::stationName() + " (the star on the map) and press " +
+              input::prompt(input::Action::Context) + " there to go on duty."));
     items.push_back(ui::link("Shift report", "Your career statistics.", openReport));
-    items.push_back(ui::link("Settings", "Callouts and keys.", openSettings));
+    items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
+    items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
     return;
   }
 
   callouts::addRows(items);
+  pursuit::addRows(items);
 
   items.push_back(ui::section("Patrol"));
   const Ped target = contacts::interactionTarget();
   if (target.valid())
-    items.push_back(ui::link(
-        core::fmt("Interact: %s", persona::name(target).c_str()),
-        game::inVehicle(target) ? "The driver in front of you." : "The person you are aiming at or facing.",
-        [target] {
-          contacts::openFor(target);
-        }));
+    items.push_back(ui::link(core::fmt("Interact: %s", persona::name(target).c_str()),
+                             game::inVehicle(target) ? "The driver in front of you." : "The person you are aiming at or facing.",
+                             [target] {
+                               contacts::openFor(target);
+                             }));
   else
-    items.push_back(ui::info("Interact", [] {
-      return std::string("nobody near");
-    }, "Face a person, aim at them, or drive behind a car to interact."));
+    items.push_back(ui::info(
+        "Interact",
+        [] {
+          return std::string("nobody near");
+        },
+        "Face a person, aim at them, or drive behind a car to interact."));
+  const Ped driver = contacts::stoppedDriverNear(60.f);
+  if (driver.valid() && driver != target)
+    items.push_back(ui::link(core::fmt("Traffic stop: %s", persona::name(driver).c_str()),
+                             "The driver you pulled over.", [driver] {
+                               contacts::openFor(driver);
+                             }));
   if (contacts::custodyCount() > 0)
-    items.push_back(ui::link(core::fmt("In custody (%d)", contacts::custodyCount()),
-                             "Suspects you have arrested.", openCustodyList));
+    items.push_back(ui::link(core::fmt("In custody (%d)", contacts::custodyCount()), "Suspects you have arrested.",
+                             openCustodyList));
   if (contacts::custodyCount() > 0 && duty::canBook())
-    items.push_back(ui::action(core::fmt("Book all suspects (%d)", contacts::custodyCount()),
-                               "Hand everyone in custody over at the station.", [] {
-                                 contacts::bookAll();
-                               }));
-  if (backup::count() < 3)
-    items.push_back(ui::action("Request backup", "Nearby officers join you and help with hostile suspects.", [] {
-      backup::request();
-    }));
-  if (backup::count() > 0)
-    items.push_back(ui::action(core::fmt("Release backup (%d)", backup::count()),
-                               "Send your backup officers back on patrol.", [] {
-                                 backup::dismiss();
-                               }));
+    items.push_back(ui::colored(ui::action(core::fmt("Book all suspects (%d)", contacts::custodyCount()),
+                                           "Hand everyone in custody over at the station.", [] {
+                                             contacts::bookAll();
+                                           }),
+                                ui::kGreen));
+  items.push_back(ui::link("Radio", "Backup, pursuit units, transport.", openRadio));
+  items.push_back(ui::link("Police computer", "People and vehicles you ran this shift.", [] {
+    records::open();
+  }));
 
   items.push_back(ui::section("Shift"));
-  items.push_back(ui::link("Shift report", "Arrests, citations and calls.", openReport));
-  items.push_back(ui::link("Settings", "Callouts and keys.", openSettings));
+  items.push_back(ui::link("Shift report", "Arrests, citations, calls and pursuits.", openReport));
+  items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
+  items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
   items.push_back(ui::action("Go off duty", "End your shift and change back into your own clothes.", [] {
     duty::clockOut();
   }));
+}
+
+void openInteraction(const Ped& p)
+{
+  ui::open({"Main", buildRoot});
+  contacts::openFor(p);
+}
+
+// Hotkeys: interact, traffic stop and radio work with the menu open or closed.
+void handleKeys()
+{
+  if (!duty::on())
+  {
+    if (input::pressed(input::Action::Interact) || input::pressed(input::Action::Traffic) ||
+        input::pressed(input::Action::Radio))
+      core::notify("Go on duty first: %s at the %s locker room.", input::prompt(input::Action::Context).c_str(),
+                   duty::stationName().c_str());
+    return;
+  }
+  const Ped self = game::me();
+  if (input::pressed(input::Action::Interact))
+  {
+    const Ped target = contacts::interactionTarget();
+    const Ped driver = contacts::stoppedDriverNear(25.f);
+    if (target.valid())
+      openInteraction(target);
+    else if (driver.valid())
+      openInteraction(driver);
+    else
+      core::notify("Nobody to talk to: face a person, aim at them, or drive behind a car.");
+  }
+  if (input::pressed(input::Action::Traffic))
+  {
+    const Ped target = contacts::interactionTarget();
+    const Ped driver = contacts::stoppedDriverNear(game::inVehicle(self) ? 60.f : 25.f);
+    if (target.valid() && game::inVehicle(target) && !contacts::known(target) && !pursuit::involves(target))
+      contacts::stop(target);
+    else if (target.valid() && contacts::isStopped(target))
+      openInteraction(target);
+    else if (driver.valid())
+      openInteraction(driver);
+    else
+      core::notify(game::inVehicle(self) ? "No car in front of you to pull over." : "No traffic stop near you.");
+  }
+  if (input::pressed(input::Action::Radio))
+  {
+    if (callouts::pending())
+      callouts::accept();
+    else
+    {
+      ui::open({"Main", buildRoot});
+      openRadio();
+    }
+  }
+}
+
+void addHints()
+{
+  if (!duty::showPrompts || ui::isOpen())
+    return;
+  if (!duty::on())
+    return;
+  const Ped self = game::me();
+  if (callouts::pending())
+    ui::hint(input::Action::Radio, "Respond to the call");
+  if (pursuit::active() && pursuit::unitCount() < 4)
+    ui::hint(input::Action::Radio, "Pursuit units");
+  const Ped target = contacts::interactionTarget();
+  if (game::inVehicle(self))
+  {
+    if (target.valid() && game::inVehicle(target) && !contacts::known(target) && !pursuit::involves(target))
+      ui::hint(input::Action::Traffic, "Pull over " + persona::name(target));
+  }
+  else if (target.valid() && !pursuit::involves(target))
+    ui::hint(input::Action::Interact, "Talk to " + persona::name(target));
+  const Ped driver = contacts::stoppedDriverNear(25.f);
+  if (driver.valid() && driver != target)
+    ui::hint(input::Action::Traffic, "Traffic stop");
+  if (contacts::custodyCount() > 0 && duty::canBook())
+    ui::hint(input::Action::Menu, "Book suspects");
+  else
+    ui::hint(input::Action::Menu, "Police menu");
 }
 
 void drawHud()
@@ -197,25 +405,34 @@ void drawHud()
   if (!duty::on())
     return;
   std::vector<std::pair<std::string, uint32_t>> lines;
-  lines.push_back({core::fmt("VCPDFR  ON DUTY  %s", duty::shiftTime().c_str()), ui::kBlue});
+  lines.push_back({core::fmt("%s  ON DUTY  %s", MOD_NAME, duty::shiftTime().c_str()), ui::kBlue});
   uint32_t color = ui::kWhite;
+  const std::string chase = pursuit::hudLine(&color);
+  if (!chase.empty())
+    lines.push_back({chase, color});
+  color = ui::kWhite;
   const std::string call = callouts::hudLine(&color);
   if (!call.empty())
     lines.push_back({call, color});
+  const std::string trans = transport::hudLine();
+  if (!trans.empty())
+    lines.push_back({trans, ui::kGrey});
   const int held = contacts::custodyCount(), units = backup::count();
   if (held || units)
     lines.push_back({core::fmt("Custody: %d   Backup: %d", held, units), ui::kGrey});
-  if (held)
+  if (held && !transport::busy())
     lines.push_back(duty::canBook()
-                        ? std::make_pair(std::string("At the station: book suspects in the menu (F5)"), ui::kGreen)
-                        : std::make_pair(core::fmt("Take suspects to %s (%s)", duty::stationName().c_str(),
-                                                   duty::stationDistance().c_str()),
+                        ? std::make_pair(core::fmt("At the station: book suspects in the menu (%s)",
+                                                   input::prompt(input::Action::Menu).c_str()),
+                                         ui::kGreen)
+                        : std::make_pair(core::fmt("Take suspects to %s (%s) or call transport",
+                                                   duty::stationName().c_str(), duty::stationDistance().c_str()),
                                          ui::kAmber));
   ui::panel(-1.f, 0.012f, 0.22f, lines, 0.018f);
 }
 
-// VCPDFR starts idle: nothing in the world changes until you type "vcpdfr" in the ViceHook console
-// (` key). ViceHook writes every console line to ViceConsole.log, which is read here.
+// Started with the game (auto_start=1, the default), or by typing lpdfr in the ViceHook console (` key).
+// ViceHook writes every console line to ViceConsole.log, which is read here.
 bool g_active = false;
 long long g_consoleRead = -1;
 double g_nextConsole = 0;
@@ -289,6 +506,11 @@ void scriptMain()
   }
   InterlockedExchange64(&g_shared->owner, g_token);
   game::blipRegistry(g_shared->blips, 64);
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    g_active = ini.geti("auto_start", 1) != 0;
+  }
 
   bool running = false;
   for (;;)
@@ -297,7 +519,7 @@ void scriptMain()
     {
       if (running)
       {
-        core::log("another VCPDFR copy took over: this copy stops");
+        core::log("another LPDFR copy took over: this copy stops");
         shutdownWorld();
         ui::close();
         running = false;
@@ -314,13 +536,13 @@ void scriptMain()
       g_nextConsole = t + 0.5;
       for (const std::string& cmd : consoleCommands())
       {
-        if (cmd == "vcpdfr" || cmd == "vcpdfr on" || cmd == "vcpdfr start")
+        if (cmd == "lpdfr" || cmd == "lpdfr on" || cmd == "lpdfr start")
         {
           if (!g_active)
             core::log("console: started");
           g_active = true;
         }
-        else if (cmd == "vcpdfr off" || cmd == "vcpdfr stop")
+        else if (cmd == "lpdfr off" || cmd == "lpdfr stop")
         {
           if (g_active)
           {
@@ -328,9 +550,15 @@ void scriptMain()
             if (running)
               stopWorld();
             running = false;
-            showNotification("VCPDFR stopped. Type vcpdfr in the console to start it again.");
+            showNotification("LPDFR stopped. Type lpdfr in the console to start it again.");
           }
           g_active = false;
+        }
+        else if (cmd == "lpdfr reload" && running)
+        {
+          duty::load();
+          callouts::load();
+          core::notify("LPDFR settings and %d callouts reloaded.", callouts::definitionCount());
         }
       }
     }
@@ -341,26 +569,40 @@ void scriptMain()
       {
         told = true;
         game::removeLeftoverBlips();
-        core::log("v%s idle: type vcpdfr in the ViceHook console (` key) to start", VCPDFR_VERSION);
+        core::log("v%s idle: type lpdfr in the ViceHook console (` key) to start", MOD_VERSION);
       }
       WAIT(0);
       continue;
     }
     if (!running)
     {
+      // Wait for the player to be in the world (story mode loaded).
+      if (!game::exists(game::me()))
+      {
+        WAIT(250);
+        continue;
+      }
       running = true;
       game::removeLeftoverBlips();
       duty::load();
       motorpool::load();
+      callouts::load();
       ui::open({"Main", buildRoot});
       ui::close();
-      core::log("v%s ready (game %u, ViceHook %06X): %s opens the menu", VCPDFR_VERSION, getGameVersion(),
-                getHookVersion(), ui::keyName(ui::menuKey()).c_str());
-      core::notify("VCPDFR %s ready: %s opens the police menu", VCPDFR_VERSION,
-                   ui::keyName(ui::menuKey()).c_str());
+      core::log("v%s ready (game %u, ViceHook %06X): %s opens the menu", MOD_VERSION, getGameVersion(),
+                getHookVersion(), input::keyName(input::key(input::Action::Menu)).c_str());
+      core::notify("%s %s ready. %s (keyboard) or %s (controller) opens the police menu.", MOD_NAME, MOD_VERSION,
+                   input::keyName(input::key(input::Action::Menu)).c_str(),
+                   input::padName(input::Action::Menu).c_str());
     }
 
     const double now = core::now();
+    input::tick(now, ui::isOpen());
+    if (input::captureFinished())
+    {
+      duty::save();
+      core::notify("Binding saved.");
+    }
     if (game::exists(game::me()))
     {
       uniform::tick(now);
@@ -368,16 +610,22 @@ void scriptMain()
       motorpool::tick(now);
       contacts::tick(now);
       callouts::tick(now);
+      pursuit::tick(now);
+      transport::tick(now);
       backup::tick(now);
+      handleKeys();
+      addHints();
     }
     ui::tick(now);
     drawHud();
+    ui::drawToast(now);
+    ui::drawHints();
     WAIT(0);
   }
 }
 }
 
-// Loader steps go straight to vcpdfr.log (no ViceHook calls under the loader lock), so a crash
+// Loader steps go straight to lpdfr.log (no ViceHook calls under the loader lock), so a crash
 // during a reload shows how far this plugin got.
 void loaderNote(HMODULE module, const char* what)
 {
@@ -386,7 +634,9 @@ void loaderNote(HMODULE module, const char* what)
   if (!n || n >= MAX_PATH)
     return;
   std::wstring file(path, n);
-  file = file.substr(0, file.find_last_of(L"\\/") + 1) + L"vcpdfr\\vcpdfr.log";
+  file = file.substr(0, file.find_last_of(L"\\/") + 1) + L"lpdfr";
+  CreateDirectoryW(file.c_str(), nullptr);
+  file += L"\\lpdfr.log";
   HANDLE h = CreateFileW(file.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
                          FILE_ATTRIBUTE_NORMAL, nullptr);
   if (h == INVALID_HANDLE_VALUE)
@@ -417,7 +667,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
       uniform::bind(g_shared->uniform);
     }
     scriptRegister(module, scriptMain);
-    keyboardHandlerRegister(ui::onKeyboard);
+    keyboardHandlerRegister(input::onKeyboard);
     loaderNote(module, "loaded");
     break;
   case DLL_PROCESS_DETACH:
@@ -430,7 +680,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
     }
     if (g_mapping)
       CloseHandle(g_mapping);
-    keyboardHandlerUnregister(ui::onKeyboard);
+    keyboardHandlerUnregister(input::onKeyboard);
     scriptUnregister(module);
     loaderNote(module, "unloaded");
     break;

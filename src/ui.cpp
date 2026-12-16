@@ -1,7 +1,5 @@
 #include "ui.h"
 
-#include <xinput.h>
-
 namespace ui
 {
 namespace
@@ -15,11 +13,10 @@ struct Level
 std::vector<Level> g_stack;
 Page g_root;
 bool g_open = false;
-int g_menuKey = VK_F5;
 
-constexpr float kX = 0.015f, kY = 0.22f, kW = 0.235f;
-constexpr float kHeaderH = 0.060f, kSubH = 0.030f, kRowH = 0.031f;
-constexpr int kVisible = 12;
+constexpr float kX = 0.015f, kY = 0.20f, kW = 0.25f;
+constexpr float kHeaderH = 0.064f, kSubH = 0.030f, kRowH = 0.031f;
+constexpr int kVisible = 13;
 constexpr float kText = 0.0205f;
 
 constexpr uint32_t kNavy = 0x0A1A3FF2;
@@ -29,37 +26,15 @@ constexpr uint32_t kSel = 0xF2F5FAF5;
 constexpr uint32_t kSelText = 0x0A1A3FFF;
 constexpr uint32_t kHeadRow = 0x10264FD8;
 
-WORD g_padPrev = 0;
-double g_padNext = 0;
-
-// Keys come from ViceHook's keyboard handler: GetAsyncKeyState goes quiet while the game's
-// keyboard input is blocked, the handler keeps receiving every transition.
-volatile bool g_down[256] = {};
-volatile LONG g_presses[256] = {};
-double g_repeatAt[256] = {};
-
-using PadFn = BOOL (*)(VhPad*);
-PadFn padFn()
+struct Hint
 {
-  static PadFn fn = reinterpret_cast<PadFn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "getPadState"));
-  return fn;
-}
+  std::string button, text;
+};
+std::vector<Hint> g_hints;
 
-bool pressed(int vk, double now, bool repeat)
-{
-  vk &= 0xFF;
-  if (InterlockedExchange(&g_presses[vk], 0) > 0)
-  {
-    g_repeatAt[vk] = now + 0.35;
-    return true;
-  }
-  if (repeat && g_down[vk] && now >= g_repeatAt[vk])
-  {
-    g_repeatAt[vk] = now + 0.07;
-    return true;
-  }
-  return false;
-}
+std::string g_toastTitle;
+std::vector<std::string> g_toastLines;
+double g_toastUntil = 0;
 
 void textAt(const std::string& s, float x, float rowY, float rowH, uint32_t rgba, int align)
 {
@@ -98,6 +73,34 @@ void move(Level& lv, const Items& items, int dir)
     if (!items[size_t(lv.sel)].header)
       break;
   }
+}
+
+std::vector<std::string> wrap(const std::string& d, size_t perLine)
+{
+  std::vector<std::string> lines;
+  std::string line, word;
+  auto flush = [&] {
+    if (!line.empty())
+      lines.push_back(line);
+    line.clear();
+  };
+  for (size_t i = 0; i <= d.size(); ++i)
+  {
+    if (i == d.size() || d[i] == ' ' || d[i] == '\n')
+    {
+      if (!line.empty() && line.size() + word.size() + 1 > perLine)
+        flush();
+      if (!word.empty())
+        line += (line.empty() ? "" : " ") + word;
+      word.clear();
+      if (i < d.size() && d[i] == '\n')
+        flush();
+    }
+    else
+      word += d[i];
+  }
+  flush();
+  return lines;
 }
 }
 
@@ -158,6 +161,30 @@ Item number(std::string label, int* v, int lo, int hi, int step, const char* uni
   return it;
 }
 
+Item choice(std::string label, std::vector<std::string> options, int* index, std::string desc,
+            std::function<void(int)> chosen)
+{
+  Item it;
+  it.label = std::move(label);
+  it.desc = std::move(desc);
+  const int n = int(options.size());
+  it.value = [options, index, n] {
+    if (n == 0)
+      return std::string();
+    *index = std::max(0, std::min(n - 1, *index));
+    return "< " + options[size_t(*index)] + " >";
+  };
+  it.adjust = [index, n](int dir) {
+    if (n > 0)
+      *index = (*index + dir + n) % n;
+  };
+  if (chosen)
+    it.select = [index, chosen] {
+      chosen(*index);
+    };
+  return it;
+}
+
 Item link(std::string label, std::string desc, std::function<void()> openFn)
 {
   Item it;
@@ -175,6 +202,12 @@ Item section(std::string label)
   Item it;
   it.label = std::move(label);
   it.header = true;
+  return it;
+}
+
+Item colored(Item it, uint32_t color)
+{
+  it.color = color;
   return it;
 }
 
@@ -196,6 +229,7 @@ void show(const Page& page)
 void push(const Page& page)
 {
   g_stack.push_back({page, 0, 0});
+  g_open = true;
 }
 
 void pop()
@@ -216,42 +250,20 @@ bool isOpen()
   return g_open;
 }
 
-int menuKey()
+void toggle()
 {
-  return g_menuKey;
-}
-
-void setMenuKey(int vk)
-{
-  if (vk > 0 && vk < 256)
-    g_menuKey = vk;
-}
-
-void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp)
-{
-  if (key >= 256)
-    return;
-  g_down[key] = !isUp;
-  if (!isUp && !wasDown)
-    InterlockedIncrement(&g_presses[key]);
-}
-
-bool keyPressed(int vk)
-{
-  return InterlockedExchange(&g_presses[vk & 0xFF], 0) > 0;
-}
-
-std::string keyName(int vk)
-{
-  if (vk >= VK_F1 && vk <= VK_F24)
-    return "F" + std::to_string(vk - VK_F1 + 1);
-  if ((vk >= '0' && vk <= '9') || (vk >= 'A' && vk <= 'Z'))
-    return std::string(1, char(vk));
-  return core::fmt("key 0x%02X", vk);
+  if (!g_open)
+  {
+    g_stack.clear();
+    g_stack.push_back({g_root, 0, 0});
+  }
+  g_open = !g_open;
 }
 
 void panel(float x, float y, float w, const std::vector<std::pair<std::string, uint32_t>>& lines, float size)
 {
+  if (lines.empty())
+    return;
   const float lineH = size * 1.35f;
   const float h = lineH * float(lines.size()) + size * 0.7f;
   size_t longest = 0;
@@ -270,88 +282,97 @@ void panel(float x, float y, float w, const std::vector<std::pair<std::string, u
   }
 }
 
-void tick(double now)
+void hint(input::Action a, const std::string& text)
 {
-  bool up = false, down = false, left = false, right = false, ok = false, back = false, toggleMenu = false;
-  {
-    toggleMenu = pressed(g_menuKey, now, false);
-    up = pressed(VK_UP, now, true) | pressed(VK_NUMPAD8, now, true);
-    down = pressed(VK_DOWN, now, true) | pressed(VK_NUMPAD2, now, true);
-    left = pressed(VK_LEFT, now, true) | pressed(VK_NUMPAD4, now, true);
-    right = pressed(VK_RIGHT, now, true) | pressed(VK_NUMPAD6, now, true);
-    ok = pressed(VK_RETURN, now, false) | pressed(VK_NUMPAD5, now, false);
-    back = pressed(VK_BACK, now, false) | pressed(VK_NUMPAD0, now, false);
-  }
+  hintRaw(input::prompt(a), text);
+}
 
-  VhPad pad{};
-  if (PadFn fn = padFn(); fn && fn(&pad))
-  {
-    const WORD b = pad.buttons, was = g_padPrev;
-    auto edge = [&](WORD bit) {
-      return (b & bit) && !(was & bit);
-    };
-    auto held = [&](WORD bit) {
-      if (edge(bit))
-      {
-        g_padNext = now + 0.35;
-        return true;
-      }
-      if ((b & bit) && now >= g_padNext)
-      {
-        g_padNext = now + 0.08;
-        return true;
-      }
-      return false;
-    };
-    if ((b & XINPUT_GAMEPAD_RIGHT_SHOULDER) && edge(XINPUT_GAMEPAD_DPAD_RIGHT))
-      toggleMenu = true;
-    else if (g_open)
-    {
-      up |= held(XINPUT_GAMEPAD_DPAD_UP);
-      down |= held(XINPUT_GAMEPAD_DPAD_DOWN);
-      left |= edge(XINPUT_GAMEPAD_DPAD_LEFT);
-      right |= edge(XINPUT_GAMEPAD_DPAD_RIGHT);
-      ok |= edge(XINPUT_GAMEPAD_A);
-      back |= edge(XINPUT_GAMEPAD_B);
-    }
-    g_padPrev = b;
-  }
+void hintRaw(const std::string& button, const std::string& text)
+{
+  for (const Hint& h : g_hints)
+    if (h.button == button && h.text == text)
+      return;
+  g_hints.push_back({button, text});
+}
 
-  if (toggleMenu && !g_stack.empty())
+void drawHints()
+{
+  if (g_hints.empty())
+    return;
+  // One row of "[key] text" chips, centred near the bottom of the screen.
+  constexpr float size = 0.019f, pad = 0.006f, gap = 0.010f, h = 0.032f, y = 0.885f;
+  auto width = [&](const std::string& s) {
+    return float(s.size()) * size * 0.30f;
+  };
+  float total = 0;
+  for (const Hint& hn : g_hints)
+    total += width(hn.button) + width(hn.text) + pad * 4 + gap;
+  total -= gap;
+  float x = 0.5f - total * 0.5f;
+  for (const Hint& hn : g_hints)
   {
-    if (!g_open)
-    {
-      g_stack.clear();
-      g_stack.push_back({g_root, 0, 0});
-    }
-    g_open = !g_open;
+    const float bw = width(hn.button) + pad * 2, tw = width(hn.text) + pad * 2;
+    drawRect(x, y, bw, h, 0xF2F5FAF0);
+    drawText(hn.button.c_str(), x + bw * 0.5f, y + (h - size) * 0.5f, size, kSelText, 1);
+    drawRect(x + bw, y, tw, h, 0x05070DD8);
+    drawText(hn.text.c_str(), x + bw + pad, y + (h - size) * 0.5f, size, kWhite, 0);
+    x += bw + tw + gap;
   }
+  g_hints.clear();
+}
+
+void toast(const std::string& title, const std::vector<std::string>& lines, double seconds)
+{
+  g_toastTitle = title;
+  g_toastLines = lines;
+  g_toastUntil = core::now() + seconds;
+}
+
+void drawToast(double now)
+{
+  if (now >= g_toastUntil || (g_toastTitle.empty() && g_toastLines.empty()))
+    return;
+  std::vector<std::pair<std::string, uint32_t>> lines;
+  if (!g_toastTitle.empty())
+    lines.push_back({g_toastTitle, kBlue});
+  for (const std::string& l : g_toastLines)
+    for (const std::string& w : wrap(l, 64))
+      lines.push_back({w, kWhite});
+  panel(-1.f, 0.64f, 0.30f, lines, 0.0185f);
+}
+
+void tick(double)
+{
+  if (input::pressed(input::Action::Menu) && !g_stack.empty())
+    toggle();
   if (!g_open || g_stack.empty())
     return;
 
   blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+  const input::Nav in = input::nav();
 
   Level& lv = g_stack.back();
   Items items = current(lv);
   fixSelection(lv, items, 1);
-  if (up)
+  if (in.up)
     move(lv, items, -1);
-  if (down)
+  if (in.down)
     move(lv, items, 1);
   if (!items.empty())
   {
     Item& it = items[size_t(lv.sel)];
-    if ((left || right) && it.adjust)
-      it.adjust(left ? -1 : 1);
-    if (ok && it.select)
+    if ((in.left || in.right) && it.adjust)
+      it.adjust(in.left ? -1 : 1);
+    if (in.ok && it.select)
     {
       const size_t depth = g_stack.size();
+      const Level* before = &g_stack.back();
       it.select();
-      if (g_stack.size() != depth || !g_open)
+      if (g_stack.size() != depth || !g_open || before != &g_stack.back())
         return;
     }
   }
-  if (back)
+  if (in.back)
   {
     pop();
     return;
@@ -371,11 +392,12 @@ void tick(double now)
   drawRect(kX, y, kW, kHeaderH, kNavy);
   drawRect(kX, y + kHeaderH - 0.004f, kW * 0.5f, 0.004f, kRed);
   drawRect(kX + kW * 0.5f, y + kHeaderH - 0.004f, kW * 0.5f, 0.004f, kBlue);
-  drawText("VCPDFR", kX + kW * 0.5f, y + 0.009f, 0.036f, kWhite, 1);
+  drawText(MOD_NAME, kX + kW * 0.5f, y + 0.006f, 0.034f, kWhite, 1);
+  drawText("LEONIDA POLICE  -  FIRST RESPONSE", kX + kW * 0.5f, y + 0.041f, 0.0135f, kGrey, 1);
   y += kHeaderH;
 
   drawRect(kX, y, kW, kSubH, kBar);
-  textAt(core::fmt("%s", top.page.title.c_str()), kX + 0.008f, y, kSubH, kGrey, 0);
+  textAt(top.page.title, kX + 0.008f, y, kSubH, kGrey, 0);
   int selectable = 0, selIndex = 0;
   for (int i = 0; i < n; ++i)
     if (!items[size_t(i)].header)
@@ -399,8 +421,10 @@ void tick(double now)
     else
     {
       drawRect(kX, y, kW, kRowH, sel ? kSel : kRow);
-      const uint32_t col = sel ? kSelText : kWhite;
-      textAt(it.label, kX + 0.008f, y, kRowH, col, 0);
+      if (sel)
+        drawRect(kX, y, 0.004f, kRowH, kBlue);
+      const uint32_t col = sel ? kSelText : (it.color ? it.color : kWhite);
+      textAt(it.label, kX + 0.010f, y, kRowH, col, 0);
       if (it.value)
         textAt(it.value(), kX + kW - 0.008f, y, kRowH, sel ? kSelText : kGrey, 2);
     }
@@ -409,34 +433,22 @@ void tick(double now)
   if (n > kVisible)
   {
     drawRect(kX, y, kW, 0.016f, kBar);
-    drawText(top.scroll + kVisible < n ? "v" : "^", kX + kW * 0.5f, y + 0.001f, 0.014f, kGrey, 1);
+    drawText(top.scroll + kVisible < n ? "v  more  v" : "^  more  ^", kX + kW * 0.5f, y + 0.001f, 0.014f, kGrey, 1);
     y += 0.016f;
   }
 
+  // Button help for the device you are using.
+  const bool canAdjust = n > 0 && items[size_t(top.sel)].adjust;
+  std::string help = input::promptOk() + " select   " + input::promptBack() + " back";
+  if (canAdjust)
+    help += "   " + input::promptAdjust() + " change";
+  drawRect(kX, y, kW, 0.024f, kBar);
+  drawText(help.c_str(), kX + kW * 0.5f, y + 0.0045f, 0.0145f, kGrey, 1);
+  y += 0.024f;
+
   if (n > 0 && !items[size_t(top.sel)].desc.empty())
   {
-    const std::string& d = items[size_t(top.sel)].desc;
-    std::vector<std::string> lines;
-    std::string line, word;
-    const size_t perLine = 44;
-    auto flush = [&] {
-      if (!line.empty())
-        lines.push_back(line);
-      line.clear();
-    };
-    for (size_t i = 0; i <= d.size(); ++i)
-    {
-      if (i == d.size() || d[i] == ' ')
-      {
-        if (line.size() + word.size() + 1 > perLine)
-          flush();
-        line += (line.empty() ? "" : " ") + word;
-        word.clear();
-      }
-      else
-        word += d[i];
-    }
-    flush();
+    const std::vector<std::string> lines = wrap(items[size_t(top.sel)].desc, 46);
     const float lh = 0.019f;
     const float h = lh * float(lines.size()) + 0.012f;
     y += 0.004f;

@@ -27,7 +27,7 @@ int g_carBlip = 0;
 
 std::wstring iniPath()
 {
-  return core::dataDir() + L"vcpdfr.ini";
+  return core::iniPath();
 }
 
 void saveModels()
@@ -233,11 +233,13 @@ void tick(double now)
   if (!game::exists(g_clerk) || game::dead(g_clerk) || game::inVehicle(game::me()) ||
       game::distTo(g_clerk) > kRange)
     return;
-  const bool pressed = ui::keyPressed('E');
-  const std::string prompt = duty::on() ? std::string("Motor pool: press E for a patrol car")
-                                        : std::string("Motor pool: go on duty to get a patrol car");
-  ui::panel(-1.f, 0.86f, 0.f, {{prompt, ui::kWhite}}, 0.02f);
-  if (pressed && duty::on() && !ui::isOpen())
+  if (!duty::on())
+  {
+    ui::hintRaw("Motor pool", "Go on duty to get a patrol car");
+    return;
+  }
+  ui::hint(input::Action::Context, "Get a patrol car");
+  if (input::pressed(input::Action::Context) && !ui::isOpen())
     issueCar();
 }
 

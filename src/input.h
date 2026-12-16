@@ -1,0 +1,68 @@
+#pragma once
+
+// Input: rebindable keyboard keys and controller chords for every LPDFR action, menu navigation from the
+// keyboard, the d-pad and the left stick, and which device you used last (for on-screen prompts).
+//
+// Keys come from ViceHook's keyboard handler: GetAsyncKeyState goes quiet while the game's keyboard input
+// is blocked, the handler keeps receiving every transition. Pads come from getPadState (XInput, and SDL 3
+// under larp/VODKA), which is never blocked.
+
+#include "core.h"
+
+namespace input
+{
+enum class Action
+{
+  Menu,     // open / close the police menu
+  Interact, // talk to the person you face, aim at, or the driver in front of you
+  Traffic,  // pull over the car in front of you / start a pursuit / end a traffic stop
+  Radio,    // quick dispatch: backup, pursuit units, transport
+  Context,  // world prompts: locker room, motor pool
+  Count
+};
+
+enum class Device
+{
+  Keyboard,
+  Pad
+};
+
+struct Nav
+{
+  bool up = false, down = false, left = false, right = false, ok = false, back = false;
+};
+
+void load(const core::Ini& ini);
+void save(core::Ini& ini);
+
+void onKeyboard(DWORD key, WORD repeats, BYTE scan, BOOL ext, BOOL alt, BOOL wasDown, BOOL isUp);
+
+// Once per frame, before anything asks for input.
+void tick(double now, bool menuOpen);
+
+// TRUE once in the frame the action was triggered.
+bool pressed(Action a);
+// Menu navigation for this frame (only filled in while the menu is open).
+Nav nav();
+
+Device device();
+// What to press for an action on the device you use: "Y" or "RB + D-pad up".
+std::string prompt(Action a);
+std::string promptOk();
+std::string promptBack();
+std::string promptAdjust();
+const char* actionName(Action a);
+
+// Rebinding in game: the next key (or pad button) pressed becomes the action's binding. Escape cancels.
+void beginCapture(Action a, bool pad);
+bool capturing();
+// TRUE once after a capture ended with a new binding (save the settings then).
+bool captureFinished();
+std::string promptModeName();
+void cyclePromptMode();
+
+int key(Action a);
+std::string keyName(int vk);
+int parseKey(const std::string& s);
+std::string padName(Action a);
+}

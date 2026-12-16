@@ -1,64 +1,115 @@
-# VCPDFR
+# LPDFR — Leonida Police Department: First Response
 
-A police mod for **GTA VI story mode**. Go on duty, respond to callouts from dispatch, stop and
-question people, run their names for warrants, make arrests and call nearby officers for backup.
+A police mod for **GTA VI story mode**, in the spirit of LSPDFR. Go on duty, take calls from
+dispatch, pull cars over, run people and plates, chase suspects who run, arrest them and send them
+to jail. Plays with keyboard or controller.
 
-VCPDFR is a ViceHook plugin (`VCPDFR.asi`). It is made for game build Xbox Series 1.0.2.1.
-
-## Features
-
-- **Duty**: clock in at the locker room of the Hamlet Police Department (marked on the map, press
-  **E** there). Go off duty anywhere. While on duty your wanted level stays at zero.
-- **Callouts**: dispatch sends you calls near you: suspicious person, assault in progress, armed
-  suspect, stolen vehicle and wanted person. Suspects may comply, flee or fight. Aim at a fleeing
-  or fighting suspect to make them give up.
-- **Stopping people**: stop a pedestrian, or pull over the car in front of you. Ask for ID (name,
-  date of birth, license status, warrants), pat them down, order them out of the vehicle or to
-  raise their hands.
-- **Arrests**: arrested suspects follow you and get into the back of your vehicle on their own.
-  Book them to send them to the station, or release them. Issue citations instead of arrests.
-- **Backup**: officers near you join you, follow you, ride with you and fight hostile suspects.
-- **Shift report**: arrests, citations, calls and stops for this shift and your whole career.
+LPDFR is a ViceHook plugin (`LPDFR.asi`) for game build Xbox Series 1.0.2.1 on a PC port
+(VODKA / larp). It is a fork of [VCPDFR](#credits) and keeps its GPL-3.0 license.
 
 ## Install
 
-1. Install ViceHook into your port's `mods` folder (for example `larp\mods`).
-2. Copy `VCPDFR.asi` into that same `mods` folder.
-3. Start the game and load story mode. VCPDFR loads idle and changes nothing in the world.
-4. Open the ViceHook console (` key) and type `vcpdfr` to start it. A notification shows the menu
-   key. `vcpdfr off` stops it again. After a plugin reload (Insert) it is idle again.
+1. Install ViceHook into your port's mods folder (VODKA: the folder that holds `ViceHook.dll`).
+2. Copy `build\LPDFR.asi` into that same folder.
+3. Remove or disable `VCPDFR.asi` if you have it. Both are police mods and would fight over the world.
+4. Start the game and load story mode. LPDFR starts on its own and tells you its menu key.
 
-VCPDFR creates `mods\vcpdfr\` for its settings (`vcpdfr.ini`) and log (`vcpdfr.log`).
+LPDFR keeps its files in `lpdfr\` beside the plugin: `lpdfr.ini` (settings, keys, career),
+`callouts.ini` (the calls dispatch can send), and `lpdfr.log`. Career stats from VCPDFR are
+carried over the first time.
 
 ## Controls
 
-| Action | Keyboard | Gamepad |
-| --- | --- | --- |
-| Open / close the police menu | **F5** | **RB + D-pad right** |
-| Move | Arrow keys or Num 8 / Num 2 | D-pad up / down |
-| Change a value | Arrow left / right | D-pad left / right |
-| Select | Enter or Num 5 | A |
-| Back | Backspace or Num 0 | B |
+Every binding can be changed in game (**Menu → Controls**: select an action, press the new key or
+button) or in `lpdfr.ini`. Controller actions are chords: hold the modifier (**RB** by default),
+then press the button.
 
-The menu key can be changed with `menu_key` in `mods\vcpdfr\vcpdfr.ini` (a Windows virtual-key
-code, for example `116` for F5).
+| Action | Keyboard | Controller |
+| --- | --- | --- |
+| Police menu | **M** | **RB + D-pad right** |
+| Interact (talk to the person you face or aim at) | **Y** | **RB + D-pad up** |
+| Pull over the car in front / open the traffic stop | **B** | **RB + D-pad left** |
+| Radio: respond to a call, backup, pursuit units, transport | **T** | **RB + D-pad down** |
+| World prompts (locker room, motor pool) | **E** | **RB + A** |
+| Menus: move / select / back / change value | Arrows, Enter, Backspace | D-pad or left stick, A, B |
+
+These defaults avoid F5–F10 (VODKA and larp hotkeys) and the keys VODKA maps to the pad.
+Prompts along the bottom of the screen always show what to press on the device you used last.
 
 ## Playing
 
-1. Go to the locker room of the Hamlet Police Department (the police blip on the map) and press
-   **E** to go on duty.
-2. Wait for dispatch, or choose **Request a callout**. When a call comes in, open the menu and
-   choose **Respond**. The suspect is marked on the map.
-3. To talk to someone, face them (or aim at them, or drive behind their car) and choose
-   **Interact** in the menu.
-4. Arrest a suspect, then **Book suspect** to finish the arrest.
+1. **Go on duty** at the Hamlet Police Department locker room (the star on the map): press **E**,
+   pick a uniform. You get a pistol and a baton. The motor pool officer outside gives you a patrol car.
+2. **Callouts**: dispatch sends you calls every few minutes. Press **T** to respond. The suspect
+   is marked on the map. When you arrive they comply, run or fight, depending on the call.
+3. **Traffic stops**: drive behind a car and press **B**. The driver signals and pulls over.
+   Walk up and press **Y**: ask for ID, run the registration, ask questions, use the breathalyzer,
+   order them out, search the car, then cite, warn, arrest or release. Drivers with a warrant,
+   drugs, drink or a stolen car may floor it instead.
+4. **Pursuits**: a suspect who runs is marked red. While you can see them the blip follows them;
+   when you lose sight it shows where they were last seen. Press **T** for pursuit units: nearby
+   police cars join the chase and officers on foot run the suspect down. Cornered drivers bail
+   out, give up, or (if armed and hostile) fight. Stay close or aim at a runner to make them give up.
+5. **Arrests**: arrest a suspect and they follow you and get in the back of your car. Book them
+   at a station, or call a **transport unit** from the radio to take them to jail for you. The
+   charges come from what happened: warrants, DUI, contraband, evading, assault on an officer.
+6. **Police computer** (menu): every person and vehicle you ran this session.
+7. **More stations**: stand where a duty sergeant should be and choose
+   **Settings → Add a police station here**. You can then go on duty and book suspects there.
+
+## Callouts
+
+`lpdfr\callouts.ini` holds 16 calls: suspicious person, assault, armed suspect, stolen vehicle,
+wanted person, shots fired, drunk and disorderly, shoplifter, reckless driver, possible DUI,
+hit and run, street fight, domestic disturbance, trespasser, street racing and officer needs
+assistance. Change how often each comes up, how suspects react, or add your own:
+
+```ini
+[jaywalker]
+title=Jaywalker
+details=A pedestrian keeps walking into traffic.
+kind=single          ; single, assault, group, driver, racers, officer
+comply=80            ; reaction weights when you arrive
+flee=15
+fight=5
+armed=0              ; percent chance of a gun
+drunk=1              ; over the legal limit
+weight=6             ; how often it comes up
+code=2               ; 3 = lights and siren
+```
+
+Choose **Settings → Reload callouts.ini**, or type `lpdfr reload` in the ViceHook console.
+
+## Console
+
+`lpdfr` starts LPDFR (when **Start with the game** is off), `lpdfr off` stops it and cleans up,
+`lpdfr reload` reads the settings and callouts again.
 
 ## Build
 
-Run `build.bat` (Visual Studio 2022 or its Build Tools with "Desktop development with C++").
-The output is `build\VCPDFR.asi`. The ViceHook SDK is included in `sdk\vicehook`.
+- **MinGW** (MSYS2 `mingw-w64-x86_64-gcc`): `./build-mingw.sh`
+- **Visual Studio 2022** with "Desktop development with C++": `build.bat`
 
-## License
+Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
 
-Copyright (c) 2026 TheLinuxChoice. GNU General Public License v3.0, see `LICENSE`. The ViceHook SDK in `sdk\vicehook` keeps its own license (MIT, with the native
-database under CC BY 4.0, see `sdk\vicehook\NOTICE.md`).
+## Status
+
+The traffic-stop pull-over, the pursuit driving and the transport unit use game tasks whose
+names were worked out from the game code and haven't been confirmed in game yet. Each one is
+guarded: LPDFR checks the native exists, watches whether the ped actually moves, and falls back
+to a simpler behaviour (stop in place, wander at speed, a transport unit from the station) when
+it doesn't. `lpdfr.log` records which path was taken. Please report what you see.
+
+## Credits
+
+- **VCPDFR**: the original police mod this is forked from (duty, uniforms, armory, motor pool,
+  callouts, stops, arrests, backup). GPL-3.0.
+- **ViceHook** and its SDK; the native database from ScriptHook VI (CC BY 4.0).
+- Duty weapon handover follows MenyooVI.
+
+LPDFR adds: the input system with rebinding and controller chords, button prompts, traffic-stop
+pull-overs, questioning, breathalyzer, vehicle registration and search, citations with
+violations, pursuits with units, data-driven callouts, charges, transport units, extra stations
+and the police computer.
+
+Licensed under GPL-3.0-or-later (see `LICENSE`).

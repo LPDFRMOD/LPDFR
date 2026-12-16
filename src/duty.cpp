@@ -4,6 +4,9 @@ namespace duty
 {
 bool autoCallouts = true;
 int calloutMinutes = 3;
+bool showPrompts = true;
+bool neverWantedOnDuty = true;
+bool autoStart = true;
 
 namespace
 {
@@ -11,30 +14,33 @@ bool g_on = false;
 std::string g_mapStyle = "blip_style_friendly";
 float g_bookingRange = 80.f;
 double g_shiftStart = 0, g_nextWanted = 0;
+bool g_wantedSuppressed = false;
 Stats g_career, g_shift;
 
 struct Station
 {
-  const char* name;
+  std::string name;
   float x, y, z;
+  bool builtIn = false;
   int blip = 0, mapBlip = 0;
   Ped sergeant;
   double nextSpawn = 0, nextTask = 0;
   bool facing = false;
 };
 const char* const kSergeantModel = "s_m_x_vc_policedispatch_00";
-Station g_stations[] = {
-    {"Hamlet Police Department", -2646.4f, -3536.8f, 10.4f},
+std::vector<Station> g_stations = {
+    {"Hamlet Police Department", -2646.4f, -3536.8f, 10.4f, true},
 };
 constexpr float kLockerRange = 2.5f;
+constexpr int kMaxStations = 8;
 
 Vector3 contactPoint(const Station& s);
-const Station* nearest(float* distance)
+Station* nearest(float* distance)
 {
   const Vector3 here = game::pos(game::me());
-  const Station* best = nullptr;
+  Station* best = nullptr;
   float bestD = 1e9f;
-  for (const Station& s : g_stations)
+  for (Station& s : g_stations)
   {
     const float d = game::dist(here, contactPoint(s));
     if (d < bestD)
@@ -50,16 +56,16 @@ void ensureBlips()
   for (Station& s : g_stations)
   {
     // The persistent police style is blue and stays on the minimap's edge, but the pause map
-    // leaves it out; a second blip (style from station_map_style in vcpdfr.ini) shows it there.
+    // leaves it out; a second blip (style from station_map_style in lpdfr.ini) shows it there.
     if (!game::blipExists(s.blip))
     {
       s.blip = game::blipAdd(game::vec(s.x, s.y, s.z), "blip_style_cop_persistent", "blip_wanted_star");
-      core::log("station minimap blip for %s: id %d", s.name, s.blip);
+      core::log("station minimap blip for %s: id %d", s.name.c_str(), s.blip);
     }
     if (!game::blipExists(s.mapBlip))
     {
       s.mapBlip = game::blipAdd(game::vec(s.x, s.y, s.z), g_mapStyle.c_str(), "blip_wanted_star");
-      core::log("station map blip for %s: style %s, id %d", s.name, g_mapStyle.c_str(), s.mapBlip);
+      core::log("station map blip for %s: style %s, id %d", s.name.c_str(), g_mapStyle.c_str(), s.mapBlip);
     }
   }
 }
@@ -96,9 +102,6 @@ void keepSergeant(Station& s, double now)
         s.facing = true;
       }
       game::turnToFace(s.sergeant, self);
-      const Vector3 sp = game::pos(s.sergeant), me = game::pos(self);
-      core::log("sergeant faces you: heading %.0f, towards you %.0f", game::heading(s.sergeant),
-                std::atan2(-(me.x - sp.x), me.y - sp.y) * 57.29578f);
       s.nextTask = now + 3.0;
       return;
     }
@@ -117,7 +120,7 @@ void keepSergeant(Station& s, double now)
     if (game::model(p) == key && game::dist(game::pos(p), spot(s)) < 2.f)
     {
       s.sergeant = p;
-      core::log("station %s: found the sergeant from an earlier copy", s.name);
+      core::log("station %s: found the sergeant from an earlier copy", s.name.c_str());
       break;
     }
   if (!s.sergeant.valid() || !game::exists(s.sergeant))
@@ -126,7 +129,7 @@ void keepSergeant(Station& s, double now)
     Ped p;
     const bool made = loaded && game::createPed(key, spot(s), 75.f, &p);
     game::releaseModel(key);
-    core::log("station %s: sergeant model loaded %d, spawned %d", s.name, loaded ? 1 : 0, made ? 1 : 0);
+    core::log("station %s: sergeant model loaded %d, spawned %d", s.name.c_str(), loaded ? 1 : 0, made ? 1 : 0);
     if (!made)
       return;
     s.sergeant = p;
@@ -138,41 +141,88 @@ void keepSergeant(Station& s, double now)
   s.nextTask = now + 10.0;
 }
 
-std::wstring iniPath()
+// station_1=Name|x|y|z ... (station_0 is the built-in Hamlet station and can't be removed).
+void loadStations(const core::Ini& ini)
 {
-  return core::dataDir() + L"vcpdfr.ini";
+  g_stations.erase(std::remove_if(g_stations.begin(), g_stations.end(),
+                                  [](const Station& s) {
+                                    return !s.builtIn;
+                                  }),
+                   g_stations.end());
+  for (int i = 1; i < kMaxStations; ++i)
+  {
+    const std::string v = ini.get(core::fmt("station_%d", i));
+    if (v.empty())
+      continue;
+    std::vector<std::string> parts;
+    size_t at = 0;
+    while (at <= v.size())
+    {
+      size_t end = v.find('|', at);
+      if (end == std::string::npos)
+        end = v.size();
+      parts.push_back(v.substr(at, end - at));
+      at = end + 1;
+    }
+    if (parts.size() < 4)
+      continue;
+    Station s{parts[0], float(atof(parts[1].c_str())), float(atof(parts[2].c_str())), float(atof(parts[3].c_str()))};
+    g_stations.push_back(s);
+  }
+}
+
+void saveStations(core::Ini& ini)
+{
+  int n = 1;
+  for (const Station& s : g_stations)
+    if (!s.builtIn && n < kMaxStations)
+      ini.set(core::fmt("station_%d", n++), core::fmt("%s|%.2f|%.2f|%.2f", s.name.c_str(), s.x, s.y, s.z));
 }
 }
 
 void load()
 {
   core::Ini ini;
-  ini.load(iniPath());
-  ui::setMenuKey(ini.geti("menu_key", VK_F5));
+  ini.load(core::iniPath());
+  input::load(ini);
   g_mapStyle = ini.get("station_map_style", "blip_style_friendly");
   g_bookingRange = (std::max)(10.f, float(ini.geti("booking_range", 80)));
   autoCallouts = ini.geti("auto_callouts", 1) != 0;
   calloutMinutes = std::max(1, std::min(30, ini.geti("callout_minutes", 3)));
+  showPrompts = ini.geti("show_prompts", 1) != 0;
+  neverWantedOnDuty = ini.geti("never_wanted_on_duty", 1) != 0;
+  autoStart = ini.geti("auto_start", 1) != 0;
   g_career.arrests = ini.geti("career_arrests", 0);
   g_career.citations = ini.geti("career_citations", 0);
   g_career.callouts = ini.geti("career_callouts", 0);
   g_career.shifts = ini.geti("career_shifts", 0);
   g_career.stops = ini.geti("career_stops", 0);
+  g_career.pursuits = ini.geti("career_pursuits", 0);
+  g_career.warnings = ini.geti("career_warnings", 0);
+  loadStations(ini);
 }
 
 void save()
 {
   core::Ini ini;
-  ini.load(iniPath());
-  ini.seti("menu_key", ui::menuKey());
+  ini.load(core::iniPath());
+  input::save(ini);
+  ini.seti("auto_start", autoStart ? 1 : 0);
   ini.seti("auto_callouts", autoCallouts ? 1 : 0);
   ini.seti("callout_minutes", calloutMinutes);
+  ini.seti("show_prompts", showPrompts ? 1 : 0);
+  ini.seti("never_wanted_on_duty", neverWantedOnDuty ? 1 : 0);
+  ini.seti("booking_range", int(g_bookingRange));
+  ini.set("station_map_style", g_mapStyle);
   ini.seti("career_arrests", g_career.arrests);
   ini.seti("career_citations", g_career.citations);
   ini.seti("career_callouts", g_career.callouts);
   ini.seti("career_shifts", g_career.shifts);
   ini.seti("career_stops", g_career.stops);
-  ini.save(iniPath());
+  ini.seti("career_pursuits", g_career.pursuits);
+  ini.seti("career_warnings", g_career.warnings);
+  saveStations(ini);
+  ini.save(core::iniPath());
 }
 
 bool on()
@@ -194,18 +244,28 @@ void set(bool want)
     core::notify("Sergeant: Morning, officer. You're on the board at %s. Stay safe out there.",
                  stationName().c_str());
     const int n = armory::equip(game::me());
-    core::notify(n > 0 ? "Duty weapons issued: %d." : "No duty weapons could be issued (see vcpdfr.log).", n);
+    core::notify(n > 0 ? "Duty weapons issued: %d." : "No duty weapons could be issued (see lpdfr.log).", n);
+    core::notify("%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.",
+                 input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Interact).c_str(),
+                 input::prompt(input::Action::Traffic).c_str(), input::prompt(input::Action::Radio).c_str());
   }
   else
   {
+    pursuit::clear();
+    transport::clear();
     callouts::clear();
     backup::clear();
     contacts::clearAll();
     game::storyPaused(false);
+    if (g_wantedSuppressed)
+    {
+      game::neverWanted(false);
+      g_wantedSuppressed = false;
+    }
     if (atStation())
       core::notify("Sergeant: Good work today. Get some rest.");
-    core::notify("Off duty. Shift: %d arrests, %d citations, %d calls.", g_shift.arrests, g_shift.citations,
-                 g_shift.callouts);
+    core::notify("Off duty. Shift: %d arrests, %d citations, %d calls, %d pursuits.", g_shift.arrests,
+                 g_shift.citations, g_shift.callouts, g_shift.pursuits);
   }
   save();
 }
@@ -236,6 +296,29 @@ std::string stationDistance()
   return d < 1000.f ? core::fmt("%.0f m", d) : core::fmt("%.1f km", d / 1000.f);
 }
 
+int stationCount()
+{
+  return int(g_stations.size());
+}
+
+void addStationHere()
+{
+  if (int(g_stations.size()) >= kMaxStations)
+    return core::notify("You already have %d stations: remove one from lpdfr.ini first.", kMaxStations);
+  if (game::inVehicle(game::me()))
+    return core::notify("Get out of your vehicle and stand where the duty sergeant should be.");
+  float d = 0;
+  if (nearest(&d) && d < 60.f)
+    return core::notify("This is too close to %s.", stationName().c_str());
+  const Vector3 at = game::pos(game::me());
+  Station s{core::fmt("Station %d", int(g_stations.size()) + 1), at.x, at.y, at.z};
+  g_stations.push_back(s);
+  save();
+  core::log("station added: %s at %.1f, %.1f, %.1f", s.name.c_str(), at.x, at.y, at.z);
+  core::notify("%s added here. Go on duty and book suspects at any of your stations. Rename it in lpdfr.ini.",
+               s.name.c_str());
+}
+
 void tick(double now)
 {
   static double nextBlipCheck = 0;
@@ -249,23 +332,28 @@ void tick(double now)
 
   if (now >= g_nextWanted)
   {
-    game::neverWanted(true);
+    if (g_on && neverWantedOnDuty)
+    {
+      game::neverWanted(true);
+      g_wantedSuppressed = true;
+    }
+    else if (g_wantedSuppressed)
+    {
+      game::neverWanted(false);
+      g_wantedSuppressed = false;
+    }
     if (g_on)
       game::storyPaused(true);
     g_nextWanted = now + 1.0;
   }
 
-  // Only read E here when you stand at the locker: reading it elsewhere uses up the press other prompts need.
   if (!atStation())
     return;
-  const bool pressed = ui::keyPressed('E');
   const Station* s = nearest(nullptr);
   const bool sergeant = game::exists(s->sergeant) && !game::dead(s->sergeant);
-  const std::string prompt =
-      sergeant ? core::fmt("Duty sergeant: press E to %s", g_on ? "end your shift" : "start your shift")
-               : core::fmt("%s locker room: press E to %s", s->name, g_on ? "go off duty" : "go on duty");
-  ui::panel(-1.f, 0.86f, 0.f, {{prompt, ui::kWhite}}, 0.02f);
-  if (pressed && !ui::isOpen())
+  ui::hint(input::Action::Context, sergeant ? (g_on ? "Tell the sergeant you're done" : "Report to the sergeant")
+                                            : (g_on ? "Go off duty" : "Go on duty"));
+  if (input::pressed(input::Action::Context) && !ui::isOpen())
   {
     if (g_on)
       clockOut();
@@ -334,7 +422,11 @@ void shutdown()
     game::blipRemove(s.mapBlip);
     game::removePed(s.sergeant);
   }
-  game::neverWanted(false);
+  if (g_wantedSuppressed)
+  {
+    game::neverWanted(false);
+    g_wantedSuppressed = false;
+  }
 }
 
 std::string shiftTime()
@@ -380,5 +472,17 @@ void countStop()
 {
   ++g_career.stops;
   ++g_shift.stops;
+}
+
+void countPursuit()
+{
+  ++g_career.pursuits;
+  ++g_shift.pursuits;
+}
+
+void countWarning()
+{
+  ++g_career.warnings;
+  ++g_shift.warnings;
 }
 }

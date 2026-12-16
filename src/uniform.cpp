@@ -119,7 +119,7 @@ bool put(int index)
   if (!made)
   {
     core::log("uniform: could not spawn %s", o.model);
-    core::notify("Could not change into the uniform (see vcpdfr.log).");
+    core::notify("Could not change into the uniform (see lpdfr.log).");
     return false;
   }
   game::keep(officer);
@@ -128,7 +128,7 @@ bool put(int index)
   {
     core::log("uniform: the game did not hand you %s", o.model);
     game::removePed(officer);
-    core::notify("Could not change into the uniform (see vcpdfr.log).");
+    core::notify("Could not change into the uniform (see lpdfr.log).");
     return false;
   }
   game::hide(original, true);
@@ -168,7 +168,7 @@ void takeOff()
   {
     core::log("uniform: the game did not hand your character back");
     game::hide(g_original, true);
-    core::notify("Could not change back (see vcpdfr.log).");
+    core::notify("Could not change back (see lpdfr.log).");
     return;
   }
   Ped officer = g_officer;

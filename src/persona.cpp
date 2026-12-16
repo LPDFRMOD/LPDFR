@@ -1,25 +1,38 @@
+// Who a person is: name, date of birth, license, warrants, pockets, mood and blood alcohol. Everything is
+// worked out from the ped's handle, so the same person always gives the same answers. Callouts can change
+// a record (a wanted person, a drunk driver, a stolen car) and every contact keeps a conduct record
+// (fled, fought, contraband found) that becomes the list of charges at booking.
 #include "police.h"
 
 namespace persona
 {
 namespace
 {
-const char* const kFirst[] = {"Marcus",  "Elena",  "Darnell", "Sofia",   "Tyler",  "Jasmine", "Luis",   "Brianna",
-                              "Kevin",   "Monica", "Andre",   "Carmen",  "Dustin", "Tamara",  "Hector", "Kayla",
-                              "Raymond", "Nadia",  "Curtis",  "Gabriela", "Wade",  "Destiny", "Omar",   "Heather",
-                              "Travis",  "Lucia",  "Jerome",  "Amber",   "Felix",  "Rosa",    "Brandon", "Yolanda"};
-const char* const kLast[] = {"Alvarez", "Brooks",  "Castillo", "Dawson",  "Espinoza", "Fletcher", "Gomez",   "Harper",
-                             "Ibarra",  "Jenkins", "Keller",   "Lozano",  "Mercer",   "Navarro",  "Owens",   "Pruitt",
-                             "Quintana", "Reyes",  "Sutton",   "Torres",  "Underwood", "Vega",    "Whitaker", "Yates",
-                             "Zamora",  "Boone",   "Cruz",     "Delgado", "Ellison",  "Fuentes",  "Grady",   "Holloway"};
-const char* const kWarrants[] = {"Failure to appear", "Grand theft auto", "Armed robbery", "Aggravated assault",
-                                 "Possession with intent", "Probation violation", "Burglary", "Hit and run"};
-const char* const kHarmless[] = {"Wallet",     "Phone",     "Car keys",      "Lighter",       "Receipt",
-                                 "Sunglasses", "Gum",       "Loose change",  "Bus pass",      "Earbuds",
-                                 "Lip balm",   "House keys", "Energy drink", "Scratch tickets"};
+const char* const kFirst[] = {"Marcus",  "Elena",  "Darnell", "Sofia",    "Tyler",  "Jasmine", "Luis",    "Brianna",
+                              "Kevin",   "Monica", "Andre",   "Carmen",   "Dustin", "Tamara",  "Hector",  "Kayla",
+                              "Raymond", "Nadia",  "Curtis",  "Gabriela", "Wade",   "Destiny", "Omar",    "Heather",
+                              "Travis",  "Lucia",  "Jerome",  "Amber",    "Felix",  "Rosa",    "Brandon", "Yolanda",
+                              "Dale",    "Marisol", "Trent",  "Keisha",   "Ramon",  "Crystal", "Bobby",   "Ines"};
+const char* const kLast[] = {"Alvarez",  "Brooks",  "Castillo", "Dawson",  "Espinoza",  "Fletcher", "Gomez",    "Harper",
+                             "Ibarra",   "Jenkins", "Keller",   "Lozano",  "Mercer",    "Navarro",  "Owens",    "Pruitt",
+                             "Quintana", "Reyes",   "Sutton",   "Torres",  "Underwood", "Vega",     "Whitaker", "Yates",
+                             "Zamora",   "Boone",   "Cruz",     "Delgado", "Ellison",   "Fuentes",  "Grady",    "Holloway",
+                             "Pickett",  "Salas",   "Tolliver", "Varela",  "Witt",      "Arceneaux", "Batiste", "Coley"};
+const char* const kWarrants[] = {"Failure to appear", "Grand theft auto",  "Armed robbery",       "Aggravated assault",
+                                 "Possession with intent", "Probation violation", "Burglary",   "Hit and run",
+                                 "Unpaid child support", "Parole violation", "Felony fraud",     "Domestic battery"};
+const char* const kHarmless[] = {"Wallet",     "Phone",      "Car keys",     "Lighter",        "Receipt",
+                                 "Sunglasses", "Gum",        "Loose change", "Bus pass",       "Earbuds",
+                                 "Lip balm",   "House keys", "Energy drink", "Scratch tickets", "Vape pen",
+                                 "Parking stub", "Hair tie", "Coupons"};
 const char* const kContraband[] = {"Bag of pills", "Small bag of powder", "Rolled joints", "Brass knuckles",
-                                   "Stolen credit cards", "Lock picks"};
-const char* const kWeapons[] = {"Concealed pistol", "Switchblade", "Unregistered revolver"};
+                                   "Stolen credit cards", "Lock picks", "Meth pipe", "Counterfeit bills"};
+const char* const kWeapons[] = {"Concealed pistol", "Switchblade", "Unregistered revolver", "Sawn-off shotgun"};
+const char* const kTrunk[] = {"Spare tire",     "Jumper cables", "Gym bag",     "Groceries",   "Toolbox",
+                              "Beach chairs",   "Cooler",        "Fishing rod", "Empty boxes", "Baby seat",
+                              "Umbrella",       "Golf clubs",    "Moving blankets", "Cases of water"};
+const char* const kTrunkBad[] = {"Duffel bag of cash", "Bricks of cocaine", "Open liquor bottles",
+                                 "Stolen electronics", "Pound of marijuana", "Unregistered rifle", "Catalytic converters"};
 
 template <size_t N> const char* pick(const char* const (&a)[N], uint64_t& s)
 {
@@ -32,6 +45,40 @@ int roll(uint64_t& s, int n)
   s = core::mix64(s + 0x9E3779B97F4A7C15ull);
   return int(s % uint64_t(n));
 }
+
+uint64_t seedOf(const Entity& e, uint64_t salt)
+{
+  return core::mix64(e.a ^ core::mix64(e.b) ^ salt);
+}
+
+template <typename T> struct Registry
+{
+  std::vector<std::pair<Entity, T>> items;
+  T* find(const Entity& e)
+  {
+    for (auto& p : items)
+      if (p.first == e)
+        return &p.second;
+    return nullptr;
+  }
+  T& get(const Entity& e)
+  {
+    if (T* t = find(e))
+      return *t;
+    if (items.size() >= 96)
+      items.erase(items.begin());
+    items.emplace_back(e, T{});
+    return items.back().second;
+  }
+  void erase(const Entity& e)
+  {
+    items.erase(std::remove_if(items.begin(), items.end(), [&](const std::pair<Entity, T>& p) { return p.first == e; }),
+                items.end());
+  }
+};
+Registry<Override> g_overrides;
+Registry<Conduct> g_conduct;
+Registry<VehicleOverride> g_vehicleOverrides;
 }
 
 Record of(const Ped& p)
@@ -62,6 +109,27 @@ Record of(const Ped& p)
     r.armed = true;
     r.contraband = true;
   }
+  const int drink = roll(s, 100);
+  r.bac = drink < 82 ? 0.f : drink < 92 ? 0.01f + float(roll(s, 6)) * 0.01f : 0.08f + float(roll(s, 14)) * 0.01f;
+  r.priorArrests = roll(s, 100) < 30 ? 1 + roll(s, 4) : 0;
+  r.attitude = roll(s, 100) < 65 ? 0 : roll(s, 100) < 70 ? 1 : 2;
+  if ((r.contraband || !r.warrant.empty()) && r.attitude == 0 && roll(s, 100) < 60)
+    r.attitude = 1;
+
+  if (const Override* o = g_overrides.find(p))
+  {
+    if (!o->warrant.empty())
+      r.warrant = o->warrant;
+    if (o->bac >= 0.f)
+      r.bac = o->bac;
+    if (o->armed > 0 && !r.armed)
+    {
+      r.pockets.push_back(pick(kWeapons, s));
+      r.armed = r.contraband = true;
+    }
+    if (o->attitude >= 0)
+      r.attitude = o->attitude;
+  }
   return r;
 }
 
@@ -69,5 +137,196 @@ std::string name(const Ped& p)
 {
   const Record r = of(p);
   return r.first + " " + r.last;
+}
+
+std::string randomWarrant()
+{
+  return kWarrants[size_t(core::randInt(0, int(sizeof(kWarrants) / sizeof(kWarrants[0])) - 1))];
+}
+
+void setOverride(const Ped& p, const Override& o)
+{
+  Override& cur = g_overrides.get(p);
+  if (!o.warrant.empty())
+    cur.warrant = o.warrant;
+  if (o.bac >= 0.f)
+    cur.bac = o.bac;
+  if (o.armed >= 0)
+    cur.armed = o.armed;
+  if (o.attitude >= 0)
+    cur.attitude = o.attitude;
+}
+
+VehicleRecord vehicle(const Vehicle& v, const Ped& driver)
+{
+  uint64_t s = seedOf(v, 0x5EEDCA7ull);
+  VehicleRecord r;
+  const bool hasDriver = driver.valid() && game::exists(driver);
+  r.ownerIsDriver = hasDriver && roll(s, 100) < 75;
+  if (r.ownerIsDriver)
+    r.owner = name(driver);
+  else
+    r.owner = std::string(pick(kFirst, s)) + " " + pick(kLast, s);
+  const int reg = roll(s, 100);
+  r.registration = reg < 84 ? "Valid" : reg < 96 ? "Expired" : "Unregistered";
+  r.insurance = roll(s, 100) < 88 ? "Insured" : "No insurance";
+  r.stolen = roll(s, 100) < 3 && !r.ownerIsDriver;
+  const int items = roll(s, 3);
+  for (int i = 0; i < items; ++i)
+    r.trunk.push_back(pick(kTrunk, s));
+  if (roll(s, 100) < 10)
+  {
+    r.trunk.push_back(pick(kTrunkBad, s));
+    r.contraband = true;
+  }
+  if (const VehicleOverride* o = g_vehicleOverrides.find(v))
+  {
+    if (o->stolen)
+    {
+      r.stolen = true;
+      if (r.ownerIsDriver)
+      {
+        r.ownerIsDriver = false;
+        r.owner = std::string(pick(kFirst, s)) + " " + pick(kLast, s);
+      }
+    }
+    if (o->contraband && !r.contraband)
+    {
+      r.trunk.push_back(pick(kTrunkBad, s));
+      r.contraband = true;
+    }
+  }
+  return r;
+}
+
+void setVehicleOverride(const Vehicle& v, const VehicleOverride& o)
+{
+  VehicleOverride& cur = g_vehicleOverrides.get(v);
+  cur.stolen = cur.stolen || o.stolen;
+  cur.contraband = cur.contraband || o.contraband;
+}
+
+Conduct& conduct(const Ped& p)
+{
+  return g_conduct.get(p);
+}
+
+std::vector<std::string> charges(const Ped& p)
+{
+  std::vector<std::string> out;
+  const Record r = of(p);
+  if (!r.warrant.empty())
+    out.push_back("Outstanding warrant: " + r.warrant);
+  if (const Conduct* c = g_conduct.find(p))
+  {
+    if (c->fledVehicle)
+      out.push_back("Felony evading");
+    else if (c->fled)
+      out.push_back("Resisting arrest (fled on foot)");
+    if (c->fought)
+      out.push_back("Assault on a police officer");
+    if (c->attacked)
+      out.push_back("Assault and battery");
+    if (c->dui)
+      out.push_back(core::fmt("DUI (BAC %.3f)", r.bac));
+    if (c->weaponFound)
+      out.push_back("Carrying a concealed weapon");
+    if (c->contrabandFound)
+      out.push_back("Possession of contraband");
+    if (c->stolenVehicle)
+      out.push_back("Possession of a stolen vehicle");
+    if (c->licenseIssue)
+      out.push_back("Driving with a " + std::string(r.license == "None" ? "no license" : r.license + " license"));
+    for (const std::string& e : c->extra)
+      out.push_back(e);
+  }
+  if (out.empty())
+    out.push_back("No charges on file (released at the station)");
+  return out;
+}
+
+void forget(const Ped& p)
+{
+  g_overrides.erase(p);
+  g_conduct.erase(p);
+}
+
+void clearAll()
+{
+  g_overrides.items.clear();
+  g_conduct.items.clear();
+  g_vehicleOverrides.items.clear();
+}
+
+// What a person says. Answers follow their record and mood.
+std::string answer(const Ped& p, Question q)
+{
+  const Record r = of(p);
+  uint64_t s = seedOf(p, 0xA115ull + uint64_t(q));
+  const bool hostile = r.attitude == 2, nervous = r.attitude == 1;
+  switch (q)
+  {
+  case Question::WhyStopped:
+  {
+    if (hostile)
+    {
+      const char* k[] = {"You tell me. I wasn't doing anything.", "Because you people have nothing better to do?",
+                         "Profiling, that's why."};
+      return k[roll(s, 3)];
+    }
+    if (nervous)
+    {
+      const char* k[] = {"N-no... did I do something wrong?", "Was it the light? I swear it was yellow.",
+                         "I have no idea, officer."};
+      return k[roll(s, 3)];
+    }
+    const char* k[] = {"Was I going a little fast? Sorry about that.", "Is my tail light out again?",
+                       "I'm not sure, officer. What's going on?"};
+    return k[roll(s, 3)];
+  }
+  case Question::Destination:
+  {
+    if (hostile)
+      return "That's none of your business.";
+    const char* k[] = {"Home from work.", "Picking up my kid from practice.", "Just driving around.",
+                       "To a friend's place in Vice City.", "Grabbing food.", "Heading to the beach.",
+                       "Going to see my mom in Port Gellhorn."};
+    std::string a = k[roll(s, 7)];
+    if (nervous)
+      a = "Uh... " + a;
+    return a;
+  }
+  case Question::Drinking:
+    if (r.bac >= 0.08f)
+      return nervous || hostile ? "No. Well... maybe two beers. Hours ago." : "Just a couple of beers with dinner.";
+    if (r.bac > 0.f)
+      return "One drink, a while back.";
+    return hostile ? "No. Am I being detained?" : "No, nothing at all.";
+  case Question::Illegal:
+    if (r.contraband)
+      return hostile ? "I don't consent to any searches." : nervous ? "N-no. Nothing. Why?" : "Not that I know of.";
+    return hostile ? "No, and you're not searching anything." : "No, go ahead and look if you want.";
+  case Question::Warrants:
+    if (!r.warrant.empty())
+      return nervous || hostile ? "I... I don't think so." : "I don't think so?";
+    return "No, never been in trouble.";
+  case Question::Count:
+    break;
+  }
+  return "...";
+}
+
+const char* questionText(Question q)
+{
+  switch (q)
+  {
+  case Question::WhyStopped: return "Do you know why I stopped you?";
+  case Question::Destination: return "Where are you headed today?";
+  case Question::Drinking: return "Have you had anything to drink?";
+  case Question::Illegal: return "Anything illegal on you or in the car?";
+  case Question::Warrants: return "Do you have any warrants?";
+  case Question::Count: break;
+  }
+  return "";
 }
 }
