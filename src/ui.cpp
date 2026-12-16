@@ -380,7 +380,7 @@ void drawHints()
 }
 
 void commandPanel(const std::string& title, const std::string& status,
-                  const std::vector<std::pair<std::string, std::string>>& rows)
+                  const std::vector<std::pair<std::string, std::string>>& rows, int selected)
 {
   constexpr float x = 0.78f, w = 0.20f, size = 0.0195f, rowH = 0.034f;
   float y = 0.56f;
@@ -392,12 +392,27 @@ void commandPanel(const std::string& title, const std::string& status,
   drawText(fit(title, 0.021f, w - 0.02f).c_str(), x + 0.010f, y + 0.008f, 0.021f, kWhite, 0);
   drawText(fit(status, 0.016f, w - 0.02f).c_str(), x + 0.010f, y + 0.036f, 0.016f, kGrey, 0);
   y += 0.064f;
-  for (const auto& r : rows)
+  for (size_t i = 0; i < rows.size(); ++i)
   {
-    const float bw = std::max(0.028f, textWidth(r.first, size) + 0.012f);
-    drawRect(x + 0.010f, y + 0.003f, bw, rowH - 0.006f, 0xF2F5FAF0);
-    drawText(r.first.c_str(), x + 0.010f + bw * 0.5f, y + (rowH - size) * 0.5f, size, kSelText, 1);
-    drawText(fit(r.second, size, w - bw - 0.03f).c_str(), x + 0.018f + bw, y + (rowH - size) * 0.5f, size, kWhite, 0);
+    const auto& r = rows[i];
+    const bool sel = int(i) == selected;
+    if (sel)
+    {
+      drawRect(x + 0.004f, y + 0.002f, w - 0.008f, rowH - 0.004f, kSel);
+      drawRect(x + 0.004f, y + 0.002f, 0.004f, rowH - 0.004f, kBlue);
+    }
+    else if (i + 1 < rows.size())
+      drawRect(x + 0.012f, y + rowH - 0.001f, w - 0.024f, 0.001f, kRowLine);
+    float tx = x + 0.014f;
+    if (!r.first.empty())
+    {
+      const float bw = std::max(0.028f, textWidth(r.first, size) + 0.012f);
+      drawRect(tx, y + 0.005f, bw, rowH - 0.010f, sel ? kBlue : 0xF2F5FAF0);
+      drawText(r.first.c_str(), tx + bw * 0.5f, y + (rowH - size) * 0.5f, size, sel ? kWhite : kSelText, 1);
+      tx += bw + 0.008f;
+    }
+    drawText(fit(r.second, size, x + w - tx - 0.01f).c_str(), tx, y + (rowH - size) * 0.5f, size,
+             sel ? kSelText : kWhite, 0);
     y += rowH;
   }
 }

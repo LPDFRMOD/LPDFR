@@ -702,6 +702,16 @@ void load()
   core::log("%d callouts loaded", int(g_defs.size()));
 }
 
+std::string reasonFor(const Ped& p)
+{
+  if (g.state == State::None)
+    return std::string();
+  for (const Suspect& s : g.suspects)
+    if (s.ped == p)
+      return def().id;
+  return std::string();
+}
+
 int definitionCount()
 {
   return int(g_defs.size());

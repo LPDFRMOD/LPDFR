@@ -65,17 +65,18 @@ std::vector<std::string> charges(const Ped& p);
 void forget(const Ped& p);
 void clearAll();
 
-enum class Question
+
+}
+
+namespace questions
 {
-  WhyStopped,
-  Destination,
-  Drinking,
-  Illegal,
-  Warrants,
-  Count
+struct Question
+{
+  std::string text, answer;
 };
-std::string answer(const Ped& p, Question q);
-const char* questionText(Question q);
+// What you can ask this person now: a traffic stop (car given), a stop on foot, someone in custody, plus
+// questions about the call they're part of. Answers follow their record, car, conduct and mood.
+std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Vehicle& car);
 }
 
 namespace duty
@@ -196,6 +197,8 @@ std::vector<Ped> hostiles();
 void addRows(ui::Items& items);
 std::string hudLine(uint32_t* color);
 int definitionCount();
+// The call this person is a suspect in ("assault", "dui", ... the callouts.ini section), or "".
+std::string reasonFor(const Ped& p);
 }
 
 namespace pursuit

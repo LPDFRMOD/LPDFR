@@ -1,6 +1,5 @@
 #include "police.h"
 #include "radio.h"
-#include "gameprompt.h"
 
 HMODULE g_module = nullptr;
 
@@ -232,30 +231,6 @@ void openSettings()
                 duty::save();
               };
               items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
-              items.push_back(ui::section("Commands in the game's UI (experimental)"));
-              items.push_back(ui::action("Show commands", "Try LPDFR's commands in the game's own hold-LT menu, or as "
-                                                          "the game's own button prompts on the person. LPDFR's panel "
-                                                          "stays as a fallback.",
-                                         [] {
-                                           gameprompt::mode = (gameprompt::mode + 1) % 3;
-                                           gameprompt::clear();
-                                           duty::save();
-                                         }));
-              items.back().value = [] {
-                return std::string("< ") + gameprompt::modeName() + " >";
-              };
-              items.back().adjust = [](int dir) {
-                gameprompt::mode = (gameprompt::mode + dir + 3) % 3;
-                gameprompt::clear();
-                duty::save();
-              };
-              items.push_back(ui::info("Status", [] {
-                return gameprompt::status();
-              }, "What the game did with the commands. lpdfr.log has every step."));
-              items.push_back(ui::action("Try the LT menu again", "After it fell back to world prompts.", [] {
-                gameprompt::retry();
-                core::notify("LPDFR will try the game's LT menu again.");
-              }));
               items.push_back(ui::section("World"));
               items.push_back(ui::action(core::fmt("Use this vehicle as patrol car (%d on file)", motorpool::modelCount()),
                                          "The motor pool hands out cars of this model.", [] {
@@ -452,9 +427,8 @@ void handleKeys()
   }
 }
 
-// Hold LT (or the right mouse button) on someone close: commands for them. In the game's own prompt above
-// their head (one command at a time: d-pad up / down changes it, the prompt's button or A does it), or in
-// LPDFR's panel on the right when the game's prompts are off.
+// Hold LT (or the right mouse button) on someone close: LPDFR's command list for them on the right of the
+// screen. D-pad up / down (arrows) picks a command, A (Enter or 3) does it, d-pad right opens the full menu.
 void handleContext()
 {
   static Ped s_for;
@@ -462,100 +436,57 @@ void handleContext()
   const Ped self = game::me();
 
   Ped facing;
-  if (duty::on() && !ui::isOpen() && !game::inVehicle(self))
+  if (duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld())
   {
     const Ped t = contacts::interactionTarget();
-    if (t.valid() && game::distTo(t) < 12.f)
+    if (t.valid() && game::distTo(t) < 20.f)
       facing = t;
   }
+  input::setContextMode(facing.valid());
   if (facing != s_for)
   {
     s_for = facing;
     s_selected = 0;
   }
-  const std::vector<contacts::ContextAction> acts =
-      facing.valid() ? contacts::contextActions(facing) : std::vector<contacts::ContextAction>{};
-  // The commands, then "More..." for the full menu.
-  std::vector<std::string> labels;
-  for (const auto& a : acts)
-    labels.push_back(a.label);
-  if (facing.valid())
-    labels.push_back("More...");
-  s_selected = labels.empty() ? 0 : std::max(0, std::min(int(labels.size()) - 1, s_selected));
-
-  auto run = [&](int i) {
-    if (i >= 0 && size_t(i) < acts.size())
-    {
-      radio::sfx(radio::Sfx::Select);
-      acts[size_t(i)].run();
-    }
-    else if (facing.valid())
-    {
-      radio::sfx(radio::Sfx::Open);
-      openInteraction(facing);
-    }
-  };
-  const Ped who = facing;
-  gameprompt::tick(facing, input::contextHeld(), labels, s_selected, [acts, who](int i) {
-    if (i >= 0 && size_t(i) < acts.size())
-    {
-      radio::sfx(radio::Sfx::Select);
-      acts[size_t(i)].run();
-    }
-    else if (game::exists(who))
-    {
-      radio::sfx(radio::Sfx::Open);
-      openInteraction(who);
-    }
-  });
-  const bool scrolling = gameprompt::scrolling();
-  // The game's LT menu (if it ever takes the commands) needs its own buttons; otherwise LPDFR keeps the
-  // d-pad, A and B from the game while LT is held (no phone).
-  input::setBlockWhileHeld(!gameprompt::showing() || scrolling);
-
-  const bool held = facing.valid() && input::contextHeld();
-  input::setContextMode(held);
-  if (!held)
+  if (!facing.valid())
     return;
 
-  if (scrolling)
+  const std::vector<contacts::ContextAction> acts = contacts::contextActions(facing);
+  const int n = int(acts.size()) + 1; // the commands, then "More..."
+  s_selected = std::max(0, std::min(n - 1, s_selected));
+  if (input::contextPressed(0) || input::contextPressed(1))
   {
-    const int n = int(labels.size());
-    if (input::contextPressed(0) || input::contextPressed(1))
-    {
-      s_selected = (s_selected + n - 1) % n;
-      radio::sfx(radio::Sfx::Move);
-    }
-    if (input::contextPressed(4))
-    {
-      s_selected = (s_selected + 1) % n;
-      radio::sfx(radio::Sfx::Move);
-    }
-    if (input::contextPressed(2))
-      run(s_selected);
-    else if (input::contextPressed(3))
-      run(int(acts.size())); // More...
-    const bool pad = input::device() == input::Device::Pad;
-    ui::hintRaw(pad ? "D-pad up/down" : "Up/Down", "Change command");
-    ui::hintRaw(pad ? "A" : "3", "Do it");
-    ui::hintRaw(pad ? "D-pad right" : "Right", "More");
-    return;
+    s_selected = (s_selected + n - 1) % n;
+    radio::sfx(radio::Sfx::Move);
   }
+  if (input::contextPressed(4))
+  {
+    s_selected = (s_selected + 1) % n;
+    radio::sfx(radio::Sfx::Move);
+  }
+  const bool doIt = input::contextPressed(2);
+  const bool more = input::contextPressed(3);
 
-  // LPDFR's own panel.
   std::vector<std::pair<std::string, std::string>> rows;
-  for (size_t i = 0; i < acts.size() && i < 3; ++i)
-    rows.push_back({input::contextPrompt(int(i)), acts[i].label});
-  rows.push_back({input::contextPrompt(3), "More..."});
-  ui::commandPanel(persona::name(facing), contacts::status(facing), rows);
-  for (size_t i = 0; i < acts.size() && i < 3; ++i)
-    if (input::contextPressed(int(i)))
-    {
-      run(int(i));
-      return;
-    }
-  if (input::contextPressed(3))
-    run(int(acts.size()));
+  for (const auto& a : acts)
+    rows.push_back({"", a.label});
+  rows.push_back({"", "More..."});
+  ui::commandPanel(persona::name(facing), contacts::status(facing), rows, s_selected);
+  const bool pad = input::device() == input::Device::Pad;
+  ui::hintRaw(pad ? "D-pad up/down" : "Up/Down", "Choose");
+  ui::hintRaw(pad ? "A" : "Enter", "Do it");
+  ui::hintRaw(pad ? "D-pad right" : "Right", "Full menu");
+
+  if (more || (doIt && s_selected == n - 1))
+  {
+    radio::sfx(radio::Sfx::Open);
+    openInteraction(facing);
+  }
+  else if (doIt)
+  {
+    radio::sfx(radio::Sfx::Select);
+    acts[size_t(s_selected)].run();
+  }
 }
 
 void addHints()
@@ -683,7 +614,6 @@ std::vector<std::string> consoleCommands()
 
 void stopWorld()
 {
-  gameprompt::clear();
   radio::clearLater();
   shutdownWorld();
   uniform::takeOff();

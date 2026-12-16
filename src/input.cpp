@@ -267,6 +267,8 @@ void tick(double now, bool menuOpen)
         g_ctx[4] = kbAny = true;
       if (kbPressed(VK_RIGHT, now, false))
         g_ctx[3] = kbAny = true;
+      if (kbPressed(VK_RETURN, now, false))
+        g_ctx[2] = kbAny = true;
     }
   }
   else

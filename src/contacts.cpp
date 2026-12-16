@@ -319,12 +319,11 @@ void breathalyze(const Ped& p, Contact& c)
             8.0);
 }
 
-void ask(const Ped& p, persona::Question q)
+void ask(const Ped& p, const questions::Question& q)
 {
-  const std::string a = persona::answer(p, q);
-  radio::pedSay(p, a);
-  ui::toast(persona::name(p), {std::string("You: ") + persona::questionText(q), "\"" + a + "\""}, 8.0);
-  core::log("question to %s: %s -> %s", persona::name(p).c_str(), persona::questionText(q), a.c_str());
+  radio::pedSay(p, q.answer);
+  ui::toast(persona::name(p), {"You: " + q.text, "\"" + q.answer + "\""}, 8.0);
+  core::log("question to %s: %s -> %s", persona::realName(p).c_str(), q.text.c_str(), q.answer.c_str());
 }
 
 double g_notebookUntil = 0;
@@ -407,13 +406,13 @@ void openQuestions(const Ped& p)
   ui::push({"Questions", [p](ui::Items& items) {
               if (!game::exists(p) || game::dead(p))
                 return;
-              for (int q = 0; q < int(persona::Question::Count); ++q)
-              {
-                const persona::Question qq = persona::Question(q);
-                items.push_back(ui::action(persona::questionText(qq), "Ask and hear the answer.", [p, qq] {
-                  ask(p, qq);
+              const Contact* c = find(p);
+              const bool custody = c && c->role == Role::Custody;
+              const bool stopped = c && c->role == Role::Stopped;
+              for (const questions::Question& q : questions::forPed(p, stopped, custody, carOf(p, c)))
+                items.push_back(ui::action(q.text, "Ask and hear the answer.", [p, q] {
+                  ask(p, q);
                 }));
-              }
             }});
 }
 
@@ -571,11 +570,13 @@ std::vector<ContextAction> contextActions(const Ped& p)
     if (!inCar)
       out.push_back({"Hands up", [p] { handsUpOrder(p); }});
     out.push_back({"Ask for ID", [p] { idCheck(p); }});
+    out.push_back({"Ask questions", [p] { openQuestions(p); }});
     return out;
   }
   if (c->role == Role::Stopped)
   {
     out.push_back({"Ask for ID", [p] { idCheck(p); }});
+    out.push_back({"Ask questions", [p] { openQuestions(p); }});
     if (inCar)
     {
       out.push_back({"Order out", [p] { orderOut(p); }});
@@ -604,6 +605,7 @@ std::vector<ContextAction> contextActions(const Ped& p)
                    if (cc)
                      setHold(p, cc->hold == Hold::Drag ? Hold::Stay : Hold::Drag);
                  }});
+  out.push_back({"Ask questions", [p] { openQuestions(p); }});
   out.push_back({"Uncuff", [p] { uncuffPerson(p); }});
   if (game::exists(vehicleFor(p)))
     out.push_back({"Put in vehicle", [p] { putIn(p); }});
