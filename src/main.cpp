@@ -1,5 +1,6 @@
 #include "police.h"
 #include "radio.h"
+#include "gameprompt.h"
 
 HMODULE g_module = nullptr;
 
@@ -221,6 +222,30 @@ void openSettings()
                 duty::save();
               };
               items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
+              items.push_back(ui::section("Commands in the game's UI (experimental)"));
+              items.push_back(ui::action("Show commands", "Try LPDFR's commands in the game's own hold-LT menu, or as "
+                                                          "the game's own button prompts on the person. LPDFR's panel "
+                                                          "stays as a fallback.",
+                                         [] {
+                                           gameprompt::mode = (gameprompt::mode + 1) % 3;
+                                           gameprompt::clear();
+                                           duty::save();
+                                         }));
+              items.back().value = [] {
+                return std::string("< ") + gameprompt::modeName() + " >";
+              };
+              items.back().adjust = [](int dir) {
+                gameprompt::mode = (gameprompt::mode + dir + 3) % 3;
+                gameprompt::clear();
+                duty::save();
+              };
+              items.push_back(ui::info("Status", [] {
+                return gameprompt::status();
+              }, "What the game did with the commands. lpdfr.log has every step."));
+              items.push_back(ui::action("Try the LT menu again", "After it fell back to world prompts.", [] {
+                gameprompt::retry();
+                core::notify("LPDFR will try the game's LT menu again.");
+              }));
               items.push_back(ui::section("World"));
               items.push_back(ui::action(core::fmt("Use this vehicle as patrol car (%d on file)", motorpool::modelCount()),
                                          "The motor pool hands out cars of this model.", [] {
@@ -421,6 +446,30 @@ void handleKeys()
 void handleContext()
 {
   const Ped self = game::me();
+  // The game's own prompts (experimental): offered on the person you face, on foot.
+  {
+    Ped facing;
+    if (duty::on() && !ui::isOpen() && !game::inVehicle(self))
+    {
+      const Ped t = contacts::interactionTarget();
+      if (t.valid() && game::distTo(t) < 12.f)
+        facing = t;
+    }
+    std::vector<contacts::ContextAction> acts;
+    std::vector<std::string> labels;
+    if (facing.valid())
+      acts = contacts::contextActions(facing);
+    for (size_t i = 0; i < acts.size() && i < 3; ++i)
+      labels.push_back(acts[i].label);
+    gameprompt::tick(facing, input::contextHeld(), labels, [acts](int i) {
+      if (i >= 0 && size_t(i) < acts.size())
+      {
+        radio::sfx(radio::Sfx::Select);
+        acts[size_t(i)].run();
+      }
+    });
+    input::setBlockWhileHeld(!gameprompt::showing());
+  }
   Ped target;
   if (duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld())
   {
@@ -576,6 +625,7 @@ std::vector<std::string> consoleCommands()
 
 void stopWorld()
 {
+  gameprompt::clear();
   radio::clearLater();
   shutdownWorld();
   uniform::takeOff();

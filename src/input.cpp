@@ -67,7 +67,7 @@ volatile LONG g_keysDown = 0;
 double g_lastKeyboard = -10;
 
 Device g_device = Device::Keyboard;
-bool g_contextMode = false, g_contextHeld = false;
+bool g_contextMode = false, g_contextHeld = false, g_blockWhileHeld = true;
 bool g_ctx[4] = {};
 // Context slots in button order: the Interact, Traffic and Action buttons, then Menu ("more").
 constexpr Action kCtxActions[4] = {Action::Interact, Action::Traffic, Action::Context, Action::Menu};
@@ -305,7 +305,7 @@ void tick(double now, bool menuOpen)
   if (echo)
     return;
   // Holding the modifier: the d-pad, A and B belong to LPDFR, not the game (no phone or weapon wheel).
-  if (g_modifier && (b & g_modifier))
+  if (g_modifier && (b & g_modifier) && g_blockWhileHeld)
     blockGameInput(VH_BLOCK_PAD_NAV);
   auto edge = [&](Buttons bit) {
     return bit && (b & bit) && !(was & bit);
@@ -440,6 +440,11 @@ std::string promptAdjust()
 const char* actionName(Action a)
 {
   return kActionNames[int(a)];
+}
+
+void setBlockWhileHeld(bool on)
+{
+  g_blockWhileHeld = on;
 }
 
 void setContextMode(bool on)

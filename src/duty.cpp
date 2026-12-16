@@ -1,5 +1,6 @@
 #include "police.h"
 #include "radio.h"
+#include "gameprompt.h"
 
 namespace duty
 {
@@ -234,6 +235,10 @@ void load()
   ini.load(core::iniPath());
   input::load(ini);
   radio::load(ini);
+  {
+    const std::string gp = ini.get("game_prompts", "menu");
+    gameprompt::mode = gp == "off" ? 0 : gp == "prompts" ? 2 : 1;
+  }
   g_mapStyle = ini.get("station_map_style", "blip_style_friendly");
   g_bookingRange = (std::max)(10.f, float(ini.geti("booking_range", 80)));
   autoCallouts = ini.geti("auto_callouts", 1) != 0;
@@ -259,6 +264,7 @@ void save()
   ini.load(core::iniPath());
   input::save(ini);
   radio::save(ini);
+  ini.set("game_prompts", gameprompt::mode == 0 ? "off" : gameprompt::mode == 2 ? "prompts" : "menu");
   ini.seti("auto_start", autoStart ? 1 : 0);
   ini.set("officer_gender", g_gender == 1 ? "female" : g_gender == 2 ? "random" : "male");
   ini.seti("auto_callouts", autoCallouts ? 1 : 0);
