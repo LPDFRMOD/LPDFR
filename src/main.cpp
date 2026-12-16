@@ -148,72 +148,76 @@ void openControls()
             }});
 }
 
-// Livery lab: every police livery, painted on a car in front of you; you say whose it is.
+// Livery lab: save whole cars (exactly as they look) for a department.
 void openLiveryLab()
 {
-  static int s_model = 0, s_livery = 0, s_dept = 0;
+  static int s_model = 0, s_dept = 0, s_saved = 0;
   ui::push({"Livery lab", [](ui::Items& items) {
               const std::vector<fleet::Model> models = fleet::choices();
-              const std::vector<uint32_t> parts = fleet::liveryParts();
-              if (models.empty() || parts.empty())
+              const std::vector<std::pair<std::string, std::string>> depts = duty::departmentList();
+              if (models.empty() || depts.empty())
                 return;
               s_model = std::max(0, std::min(int(models.size()) - 1, s_model));
-              s_livery = std::max(0, std::min(int(parts.size()) - 1, s_livery));
-              std::vector<std::pair<std::string, std::string>> depts = duty::departmentList();
-              depts.insert(depts.begin(), {"(not set)", ""});
-              depts.push_back({"Not police / not used", "-"});
-              auto syncDept = [depts] {
-                const std::vector<uint32_t> pp = fleet::liveryParts();
-                const std::vector<fleet::Model> mm = fleet::choices();
-                const std::string a =
-                    fleet::assignment(mm[size_t(s_model) % mm.size()].key, pp[size_t(s_livery) % pp.size()]);
-                s_dept = 0;
-                for (size_t i = 0; i < depts.size(); ++i)
-                  if (depts[i].second == a)
-                    s_dept = int(i);
-              };
-              syncDept();
+              s_dept = std::max(0, std::min(int(depts.size()) - 1, s_dept));
+              const std::string dept = depts[size_t(s_dept)].second;
+              const int count = fleet::savedCount(dept);
+              s_saved = count ? std::max(0, std::min(count - 1, s_saved)) : 0;
               items.push_back(ui::info("How it works", [] { return std::string(); },
-                                       "Left/right on Livery paints each police livery on the car in front of you. "
-                                       "Set Belongs to for each; saved at once."));
+                                       "Roll cars until one looks right for a department (or stand by a real one) and "
+                                       "save it. That department's cars are then built exactly like its saved cars."));
+              std::vector<std::string> deptNames;
+              for (const auto& d : depts)
+                deptNames.push_back(d.first);
+              items.push_back(ui::choice("Department", deptNames, &s_dept, "Whose cars you're saving."));
+              items.push_back(ui::section("Find a car"));
               std::vector<std::string> modelNames;
               for (const auto& m : models)
                 modelNames.push_back(m.name);
-              items.push_back(ui::choice("Car", modelNames, &s_model, "The car the liveries are shown on."));
-              items.back().adjust = [n = int(models.size()), syncDept](int dir) {
-                s_model = (s_model + dir + n) % n;
-                fleet::labShow(s_model, s_livery);
-                syncDept();
-              };
-              std::vector<std::string> liveryNames;
-              for (size_t i = 0; i < parts.size(); ++i)
-              {
-                const std::string a = fleet::assignment(models[size_t(s_model)].key, parts[i]);
-                liveryNames.push_back(core::fmt("%d of %d%s", int(i) + 1, int(parts.size()), a.empty() ? "" : " *"));
-              }
-              items.push_back(ui::choice("Livery", liveryNames, &s_livery, "* = already assigned."));
-              items.back().adjust = [n = int(parts.size()), syncDept](int dir) {
-                s_livery = (s_livery + dir + n) % n;
-                fleet::labShow(s_model, s_livery);
-                syncDept();
-              };
-              std::vector<std::string> names;
-              for (const auto& d : depts)
-                names.push_back(d.first);
-              const uint32_t part = parts[size_t(s_livery)];
-              const uint64_t modelKey = models[size_t(s_model)].key;
-              items.push_back(ui::choice("Belongs to", names, &s_dept,
-                                         "Which department wears this livery on this car (each car is answered on its own)."));
-              items.back().adjust = [part, modelKey, depts](int dir) {
-                const int n = int(depts.size());
-                s_dept = (s_dept + dir + n) % n;
-                fleet::assign(modelKey, part, depts[size_t(s_dept)].second);
-                duty::save();
-              };
-              items.push_back(ui::action("Show it", "Park the car with this livery in front of you (lights on).", [] {
-                fleet::labShow(s_model, s_livery);
+              items.push_back(ui::choice("Model", modelNames, &s_model, "Left/right picks the model; Roll shows it."));
+              items.push_back(ui::action("Roll a new one", "Parks this model with a random police look in front of you.", [] {
+                fleet::labRandom(s_model);
               }));
-              items.push_back(ui::info("Livery part", [part] { return core::fmt("%08X", part); }));
+              items.push_back(ui::colored(ui::action("Save the car in front of you", "Saved for the department above, "
+                                                     "exactly as it looks (paint, decals, lights).",
+                                                     [dept] {
+                                                       if (fleet::labSave(dept))
+                                                       {
+                                                         duty::save();
+                                                         core::notify("Saved for %s (%d saved).", dept.c_str(),
+                                                                      fleet::savedCount(dept));
+                                                       }
+                                                     }),
+                                          ui::kGreen));
+              items.push_back(ui::action("Copy the nearest police car", "A real police car within 30 m (parked or "
+                                         "driving), saved for the department above.",
+                                         [dept] {
+                                           if (fleet::labCopyNearest(dept))
+                                           {
+                                             duty::save();
+                                             core::notify("Copied for %s (%d saved).", dept.c_str(),
+                                                          fleet::savedCount(dept));
+                                           }
+                                         }));
+              items.push_back(ui::section(core::fmt("Saved for this department: %d", count)));
+              if (count > 0)
+              {
+                std::vector<std::string> savedNames;
+                for (int k = 0; k < count; ++k)
+                  savedNames.push_back(core::fmt("%d. %s", k + 1, fleet::savedName(dept, k).c_str()));
+                items.push_back(ui::choice("Saved car", savedNames, &s_saved, "Left/right shows each one."));
+                items.back().adjust = [dept, count](int dir) {
+                  s_saved = (s_saved + dir + count) % count;
+                  fleet::labShowSaved(dept, s_saved);
+                };
+                items.push_back(ui::action("Show it", "Park this saved car in front of you.", [dept] {
+                  fleet::labShowSaved(dept, s_saved);
+                }));
+                items.push_back(ui::action("Delete it", "Remove this saved car.", [dept] {
+                  fleet::labDeleteSaved(dept, s_saved);
+                  duty::save();
+                  core::notify("Deleted.");
+                }));
+              }
             }});
 }
 
