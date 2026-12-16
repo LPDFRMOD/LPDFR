@@ -585,6 +585,64 @@ void tick(double now)
     else if (g_patrolBlip)
       game::blipMove(g_patrolBlip, game::pos(g_patrolCar));
   }
+  // Which police officer models are about (to find the departments' real officers): each kind of officer
+  // near you is logged once, by name when it's a known one.
+  {
+    static std::vector<uint64_t> s_logged;
+    static double s_nextLook = 0;
+    if (now >= s_nextLook)
+    {
+      s_nextLook = now + 2.0;
+      for (const Ped& p : game::nearbyPeds(60.f, 48))
+      {
+        if (!game::isCop(p) || game::isPlayer(p))
+          continue;
+        const uint64_t m = game::model(p);
+        if (std::find(s_logged.begin(), s_logged.end(), m) != s_logged.end())
+          continue;
+        s_logged.push_back(m);
+        std::string name;
+        for (const std::string& k : policeModels())
+          if (game::modelKey(k.c_str()) == m)
+            name = k;
+        core::log("police seen: %s (model %016llX) %s", name.empty() ? "UNKNOWN" : name.c_str(),
+                  (unsigned long long)m, game::inVehicle(p) ? "driving" : "on foot");
+      }
+    }
+    // Officer model names the game might have that aren't in the catalog: tried one at a time.
+    static std::vector<std::string> s_probe;
+    static size_t s_probeAt = 0;
+    static double s_probeUntil = 0;
+    if (s_probe.empty())
+    {
+      const char* roles[] = {"policeambient", "policepatrol", "policefoot",  "policestreet",   "policeofficer",
+                             "police",        "policetraffic", "policedowntown", "policeambientb", "patrol",
+                             "cop",           "policebeach",  "policeairport", "policeboat",     "officer"};
+      for (const char* r : roles)
+        for (const char* sex : {"m", "f"})
+          for (const char* n : {"00", "01"})
+            s_probe.push_back(core::fmt("s_%s_x_vc_%s_%s", sex, r, n));
+    }
+    if (s_probeAt < s_probe.size())
+    {
+      const uint64_t key = game::modelKey(s_probe[s_probeAt].c_str());
+      if (s_probeUntil == 0)
+        s_probeUntil = now + 1.5;
+      if (game::loadModel(key, 0))
+      {
+        core::log("model probe: %s EXISTS", s_probe[s_probeAt].c_str());
+        game::releaseModel(key);
+        ++s_probeAt, s_probeUntil = 0;
+      }
+      else if (now >= s_probeUntil)
+      {
+        game::releaseModel(key);
+        ++s_probeAt, s_probeUntil = 0;
+        if (s_probeAt == s_probe.size())
+          core::log("model probe: done (%d names tried)", int(s_probe.size()));
+      }
+    }
+  }
   if (g_on)
   {
     // Everyone seen around you is remembered for a while; whoever of them turns up dead goes on the
