@@ -553,8 +553,29 @@ Entity aimedAt()
   return target;
 }
 
+namespace
+{
+// Moved far in an instant (a teleport): the world around isn't streamed in yet, so scans of it wait a
+// few seconds.
+bool justTeleported()
+{
+  static Vector3 s_last{};
+  static unsigned long long s_at = 0, s_quietUntil = 0;
+  const unsigned long long t = GetTickCount64();
+  if (t - s_at < 250)
+    return t < s_quietUntil;
+  const Vector3 here = pos(me());
+  if (s_at && dist(here, s_last) > 150.f && t - s_at < 3000)
+    s_quietUntil = t + 4000;
+  s_last = here, s_at = t;
+  return t < s_quietUntil;
+}
+}
+
 std::vector<Ped> nearbyPeds(float radius, int max)
 {
+  if (justTeleported())
+    return {};
   const Ped self = me();
   const Vector3 c = pos(self);
   std::vector<Ped> out;
@@ -570,29 +591,16 @@ std::vector<Ped> nearbyPeds(float radius, int max)
            PED::GET_PED_NEARBY_PEDS(self, buf, -1);
          }))
       take(e);
-  if (out.empty())
-  {
-    const float r = radius * 0.6f;
-    for (int i = -1; i < 8; ++i)
-    {
-      Vector3 p = c;
-      if (i >= 0)
-      {
-        p.x += r * std::cos(i * 0.785398f);
-        p.y += r * std::sin(i * 0.785398f);
-      }
-      alignas(16) Entity found;
-      if (PED::GET_CLOSEST_PED(p, radius * 0.5f, TRUE, TRUE, reinterpret_cast<Any>(&found), FALSE, FALSE, FALSE,
-                               FALSE))
-        take(found);
-    }
-  }
+  // (GET_CLOSEST_PED used to fill in when the list was empty; like GET_CLOSEST_VEHICLE it can crash the
+  // game when the area around isn't loaded.)
   sortByDistance(out);
   return out;
 }
 
 std::vector<Vehicle> nearbyVehicles(float radius, int max)
 {
+  if (justTeleported())
+    return {};
   const Ped self = me();
   const Vector3 c = pos(self);
   const Vehicle mine = myVehicle();
@@ -609,20 +617,8 @@ std::vector<Vehicle> nearbyVehicles(float radius, int max)
            PED::GET_PED_NEARBY_VEHICLES(self, buf);
          }))
       take(e);
-  if (out.empty())
-  {
-    const float r = radius * 0.6f;
-    for (int i = -1; i < 8; ++i)
-    {
-      Vector3 p = c;
-      if (i >= 0)
-      {
-        p.x += r * std::cos(i * 0.785398f);
-        p.y += r * std::sin(i * 0.785398f);
-      }
-      take(VEHICLE::GET_CLOSEST_VEHICLE(p, radius * 0.5f, 0, 70));
-    }
-  }
+  // (GET_CLOSEST_VEHICLE used to fill in when the list was empty: it crashed the game when the area
+  // around wasn't loaded yet, right after a teleport.)
   sortByDistance(out);
   return out;
 }

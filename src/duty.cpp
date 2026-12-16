@@ -803,8 +803,9 @@ std::string jurisdictionCode()
   return s ? s->code : "vb";
 }
 
-// Every police officer model the game has (VISE's ped catalog), dispatchers left out. Departments differ:
-// Vice City has no patrol officer on foot, only motorcycle, tactical and air units.
+// Every police officer model the game has (VISE's ped catalog). Departments differ. "policedispatch" is
+// the street officer sent to calls (seen in game: the VCPD officers on foot and in cars), not a
+// radio dispatcher; Vice City has no "policeambient" at all.
 const std::vector<std::string>& policeModels()
 {
   static const std::vector<std::string> all = {
@@ -831,7 +832,8 @@ const std::vector<std::string>& policeModels()
     "s_m_x_vc_policebike_00", "s_m_x_vc_policehelicopter_00", "s_m_x_vc_tacticallight_00",
     "s_m_x_vd_policeairport_00", "s_m_x_vd_policeairporttacticallight_00", "s_m_x_vd_policebike_00",
     "s_m_x_vd_policeboat_00", "s_m_x_vd_policehelicopter_00", "s_m_x_vd_tacticalheavy_00",
-    "s_m_x_vd_tacticallight_00", "s_m_x_wb_policeambient_00"};
+    "s_m_x_vd_tacticallight_00", "s_m_x_wb_policeambient_00",
+    "s_f_x_ab_policedispatch_00", "s_f_x_bv_policedispatch_00", "s_f_x_ca_policedispatch_00", "s_f_x_ha_policedispatch_00", "s_f_x_kc_policedispatch_00", "s_f_x_kl_policedispatch_00", "s_f_x_lc_policedispatch_00", "s_f_x_lx_policedispatch_00", "s_f_x_mc_policedispatch_00", "s_f_x_pg_policedispatch_00", "s_f_x_vb_policedispatch_00", "s_f_x_vc_policedispatch_00", "s_f_x_vd_policedispatch_00", "s_f_x_wb_policedispatch_00", "s_f_x_ws_policedispatch_00", "s_m_x_ab_policedispatch_00", "s_m_x_bv_policedispatch_00", "s_m_x_ca_policedispatch_00", "s_m_x_ha_policedispatch_00", "s_m_x_kc_policedispatch_00", "s_m_x_kl_policedispatch_00", "s_m_x_lc_policedispatch_00", "s_m_x_lx_policedispatch_00", "s_m_x_mc_policedispatch_00", "s_m_x_pg_policedispatch_00", "s_m_x_vb_policedispatch_00", "s_m_x_vc_policedispatch_00", "s_m_x_vd_policedispatch_00", "s_m_x_wb_policedispatch_00", "s_m_x_ws_policedispatch_00"};
   return all;
 }
 
@@ -843,6 +845,7 @@ std::vector<std::pair<std::string, std::string>> uniformsOf(const std::string& c
     const char* label;
   };
   static const Role roles[] = {{"policeambient", "Patrol officer"},
+                               {"policedispatch", "Officer"},
                                {"policebike", "Motorcycle officer"},
                                {"policebeach", "Beach patrol"},
                                {"policeairport", "Airport police"},
@@ -869,6 +872,7 @@ std::vector<std::string> streetOfficers(const std::string& code, bool female)
   const char* b = female ? "m" : "f";
   std::vector<std::string> want = {
       core::fmt("s_%s_x_%s_policeambient_00", a, code.c_str()), core::fmt("s_%s_x_%s_policeambient_00", b, code.c_str()),
+      core::fmt("s_%s_x_%s_policedispatch_00", a, code.c_str()), core::fmt("s_%s_x_%s_policedispatch_00", b, code.c_str()),
       core::fmt("s_%s_x_%s_policebike_00", a, code.c_str()),    core::fmt("s_%s_x_%s_policebike_00", b, code.c_str()),
       core::fmt("s_m_x_%s_tacticallight_00", code.c_str()),     core::fmt("s_m_x_%s_policelighttactical_00", code.c_str())};
   std::vector<std::string> out;
