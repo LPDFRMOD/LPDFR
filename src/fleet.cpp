@@ -13,9 +13,18 @@ struct DeptChoice
 };
 std::vector<std::pair<std::string, DeptChoice>> g_choices;
 std::vector<std::pair<std::string, uint64_t>> g_learned;
-// The livery part a department's real cars carry: (department, (model, livery item)). Fitted on top of a
-// police preset (the preset gives the police kit and light bar).
-std::vector<std::pair<std::string, std::pair<uint64_t, uint32_t>>> g_liveryItem;
+// A department's police look as seen on its real cars: the model and the parts in the police slots
+// (livery, light bar, sirens). Fitted on top of a police preset (which gives the police kit).
+struct Look
+{
+  std::string code;
+  uint64_t model = 0;
+  std::vector<std::pair<uint32_t, uint32_t>> parts; // (slot, item)
+};
+std::vector<Look> g_looks;
+// Slots from Kerosene's part list.
+constexpr uint32_t kSlotLightBar = 0x3DF45510u, kSlotSirens = 0x290F4879u, kSlotInteriorSirens = 0x89FF4ACFu,
+                   kSlotSirenSound = 0x6BB95519u;
 std::vector<Vehicle> g_ours; // vehicles LPDFR made: never learned from
 constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull; // _ADD_MOD_ITEM_TO_VEHICLE (VISE)
 
@@ -26,20 +35,42 @@ bool isOurs(const Vehicle& v)
   return std::find(g_ours.begin(), g_ours.end(), v) != g_ours.end();
 }
 
-uint32_t liveryItemFor(const std::string& code, uint64_t model)
+const Look* lookFor(const std::string& code, uint64_t model)
 {
-  for (const auto& l : g_liveryItem)
-    if (l.first == code && l.second.first == model)
-      return l.second.second;
-  return 0;
+  for (const Look& l : g_looks)
+    if (l.code == code && l.model == model)
+      return &l;
+  return nullptr;
 }
 constexpr uint64_t kModInSlot = 0x5F92584040AFFA8Bull; // _GET_CURRENT_MOD_ITEM_IN_SLOT_ON_VEHICLE
 constexpr uint32_t kLiverySlot = 0x805D8F10u;          // "Livery / Wrap" (Kerosene's part list)
 
 
+uint32_t partIn(const Vehicle& v, uint32_t slot)
+{
+  if (!game::has(kModInSlot))
+    return 0u;
+  const uint32_t item = vh::invoke<uint32_t>(kModInSlot, v, slot);
+  return item == 0xFFFFFFFFu ? 0u : item;
+}
+
 uint32_t liveryOf(const Vehicle& v)
 {
-  return game::has(kModInSlot) ? vh::invoke<uint32_t>(kModInSlot, v, kLiverySlot) : 0u;
+  return partIn(v, kLiverySlot);
+}
+
+// Emergency lights fitted: a light bar, sirens or interior (dash) sirens.
+bool hasEmergencyLights(const Vehicle& v)
+{
+  return partIn(v, kSlotLightBar) || partIn(v, kSlotSirens) || partIn(v, kSlotInteriorSirens);
+}
+
+void fitParts(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts)
+{
+  if (!game::has(kAddModItem))
+    return;
+  for (const auto& pr : parts)
+    vh::invoke<void>(kAddModItem, v, pr.second);
 }
 
 double g_nextLearn = 0;
@@ -74,7 +105,7 @@ void load(const core::Ini& ini)
 {
   g_choices.clear();
   g_learned.clear();
-  g_liveryItem.clear();
+  g_looks.clear();
   for (const auto& kv : ini.kv)
   {
     if (kv.first.rfind("dept_car_", 0) == 0)
@@ -85,12 +116,23 @@ void load(const core::Ini& ini)
     }
     else if (kv.first.rfind("dept_model_", 0) == 0)
       g_learned.push_back({kv.first.substr(11), std::strtoull(kv.second.c_str(), nullptr, 16)});
-    else if (kv.first.rfind("dept_liveryitem_", 0) == 0)
+    else if (kv.first.rfind("dept_look_", 0) == 0)
     {
-      unsigned long long m = 0;
-      unsigned int item = 0;
-      if (sscanf(kv.second.c_str(), "%llx:%x", &m, &item) == 2)
-        g_liveryItem.push_back({kv.first.substr(16), {m, item}});
+      // model:slot=item,slot=item...
+      Look l;
+      l.code = kv.first.substr(10);
+      const std::string& v = kv.second;
+      l.model = std::strtoull(v.c_str(), nullptr, 16);
+      size_t at = v.find(':');
+      while (at != std::string::npos && at + 1 < v.size())
+      {
+        unsigned int slot = 0, item = 0;
+        if (sscanf(v.c_str() + at + 1, "%x=%x", &slot, &item) == 2)
+          l.parts.push_back({slot, item});
+        at = v.find(',', at + 1);
+      }
+      if (l.model)
+        g_looks.push_back(l);
     }
   }
 }
@@ -101,9 +143,13 @@ void save(core::Ini& ini)
     ini.set("dept_car_" + c.first, core::fmt("%d:%d", c.second.model, c.second.livery));
   for (const auto& l : g_learned)
     ini.set("dept_model_" + l.first, core::fmt("%016llX", (unsigned long long)l.second));
-  for (const auto& l : g_liveryItem)
-    ini.set("dept_liveryitem_" + l.first,
-            core::fmt("%016llX:%08X", (unsigned long long)l.second.first, l.second.second));
+  for (const Look& l : g_looks)
+  {
+    std::string v = core::fmt("%016llX:", (unsigned long long)l.model);
+    for (size_t i = 0; i < l.parts.size(); ++i)
+      v += core::fmt("%s%08X=%08X", i ? "," : "", l.parts[i].first, l.parts[i].second);
+    ini.set("dept_look_" + l.code, v);
+  }
 }
 
 void learnTick(double now, const std::string& code)
@@ -132,14 +178,28 @@ void learnTick(double now, const std::string& code)
           g_learned.push_back({code, m});
         core::log("fleet: the %s police drive the %s", code.c_str(), k.name);
       }
-      // And the livery part their cars carry.
-      if (!liveryItemFor(code, m) && game::distTo(v) < 120.f)
+      // And their police look: the livery and the emergency parts their cars carry. A car with lights
+      // is preferred over a slicktop when both are seen.
+      const Look* known = lookFor(code, m);
+      const bool lit = hasEmergencyLights(v);
+      if (game::distTo(v) < 120.f && (!known || (lit && !std::any_of(known->parts.begin(), known->parts.end(),
+                                                                       [](const std::pair<uint32_t, uint32_t>& pr) {
+                                                                         return pr.first != kLiverySlot;
+                                                                       }))))
       {
-        const uint32_t livery = liveryOf(v);
-        if (livery && livery != 0xFFFFFFFFu)
+        Look l;
+        l.code = code;
+        l.model = m;
+        for (uint32_t slot : {kLiverySlot, kSlotLightBar, kSlotSirens, kSlotInteriorSirens, kSlotSirenSound})
+          if (const uint32_t item = partIn(v, slot))
+            l.parts.push_back({slot, item});
+        if (!l.parts.empty())
         {
-          g_liveryItem.push_back({code, {m, livery}});
-          core::log("fleet: the %s %s livery is part %08X", code.c_str(), k.name, livery);
+          g_looks.erase(std::remove_if(g_looks.begin(), g_looks.end(),
+                                       [&](const Look& o) { return o.code == code && o.model == m; }),
+                        g_looks.end());
+          g_looks.push_back(l);
+          core::log("fleet: the %s %s look: %d part(s), lights %d", code.c_str(), k.name, int(l.parts.size()), lit ? 1 : 0);
           core::notify("LPDFR learned this department's patrol car livery.");
         }
       }
@@ -348,13 +408,33 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     }
     else
       core::log("fleet: %s", m.name);
-    // The department's own livery part, as seen on its cars.
-    if (const uint32_t item = liveryItemFor(presetKey, m.key))
-      if (game::has(kAddModItem))
-      {
-        vh::invoke<void>(kAddModItem, car, item);
-        core::log("fleet: fitted the %s livery %08X (now %08X)", presetKey.c_str(), item, liveryOf(car));
-      }
+    // The department's own look, as seen on its cars.
+    const Look* look = lookFor(presetKey, m.key);
+    if (look)
+      fitParts(car, look->parts);
+    // A police car must have emergency lights: if this preset is a slicktop, use another of the model's
+    // police presets that has them, then put the department's livery back on.
+    if (!m.presets.empty() && !hasEmergencyLights(car))
+    {
+      const std::vector<Model> all = choices();
+      for (const Model& full : all)
+        if (full.key == m.key)
+          for (uint32_t preset : full.presets)
+          {
+            game::applyPreset(car, preset);
+            if (hasEmergencyLights(car))
+            {
+              core::log("fleet: %s had no emergency lights, preset %08X has", m.name, preset);
+              break;
+            }
+          }
+      if (look)
+        for (const auto& pr : look->parts)
+          if (pr.first == kLiverySlot && game::has(kAddModItem))
+            vh::invoke<void>(kAddModItem, car, pr.second);
+    }
+    core::log("fleet: %s livery %08X, light bar %08X, sirens %08X", m.name, liveryOf(car), partIn(car, kSlotLightBar),
+              partIn(car, kSlotSirens));
     return car;
   }
   return Vehicle{};
