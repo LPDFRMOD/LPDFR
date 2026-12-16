@@ -198,6 +198,22 @@ void openVehicles()
                 fleet::clearPreview();
                 duty::newPatrolCar();
               }));
+              items.push_back(ui::action("This car has no lights", "A slicktop: LPDFR won't use this version again and "
+                                                                     "gives you another car.",
+                                         [code] {
+                                           if (!fleet::markNoLights(code))
+                                             return core::notify("No car of this department has been made yet.");
+                                           duty::save();
+                                           fleet::clearPreview();
+                                           duty::newPatrolCar();
+                                         }));
+              items.push_back(ui::action("Learn the livery again", "Forget this department's livery; the next police car "
+                                                                     "that drives by is learned instead.",
+                                         [code] {
+                                           fleet::forgetLook(code);
+                                           duty::save();
+                                           core::notify("LPDFR will learn the livery from the next local police car.");
+                                         }));
             }});
 }
 

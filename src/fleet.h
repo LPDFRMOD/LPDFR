@@ -55,4 +55,8 @@ std::string learnedName(const std::string& code);
 // Parks a preview of the department's car in front of you (the last preview is removed).
 void preview(const std::string& code, bool sheriff);
 void clearPreview();
+// The preset of the department's last car has no working lights (a slicktop): never pick it again.
+bool markNoLights(const std::string& code);
+// Forget the department's learned look (learned again from the next police car that drives by).
+void forgetLook(const std::string& code);
 }

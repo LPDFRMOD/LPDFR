@@ -24,7 +24,15 @@ struct Look
 std::vector<Look> g_looks;
 // Slots from Kerosene's part list.
 constexpr uint32_t kSlotLightBar = 0x3DF45510u, kSlotSirens = 0x290F4879u, kSlotInteriorSirens = 0x89FF4ACFu,
-                   kSlotSirenSound = 0x6BB95519u;
+                   kSlotSirenSound = 0x6BB95519u, kSlotLivery2 = 0x46268FEEu, kSlotEmergencyNumber = 0x0DE015EAu;
+constexpr uint64_t kRemoveModItem = 0xBAF45734DD937C4Eull; // _REMOVE_MOD_ITEM_FROM_VEHICLE (VISE)
+// The slots a police look is made of; learned and fitted together.
+const uint32_t kLookSlots[] = {0x805D8F10u /* livery */, kSlotLivery2, kSlotEmergencyNumber, kSlotLightBar,
+                               kSlotSirens, kSlotInteriorSirens, kSlotSirenSound};
+// Presets you marked as having no working lights (slicktops): never picked again.
+std::vector<uint32_t> g_noLights;
+std::vector<std::pair<std::string, uint32_t>> g_lastPreset; // department -> preset of its last car
+std::vector<std::string> g_forgotten;                        // looks to blank out in lpdfr.ini
 std::vector<Vehicle> g_ours; // vehicles LPDFR made: never learned from
 constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull; // _ADD_MOD_ITEM_TO_VEHICLE (VISE)
 
@@ -59,18 +67,26 @@ uint32_t liveryOf(const Vehicle& v)
   return partIn(v, kLiverySlot);
 }
 
-// Emergency lights fitted: a light bar, sirens or interior (dash) sirens.
-bool hasEmergencyLights(const Vehicle& v)
-{
-  return partIn(v, kSlotLightBar) || partIn(v, kSlotSirens) || partIn(v, kSlotInteriorSirens);
-}
-
-void fitParts(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts)
+// Fits a department's look exactly: in each look slot, whatever doesn't match is taken off and the
+// learned part put on (so liveries never stack).
+void fitLook(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts)
 {
   if (!game::has(kAddModItem))
     return;
-  for (const auto& pr : parts)
-    vh::invoke<void>(kAddModItem, v, pr.second);
+  for (uint32_t slot : kLookSlots)
+  {
+    uint32_t want = 0;
+    for (const auto& pr : parts)
+      if (pr.first == slot)
+        want = pr.second;
+    const uint32_t have = partIn(v, slot);
+    if (have == want)
+      continue;
+    if (have && game::has(kRemoveModItem))
+      vh::invoke<void>(kRemoveModItem, v, have);
+    if (want)
+      vh::invoke<void>(kAddModItem, v, want);
+  }
 }
 
 double g_nextLearn = 0;
@@ -106,6 +122,18 @@ void load(const core::Ini& ini)
   g_choices.clear();
   g_learned.clear();
   g_looks.clear();
+  g_noLights.clear();
+  {
+    const std::string v = ini.get("slicktop_presets");
+    for (size_t at = 0; at < v.size();)
+    {
+      g_noLights.push_back(uint32_t(std::strtoul(v.c_str() + at, nullptr, 16)));
+      const size_t comma = v.find(',', at);
+      if (comma == std::string::npos)
+        break;
+      at = comma + 1;
+    }
+  }
   for (const auto& kv : ini.kv)
   {
     if (kv.first.rfind("dept_car_", 0) == 0)
@@ -143,6 +171,15 @@ void save(core::Ini& ini)
     ini.set("dept_car_" + c.first, core::fmt("%d:%d", c.second.model, c.second.livery));
   for (const auto& l : g_learned)
     ini.set("dept_model_" + l.first, core::fmt("%016llX", (unsigned long long)l.second));
+  {
+    std::string v;
+    for (uint32_t p : g_noLights)
+      v += core::fmt("%s%08X", v.empty() ? "" : ",", p);
+    ini.set("slicktop_presets", v);
+  }
+  for (const std::string& code : g_forgotten)
+    ini.set("dept_look_" + code, "");
+  g_forgotten.clear();
   for (const Look& l : g_looks)
   {
     std::string v = core::fmt("%016llX:", (unsigned long long)l.model);
@@ -178,28 +215,20 @@ void learnTick(double now, const std::string& code)
           g_learned.push_back({code, m});
         core::log("fleet: the %s police drive the %s", code.c_str(), k.name);
       }
-      // And their police look: the livery and the emergency parts their cars carry. A car with lights
-      // is preferred over a slicktop when both are seen.
-      const Look* known = lookFor(code, m);
-      const bool lit = hasEmergencyLights(v);
-      if (game::distTo(v) < 120.f && (!known || (lit && !std::any_of(known->parts.begin(), known->parts.end(),
-                                                                       [](const std::pair<uint32_t, uint32_t>& pr) {
-                                                                         return pr.first != kLiverySlot;
-                                                                       }))))
+      // And their police look: the parts in the livery and emergency slots of their cars.
+      if (!lookFor(code, m) && game::distTo(v) < 120.f)
       {
         Look l;
         l.code = code;
         l.model = m;
-        for (uint32_t slot : {kLiverySlot, kSlotLightBar, kSlotSirens, kSlotInteriorSirens, kSlotSirenSound})
+        for (uint32_t slot : kLookSlots)
           if (const uint32_t item = partIn(v, slot))
             l.parts.push_back({slot, item});
         if (!l.parts.empty())
         {
-          g_looks.erase(std::remove_if(g_looks.begin(), g_looks.end(),
-                                       [&](const Look& o) { return o.code == code && o.model == m; }),
-                        g_looks.end());
           g_looks.push_back(l);
-          core::log("fleet: the %s %s look: %d part(s), lights %d", code.c_str(), k.name, int(l.parts.size()), lit ? 1 : 0);
+          core::log("fleet: the %s %s look: %d part(s), livery %08X", code.c_str(), k.name, int(l.parts.size()),
+                    partIn(v, kLiverySlot));
           core::notify("LPDFR learned this department's patrol car livery.");
         }
       }
@@ -214,6 +243,13 @@ std::vector<Model> forDepartment(const std::string& code, bool sheriff)
   const std::vector<Model> all = choices();
   const DeptChoice c = choiceFor(code);
   auto withLivery = [&](Model m) {
+    // Presets marked as slicktops are left out (unless that's all there is).
+    std::vector<uint32_t> lit;
+    for (uint32_t p : m.presets)
+      if (std::find(g_noLights.begin(), g_noLights.end(), p) == g_noLights.end())
+        lit.push_back(p);
+    if (!lit.empty())
+      m.presets = lit;
     if (!m.presets.empty())
     {
       const size_t i = c.livery > 0 ? size_t(c.livery - 1) % m.presets.size()
@@ -250,6 +286,26 @@ std::string learnedName(const std::string& code)
     if (m.key == seen)
       return m.name;
   return "not seen yet";
+}
+
+bool markNoLights(const std::string& code)
+{
+  for (const auto& lp : g_lastPreset)
+    if (lp.first == code)
+    {
+      if (std::find(g_noLights.begin(), g_noLights.end(), lp.second) == g_noLights.end())
+        g_noLights.push_back(lp.second);
+      core::log("fleet: preset %08X marked as having no lights", lp.second);
+      return true;
+    }
+  return false;
+}
+
+void forgetLook(const std::string& code)
+{
+  g_forgotten.push_back(code);
+  g_looks.erase(std::remove_if(g_looks.begin(), g_looks.end(), [&](const Look& l) { return l.code == code; }),
+                g_looks.end());
 }
 
 void clearPreview()
@@ -404,37 +460,20 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     {
       const uint32_t preset = m.presets[std::hash<std::string>{}(presetKey) % m.presets.size()];
       const bool applied = game::applyPreset(car, preset);
+      bool known = false;
+      for (auto& lp : g_lastPreset)
+        if (lp.first == presetKey)
+          lp.second = preset, known = true;
+      if (!known)
+        g_lastPreset.push_back({presetKey, preset});
       core::log("fleet: %s with preset %08X (%s)", m.name, preset, applied ? "applied" : "preset native missing");
     }
     else
       core::log("fleet: %s", m.name);
     // The department's own look, as seen on its cars.
-    const Look* look = lookFor(presetKey, m.key);
-    if (look)
-      fitParts(car, look->parts);
-    // A police car must have emergency lights: if this preset is a slicktop, use another of the model's
-    // police presets that has them, then put the department's livery back on.
-    if (!m.presets.empty() && !hasEmergencyLights(car))
-    {
-      const std::vector<Model> all = choices();
-      for (const Model& full : all)
-        if (full.key == m.key)
-          for (uint32_t preset : full.presets)
-          {
-            game::applyPreset(car, preset);
-            if (hasEmergencyLights(car))
-            {
-              core::log("fleet: %s had no emergency lights, preset %08X has", m.name, preset);
-              break;
-            }
-          }
-      if (look)
-        for (const auto& pr : look->parts)
-          if (pr.first == kLiverySlot && game::has(kAddModItem))
-            vh::invoke<void>(kAddModItem, car, pr.second);
-    }
-    core::log("fleet: %s livery %08X, light bar %08X, sirens %08X", m.name, liveryOf(car), partIn(car, kSlotLightBar),
-              partIn(car, kSlotSirens));
+    if (const Look* look = lookFor(presetKey, m.key))
+      fitLook(car, look->parts);
+    core::log("fleet: %s livery %08X", m.name, liveryOf(car));
     return car;
   }
   return Vehicle{};
