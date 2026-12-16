@@ -1,0 +1,54 @@
+#pragma once
+
+#define WIN32_LEAN_AND_MEAN
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "main.h"
+
+#define VCPDFR_VERSION "0.1.0"
+
+extern HMODULE g_module;
+
+namespace core
+{
+std::string fmt(const char* f, ...);
+void log(const char* f, ...);
+void notify(const char* f, ...);
+
+double now();
+int randInt(int lo, int hi);
+float randFloat(float lo, float hi);
+bool chance(float p);
+
+uint32_t joaat(const char* s);
+uint64_t mix64(uint64_t x);
+
+std::wstring dataDir();
+std::string toUtf8(const std::wstring& w);
+
+struct Ini
+{
+  std::vector<std::pair<std::string, std::string>> kv;
+  bool load(const std::wstring& path);
+  bool save(const std::wstring& path) const;
+  std::string get(const std::string& k, const std::string& def = "") const;
+  int geti(const std::string& k, int def) const;
+  float getf(const std::string& k, float def) const;
+  void set(const std::string& k, const std::string& v);
+  void seti(const std::string& k, int v);
+  void setf(const std::string& k, float v);
+};
+}

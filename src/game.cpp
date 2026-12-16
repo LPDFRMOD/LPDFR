@@ -1,0 +1,722 @@
+#include "game.h"
+
+namespace game
+{
+void show(const Entity& e);
+namespace
+{
+constexpr uint64_t kGetEntityModel = 0x6DEF2C9A2589560Cull;
+constexpr uint64_t kGetPedNearbyPeds = 0x8173B594DC070A03ull;
+constexpr uint64_t kGetPedNearbyVehicles = 0x05DEF27D30079634ull;
+constexpr uint64_t kRequestModel = 0x9DB903CF05D701C5ull;
+constexpr uint64_t kHasModelLoaded = 0x622A2E49ED7C4747ull;
+constexpr uint64_t kModelNoLongerNeeded = 0xD742B065B5269106ull;
+
+uint64_t rotl(uint64_t x, int r)
+{
+  return (x << r) | (x >> (64 - r));
+}
+
+uint64_t fmix(uint64_t k)
+{
+  k ^= k >> 33;
+  k *= 0xff51afd7ed558ccdull;
+  k ^= k >> 33;
+  k *= 0xc4ceb9fe1a85ec53ull;
+  k ^= k >> 33;
+  return k;
+}
+
+bool readable(uint64_t p, size_t n)
+{
+  if (p < 0x10000 || p + n < p)
+    return false;
+  MEMORY_BASIC_INFORMATION mi;
+  for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
+    if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
+        (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
+      return false;
+  return true;
+}
+
+// GET_PED_NEARBY_PEDS / _VEHICLES fill a script array: the first cell points at the array
+// object, its third cell is the count and the entity references follow from the sixth cell.
+template <typename Fill> std::vector<Entity> readEntityArray(Fill fill)
+{
+  std::vector<Entity> out;
+  alignas(16) uint64_t buf[8] = {};
+  fill(reinterpret_cast<Any>(buf));
+  const uint64_t arr = buf[0];
+  if (!readable(arr, 0x30))
+    return out;
+  const uint64_t* q = reinterpret_cast<const uint64_t*>(arr);
+  const uint64_t count = q[2];
+  if (count == 0 || count > 512 || !readable(arr + 0x28, size_t(count) * 16))
+    return out;
+  for (uint64_t i = 0; i < count; ++i)
+  {
+    Entity e;
+    e.a = q[5 + i * 2];
+    e.b = q[6 + i * 2];
+    if (e.valid())
+      out.push_back(e);
+  }
+  return out;
+}
+
+void sortByDistance(std::vector<Entity>& v)
+{
+  const Vector3 c = pos(me());
+  std::sort(v.begin(), v.end(), [&](const Entity& a, const Entity& b) {
+    return dist(pos(a), c) < dist(pos(b), c);
+  });
+}
+}
+
+Ped me()
+{
+  return PLAYER::PLAYER_PED_ID();
+}
+
+int playerId()
+{
+  return PLAYER::GET_PLAYER_INDEX();
+}
+
+Vehicle myVehicle()
+{
+  const Ped p = me();
+  return inVehicle(p) ? vehicleOf(p) : Vehicle{};
+}
+
+bool exists(const Entity& e)
+{
+  return e.valid() && ENTITY::DOES_ENTITY_EXIST(e) != FALSE;
+}
+
+bool isPed(const Entity& e)
+{
+  return exists(e) && ENTITY::IS_ENTITY_A_PED(e) != FALSE;
+}
+
+bool isVehicle(const Entity& e)
+{
+  return exists(e) && ENTITY::IS_ENTITY_A_VEHICLE(e) != FALSE;
+}
+
+bool dead(const Entity& e)
+{
+  return !exists(e) || ENTITY::IS_ENTITY_DEAD(e) != FALSE;
+}
+
+Vector3 pos(const Entity& e)
+{
+  return ENTITY::GET_ENTITY_COORDS(e, FALSE);
+}
+
+float heading(const Entity& e)
+{
+  return ENTITY::GET_ENTITY_HEADING(e);
+}
+
+float speed(const Entity& e)
+{
+  return ENTITY::GET_ENTITY_SPEED(e);
+}
+
+Vector3 offset(const Entity& e, float right, float forward, float up)
+{
+  return ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(e, vec(right, forward, up));
+}
+
+uint64_t model(const Entity& e)
+{
+  return e.valid() ? vh::invoke<uint64_t>(kGetEntityModel, e) : 0;
+}
+
+int health(const Entity& e)
+{
+  return ENTITY::GET_ENTITY_HEALTH(e);
+}
+
+Vector3 vec(float x, float y, float z)
+{
+  Vector3 v;
+  v.x = x;
+  v.y = y;
+  v.z = z;
+  return v;
+}
+
+float dist(Vector3 a, Vector3 b)
+{
+  const float dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+  return std::sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+float dist2d(Vector3 a, Vector3 b)
+{
+  const float dx = a.x - b.x, dy = a.y - b.y;
+  return std::sqrt(dx * dx + dy * dy);
+}
+
+float distTo(const Entity& e)
+{
+  return exists(e) ? dist(pos(e), pos(me())) : 1e9f;
+}
+
+std::string ref(const Entity& e)
+{
+  return core::fmt("%llX:%llX", (unsigned long long)e.a, (unsigned long long)e.b);
+}
+
+// Model keys are the first half of MurmurHash3 x64-128 (seed 0) over the lower-case name.
+uint64_t modelKey(const char* name)
+{
+  std::string str(name);
+  for (char& c : str)
+    if (c >= 'A' && c <= 'Z')
+      c = char(c + 32);
+  const uint8_t* data = reinterpret_cast<const uint8_t*>(str.data());
+  const size_t len = str.size(), blocks = len / 16;
+  const uint64_t c1 = 0x87c37b91114253d5ull, c2 = 0x4cf5ad432745937full;
+  uint64_t h1 = 0, h2 = 0;
+  for (size_t i = 0; i < blocks; ++i)
+  {
+    uint64_t k1, k2;
+    memcpy(&k1, data + i * 16, 8);
+    memcpy(&k2, data + i * 16 + 8, 8);
+    k1 *= c1, k1 = rotl(k1, 31), k1 *= c2, h1 ^= k1;
+    h1 = rotl(h1, 27), h1 += h2, h1 = h1 * 5 + 0x52dce729;
+    k2 *= c2, k2 = rotl(k2, 33), k2 *= c1, h2 ^= k2;
+    h2 = rotl(h2, 31), h2 += h1, h2 = h2 * 5 + 0x38495ab5;
+  }
+  const uint8_t* tail = data + blocks * 16;
+  uint64_t k1 = 0, k2 = 0;
+  const size_t rest = len & 15;
+  for (size_t i = rest; i > 8; --i)
+    k2 ^= uint64_t(tail[i - 1]) << ((i - 9) * 8);
+  if (rest > 8)
+    k2 *= c2, k2 = rotl(k2, 33), k2 *= c1, h2 ^= k2;
+  for (size_t i = std::min<size_t>(rest, 8); i > 0; --i)
+    k1 ^= uint64_t(tail[i - 1]) << ((i - 1) * 8);
+  if (rest > 0)
+    k1 *= c1, k1 = rotl(k1, 31), k1 *= c2, h1 ^= k1;
+  h1 ^= len, h2 ^= len;
+  h1 += h2, h2 += h1;
+  h1 = fmix(h1), h2 = fmix(h2);
+  h1 += h2;
+  return h1;
+}
+
+bool loadModel(uint64_t key, int timeoutMs)
+{
+  for (int waited = 0;; waited += 50)
+  {
+    vh::invoke<void>(kRequestModel, key, FALSE);
+    if (vh::invoke<uint64_t>(kHasModelLoaded, key) & 0xFF)
+      return true;
+    if (waited >= timeoutMs)
+      return false;
+    WAIT(50);
+  }
+}
+
+void releaseModel(uint64_t key)
+{
+  vh::invoke<void>(kModelNoLongerNeeded, key);
+}
+
+bool createPed(uint64_t key, Vector3 at, float heading, Ped* out)
+{
+  *out = Ped{};
+  if (!spawnPed(key, at, heading, out) || !out->valid() || !exists(*out))
+    return false;
+  // Peds made through ViceHook start out invisible.
+  show(*out);
+  return true;
+}
+
+bool createVehicle(uint64_t key, Vector3 at, float heading, Vehicle* out)
+{
+  *out = Vehicle{};
+  if (!spawnVehicle(key, at, heading, out) || !out->valid() || !exists(*out))
+    return false;
+  show(*out);
+  VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(*out, FALSE, 0, FALSE);
+  return true;
+}
+
+uint64_t vehicleLook(const Vehicle& v)
+{
+  uint64_t look = 0;
+  for (int i = 0; i <= 20; ++i)
+    if (VEHICLE::IS_VEHICLE_EXTRA_TURNED_ON(v, i))
+      look |= 1ull << i;
+  return look;
+}
+
+bool removeVehicle(Vehicle& v)
+{
+  if (!exists(v))
+  {
+    v = Vehicle{};
+    return true;
+  }
+  ENTITY::SET_ENTITY_AS_MISSION_ENTITY(v, TRUE, TRUE);
+  alignas(16) Entity cell = v;
+  VEHICLE::DELETE_VEHICLE(reinterpret_cast<Any>(&cell));
+  const bool gone = !ENTITY::DOES_ENTITY_EXIST(v);
+  if (gone)
+    v = Vehicle{};
+  return gone;
+}
+
+void setInvincible(const Entity& e, bool on)
+{
+  ENTITY::SET_ENTITY_INVINCIBLE(e, on ? TRUE : FALSE);
+}
+
+void setHeading(const Entity& e, float h)
+{
+  ENTITY::SET_ENTITY_HEADING(e, h);
+}
+
+void teleport(const Entity& e, Vector3 at)
+{
+  ENTITY::SET_ENTITY_COORDS(e, at, FALSE, FALSE, FALSE, FALSE, -1.0f);
+}
+
+void show(const Entity& e)
+{
+  ENTITY::SET_ENTITY_VISIBLE(e, TRUE);
+}
+
+bool visible(const Entity& e)
+{
+  return ENTITY::IS_ENTITY_VISIBLE(e) != FALSE;
+}
+
+void hide(const Ped& p, bool hidden)
+{
+  ENTITY::SET_ENTITY_VISIBLE(p, hidden ? FALSE : TRUE);
+  ENTITY::SET_ENTITY_COLLISION(p, hidden ? FALSE : TRUE, hidden ? FALSE : TRUE, FALSE);
+  ENTITY::FREEZE_ENTITY_POSITION(p, hidden ? TRUE : FALSE);
+  ENTITY::SET_ENTITY_INVINCIBLE(p, hidden ? TRUE : FALSE);
+}
+
+// Hands the player over to another ped and waits until the game reports it.
+bool takeControl(const Ped& p)
+{
+  constexpr uint64_t kChangePlayerPed = 0x0AB768C90340657Cull;
+  vh::invoke<uint64_t>(kChangePlayerPed, playerId(), p, TRUE, FALSE, FALSE);
+  for (int i = 0; i < 30; ++i)
+  {
+    if (me() == p)
+      return true;
+    WAIT(50);
+  }
+  return me() == p;
+}
+
+void keep(const Entity& e)
+{
+  if (exists(e))
+    ENTITY::SET_ENTITY_AS_MISSION_ENTITY(e, TRUE, TRUE);
+}
+
+void release(const Entity& e)
+{
+  if (!exists(e))
+    return;
+  alignas(16) Entity cell = e;
+  if (ENTITY::IS_ENTITY_A_PED(e))
+    ENTITY::SET_PED_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&cell));
+  else
+    ENTITY::SET_ENTITY_AS_NO_LONGER_NEEDED(reinterpret_cast<Any>(&cell));
+}
+
+bool isHuman(const Ped& p)
+{
+  return PED::IS_PED_HUMAN(p) != FALSE;
+}
+
+bool isPlayer(const Ped& p)
+{
+  return PED::IS_PED_A_PLAYER(p) != FALSE;
+}
+
+bool isCop(const Ped& p)
+{
+  static const uint32_t cop = core::joaat("COP");
+  return PED::GET_PED_RELATIONSHIP_GROUP_HASH(p) == cop || PED::GET_PED_RELATIONSHIP_GROUP_DEFAULT_HASH(p) == cop;
+}
+
+bool inVehicle(const Ped& p)
+{
+  return PED::IS_PED_IN_ANY_VEHICLE(p, FALSE, FALSE, FALSE) != FALSE;
+}
+
+Vehicle vehicleOf(const Ped& p)
+{
+  return PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+}
+
+Ped driverOf(const Vehicle& v)
+{
+  return exists(v) ? VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) : Ped{};
+}
+
+bool seatFree(const Vehicle& v, int seat)
+{
+  return VEHICLE::IS_VEHICLE_SEAT_FREE(v, seat) != FALSE;
+}
+
+bool seatIn(const Ped& p, const Vehicle& v, int seat)
+{
+  PED::SET_PED_INTO_VEHICLE(p, v, seat);
+  return VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat) == p;
+}
+
+bool fleeing(const Ped& p)
+{
+  return PED::IS_PED_FLEEING(p) != FALSE;
+}
+
+bool damagedBy(const Entity& victim, const Entity& attacker)
+{
+  return ENTITY::HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(victim, attacker, TRUE, FALSE) != FALSE;
+}
+
+void ignoreWorld(const Ped& p, bool on)
+{
+  PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(p, on ? TRUE : FALSE);
+  PED::SET_PED_KEEP_TASK(p, on ? TRUE : FALSE);
+}
+
+void clearTasks(const Ped& p, bool immediately)
+{
+  if (immediately)
+    TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+  else
+    TASK::CLEAR_PED_TASKS(p, FALSE, FALSE);
+}
+
+void scenario(const Ped& p, uint32_t hash)
+{
+  TASK::CLEAR_PED_TASKS(p, TRUE, FALSE);
+  TASK::TASK_START_SCENARIO_IN_PLACE_HASH(p, hash, -1, TRUE, 0, -1.0f, FALSE);
+}
+
+void turnToFace(const Ped& p, const Entity& target)
+{
+  // The game keeps a standing ped's own heading: set the wanted heading, the entity heading and a turn
+  // task together.
+  const Vector3 a = pos(p), b = pos(target);
+  float want = std::atan2(-(b.x - a.x), b.y - a.y) * 57.29578f;
+  if (want < 0.f)
+    want += 360.f;
+  PED::SET_PED_DESIRED_HEADING(p, want);
+  ENTITY::SET_ENTITY_HEADING(p, want);
+  TASK::TASK_ACHIEVE_HEADING(p, want, 2000);
+}
+
+bool inScenario(const Ped& p)
+{
+  return PED::IS_PED_USING_ANY_SCENARIO(p, FALSE) != FALSE;
+}
+
+void standStill(const Ped& p, int ms)
+{
+  TASK::TASK_STAND_STILL(p, ms);
+}
+
+void fight(const Ped& p, const Ped& target)
+{
+  TASK::TASK_COMBAT_PED(p, target, 0, 0, 0, 0);
+}
+
+void follow(const Ped& p, const Ped& leader, Vector3 off, float pace)
+{
+  TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(p, leader, off, pace, -1, 0.75f, TRUE, FALSE, FALSE, FALSE, FALSE);
+}
+
+void leaveVehicle(const Ped& p)
+{
+  TASK::TASK_LEAVE_ANY_VEHICLE(p, 0, 0);
+}
+
+void flee(const Ped& p, const Ped& from)
+{
+  TASK::TASK_FLEE_PED(p, from, 200, -1);
+}
+
+void handsUp(const Ped& p, const Ped& facing, int ms)
+{
+  TASK::TASK_HANDS_UP(p, ms, facing, -1, 0);
+}
+
+void arrestAnim(const Ped& officer, const Ped& suspect)
+{
+  TASK::TASK_ARREST_PED(officer, suspect);
+}
+
+bool beingArrested(const Ped& p)
+{
+  return TASK::IS_PED_BEING_ARRESTED(p) != 0;
+}
+
+void showCuffs(const Ped& p, bool on)
+{
+  PED::SET_ENABLE_HANDCUFFS(p, on ? TRUE : FALSE, FALSE);
+}
+
+void cuff(const Ped& p)
+{
+  TASK::CUFF_PED(p);
+}
+
+bool cuffed(const Ped& p)
+{
+  return TASK::IS_PED_CUFFED(p) != FALSE;
+}
+
+void uncuff(const Ped& p)
+{
+  TASK::UNCUFF_PED(p);
+}
+
+void armBasic(const Ped& p)
+{
+  WEAPON::_GIVE_WEAPON_COLLECTION_TO_PED(p, core::joaat("LOADOUT_CHEAT_BASIC_WEAPONS"), core::joaat("loadout"));
+}
+
+void setAccuracy(const Ped& p, int accuracy)
+{
+  PED::SET_PED_ACCURACY(p, accuracy);
+}
+
+bool removePed(Entity& p)
+{
+  if (!exists(p))
+  {
+    p = Entity{};
+    return true;
+  }
+  if (p == me())
+    return false;
+  // A ped deleted in the middle of a scenario (with its prop in hand) can take the game down:
+  // end every task first.
+  TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+  ENTITY::SET_ENTITY_AS_MISSION_ENTITY(p, TRUE, TRUE);
+  alignas(16) Entity cell = p;
+  PED::DELETE_PED(reinterpret_cast<Any>(&cell));
+  if (ENTITY::DOES_ENTITY_EXIST(p))
+  {
+    cell = p;
+    ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&cell));
+  }
+  const bool gone = !ENTITY::DOES_ENTITY_EXIST(p);
+  if (gone)
+    p = Entity{};
+  return gone;
+}
+
+void haltVehicle(const Vehicle& v, const Ped& driver)
+{
+  VEHICLE::BRING_VEHICLE_TO_HALT(v, 8.f, 20000, FALSE, FALSE);
+  if (exists(driver))
+    TASK::TASK_VEHICLE_TEMP_ACTION(driver, v, 6, 20000);
+}
+
+Entity aimedAt()
+{
+  alignas(16) Entity target;
+  if (!PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(playerId(), reinterpret_cast<Any>(&target)))
+    return Entity{};
+  return target;
+}
+
+std::vector<Ped> nearbyPeds(float radius, int max)
+{
+  const Ped self = me();
+  const Vector3 c = pos(self);
+  std::vector<Ped> out;
+  auto take = [&](const Entity& e) {
+    if (int(out.size()) >= max || e == self || std::find(out.begin(), out.end(), e) != out.end())
+      return;
+    if (!isPed(e) || isPlayer(e) || dist(pos(e), c) > radius)
+      return;
+    out.push_back(e);
+  };
+  if (nativeExists(kGetPedNearbyPeds))
+    for (const Entity& e : readEntityArray([&](Any buf) {
+           PED::GET_PED_NEARBY_PEDS(self, buf, -1);
+         }))
+      take(e);
+  if (out.empty())
+  {
+    const float r = radius * 0.6f;
+    for (int i = -1; i < 8; ++i)
+    {
+      Vector3 p = c;
+      if (i >= 0)
+      {
+        p.x += r * std::cos(i * 0.785398f);
+        p.y += r * std::sin(i * 0.785398f);
+      }
+      alignas(16) Entity found;
+      if (PED::GET_CLOSEST_PED(p, radius * 0.5f, TRUE, TRUE, reinterpret_cast<Any>(&found), FALSE, FALSE, FALSE,
+                               FALSE))
+        take(found);
+    }
+  }
+  sortByDistance(out);
+  return out;
+}
+
+std::vector<Vehicle> nearbyVehicles(float radius, int max)
+{
+  const Ped self = me();
+  const Vector3 c = pos(self);
+  const Vehicle mine = myVehicle();
+  std::vector<Vehicle> out;
+  auto take = [&](const Entity& e) {
+    if (int(out.size()) >= max || e == mine || std::find(out.begin(), out.end(), e) != out.end())
+      return;
+    if (!isVehicle(e) || dist(pos(e), c) > radius)
+      return;
+    out.push_back(e);
+  };
+  if (nativeExists(kGetPedNearbyVehicles))
+    for (const Entity& e : readEntityArray([&](Any buf) {
+           PED::GET_PED_NEARBY_VEHICLES(self, buf);
+         }))
+      take(e);
+  if (out.empty())
+  {
+    const float r = radius * 0.6f;
+    for (int i = -1; i < 8; ++i)
+    {
+      Vector3 p = c;
+      if (i >= 0)
+      {
+        p.x += r * std::cos(i * 0.785398f);
+        p.y += r * std::sin(i * 0.785398f);
+      }
+      take(VEHICLE::GET_CLOSEST_VEHICLE(p, radius * 0.5f, 0, 70));
+    }
+  }
+  sortByDistance(out);
+  return out;
+}
+
+void neverWanted(bool on)
+{
+  static int saved = -1;
+  const Ped p = me();
+  if (on)
+  {
+    if (saved < 0)
+      saved = PLAYER::GET_MAX_WANTED_LEVEL();
+    PLAYER::SET_MAX_WANTED_LEVEL(0);
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+  }
+  else
+  {
+    PLAYER::_SET_DISABLE_PLAYER_WANTED_LEVEL(p, FALSE);
+    PLAYER::SET_MAX_WANTED_LEVEL(saved > 0 ? saved : 5);
+    saved = -1;
+  }
+}
+
+namespace
+{
+volatile LONG* g_blipSlots = nullptr;
+int g_blipSlotCount = 0;
+
+void trackBlip(int blip, bool add)
+{
+  if (!g_blipSlots || !blip)
+    return;
+  for (int i = 0; i < g_blipSlotCount; ++i)
+    if (add ? InterlockedCompareExchange(&g_blipSlots[i], LONG(blip), 0) == 0
+            : InterlockedCompareExchange(&g_blipSlots[i], 0, LONG(blip)) == LONG(blip))
+      return;
+}
+}
+
+void blipRegistry(volatile LONG* slots, int count)
+{
+  g_blipSlots = slots;
+  g_blipSlotCount = count;
+}
+
+void removeLeftoverBlips()
+{
+  if (!g_blipSlots)
+    return;
+  int removed = 0;
+  for (int i = 0; i < g_blipSlotCount; ++i)
+  {
+    int b = int(InterlockedExchange(&g_blipSlots[i], 0));
+    if (b && blipExists(b))
+    {
+      blipRemove(b);
+      ++removed;
+    }
+  }
+  if (removed)
+    core::log("removed %d blips left by an earlier copy", removed);
+}
+
+// Tells the game a mission is running, so story missions and random events do not start.
+void storyPaused(bool on)
+{
+  MISC::SET_MISSION_FLAG(on ? TRUE : FALSE);
+}
+
+int blipAdd(Vector3 at, const char* style, const char* icon)
+{
+  const int b = MAP::BLIP_ADD_FOR_COORDS(core::joaat(style), at);
+  if (b && icon)
+    HUD::SET_BLIP_SPRITE(b, core::joaat(icon), FALSE);
+  trackBlip(b, true);
+  return b;
+}
+
+void blipMove(int blip, Vector3 at)
+{
+  if (blip)
+    HUD::SET_BLIP_COORDS(blip, at);
+}
+
+bool blipExists(int blip)
+{
+  return blip && HUD::DOES_BLIP_EXIST(blip) != FALSE;
+}
+
+void blipRemove(int& blip)
+{
+  if (!blip)
+    return;
+  trackBlip(blip, false);
+  alignas(16) uint64_t cell[2] = {uint64_t(uint32_t(blip)), 0};
+  HUD::REMOVE_BLIP(Any(reinterpret_cast<uintptr_t>(cell)));
+  blip = 0;
+}
+
+bool gameFocused()
+{
+  const HWND fg = GetForegroundWindow();
+  DWORD pid = 0;
+  if (fg)
+    GetWindowThreadProcessId(fg, &pid);
+  return fg && pid == GetCurrentProcessId();
+}
+
+bool keyDown(int vk)
+{
+  return gameFocused() && (GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+}

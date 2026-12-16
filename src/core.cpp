@@ -1,0 +1,222 @@
+#include "core.h"
+
+#include <random>
+
+namespace core
+{
+namespace
+{
+std::string vformat(const char* f, va_list ap)
+{
+  char buf[1024];
+  vsnprintf(buf, sizeof(buf), f, ap);
+  return buf;
+}
+
+std::mt19937& rng()
+{
+  static std::mt19937 r(GetTickCount() ^ GetCurrentProcessId());
+  return r;
+}
+}
+
+std::string fmt(const char* f, ...)
+{
+  va_list ap;
+  va_start(ap, f);
+  std::string s = vformat(f, ap);
+  va_end(ap);
+  return s;
+}
+
+void log(const char* f, ...)
+{
+  va_list ap;
+  va_start(ap, f);
+  const std::string s = vformat(f, ap);
+  va_end(ap);
+  logLine(("[VCPDFR] " + s).c_str());
+  SYSTEMTIME t;
+  GetLocalTime(&t);
+  if (FILE* fp = _wfopen((dataDir() + L"vcpdfr.log").c_str(), L"a"))
+  {
+    fprintf(fp, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, s.c_str());
+    fclose(fp);
+  }
+}
+
+void notify(const char* f, ...)
+{
+  va_list ap;
+  va_start(ap, f);
+  const std::string s = vformat(f, ap);
+  va_end(ap);
+  showNotification(s.c_str());
+  log("notify: %s", s.c_str());
+}
+
+double now()
+{
+  static LARGE_INTEGER freq = [] {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    return f;
+  }();
+  LARGE_INTEGER c;
+  QueryPerformanceCounter(&c);
+  return double(c.QuadPart) / double(freq.QuadPart);
+}
+
+int randInt(int lo, int hi)
+{
+  if (hi <= lo)
+    return lo;
+  return std::uniform_int_distribution<int>(lo, hi)(rng());
+}
+
+float randFloat(float lo, float hi)
+{
+  if (hi <= lo)
+    return lo;
+  return std::uniform_real_distribution<float>(lo, hi)(rng());
+}
+
+bool chance(float p)
+{
+  return randFloat(0.f, 1.f) < p;
+}
+
+uint32_t joaat(const char* s)
+{
+  uint32_t h = 0;
+  for (; *s; ++s)
+  {
+    char c = *s;
+    if (c >= 'A' && c <= 'Z')
+      c = char(c + 32);
+    h += uint8_t(c);
+    h += h << 10;
+    h ^= h >> 6;
+  }
+  h += h << 3;
+  h ^= h >> 11;
+  h += h << 15;
+  return h;
+}
+
+uint64_t mix64(uint64_t x)
+{
+  x ^= x >> 33;
+  x *= 0xff51afd7ed558ccdull;
+  x ^= x >> 33;
+  x *= 0xc4ceb9fe1a85ec53ull;
+  x ^= x >> 33;
+  return x;
+}
+
+std::string toUtf8(const std::wstring& w)
+{
+  if (w.empty())
+    return {};
+  const int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), nullptr, 0, nullptr, nullptr);
+  std::string out(size_t(n), '\0');
+  WideCharToMultiByte(CP_UTF8, 0, w.c_str(), int(w.size()), &out[0], n, nullptr, nullptr);
+  return out;
+}
+
+std::wstring dataDir()
+{
+  static std::wstring dir;
+  if (dir.empty())
+  {
+    wchar_t buf[MAX_PATH] = {};
+    const DWORD n = GetModuleFileNameW(g_module, buf, MAX_PATH);
+    std::wstring path(buf, n < MAX_PATH ? n : 0);
+    const size_t slash = path.find_last_of(L"\\/");
+    dir = (slash == std::wstring::npos ? std::wstring() : path.substr(0, slash + 1)) + L"vcpdfr\\";
+    CreateDirectoryW(dir.c_str(), nullptr);
+  }
+  return dir;
+}
+
+bool Ini::load(const std::wstring& path)
+{
+  kv.clear();
+  FILE* fp = _wfopen(path.c_str(), L"r");
+  if (!fp)
+    return false;
+  char line[1024];
+  while (fgets(line, sizeof(line), fp))
+  {
+    std::string s(line);
+    while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
+      s.pop_back();
+    if (s.empty() || s[0] == '#' || s[0] == ';')
+      continue;
+    const size_t eq = s.find('=');
+    if (eq == std::string::npos)
+      continue;
+    auto trim = [](std::string v) {
+      const size_t a = v.find_first_not_of(" \t");
+      const size_t b = v.find_last_not_of(" \t");
+      return a == std::string::npos ? std::string() : v.substr(a, b - a + 1);
+    };
+    kv.emplace_back(trim(s.substr(0, eq)), trim(s.substr(eq + 1)));
+  }
+  fclose(fp);
+  return true;
+}
+
+bool Ini::save(const std::wstring& path) const
+{
+  FILE* fp = _wfopen(path.c_str(), L"w");
+  if (!fp)
+    return false;
+  fprintf(fp, "# VCPDFR settings and career stats\n");
+  for (const auto& p : kv)
+    fprintf(fp, "%s=%s\n", p.first.c_str(), p.second.c_str());
+  fclose(fp);
+  return true;
+}
+
+std::string Ini::get(const std::string& k, const std::string& def) const
+{
+  for (const auto& p : kv)
+    if (p.first == k)
+      return p.second;
+  return def;
+}
+
+int Ini::geti(const std::string& k, int def) const
+{
+  const std::string v = get(k);
+  return v.empty() ? def : atoi(v.c_str());
+}
+
+float Ini::getf(const std::string& k, float def) const
+{
+  const std::string v = get(k);
+  return v.empty() ? def : float(atof(v.c_str()));
+}
+
+void Ini::set(const std::string& k, const std::string& v)
+{
+  for (auto& p : kv)
+    if (p.first == k)
+    {
+      p.second = v;
+      return;
+    }
+  kv.emplace_back(k, v);
+}
+
+void Ini::seti(const std::string& k, int v)
+{
+  set(k, std::to_string(v));
+}
+
+void Ini::setf(const std::string& k, float v)
+{
+  set(k, fmt("%.3f", v));
+}
+}

@@ -1,0 +1,235 @@
+#include "police.h"
+
+namespace uniform
+{
+namespace
+{
+struct Option
+{
+  const char* label;
+  const char* model;
+};
+const Option kOptions[] = {
+    {"Patrol officer (male) A", "s_m_x_vb_policeambient_00"},
+    {"Patrol officer (male) B", "s_m_x_bv_policeambient_00"},
+    {"Patrol officer (male) C", "s_m_x_ca_policeambient_00"},
+    {"Patrol officer (male) D", "s_m_x_ha_policeambient_00"},
+    {"Patrol officer (male) E", "s_m_x_lc_policeambient_00"},
+    {"Patrol officer (male) F", "s_m_x_mc_policeambient_00"},
+    {"Patrol officer (female) A", "s_f_x_vb_policeambient_00"},
+    {"Patrol officer (female) B", "s_f_x_bv_policeambient_00"},
+    {"Patrol officer (female) C", "s_f_x_ca_policeambient_00"},
+    {"Patrol officer (female) D", "s_f_x_ha_policeambient_00"},
+    {"Motorcycle officer (male)", "s_m_x_vc_policebike_00"},
+    {"Motorcycle officer (female)", "s_f_x_vc_policebike_00"},
+    {"Air unit pilot", "s_m_x_vc_policehelicopter_00"},
+    {"SWAT (light armor)", "s_m_x_aa_lightarmoredswat_00"},
+    {"SWAT (heavy armor)", "s_m_x_aa_armoredswat_00"},
+    {"Park ranger (female)", "s_f_x_aa_parkranger_00"},
+};
+constexpr int kCount = int(sizeof(kOptions) / sizeof(kOptions[0]));
+
+// Survives a hot reload in the shared block: [0..1] your own character, [2..3] the uniform ped,
+// [4..6] where your character stood (float bits), [7] 1 while wearing a uniform.
+volatile uint64_t* g_slots = nullptr;
+Ped g_original, g_officer;
+Vector3 g_home;
+double g_deadSince = 0, g_showUntil = 0;
+bool g_adopted = false;
+
+void store()
+{
+  if (!g_slots)
+    return;
+  const bool on = g_original.valid();
+  g_slots[0] = g_original.a;
+  g_slots[1] = g_original.b;
+  g_slots[2] = g_officer.a;
+  g_slots[3] = g_officer.b;
+  uint32_t bits[3];
+  memcpy(bits, &g_home, sizeof(bits));
+  g_slots[4] = bits[0];
+  g_slots[5] = bits[1];
+  g_slots[6] = bits[2];
+  g_slots[7] = on ? 1 : 0;
+}
+
+void adopt()
+{
+  g_adopted = true;
+  if (!g_slots || g_slots[7] != 1)
+    return;
+  g_original.a = g_slots[0];
+  g_original.b = g_slots[1];
+  g_officer.a = g_slots[2];
+  g_officer.b = g_slots[3];
+  const uint32_t bits[3] = {uint32_t(g_slots[4]), uint32_t(g_slots[5]), uint32_t(g_slots[6])};
+  memcpy(&g_home, bits, sizeof(bits));
+  g_showUntil = core::now() + 5.0;
+  core::log("uniform: picked up from an earlier copy (character %s, uniform %s)", game::ref(g_original).c_str(),
+            game::ref(g_officer).c_str());
+}
+
+void forget()
+{
+  g_original = Ped{};
+  g_officer = Ped{};
+  g_deadSince = 0;
+  store();
+}
+}
+
+void bind(volatile uint64_t* slots)
+{
+  g_slots = slots;
+}
+
+bool wearing()
+{
+  return g_original.valid();
+}
+
+bool put(int index)
+{
+  if (index < 0 || index >= kCount)
+    return false;
+  const Ped self = game::me();
+  if (game::inVehicle(self))
+  {
+    core::notify("Get out of the vehicle to change.");
+    return false;
+  }
+  if (wearing())
+    takeOff();
+
+  const Option& o = kOptions[index];
+  const uint64_t key = game::modelKey(o.model);
+  const Ped original = game::me();
+  const Vector3 at = game::pos(original);
+  const float h = game::heading(original);
+  if (!game::loadModel(key, 8000))
+  {
+    core::log("uniform: model %s (%016llX) did not load", o.model, (unsigned long long)key);
+    core::notify("This uniform is not available in this game build.");
+    return false;
+  }
+  Ped officer;
+  const bool made = game::createPed(key, game::vec(at.x, at.y, at.z + 0.3f), h, &officer);
+  game::releaseModel(key);
+  if (!made)
+  {
+    core::log("uniform: could not spawn %s", o.model);
+    core::notify("Could not change into the uniform (see vcpdfr.log).");
+    return false;
+  }
+  game::keep(officer);
+  game::keep(original);
+  if (!game::takeControl(officer))
+  {
+    core::log("uniform: the game did not hand you %s", o.model);
+    game::removePed(officer);
+    core::notify("Could not change into the uniform (see vcpdfr.log).");
+    return false;
+  }
+  game::hide(original, true);
+  game::teleport(original, game::vec(at.x, at.y, at.z - 25.f));
+  game::teleport(officer, at);
+  game::setHeading(officer, h);
+  g_original = original;
+  g_officer = officer;
+  game::show(officer);
+  g_home = at;
+  g_showUntil = core::now() + 5.0;
+  store();
+  core::log("uniform: now wearing %s (visible %d)", o.model, game::visible(officer) ? 1 : 0);
+  return true;
+}
+
+void takeOff()
+{
+  if (!wearing())
+    return;
+  const Ped cur = game::me();
+  if (!game::exists(g_original))
+  {
+    core::log("uniform: your own character is gone");
+    core::notify("Your own character could not be restored.");
+    forget();
+    return;
+  }
+  const bool playing = cur == g_officer;
+  const Vector3 at = playing ? game::pos(cur) : g_home;
+  const float h = playing ? game::heading(cur) : 0.f;
+  game::teleport(g_original, at);
+  game::setHeading(g_original, h);
+  game::hide(g_original, false);
+  game::show(g_original);
+  if (playing && !game::takeControl(g_original))
+  {
+    core::log("uniform: the game did not hand your character back");
+    game::hide(g_original, true);
+    core::notify("Could not change back (see vcpdfr.log).");
+    return;
+  }
+  Ped officer = g_officer;
+  if (officer != game::me())
+    game::removePed(officer);
+  game::release(g_original);
+  forget();
+  core::log("uniform: back in your own clothes");
+}
+
+void tick(double now)
+{
+  if (!g_adopted)
+    adopt();
+  if (!wearing())
+    return;
+  const Ped cur = game::me();
+  if (cur != g_officer)
+  {
+    core::log("uniform: the game switched characters; your own character is shown again");
+    if (game::exists(g_original))
+    {
+      game::teleport(g_original, g_home);
+      game::hide(g_original, false);
+      game::release(g_original);
+    }
+    if (game::exists(g_officer))
+      game::release(g_officer);
+    forget();
+    return;
+  }
+  if (now < g_showUntil && !game::visible(cur))
+    game::show(cur);
+  if (game::dead(cur))
+  {
+    if (g_deadSince == 0)
+      g_deadSince = now;
+    else if (now - g_deadSince > 2.5)
+    {
+      core::log("uniform: the officer died: back to your own character");
+      takeOff();
+    }
+  }
+  else
+    g_deadSince = 0;
+}
+
+ui::Page picker(std::function<void()> done)
+{
+  return {"Choose your uniform", [done](ui::Items& items) {
+              items.push_back(ui::action("Keep my own clothes", "Go on duty as you are.", [done] {
+                if (wearing())
+                  takeOff();
+                done();
+              }));
+              items.push_back(ui::section("Uniforms"));
+              for (int i = 0; i < kCount; ++i)
+                items.push_back(ui::action(kOptions[i].label, "Change into this uniform and go on duty.", [i, done] {
+                  if (put(i))
+                    done();
+                }));
+            }};
+}
+}
