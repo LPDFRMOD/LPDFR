@@ -44,6 +44,7 @@ struct Unit
   bool code3 = false, mounted = true, pursuitUnit = false, sirenChecked = false;
   double deadline = 0, nextTask = 0, progressAt = 0, nextSiren = 0, leaveAt = 0;
   float best = 1e9f;
+  int broughtClose = 0;
   Vector3 leaveFrom{};
   // EMS: who needs them, and what each medic is doing
   std::vector<Ped> patients, treated;
@@ -146,13 +147,13 @@ bool spawn(Type t, bool forPursuit)
   {
   case Type::Patrol2:
   case Type::Patrol3:
-    models = fleet::forDepartment(code, sheriff);
+    models = fleet::forDepartment(duty::jurisdictionKey(), sheriff);
     crew = {{officer, "s_m_x_vb_policeambient_00"},
             {core::chance(0.4f) ? officerF : officer, officer, "s_m_x_vb_policeambient_00"}};
     break;
   case Type::Swat:
     models = {fleet::riotVan()};
-    for (const fleet::Model& m : fleet::forDepartment(code, sheriff))
+    for (const fleet::Model& m : fleet::forDepartment(duty::jurisdictionKey(), sheriff))
       models.push_back(m);
     for (int i = 0; i < 4; ++i)
       crew.push_back({core::fmt("s_m_x_%s_tactical%s_00", code.c_str(), i % 2 ? "heavy" : "light"),
@@ -183,7 +184,7 @@ bool spawn(Type t, bool forPursuit)
     core::log("backup: no road found to bring a unit in on");
     return false;
   }
-  u.car = fleet::spawnVehicle(models, at, heading, code);
+  u.car = fleet::spawnVehicle(models, at, heading, duty::jurisdictionKey());
   if (!game::exists(u.car))
   {
     core::log("backup: no vehicle could be made for %s", kNames[int(t)]);
@@ -358,7 +359,9 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     const float d = game::dist(game::pos(u.car), goal);
     if (d < u.best - 8.f)
       u.best = d, u.progressAt = now;
-    const bool arrived = !chasingCar && (d < 28.f || (d < 45.f && game::stopped(u.car)));
+    // Brought in close once already and still not there: the crew get out and walk the rest.
+    const bool giveUpDriving = u.broughtClose > 0 && now - u.progressAt > 20.0;
+    const bool arrived = !chasingCar && (d < 28.f || (d < 45.f && game::stopped(u.car)) || giveUpDriving);
     if (arrived)
     {
       game::haltVehicle(u.car, driver);
@@ -377,6 +380,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     {
       // Stuck, lost or just too slow: it's brought in close to you and finishes the drive from there.
       fleet::bringClose(u.car, goal);
+      ++u.broughtClose;
       core::log("backup: %s brought in close", kNames[int(u.type)]);
       u.progressAt = now;
       u.best = 1e9f;

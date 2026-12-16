@@ -112,7 +112,7 @@ void spawnPatrolCar()
   // Pulled in to the right-hand curb, facing along the road.
   const float a = heading * 0.0174533f;
   at = game::vec(at.x + std::cos(a) * 3.2f, at.y + std::sin(a) * 3.2f, at.z);
-  const std::string code = departmentCode();
+  const std::string code = departmentKey();
   g_patrolCar = fleet::spawnVehicle(fleet::forDepartment(code, department().find("Sheriff") != std::string::npos), at,
                                     heading, code);
   if (!game::exists(g_patrolCar))
@@ -582,6 +582,37 @@ void tick(double now)
   }
   if (g_on)
   {
+    // Everyone seen around you is remembered for a while; whoever of them turns up dead goes on the
+    // casualty list (the game's nearby-ped list leaves bodies out, so EMS couldn't find them).
+    static std::vector<std::pair<Ped, double>> s_seen;
+    static double s_nextWatch = 0;
+    if (now >= s_nextWatch)
+    {
+      s_nextWatch = now + 1.0;
+      for (const Ped& p : game::nearbyPeds(80.f, 64))
+      {
+        if (!game::isHuman(p))
+          continue;
+        bool known = false;
+        for (auto& e : s_seen)
+          if (e.first == p)
+            e.second = now, known = true;
+        if (!known)
+          s_seen.push_back({p, now});
+      }
+      for (size_t i = 0; i < s_seen.size();)
+      {
+        const Ped p = s_seen[i].first;
+        if (game::exists(p) && game::dead(p))
+          game::noteCasualty(p);
+        if (!game::exists(p) || game::dead(p) || now - s_seen[i].second > 120.0)
+          s_seen.erase(s_seen.begin() + long(i));
+        else
+          ++i;
+      }
+      if (s_seen.size() > 160)
+        s_seen.erase(s_seen.begin(), s_seen.begin() + long(s_seen.size() - 160));
+    }
     // Any death on duty (also the game's own respawn): weapons again once you're back on your feet.
     static bool s_wasDead = false;
     static double s_aliveAt = 0;
@@ -601,7 +632,7 @@ void tick(double now)
       }
     }
     respectTick(now);
-    fleet::learnTick(now, jurisdictionCode());
+    fleet::learnTick(now, jurisdictionKey());
   }
   if (now >= g_nextWanted)
   {
@@ -661,6 +692,28 @@ std::string departmentCode()
         return s.code;
   const Station* s = nearest(nullptr, true);
   return s ? s->code : "vb";
+}
+
+namespace
+{
+std::string keyOf(const std::string& name)
+{
+  std::string k = shortName(name);
+  for (char& c : k)
+    if (!isalnum(static_cast<unsigned char>(c)))
+      c = '_';
+  return k;
+}
+}
+
+std::string departmentKey()
+{
+  return keyOf(department());
+}
+
+std::string jurisdictionKey()
+{
+  return keyOf(jurisdiction());
 }
 
 std::string jurisdictionCode()

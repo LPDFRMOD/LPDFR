@@ -84,7 +84,7 @@ void fleeTask(Runner& r, double now)
     game::flee(r.ped, self);
     core::log("pursuit %s: foot flee (try %d)", game::ref(r.ped).c_str(), r.taskTries);
   }
-  r.nextTask = now + 9.0;
+  r.nextTask = now + (r.onFoot ? 2.5 : 9.0);
 }
 
 void resolve(Runner& r, const char* outcome)
@@ -486,10 +486,11 @@ void tick(double now)
 
     if (r.onFoot && !r.fighting && now >= r.nextTask)
     {
-      if (!game::fleeing(r.ped) || game::speed(r.ped) < 1.f)
+      // Slowed to a walk (the flee ended) or stopped: run again.
+      if (!game::fleeing(r.ped) || game::speed(r.ped) < 2.2f)
         fleeTask(r, now);
       else
-        r.nextTask = now + 4.0;
+        r.nextTask = now + 2.5;
     }
 
     // Giving up: caught up with on foot, or held at gunpoint.

@@ -151,7 +151,7 @@ void openControls()
 void openVehicles()
 {
   ui::push({"Department vehicles", [](ui::Items& items) {
-              const std::string code = duty::jurisdictionCode();
+              const std::string code = duty::jurisdictionKey();
               const bool sheriff = duty::jurisdiction().find("Sheriff") != std::string::npos;
               const std::vector<fleet::Model> all = fleet::choices();
               items.push_back(ui::info("Jurisdiction", [] {

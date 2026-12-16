@@ -103,6 +103,9 @@ std::string officerModel();
 // The model code ("ha", "vb", "lc"...) of the department you work for, and of the area you are in.
 std::string departmentCode();
 std::string jurisdictionCode();
+// The department as a key for its cars ("Vice_Beach_PD"): the one you work for / whose area you're in.
+std::string departmentKey();
+std::string jurisdictionKey();
 void setGender(int g);
 bool atStation();
 // Close enough to the nearest station to book suspects (booking_range in lpdfr.ini, default 80 m).

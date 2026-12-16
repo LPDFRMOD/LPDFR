@@ -1,4 +1,5 @@
 #include "fleet.h"
+#include "slots.inc"
 
 namespace fleet
 {
@@ -26,9 +27,7 @@ std::vector<Look> g_looks;
 constexpr uint32_t kSlotLightBar = 0x3DF45510u, kSlotSirens = 0x290F4879u, kSlotInteriorSirens = 0x89FF4ACFu,
                    kSlotSirenSound = 0x6BB95519u, kSlotLivery2 = 0x46268FEEu, kSlotEmergencyNumber = 0x0DE015EAu;
 constexpr uint64_t kRemoveModItem = 0xBAF45734DD937C4Eull; // _REMOVE_MOD_ITEM_FROM_VEHICLE (VISE)
-// The slots a police look is made of; learned and fitted together.
-const uint32_t kLookSlots[] = {0x805D8F10u /* livery */, kSlotLivery2, kSlotEmergencyNumber, kSlotLightBar,
-                               kSlotSirens, kSlotInteriorSirens, kSlotSirenSound};
+// A police look is the part in every slot of a real local police car: copied exactly onto ours.
 // Presets you marked as having no working lights (slicktops): never picked again.
 std::vector<uint32_t> g_noLights;
 std::vector<std::pair<std::string, uint32_t>> g_lastPreset; // department -> preset of its last car
@@ -73,7 +72,7 @@ void fitLook(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
 {
   if (!game::has(kAddModItem))
     return;
-  for (uint32_t slot : kLookSlots)
+  for (uint32_t slot : kAllSlots)
   {
     uint32_t want = 0;
     for (const auto& pr : parts)
@@ -110,11 +109,54 @@ uint64_t learned(const std::string& code)
 }
 }
 
+// More police models (preset hashes from Kerosene's vehicles.txt).
+const Model kMontagne = {0xAB8A9425D879B1C4ull, {0xB6213FB3u}, "Police Montagne"};
+const Model kLowline = {0xE72C86983FEF4C16ull,
+                        {0x25A217E7u, 0xFEB8CA15u, 0xF8C7DE61u, 0xA8CE1EF9u, 0x8FAD92A8u, 0xAA183385u},
+                        "Police Lowline"};
+const Model kBison = {0x090032E09079F6FEull, {0x272B583Fu, 0x916E4C03u}, "Police Bison 1800"};
+const Model kLandstalker = {0x0969E976D376E60Bull, {0x82D4A58Cu}, "Police Landstalker"};
+const Model kGauntlet = {0x1E4C5B339626C217ull, {0x087D0BC4u, 0x829DF565u}, "Police Gauntlet"};
+
 std::vector<Model> choices()
 {
   std::vector<Model> m = cruisers(false);
+  for (const Model& x : {kMontagne, kLowline, kBison, kLandstalker, kGauntlet})
+    m.push_back(x);
   m.push_back(riotVan());
   return m;
+}
+
+// The models each agency drives, from the LCPDFR "VI BOLO" community database of in-game screenshots
+// (lcpdfr.com/vi-bolo/vehicles). The livery is learned from their cars on the street.
+std::vector<Model> agencyModels(const std::string& key)
+{
+  const std::vector<Model> all = cruisers(false);
+  const Model& stanier = all[0];
+  const Model& buffalo = all[1];
+  const Model& granger = all[3];
+  struct Row
+  {
+    const char* key;
+    std::vector<Model> models;
+  };
+  const std::vector<Row> rows = {
+      {"Vice_City_PD", {stanier, buffalo, kLowline, kMontagne}},
+      {"Vice_Beach_PD", {buffalo, kBison}},
+      {"Hamlet_PD", {stanier, granger}},
+      {"Capri_PD", {buffalo, kLandstalker}},
+      {"Belville_PD", {buffalo, kLandstalker}},
+      {"Leonard_Co__Sheriff", {stanier, kMontagne, kLowline}},
+      {"Kelly_Co__Sheriff", {kMontagne, kBison}},
+      {"Mariana_Co__Sheriff", {granger, kLowline}},
+      {"Lummox_Co__Sheriff", {stanier, granger}},
+      {"Port_Gellhorn_PD", {stanier, kBison}},
+      {"Ambrosia_PD", {kLowline, kBison}},
+  };
+  for (const Row& r : rows)
+    if (key == r.key)
+      return r.models;
+  return {};
 }
 
 void load(const core::Ini& ini)
@@ -216,16 +258,19 @@ void learnTick(double now, const std::string& code)
         core::log("fleet: the %s police drive the %s", code.c_str(), k.name);
       }
       // And their police look: the parts in the livery and emergency slots of their cars.
-      if (!lookFor(code, m) && game::distTo(v) < 120.f)
+      if ((!lookFor(code, m) || lookFor(code, m)->parts.size() < 8) && game::distTo(v) < 120.f)
       {
         Look l;
         l.code = code;
         l.model = m;
-        for (uint32_t slot : kLookSlots)
+        for (uint32_t slot : kAllSlots)
           if (const uint32_t item = partIn(v, slot))
             l.parts.push_back({slot, item});
         if (!l.parts.empty())
         {
+          g_looks.erase(std::remove_if(g_looks.begin(), g_looks.end(),
+                                       [&](const Look& o) { return o.code == code && o.model == m; }),
+                        g_looks.end());
           g_looks.push_back(l);
           core::log("fleet: the %s %s look: %d part(s), livery %08X", code.c_str(), k.name, int(l.parts.size()),
                     partIn(v, kLiverySlot));
@@ -264,6 +309,14 @@ std::vector<Model> forDepartment(const std::string& code, bool sheriff)
     for (const Model& m : all)
       if (m.key == seen)
         out.push_back(withLivery(m));
+  // A car of theirs whose look was learned, then what they drive, then any cruiser.
+  for (const Look& l : g_looks)
+    if (l.code == code)
+      for (const Model& m : all)
+        if (m.key == l.model)
+          out.push_back(withLivery(m));
+  for (const Model& m : agencyModels(code))
+    out.push_back(withLivery(m));
   for (const Model& m : cruisers(sheriff))
     out.push_back(withLivery(m));
   return out;
@@ -450,7 +503,7 @@ void bringClose(const Vehicle& v, Vector3 around)
     return;
   Vector3 at;
   float h = game::heading(game::me());
-  if (!roadNear(around, 60.f, &at, &h) && !curbNear(around, &at))
+  if (!curbNear(around, &at) && !roadNear(around, 30.f, &at, &h))
   {
     const Vector3 behind = game::offset(game::me(), 0.f, -30.f, 0.f);
     at = game::vec(behind.x, behind.y, around.z);

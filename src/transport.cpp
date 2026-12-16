@@ -38,7 +38,7 @@ std::vector<Ped> g_load;
 std::vector<Ped> g_boarded; // seated in the transport car: only these go to jail
 double g_requestedAt = 0;
 size_t g_next = 0; // the suspect being escorted
-double g_deadline = 0, g_nextTask = 0;
+double g_deadline = 0, g_nextTask = 0, g_stageStart = 0;
 Vector3 g_leaveFrom{};
 float g_bestDistance = 1e9f;
 double g_progressAt = 0;
@@ -50,6 +50,7 @@ bool g_altStyle = false;   // switched to the more aggressive driving style afte
 void setStage(Stage s, double now, double limit)
 {
   g_stage = s;
+  g_stageStart = now;
   g_deadline = now + limit;
   g_nextTask = now;
 }
@@ -161,9 +162,9 @@ bool spawnUnit(Vector3 around)
   }
   // A real patrol car: the model with one of its police presets (light bar, sirens, livery).
   Vehicle car =
-      fleet::spawnVehicle(fleet::forDepartment(duty::jurisdictionCode(),
+      fleet::spawnVehicle(fleet::forDepartment(duty::jurisdictionKey(),
                                                duty::jurisdiction().find("Sheriff") != std::string::npos),
-                          at, heading, duty::jurisdictionCode());
+                          at, heading, duty::jurisdictionKey());
   if (!game::exists(car))
   {
     core::log("transport: no patrol car model could be made");
@@ -240,7 +241,8 @@ void depart(double now)
   radio::later(4.0, [car] {
     game::indicators(car, false, false);
   });
-  game::driveWander(g_driver, g_car, 16.f, game::drive::kNormal);
+  // Lift the roadside halt it was parked with, engine on, drive on (kept after it's no longer ours).
+  game::resumeDriving(g_driver, g_car);
   g_leaveFrom = game::pos(g_car);
   setStage(Stage::Leaving, now, 45.0);
   core::notify("The transport unit is leaving with %d suspect%s.", int(g_boarded.size()), g_boarded.size() == 1 ? "" : "s");
@@ -547,6 +549,15 @@ void tick(double now)
     const bool away = game::dist(game::pos(g_car), g_leaveFrom) > 140.f || game::distTo(g_car) > 160.f;
     if (away || now >= g_deadline)
       finishAll("transport car");
+    else if (now >= g_nextTask && game::speed(g_car) < 1.f && now - g_stageStart > 3.0)
+    {
+      // Still standing: release it again (the halt or the boarding can hold it).
+      if (!(game::inVehicle(officer) && game::vehicleOf(officer) == g_car))
+        game::seatIn(officer, g_car, -1);
+      game::resumeDriving(officer, g_car);
+      g_nextTask = now + 4.0;
+      core::log("transport: not moving, sent off again");
+    }
     break;
   }
   case Stage::None:

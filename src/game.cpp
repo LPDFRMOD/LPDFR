@@ -448,7 +448,7 @@ void leaveVehicle(const Ped& p)
 
 void flee(const Ped& p, const Ped& from)
 {
-  TASK::TASK_FLEE_PED(p, from, 200, -1);
+  TASK::TASK_FLEE_PED(p, from, 1000, -1); // far enough that the game does not call it done after a block
 }
 
 void handsUp(const Ped& p, const Ped& facing, int ms)
