@@ -26,8 +26,8 @@ constexpr uint64_t kClosestNodeWithHeading = 0x34DBCCABDC3002B3ull;
 constexpr uint64_t kMaxPassengers = 0xEA19D1F9563AA0E3ull;
 constexpr uint64_t kDoorOpen = 0x5B98DBEDAAF31C6Dull, kDoorShut = 0xE02F15F695C3DB46ull;
 constexpr double kDriveLimit = 120.0; // the car gives up if it hasn't reached you by then
-// Code 2: urgent, no lights. Fast and pushing through traffic, slowing only for the last stretch.
-constexpr float kCode2Speed = 30.f;
+// Code 3: lights and siren, expedited. Fast and pushing through traffic, slowing only for the last stretch.
+constexpr float kCode3Speed = 36.f;
 
 Stage g_stage = Stage::None;
 Ped g_driver;
@@ -61,6 +61,7 @@ void collect(const char* how)
   {
     if (!game::exists(p) || game::dead(p) || !contacts::inCustody(p))
       continue;
+    persona::identify(p); // fingerprinted at the jail
     const std::string who = persona::name(p);
     core::log("transport: %s collected (%s), %d charge(s)", who.c_str(), how, int(persona::charges(p).size()));
     contacts::handOver(p);
@@ -79,6 +80,7 @@ void collect(const char* how)
 void releaseCar()
 {
   game::blipRemove(g_blip);
+  game::siren(g_car, false);
   game::unclaim(g_driver);
   const bool playerInside = game::exists(g_car) && game::myVehicle() == g_car;
   if (g_spawned && !playerInside)
@@ -193,18 +195,36 @@ bool spawnUnit(Vector3 around)
     core::log("transport: no road found to bring a car in on");
     return false;
   }
-  std::vector<uint64_t> cars = motorpool::patrolModels();
-  cars.push_back(game::modelKey("buffalo6"));
-  cars.push_back(game::modelKey("brigade"));
-  Vehicle car;
-  for (uint64_t key : cars)
+  // A real patrol car: the model with one of its police presets (light bar, sirens, livery). Models and
+  // preset hashes from Kerosene's vehicles.txt. Sheriff's offices get the Granger first.
+  struct Cruiser
   {
-    if (!game::loadModel(key, 4000))
+    uint64_t key;
+    std::vector<uint32_t> presets;
+    const char* name;
+  };
+  std::vector<Cruiser> cruisers = {
+      {0xBF0A70C52349C98Full, {0x8BDE041Cu, 0x2CA274DEu, 0x7F8AE636u, 0xD75192A7u}, "Police Stanier"},
+      {0x006FB8715D528CAEull, {0x845C4327u, 0x84F29776u, 0x6FCFC207u}, "Police Buffalo"},
+      {0x4A107770FE63D53Aull, {0x1FD2CC6Cu}, "Police Buffalo Classic"},
+      {0x1226EFAFEE3CCE80ull, {0xF6263CCAu}, "Police Granger"},
+  };
+  if (duty::department().find("Sheriff") != std::string::npos)
+    std::rotate(cruisers.begin(), cruisers.end() - 1, cruisers.end());
+  Vehicle car;
+  for (const Cruiser& c : cruisers)
+  {
+    if (!game::loadModel(c.key, 4000))
       continue;
-    const bool made = game::createVehicle(key, game::vec(at.x, at.y, at.z + 0.5f), heading, &car);
-    game::releaseModel(key);
-    if (made)
-      break;
+    const bool made = game::createVehicle(c.key, game::vec(at.x, at.y, at.z + 0.5f), heading, &car);
+    game::releaseModel(c.key);
+    if (!made)
+      continue;
+    // The same preset for the same department, so its cars look alike.
+    const uint32_t preset = c.presets[std::hash<std::string>{}(duty::department()) % c.presets.size()];
+    const bool applied = game::applyPreset(car, preset);
+    core::log("transport: %s with police preset %08X (%s)", c.name, preset, applied ? "applied" : "preset native missing");
+    break;
   }
   if (!game::exists(car))
   {
@@ -343,15 +363,16 @@ void request()
   g_slowSince = 0;
   g_altStyle = false;
   g_blip = game::blipAdd(game::pos(g_car), "blip_style_cop_persistent", "blip_car");
-  game::driveTo(g_driver, g_car, parkTarget(), kCode2Speed, game::drive::kRushed, 4.f);
+  game::siren(g_car, true);
+  game::driveTo(g_driver, g_car, parkTarget(), kCode3Speed, game::drive::kRushed, 4.f);
   g_next = 0;
   g_bestDistance = 1e9f;
   g_progressAt = now;
   setStage(Stage::Driving, now, 120.0);
   const float d = game::distTo(g_car);
-  core::notify("Dispatch: a transport unit is responding Code 2, %.0f m away.", d);
-  const int minutes = std::max(1, int(d / 600.f));
-  radio::say(core::fmt("Copy %s, transport unit responding code two to your location in %s, E T A %d minute%s.",
+  core::notify("Dispatch: a transport unit is responding Code 3, lights and siren, %.0f m away.", d);
+  const int minutes = std::max(1, int(d / 750.f));
+  radio::say(core::fmt("Copy %s, transport unit responding code three to your location in %s, E T A %d minute%s.",
                        radio::callsignSpoken().c_str(), radio::district(loadCentre()).c_str(), minutes,
                        minutes == 1 ? "" : "s"));
 }
@@ -433,6 +454,7 @@ void tick(double now)
     if (d < 7.f || (dSuspects < 30.f && game::stopped(g_car)))
     {
       game::haltVehicle(g_car, officer);
+      game::siren(g_car, false);
       game::indicators(g_car, true, true); // hazards while parked
       game::leaveVehicle(officer);
       setStage(Stage::Exiting, now, 8.0);
@@ -451,7 +473,7 @@ void tick(double now)
       // Sitting still in traffic: push through harder.
       g_altStyle = true;
       g_slowSince = 0;
-      game::driveTo(officer, g_car, parkTarget(), kCode2Speed, game::drive::kReckless, 4.f);
+      game::driveTo(officer, g_car, parkTarget(), kCode3Speed, game::drive::kReckless, 4.f);
       core::log("transport: stuck, more aggressive driving");
     }
     else if (now >= g_deadline || now - g_progressAt > 20.0)
@@ -477,7 +499,7 @@ void tick(double now)
       // Re-aim at the curb if the suspects moved.
       if (game::dist(loadCentre(), g_parkAt) > 45.f)
         g_hasPark = curbNear(loadCentre(), &g_parkAt);
-      game::driveTo(officer, g_car, parkTarget(), d > 80.f ? kCode2Speed : 10.f,
+      game::driveTo(officer, g_car, parkTarget(), d > 80.f ? kCode3Speed : 10.f,
                     g_altStyle ? game::drive::kReckless : game::drive::kRushed, 4.f);
       g_nextTask = now + (d > 80.f ? 6.0 : 3.0);
     }

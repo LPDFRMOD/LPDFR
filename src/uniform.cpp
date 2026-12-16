@@ -161,6 +161,41 @@ bool wear(const char* model, bool quiet)
   return true;
 }
 
+bool respawnAt(Vector3 at, float heading)
+{
+  const Ped dead = g_officer;
+  const uint64_t key = game::model(dead);
+  if (!key || !game::loadModel(key, 8000))
+  {
+    core::log("uniform: respawn: the officer model did not load");
+    return false;
+  }
+  Ped officer;
+  const bool made = game::createPed(key, game::vec(at.x, at.y, at.z + 0.3f), heading, &officer);
+  game::releaseModel(key);
+  if (!made)
+    return false;
+  game::keep(officer);
+  if (!game::takeControl(officer))
+  {
+    core::log("uniform: respawn: the game did not hand you the new officer");
+    game::removePed(officer);
+    return false;
+  }
+  game::teleport(officer, at);
+  game::setHeading(officer, heading);
+  game::show(officer);
+  g_officer = officer;
+  g_deadSince = 0;
+  g_home = at;
+  g_showUntil = core::now() + 5.0;
+  store();
+  // The fallen officer stays where they fell; the game cleans the body up.
+  game::release(dead);
+  core::log("uniform: respawned at %.0f, %.0f", at.x, at.y);
+  return true;
+}
+
 void takeOff()
 {
   if (!wearing())
@@ -222,8 +257,16 @@ void tick(double now)
   {
     if (g_deadSince == 0)
       g_deadSince = now;
-    else if (now - g_deadSince > 2.5)
+    else if (now - g_deadSince > 4.0)
     {
+      // On duty: back at the nearest station as a new officer of the same department.
+      Vector3 at;
+      float h = 0.f;
+      if (duty::on() && duty::respawnSpot(&at, &h) && respawnAt(at, h))
+      {
+        duty::onRespawned();
+        return;
+      }
       core::log("uniform: the officer died: back to your own character");
       takeOff();
     }

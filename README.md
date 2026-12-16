@@ -77,7 +77,8 @@ off but keeps them detained, so you can still cite or release them.
    uniform, and the motor pool officer outside gives you a patrol car.
 2. **Callouts**: dispatch sends you calls every few minutes. Press **T** to respond. The suspect
    is marked on the map. When you arrive they comply, run or fight, depending on the call.
-3. **Traffic stops**: drive behind a car and press **B**. The driver signals and pulls over.
+3. **Traffic stops**: drive behind a car and press **B**. The driver signals and pulls over at the
+   side of the road a little way ahead (or stops in place when there's no roadside).
    Walk up and press **Y**: ask for ID, run the registration, ask questions, use the breathalyzer,
    order them out, search the car, then cite, warn, arrest or release. Drivers with a warrant,
    drugs, drink or a stolen car may floor it instead.
@@ -86,14 +87,19 @@ off but keeps them detained, so you can still cite or release them.
    police cars join the chase and officers on foot run the suspect down. Cornered drivers bail
    out, give up, or (if armed and hostile) fight. Stay close or aim at a runner to make them give up.
 5. **Arrests**: arrest a suspect and they follow you and get in the back of your car. Book them
-   at a station, or call a **transport unit** from the radio. It responds Code 2: it pushes through
-   traffic to the curb beside you and parks with its hazards on. The officer greets you, opens the
+   at a station, or call a **transport unit** from the radio. It responds Code 3, lights and siren: a
+   police cruiser (Stanier, Buffalo or, for sheriff's offices, Granger, in its police livery) pushes
+   through traffic to the curb beside you and parks with its hazards on. The officer greets you, opens the
    curbside rear door, walks each suspect over and seats them, then signals and pulls away to jail.
    A patrol car nearby takes the job when there is one; otherwise one comes in on a road out of
    sight. A car stuck in traffic drives harder, then is brought in closer. The
    charges come from what happened: warrants, DUI, contraband, evading, assault on an officer.
    Every department's station (stars on the map) is a booking point. Station positions come from
    the community map at map.gtadb.org, so they are approximate: booking works within 80 m.
+   You don't know who someone is until you check their ID (or find their wallet in a pat down, or
+   book them): until then they're "Unknown male" / "Unknown female".
+   **Dying on duty** puts you back at the nearest station as a new officer of your department, with
+   your duty weapons; the scene you left is cleared.
 6. **Police computer** (menu): every person and vehicle you ran this session.
 7. **More stations**: stand where a duty sergeant should be and choose
    **Settings → Add a police station here**. You can then go on duty and book suspects there.

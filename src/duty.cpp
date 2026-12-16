@@ -378,6 +378,58 @@ int stationCount()
   return int(g_stations.size());
 }
 
+bool respawnSpot(Vector3* at, float* heading)
+{
+  Station* s = nearest(nullptr);
+  if (!s)
+    return false;
+  if (s->locker || s->z != 0.f)
+  {
+    // A known spot: next to the duty sergeant.
+    *at = game::vec(s->x + 1.5f, s->y - 1.5f, s->z);
+    *heading = 75.f;
+    return true;
+  }
+  // Only a map position: a safe place for a person near it (the game gives the height).
+  constexpr uint64_t kSafeCoord = 0x75BE663549E37178ull, kSideOfRoad = 0x737FF61BE90B904Eull;
+  alignas(16) float out[4] = {0, 0, 0, 0};
+  const Vector3 probe = game::vec(s->x, s->y, 20.f);
+  bool ok = game::has(kSafeCoord) &&
+            PATHFIND::GET_SAFE_COORD_FOR_PED(probe, TRUE, Any(reinterpret_cast<uintptr_t>(out)), 16) && out[2] != 0.f;
+  if (!ok && game::has(kSideOfRoad))
+    ok = PATHFIND::GET_POSITION_BY_SIDE_OF_ROAD(probe, -1, Any(reinterpret_cast<uintptr_t>(out))) && out[2] != 0.f;
+  if (!ok || game::dist2d(game::vec(out[0], out[1], 0.f), game::vec(s->x, s->y, 0.f)) > 150.f)
+  {
+    // Nothing found: Hamlet, whose spot is known.
+    for (Station& st : g_stations)
+      if (st.locker)
+      {
+        *at = game::vec(st.x + 1.5f, st.y - 1.5f, st.z);
+        *heading = 75.f;
+        return true;
+      }
+    return false;
+  }
+  *at = game::vec(out[0], out[1], out[2]);
+  *heading = 0.f;
+  return true;
+}
+
+void onRespawned()
+{
+  pursuit::clear();
+  transport::clear();
+  callouts::clear();
+  backup::clear();
+  contacts::clearAll();
+  armory::equip(game::me());
+  game::neverWanted(true);
+  const std::string where = shortName(stationName());
+  core::notify("You were taken to %s. Back in service.", where.c_str());
+  radio::say(core::fmt("All units, officer down. %s, report to %s when able. Ten eight.", radio::callsignSpoken().c_str(),
+                       where.c_str()));
+}
+
 void addStationHere()
 {
   if (int(g_stations.size()) >= kMaxStations)

@@ -110,11 +110,50 @@ std::string line(Line l, int attitude)
   return std::string();
 }
 
+namespace
+{
+// The game's own line for a moment, in the person's mood: 0 when the game has nothing that fits.
+uint32_t contextFor(Line l, int mood)
+{
+  using namespace game::speech;
+  const bool hostile = mood >= 2;
+  switch (l)
+  {
+  case Line::PulledOver:
+  case Line::Stopped: return hostile ? kInsult : mood == 1 ? kGreet : kGreetFriendly;
+  case Line::HandsUp: return hostile ? kInsult : 0;
+  case Line::Arrested: return hostile ? kInsult : 0;
+  case Line::Cited: return hostile ? kInsult : kBye;
+  case Line::Warned: return hostile ? kBye : kThanks;
+  case Line::Released: return hostile ? kBye : kThanks;
+  case Line::Fleeing: return kTaunt;
+  case Line::Fighting: return hostile ? kTaunt : kInsult;
+  case Line::Surrender: return 0;
+  case Line::PatDown: return hostile ? kInsult : 0;
+  case Line::OrderedOut: return hostile ? kInsult : 0;
+  case Line::EngineOff: return 0;
+  case Line::Breathalyzer: return hostile ? kInsult : 0;
+  case Line::Booked: return hostile ? kInsult : 0;
+  case Line::TransportOfficer: return 0;
+  case Line::TransportArrive: return kGreetFriendly;
+  case Line::BackupOfficer: return kGreetFriendly;
+  }
+  return 0;
+}
+}
+
 void react(const Ped& p, Line l)
 {
   if (!game::exists(p) || game::dead(p))
     return;
   const int mood = game::isCop(p) ? 0 : persona::of(p).attitude;
+  if (pedVoices == 0)
+  {
+    // The game's own voice: the ped says a line of its own kind, in its own voice.
+    if (const uint32_t ctx = contextFor(l, mood))
+      game::speak(p, ctx, game::me());
+    return;
+  }
   pedSay(p, line(l, mood));
 }
 }

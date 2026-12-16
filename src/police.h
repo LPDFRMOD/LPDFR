@@ -19,7 +19,12 @@ struct Record
   int attitude = 0;      // 0 calm, 1 nervous, 2 hostile
 };
 Record of(const Ped& p);
+// "Unknown male" / "Unknown female" until you know who they are, then their name.
 std::string name(const Ped& p);
+// Their name whether you know it or not (records, dispatch replies, booking).
+std::string realName(const Ped& p);
+bool identified(const Ped& p);
+void identify(const Ped& p);
 std::string randomWarrant();
 
 // Callouts set up who a person is: a wanted person, a drunk, an armed suspect.
@@ -102,6 +107,10 @@ std::string stationName();
 std::string stationDistance();
 std::string shiftTime();
 void addStationHere();
+// Where you come back after dying on duty: beside the nearest station, on solid ground.
+bool respawnSpot(Vector3* at, float* heading);
+// After the respawn: weapons again, the scene you left is cleared, dispatch says so.
+void onRespawned();
 int stationCount();
 void blipTest();
 
@@ -235,6 +244,8 @@ bool wearing();
 bool put(int index);
 // Changes into this ped model (out of a vehicle only). FALSE (logged) when the model can't be used.
 bool wear(const char* model, bool quiet);
+// After the officer died on duty: you take over a new officer of the same model here.
+bool respawnAt(Vector3 at, float heading);
 void takeOff();
 void tick(double now);
 ui::Page picker(std::function<void()> done);

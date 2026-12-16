@@ -37,6 +37,7 @@ struct Contact
   Vehicle vehicle;        // the car this person was pulled over in
   Pull pull = Pull::None;
   double pullUntil = 0, pullStarted = 0, nextHold = 0;
+  Vector3 pullSpot{};
 };
 std::vector<Contact> g_list;
 Vehicle g_lastVehicle;
@@ -187,7 +188,8 @@ void showId(const Ped& p, Contact& c)
   const persona::Record r = persona::of(p);
   if (game::exists(c.vehicle) && r.license != "Valid")
     persona::conduct(p).licenseIssue = true;
-  // You read the ID out over the radio; dispatch runs it and answers a few seconds later.
+  // You read the name off the ID and over the radio; dispatch runs it and answers a few seconds later.
+  persona::identify(p);
   ui::toast("ID: " + r.first + " " + r.last,
             {core::fmt("Born %02d/%02d/%d (age %d)", r.month, r.day, r.year, r.age), "Running the name through dispatch..."},
             4.0);
@@ -195,7 +197,10 @@ void showId(const Ped& p, Contact& c)
   const Ped who = p;
   radio::later(core::randFloat(2.5f, 4.0f), [who, r] {
     if (game::exists(who))
+    {
+      persona::identify(who);
       records::addPerson(who);
+    }
     std::vector<std::string> lines;
     lines.push_back(core::fmt("Born %02d/%02d/%d (age %d)", r.month, r.day, r.year, r.age));
     lines.push_back("Driver license: " + r.license);
@@ -223,6 +228,9 @@ void patDown(const Ped& p)
 {
   const persona::Record r = persona::of(p);
   radio::react(p, radio::Line::PatDown);
+  // A wallet or ID in their pockets tells you who they are.
+  if (std::find(r.pockets.begin(), r.pockets.end(), std::string("Wallet")) != r.pockets.end())
+    persona::identify(p);
   std::vector<std::string> lines;
   for (const std::string& s : r.pockets)
     lines.push_back("- " + s);
@@ -233,7 +241,7 @@ void patDown(const Ped& p)
     if (r.armed)
       persona::conduct(p).weaponFound = true;
   }
-  ui::toast("Pat down: " + r.first + " " + r.last, lines, 9.0);
+  ui::toast("Pat down: " + persona::name(p), lines, 9.0);
 }
 
 void runVehicle(const Ped& p, Contact* c)
@@ -333,6 +341,7 @@ void writeNotes(double seconds)
 
 void book(const Ped& p)
 {
+  persona::identify(p); // fingerprinted at booking
   radio::react(p, radio::Line::Booked);
   Ped copy = p;
   const std::string who = persona::name(p);
@@ -678,14 +687,21 @@ void stop(const Ped& p, bool mayFlee)
     c.pullStarted = now;
     c.pullUntil = now + 8.0;
     game::indicators(v, false, true);
-    // Pull in to the right a little way ahead; a driver who doesn't take the task (or is already about
-    // to stop) just stops.
-    const Vector3 curb = game::offset(v, 3.2f, std::max(14.f, game::speed(v) * 1.6f), 0.f);
-    if (game::speed(v) < 2.f ||
-        !game::driveTo(p, v, curb, std::min(9.f, std::max(4.f, game::speed(v) * 0.5f)), game::drive::kNormal, 2.5f))
+    // Pull over somewhere safe: the roadside a little way ahead, at a calm speed. A driver who is already
+    // stopping, or who has nowhere to go, just stops where they are.
+    Vector3 spot;
+    const bool found = game::speed(v) >= 2.f && game::roadsideSpot(v, &spot);
+    if (!found || !game::driveTo(p, v, spot, std::min(8.f, std::max(4.f, game::speed(v) * 0.55f)),
+                                 game::drive::kNormal, 2.f))
     {
       game::haltVehicle(v, p);
       c.pull = Pull::Parked;
+    }
+    else
+    {
+      c.pullUntil = now + 16.0;
+      c.pullSpot = spot;
+      core::log("traffic stop %s: pulling over %.0f m ahead", game::ref(p).c_str(), game::dist(game::pos(v), spot));
     }
     core::notify("You signalled %s to pull over.", persona::name(p).c_str());
     radio::chirp();
@@ -724,12 +740,32 @@ void release(const Ped& p, bool cited)
       game::leaveVehicle(p);
     else if (game::exists(car) && seatedIn(p, car))
     {
-      game::indicators(car, false, false);
-      game::engine(car, true);
-      game::driveWander(p, car, 13.f, game::drive::kNormal);
+      game::resumeDriving(p, car);
+      const Vehicle signalled = car;
+      radio::later(4.0, [signalled] { game::indicators(signalled, false, false); });
+      game::release(p);
+      game::release(car);
+      if (cited)
+        duty::countCitation();
+      core::notify(cited ? "%s was cited and released." : "%s was released.", persona::name(p).c_str());
+      forget(p);
+      persona::forget(p);
+      callouts::released(p);
+      return;
     }
     else if (game::exists(car) && !game::inVehicle(p) && game::dist(game::pos(p), game::pos(car)) < 25.f)
+    {
+      // Back to their car, then away: checked for a while until they are in.
       game::enterVehicle(p, car, -1, 1.f);
+      const Ped who = p;
+      const Vehicle theirs = car;
+      for (double t : {4.0, 8.0, 12.0, 16.0})
+        radio::later(t, [who, theirs] {
+          if (game::exists(who) && game::exists(theirs) && game::inVehicle(who) && game::vehicleOf(who) == theirs &&
+              game::speed(theirs) < 1.f)
+            game::resumeDriving(who, theirs);
+        });
+    }
     else
       game::clearTasks(p, false);
     game::ignoreWorld(p, false);
@@ -1130,8 +1166,10 @@ void tick(double now)
     // Traffic stop: the driver pulls in, then stays put until you are done.
     if (c.role == Role::Stopped && c.pull == Pull::Pulling && game::exists(c.vehicle))
     {
-      const bool slow = now - c.pullStarted > 1.5 && game::speed(c.vehicle) < 0.6f;
-      if (slow || now >= c.pullUntil)
+      const bool slow = now - c.pullStarted > 2.5 && game::speed(c.vehicle) < 0.6f;
+      const bool there = (c.pullSpot.x != 0.f || c.pullSpot.y != 0.f) &&
+                         game::dist(game::pos(c.vehicle), c.pullSpot) < 4.f;
+      if (slow || there || now >= c.pullUntil)
       {
         game::haltVehicle(c.vehicle, c.ped);
         c.pull = Pull::Parked;

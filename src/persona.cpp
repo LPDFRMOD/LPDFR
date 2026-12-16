@@ -8,11 +8,14 @@ namespace persona
 {
 namespace
 {
-const char* const kFirst[] = {"Marcus",  "Elena",  "Darnell", "Sofia",    "Tyler",  "Jasmine", "Luis",    "Brianna",
-                              "Kevin",   "Monica", "Andre",   "Carmen",   "Dustin", "Tamara",  "Hector",  "Kayla",
-                              "Raymond", "Nadia",  "Curtis",  "Gabriela", "Wade",   "Destiny", "Omar",    "Heather",
-                              "Travis",  "Lucia",  "Jerome",  "Amber",    "Felix",  "Rosa",    "Brandon", "Yolanda",
-                              "Dale",    "Marisol", "Trent",  "Keisha",   "Ramon",  "Crystal", "Bobby",   "Ines"};
+const char* const kFirstMale[] = {"Marcus", "Darnell", "Tyler",  "Luis",   "Kevin",   "Andre",  "Dustin", "Hector",
+                                  "Raymond", "Curtis", "Wade",   "Omar",   "Travis",  "Jerome", "Felix",  "Brandon",
+                                  "Dale",   "Trent",   "Ramon",  "Bobby",  "Carlos",  "Derek",  "Javier", "Shane",
+                                  "Tony",   "Malik",   "Cody",   "Eddie",  "Victor",  "Lamar",  "Mason",  "Rico"};
+const char* const kFirstFemale[] = {"Elena",   "Sofia",   "Jasmine", "Brianna", "Monica", "Carmen",  "Tamara", "Kayla",
+                                    "Nadia",   "Gabriela", "Destiny", "Heather", "Lucia",  "Amber",   "Rosa",   "Yolanda",
+                                    "Marisol", "Keisha",  "Crystal", "Ines",    "Tiffany", "Daniela", "Megan",  "Alexis",
+                                    "Brenda",  "Valeria", "Shonda",  "Kristen", "Paola",  "Dana",    "Latoya", "Jenna"};
 const char* const kLast[] = {"Alvarez",  "Brooks",  "Castillo", "Dawson",  "Espinoza",  "Fletcher", "Gomez",    "Harper",
                              "Ibarra",   "Jenkins", "Keller",   "Lozano",  "Mercer",    "Navarro",  "Owens",    "Pruitt",
                              "Quintana", "Reyes",   "Sutton",   "Torres",  "Underwood", "Vega",     "Whitaker", "Yates",
@@ -77,6 +80,14 @@ template <typename T> struct Registry
   }
 };
 Registry<Override> g_overrides;
+Registry<bool> g_identified; // people whose name you know (ID checked or found their wallet)
+
+// The ped's sex from its model (male when the game won't say).
+bool isMale(const Ped& p)
+{
+  constexpr uint64_t kIsPedMale = 0x8B7745B99260A055ull;
+  return !game::has(kIsPedMale) || PED::IS_PED_MALE(p) != FALSE;
+}
 Registry<Conduct> g_conduct;
 Registry<VehicleOverride> g_vehicleOverrides;
 }
@@ -85,7 +96,7 @@ Record of(const Ped& p)
 {
   uint64_t s = core::mix64(p.a ^ core::mix64(p.b) ^ game::model(p));
   Record r;
-  r.first = pick(kFirst, s);
+  r.first = isMale(p) ? pick(kFirstMale, s) : pick(kFirstFemale, s);
   r.last = pick(kLast, s);
   r.age = 18 + roll(s, 50);
   r.year = 2026 - r.age;
@@ -133,10 +144,29 @@ Record of(const Ped& p)
   return r;
 }
 
-std::string name(const Ped& p)
+std::string realName(const Ped& p)
 {
   const Record r = of(p);
   return r.first + " " + r.last;
+}
+
+// What you call someone: their name once you know it, otherwise what you can see.
+std::string name(const Ped& p)
+{
+  if (identified(p))
+    return realName(p);
+  return isMale(p) ? "Unknown male" : "Unknown female";
+}
+
+bool identified(const Ped& p)
+{
+  const bool* b = g_identified.find(p);
+  return b && *b;
+}
+
+void identify(const Ped& p)
+{
+  g_identified.get(p) = true;
 }
 
 std::string randomWarrant()
@@ -164,9 +194,9 @@ VehicleRecord vehicle(const Vehicle& v, const Ped& driver)
   const bool hasDriver = driver.valid() && game::exists(driver);
   r.ownerIsDriver = hasDriver && roll(s, 100) < 75;
   if (r.ownerIsDriver)
-    r.owner = name(driver);
+    r.owner = realName(driver);
   else
-    r.owner = std::string(pick(kFirst, s)) + " " + pick(kLast, s);
+    r.owner = std::string(roll(s, 2) ? pick(kFirstMale, s) : pick(kFirstFemale, s)) + " " + pick(kLast, s);
   const int reg = roll(s, 100);
   r.registration = reg < 84 ? "Valid" : reg < 96 ? "Expired" : "Unregistered";
   r.insurance = roll(s, 100) < 88 ? "Insured" : "No insurance";
@@ -187,7 +217,7 @@ VehicleRecord vehicle(const Vehicle& v, const Ped& driver)
       if (r.ownerIsDriver)
       {
         r.ownerIsDriver = false;
-        r.owner = std::string(pick(kFirst, s)) + " " + pick(kLast, s);
+        r.owner = std::string(roll(s, 2) ? pick(kFirstMale, s) : pick(kFirstFemale, s)) + " " + pick(kLast, s);
       }
     }
     if (o->contraband && !r.contraband)
@@ -247,6 +277,7 @@ std::vector<std::string> charges(const Ped& p)
 
 void forget(const Ped& p)
 {
+  g_identified.erase(p);
   g_overrides.erase(p);
   g_conduct.erase(p);
 }
@@ -254,6 +285,7 @@ void forget(const Ped& p)
 void clearAll()
 {
   g_overrides.items.clear();
+  g_identified.items.clear();
   g_conduct.items.clear();
   g_vehicleOverrides.items.clear();
 }

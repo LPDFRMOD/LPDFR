@@ -22,11 +22,14 @@ constexpr int kVisible = 13;
 constexpr float kText = 0.0205f;
 
 constexpr uint32_t kNavy = 0x0A1A3FF2;
-constexpr uint32_t kBar = 0x05070DF0;
-constexpr uint32_t kRow = 0x000000B4;
-constexpr uint32_t kSel = 0xF2F5FAF5;
+constexpr uint32_t kBar = 0x070B16F2;
+constexpr uint32_t kRow = 0x0B1220D8;
+constexpr uint32_t kRowLine = 0xFFFFFF10;
+constexpr uint32_t kSel = 0xEEF3FAF8;
 constexpr uint32_t kSelText = 0x0A1A3FFF;
-constexpr uint32_t kHeadRow = 0x10264FD8;
+constexpr uint32_t kHeadRow = 0x0E1A33E6;
+constexpr uint32_t kShadow = 0x00000070;
+constexpr uint32_t kPanel = 0x0B1220E0;
 
 struct Hint
 {
@@ -58,6 +61,37 @@ std::string fit(const std::string& s, float size, float width)
 void textAt(const std::string& s, float x, float rowY, float rowH, uint32_t rgba, int align)
 {
   drawText(s.c_str(), x, rowY + (rowH - kText) * 0.5f, kText, rgba, align);
+}
+
+// A soft shadow under a card: two dark rectangles a little down and to the right.
+void shadow(float x, float y, float w, float h)
+{
+  drawRect(x + 0.0045f, y + 0.006f, w, h, 0x00000040);
+  drawRect(x + 0.0025f, y + 0.0035f, w, h, kShadow);
+}
+
+// A vertical gradient from `top` to `bottom` in thin bands.
+void gradient(float x, float y, float w, float h, uint32_t top, uint32_t bottom, int steps = 10)
+{
+  auto ch = [](uint32_t c, int s) { return int((c >> s) & 0xFF); };
+  for (int i = 0; i < steps; ++i)
+  {
+    const float t = float(i) / float(steps - 1);
+    uint32_t c = 0;
+    for (int s : {24, 16, 8, 0})
+      c |= uint32_t(int(float(ch(top, s)) + (float(ch(bottom, s)) - float(ch(top, s))) * t) & 0xFF) << s;
+    drawRect(x, y + h * float(i) / float(steps), w, h / float(steps) + 0.0005f, c);
+  }
+}
+
+// The light bar: red and blue halves that flash in turn, like a patrol car's.
+void lightBar(float x, float y, float w, float h)
+{
+  const double t = core::now();
+  const bool phase = std::fmod(t, 0.9) < 0.45;
+  const uint32_t red = phase ? 0xFF3B3BFF : 0x7A1C1CFF, blue = phase ? 0x24408CFF : 0x3D7BFFFF;
+  drawRect(x, y, w * 0.5f, h, red);
+  drawRect(x + w * 0.5f, y, w * 0.5f, h, blue);
 }
 
 Items current(Level& lv)
@@ -292,8 +326,10 @@ void panel(float x, float y, float w, const std::vector<std::pair<std::string, u
   w = std::max(w, float(longest) * size * 0.31f + 0.02f);
   if (x < 0.f)
     x = 0.5f - w * 0.5f;
-  drawRect(x, y, w, h, 0x05070DD0);
+  shadow(x, y, w, h);
+  drawRect(x, y, w, h, kPanel);
   drawRect(x, y, 0.003f, h, kBlue);
+  drawRect(x, y, w, 0.0015f, 0xFFFFFF18);
   float ly = y + size * 0.35f;
   for (const auto& l : lines)
   {
@@ -332,9 +368,11 @@ void drawHints()
   for (const Hint& hn : g_hints)
   {
     const float bw = width(hn.button) + pad * 2, tw = width(hn.text) + pad * 2;
-    drawRect(x, y, bw, h, 0xF2F5FAF0);
+    shadow(x, y, bw + tw, h);
+    drawRect(x, y, bw, h, kSel);
     drawText(hn.button.c_str(), x + bw * 0.5f, y + (h - size) * 0.5f, size, kSelText, 1);
-    drawRect(x + bw, y, tw, h, 0x05070DD8);
+    drawRect(x + bw, y, tw, h, kPanel);
+    drawRect(x + bw, y + h - 0.002f, tw, 0.002f, kBlue);
     drawText(hn.text.c_str(), x + bw + pad, y + (h - size) * 0.5f, size, kWhite, 0);
     x += bw + tw + gap;
   }
@@ -347,8 +385,10 @@ void commandPanel(const std::string& title, const std::string& status,
   constexpr float x = 0.78f, w = 0.20f, size = 0.0195f, rowH = 0.034f;
   float y = 0.56f;
   const float h = 0.064f + rowH * float(rows.size()) + 0.008f;
-  drawRect(x, y, w, h, 0x05070DD8);
-  drawRect(x, y, 0.003f, h, kBlue);
+  shadow(x, y, w, h);
+  drawRect(x, y, w, h, kPanel);
+  gradient(x, y, w, 0.058f, 0x16305FF0, 0x0B1A38F0, 8);
+  lightBar(x, y + 0.058f, w, 0.003f);
   drawText(fit(title, 0.021f, w - 0.02f).c_str(), x + 0.010f, y + 0.008f, 0.021f, kWhite, 0);
   drawText(fit(status, 0.016f, w - 0.02f).c_str(), x + 0.010f, y + 0.036f, 0.016f, kGrey, 0);
   y += 0.064f;
@@ -437,11 +477,22 @@ void tick(double)
   top.scroll = std::max(0, std::min(top.scroll, std::max(0, n - kVisible)));
 
   float y = kY;
-  drawRect(kX, y, kW, kHeaderH, kNavy);
-  drawRect(kX, y + kHeaderH - 0.004f, kW * 0.5f, 0.004f, kRed);
-  drawRect(kX + kW * 0.5f, y + kHeaderH - 0.004f, kW * 0.5f, 0.004f, kBlue);
-  drawText(MOD_NAME, kX + kW * 0.5f, y + 0.006f, 0.034f, kWhite, 1);
-  drawText("LEONIDA POLICE  -  FIRST RESPONSE", kX + kW * 0.5f, y + 0.041f, 0.0135f, kGrey, 1);
+  {
+    // One shadow under the whole menu (header, rows, footer and the help box below).
+    const int shown = std::min(n, kVisible);
+    float total = kHeaderH + kSubH + kRowH * float(shown) + (n > kVisible ? 0.016f : 0.f) + 0.024f;
+    shadow(kX, y, kW, total);
+  }
+  gradient(kX, y, kW, kHeaderH, 0x1A3A78F4, 0x081530F4, 12);
+  drawRect(kX, y, kW, 0.0015f, 0xFFFFFF30);
+  // A badge: a small shield shape left of the title.
+  drawRect(kX + 0.016f, y + 0.012f, 0.022f, 0.026f, 0xE8C25AFF);
+  drawRect(kX + 0.019f, y + 0.038f, 0.016f, 0.006f, 0xE8C25AFF);
+  drawRect(kX + 0.0235f, y + 0.044f, 0.007f, 0.004f, 0xE8C25AFF);
+  drawRect(kX + 0.020f, y + 0.017f, 0.014f, 0.016f, 0x0B1A38FF);
+  drawText(MOD_NAME, kX + 0.046f, y + 0.008f, 0.032f, kWhite, 0);
+  drawText("LEONIDA POLICE  -  FIRST RESPONSE", kX + 0.047f, y + 0.040f, 0.0125f, 0xC9D6EAFF, 0);
+  lightBar(kX, y + kHeaderH - 0.004f, kW, 0.004f);
   y += kHeaderH;
 
   drawRect(kX, y, kW, kSubH, kBar);
@@ -464,13 +515,16 @@ void tick(double)
     if (it.header)
     {
       drawRect(kX, y, kW, kRowH, kHeadRow);
-      textAt(it.label, kX + kW * 0.5f, y, kRowH, kBlue, 1);
+      drawRect(kX + 0.010f, y + kRowH * 0.5f, 0.012f, 0.0015f, kBlue);
+      textAt(it.label, kX + 0.028f, y, kRowH, 0x7FA8FFFF, 0);
     }
     else
     {
       drawRect(kX, y, kW, kRowH, sel ? kSel : kRow);
       if (sel)
-        drawRect(kX, y, 0.004f, kRowH, kBlue);
+        drawRect(kX, y, 0.005f, kRowH, kBlue);
+      else
+        drawRect(kX + 0.010f, y + kRowH - 0.001f, kW - 0.020f, 0.001f, kRowLine);
       const uint32_t col = sel ? kSelText : (it.color ? it.color : kWhite);
       // Label first; the value gets what is left (at least a third of the row) so the two never overlap.
       const float room = kW - 0.018f - 0.012f;
@@ -498,7 +552,8 @@ void tick(double)
   if (canAdjust)
     help += "   " + input::promptAdjust() + " change";
   drawRect(kX, y, kW, 0.024f, kBar);
-  drawText(help.c_str(), kX + kW * 0.5f, y + 0.0045f, 0.0145f, kGrey, 1);
+  drawRect(kX, y, kW, 0.0012f, 0xFFFFFF14);
+  drawText(help.c_str(), kX + kW * 0.5f, y + 0.0045f, 0.0145f, 0x9FB0C8FF, 1);
   y += 0.024f;
 
   if (n > 0 && !items[size_t(top.sel)].desc.empty())
@@ -507,8 +562,9 @@ void tick(double)
     const float lh = 0.019f;
     const float h = lh * float(lines.size()) + 0.012f;
     y += 0.004f;
-    drawRect(kX, y, kW, h, kBar);
-    drawRect(kX, y, kW, 0.002f, kBlue);
+    shadow(kX, y, kW, h);
+    drawRect(kX, y, kW, h, kPanel);
+    drawRect(kX, y, 0.003f, h, kBlue);
     float ly = y + 0.007f;
     for (const std::string& l : lines)
     {

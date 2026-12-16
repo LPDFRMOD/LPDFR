@@ -188,10 +188,20 @@ void openSettings()
                                          "Other calls in the county every few minutes while you're free.", [] {
                                            duty::save();
                                          }));
-              items.push_back(ui::toggle("People talk", &radio::pedVoices,
-                                         "Drivers, suspects and officers say things out loud (Windows voices).", [] {
+              items.push_back(ui::action("People talk", "Game voices: people say the game's own lines in their own voice. "
+                                                         "Windows voices: LPDFR's lines, spoken by Windows.",
+                                         [] {
+                                           radio::pedVoices = (radio::pedVoices + 1) % 3;
                                            duty::save();
                                          }));
+              items.back().value = [] {
+                const char* k[] = {"Game voices", "Windows voices", "Off"};
+                return "< " + std::string(k[radio::pedVoices % 3]) + " >";
+              };
+              items.back().adjust = [](int dir) {
+                radio::pedVoices = (radio::pedVoices + dir + 3) % 3;
+                duty::save();
+              };
               items.push_back(ui::toggle("Sounds", &radio::sounds, "Radio chirps, dispatch tones and menu sounds.", [] {
                 duty::save();
               }));

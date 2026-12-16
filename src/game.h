@@ -109,6 +109,22 @@ void claim(const Entity& e);
 void unclaim(const Entity& e);
 bool claimed(const Entity& e);
 
+// The ped says one of the game's own ambient lines (a speech context: the game picks the variation in
+// that ped's own voice, with subtitles). Facing `to` when it is a valid entity. FALSE when the game
+// refused (logged): not every voice has every context.
+bool speak(const Ped& p, uint32_t context, const Entity& to);
+namespace speech
+{
+// Contexts heard on street peds in build 1.0.2.1 (VISE ambient-speech notes).
+constexpr uint32_t kGreet = 0x9C023ECAu;
+constexpr uint32_t kGreetFriendly = 0x9123729Au;
+constexpr uint32_t kTaunt = 0x7544FF0Bu;
+constexpr uint32_t kThanks = 0x697B520Fu;
+constexpr uint32_t kBye = 0x9AE2B3FCu;
+constexpr uint32_t kInsult = 0xA2BF3AD2u;
+constexpr uint32_t kCheer = 0x8A9AE125u;
+}
+
 // TRUE when this game build has the native (looked up once).
 bool has(uint64_t id);
 
@@ -127,6 +143,16 @@ bool driveFlee(const Ped& driver, const Vehicle& v, const Ped& from, float speed
 // Chase a ped by car (police chase task, or vehicle mission "follow" when that is missing).
 bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target);
 void indicators(const Vehicle& v, bool left, bool right);
+// Emergency lights and siren (cars with a light bar; VISE's SET_VEHICLE_SIREN).
+void siren(const Vehicle& v, bool on);
+// Applies one of the model's own presets (a police preset fits the light bar, sirens and livery).
+bool applyPreset(const Vehicle& v, uint32_t preset);
+// A driver you held at the roadside drives on: the halt is lifted, the engine restarted, and the drive task
+// kept after the ped is let go.
+void resumeDriving(const Ped& driver, const Vehicle& v);
+// A place to pull over: the right-hand side of the road 25-65 m ahead of the car (the game's own
+// roadside position). FALSE when the game has none (then just stop).
+bool roadsideSpot(const Vehicle& v, Vector3* out);
 void engine(const Vehicle& v, bool on);
 float engineHealth(const Vehicle& v);
 bool stopped(const Vehicle& v);

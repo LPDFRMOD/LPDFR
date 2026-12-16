@@ -763,6 +763,31 @@ bool claimed(const Entity& e)
   return std::find(g_claims.begin(), g_claims.end(), e) != g_claims.end();
 }
 
+bool speak(const Ped& p, uint32_t context, const Entity& to)
+{
+  constexpr uint64_t kPlaySpeech = 0xD72BDB9D71FB0122ull;
+  if (!exists(p) || dead(p) || !has(kPlaySpeech))
+    return false;
+  // The request as the game's scripts fill it (VISE: docs/re-deep/ambient-speech-1.0.2.1.md, section 2):
+  // +0x10 context, +0x14 force (play even over a line in progress), +0x18 variation (-1: the game picks),
+  // +0x1C params 0xA7D938A5, +0x24 = 4, +0x28 = 2, +0x2C the entity spoken to, +0x40 flags.
+  alignas(16) uint8_t req[0x60] = {};
+  auto put32 = [&](size_t at, uint32_t v) { memcpy(req + at, &v, 4); };
+  put32(0x10, context);
+  put32(0x14, 1);
+  put32(0x18, 0xFFFFFFFFu);
+  put32(0x1C, 0xA7D938A5u);
+  put32(0x24, 4);
+  put32(0x28, 2);
+  if (to.valid())
+    memcpy(req + 0x2C, &to, sizeof(Entity));
+  const uint64_t flags = 0x0001010100000002ull;
+  memcpy(req + 0x40, &flags, 8);
+  const bool ok = vh::invoke<bool>(kPlaySpeech, p, Any(reinterpret_cast<uintptr_t>(req)));
+  core::log("speech %08X on %s: %s", context, ref(p).c_str(), ok ? "played" : "refused");
+  return ok;
+}
+
 bool has(uint64_t id)
 {
   for (Known& k : g_known)
@@ -818,6 +843,85 @@ bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target)
     return true;
   }
   return false;
+}
+
+void resumeDriving(const Ped& driver, const Vehicle& v)
+{
+  if (!exists(driver) || !exists(v))
+    return;
+  if (has(0xF043FD1068E2C789ull))
+    VEHICLE::STOP_BRINGING_VEHICLE_TO_HALT(v);
+  TASK::CLEAR_PED_TASKS(driver, FALSE, FALSE); // ends the roadside "brake" action
+  indicators(v, true, false);                 // signal out
+  engine(v, true);
+  PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(driver, FALSE);
+  if (!driveWander(driver, v, 14.f, drive::kNormal))
+    driveTo(driver, v, offset(v, 0.f, 200.f, 0.f), 14.f, drive::kNormal, 5.f);
+  PED::SET_PED_KEEP_TASK(driver, TRUE); // keeps driving after it's no longer ours
+}
+
+bool roadsideSpot(const Vehicle& v, Vector3* out)
+{
+  constexpr uint64_t kSideOfRoad = 0x737FF61BE90B904Eull;
+  if (!exists(v) || !has(kSideOfRoad))
+    return false;
+  const Vector3 at = pos(v);
+  const Vector3 ahead = offset(v, 0.f, 1.f, 0.f), right = offset(v, 1.f, 0.f, 0.f);
+  const float fx = ahead.x - at.x, fy = ahead.y - at.y, rx = right.x - at.x, ry = right.y - at.y;
+  bool haveLeft = false;
+  Vector3 leftSpot{};
+  for (float d : {35.f, 50.f, 25.f, 65.f})
+  {
+    const Vector3 probe = offset(v, 0.f, d, 0.f);
+    alignas(16) float side[4] = {0, 0, 0, 0};
+    if (!PATHFIND::GET_POSITION_BY_SIDE_OF_ROAD(probe, -1, Any(reinterpret_cast<uintptr_t>(side))))
+      continue;
+    const Vector3 s = vec(side[0], side[1], side[2]);
+    if (s.x == 0.f && s.y == 0.f)
+      continue;
+    const float dx = s.x - at.x, dy = s.y - at.y;
+    const float along = dx * fx + dy * fy, across = dx * rx + dy * ry;
+    // Ahead of the car, near its road (not a parallel street), not a full u-turn away.
+    if (along < 12.f || along > d + 25.f || std::fabs(across) > 14.f)
+      continue;
+    if (across > 0.5f)
+    {
+      *out = s;
+      return true;
+    }
+    if (!haveLeft)
+      haveLeft = true, leftSpot = s;
+  }
+  if (haveLeft)
+  {
+    // Only the left side (a one-way street or the median side): still better than the middle of the lane.
+    *out = leftSpot;
+    return true;
+  }
+  return false;
+}
+
+void siren(const Vehicle& v, bool on)
+{
+  constexpr uint64_t kSetSiren = 0xBF8DB1700AE93DC1ull, kAiCanUseSiren = 0x313396396BBC68B5ull,
+                     kMutedSirens = 0xA8F21F3C1960BF50ull;
+  if (!exists(v))
+    return;
+  if (has(kAiCanUseSiren))
+    vh::invoke<void>(kAiCanUseSiren, v, on ? TRUE : FALSE);
+  if (has(kMutedSirens))
+    vh::invoke<void>(kMutedSirens, v, FALSE);
+  if (has(kSetSiren))
+    vh::invoke<void>(kSetSiren, v, on ? TRUE : FALSE);
+}
+
+bool applyPreset(const Vehicle& v, uint32_t preset)
+{
+  constexpr uint64_t kApplyPreset = 0x6641A3E95C5A9BCFull; // VEHICLE::_APPLY_VEHICLE_PRESET_BY_HASH (VISE)
+  if (!exists(v) || !has(kApplyPreset))
+    return false;
+  vh::invoke<void>(kApplyPreset, v, preset);
+  return true;
 }
 
 void indicators(const Vehicle& v, bool left, bool right)

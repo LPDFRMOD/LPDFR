@@ -8,7 +8,8 @@
 
 namespace radio
 {
-bool voice = true, sounds = true, chatter = true, pedVoices = true;
+bool voice = true, sounds = true, chatter = true;
+int pedVoices = 0;
 int volume = 80;
 
 namespace
@@ -367,7 +368,10 @@ void load(const core::Ini& ini)
   voice = ini.geti("radio_voice", 1) != 0;
   sounds = ini.geti("sounds", 1) != 0;
   chatter = ini.geti("radio_chatter", 1) != 0;
-  pedVoices = ini.geti("ped_voices", 1) != 0;
+  {
+    const std::string v = ini.get("ped_voices", "game");
+    pedVoices = v == "windows" ? 1 : v == "off" || v == "0" ? 2 : 0;
+  }
   volume = std::max(0, std::min(100, ini.geti("radio_volume", 80)));
   const std::string saved = ini.get("callsign");
   if (!saved.empty())
@@ -383,7 +387,7 @@ void save(core::Ini& ini)
   ini.seti("radio_voice", voice ? 1 : 0);
   ini.seti("sounds", sounds ? 1 : 0);
   ini.seti("radio_chatter", chatter ? 1 : 0);
-  ini.seti("ped_voices", pedVoices ? 1 : 0);
+  ini.set("ped_voices", pedVoices == 1 ? "windows" : pedVoices == 2 ? "off" : "game");
   ini.seti("radio_volume", volume);
   ini.set("callsign", g_callsign);
 }
@@ -408,8 +412,8 @@ void pedSay(const Ped& p, const std::string& line)
   if (line.empty() || !game::exists(p))
     return;
   core::log("%s says: %s", game::ref(p).c_str(), line.c_str());
-  if (!pedVoices)
-    return;
+  if (pedVoices != 1)
+    return; // Windows voices only
   const float d = game::distTo(p);
   if (d > 35.f)
     return;

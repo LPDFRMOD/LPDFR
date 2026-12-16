@@ -84,6 +84,8 @@ std::string describe(const Ped& p, int age);
 void later(double seconds, std::function<void()> fn);
 void clearLater();
 
-extern bool voice, sounds, chatter, pedVoices;
+extern bool voice, sounds, chatter;
+// How people talk: 0 the game's own voice lines, 1 Windows voices, 2 silent.
+extern int pedVoices;
 extern int volume; // 0..100
 }
