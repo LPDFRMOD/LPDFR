@@ -50,6 +50,11 @@ everything else for that person. While LT is held the game's own d-pad options a
 | In custody | Drag / Let go | Uncuff | Put in vehicle (next to a car) or Follow me / Stay here |
 | In custody, in a car | Take out | | |
 
+With the game's prompts on (the default), the command shows in the game's own prompt above the
+person's head, one at a time: **D-pad up/down** (arrow keys) changes it, the prompt's button or **A**
+(key 3) does it, **D-pad right** opens the full menu. LPDFR's panel is used when the game's prompts
+are off.
+
 **Commands in the game's own UI (experimental):** **Settings → Show commands** can put these commands
 in the game's own hold-LT menu (the default), as the game's own button prompts on the person, or
 leave them in LPDFR's panel only. The LT menu uses an interaction API nobody has documented yet:

@@ -68,10 +68,11 @@ double g_lastKeyboard = -10;
 
 Device g_device = Device::Keyboard;
 bool g_contextMode = false, g_contextHeld = false, g_blockWhileHeld = true;
-bool g_ctx[4] = {};
-// Context slots in button order: the Interact, Traffic and Action buttons, then Menu ("more").
-constexpr Action kCtxActions[4] = {Action::Interact, Action::Traffic, Action::Context, Action::Menu};
-constexpr int kCtxKeys[4] = {'1', '2', '3', '4'};
+bool g_ctx[5] = {};
+// Context slots in button order: the Interact, Traffic and Action buttons, Menu ("more"), then Radio
+// (the next command when scrolling).
+constexpr Action kCtxActions[5] = {Action::Interact, Action::Traffic, Action::Context, Action::Menu, Action::Radio};
+constexpr int kCtxKeys[5] = {'1', '2', '3', '4', '5'};
 bool g_fired[int(Action::Count)] = {};
 Nav g_nav;
 
@@ -254,9 +255,19 @@ void tick(double now, bool menuOpen)
   if (rmb)
   {
     g_contextHeld = true;
-    for (int i = 0; i < 4; ++i)
+    for (int i = 0; i < 5; ++i)
       if (kbPressed(kCtxKeys[i], now, false) && g_contextMode)
         g_ctx[i] = kbAny = true;
+    // Arrows scroll the commands too: up = slot 0, down = slot 4, right = more.
+    if (g_contextMode)
+    {
+      if (kbPressed(VK_UP, now, false))
+        g_ctx[0] = kbAny = true;
+      if (kbPressed(VK_DOWN, now, false))
+        g_ctx[4] = kbAny = true;
+      if (kbPressed(VK_RIGHT, now, false))
+        g_ctx[3] = kbAny = true;
+    }
   }
   else
     for (int k : kCtxKeys)
@@ -332,7 +343,7 @@ void tick(double now, bool menuOpen)
     if (modHeld && edge(g_pad[i]))
     {
       int slot = -1;
-      for (int k = 0; k < 4; ++k)
+      for (int k = 0; k < 5; ++k)
         if (kCtxActions[k] == Action(i))
           slot = k;
       if (g_contextMode && slot >= 0 && !menuOpen)
@@ -459,7 +470,7 @@ bool contextHeld()
 
 bool contextPressed(int slot)
 {
-  if (slot < 0 || slot > 3)
+  if (slot < 0 || slot > 4)
     return false;
   const bool f = g_ctx[slot];
   g_ctx[slot] = false;
@@ -468,7 +479,7 @@ bool contextPressed(int slot)
 
 std::string contextPrompt(int slot)
 {
-  if (slot < 0 || slot > 3)
+  if (slot < 0 || slot > 4)
     return "";
   if (device() == Device::Pad)
     return padButton(g_pad[int(kCtxActions[slot])])->label;

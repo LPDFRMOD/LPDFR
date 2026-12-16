@@ -1170,19 +1170,23 @@ void tick(double now)
         c.hold = Hold::Follow; // you got in a car: they come along as usual
       else
       {
+        const Vector3 here = game::pos(c.ped);
         const Vector3 want = game::offset(self, 0.45f, 0.55f, 0.f);
-        const float off = game::dist(game::pos(c.ped), want);
-        if (off > 2.8f)
+        const float off = game::dist2d(here, want);
+        if (off > 6.f)
         {
-          game::teleport(c.ped, want);
+          // Stuck behind something: put them beside you, at the height they stand at now (never in the air).
+          game::teleport(c.ped, game::vec(want.x, want.y, here.z));
           game::setHeading(c.ped, game::heading(self));
           c.nextDrag = 0;
         }
-        if (now >= c.nextDrag && off > 0.6f)
+        if (now >= c.nextDrag && off > 0.5f)
         {
+          // Keep pace: walk with you, jog when you hurry or they fall behind, run when you sprint.
           const float sp = game::speed(self);
-          game::follow(c.ped, self, game::vec(0.45f, 0.55f, 0.f), sp > 5.f ? 3.f : sp > 2.f ? 2.f : 1.f);
-          c.nextDrag = now + 0.8;
+          const float pace = (sp > 5.f || off > 3.f) ? 3.f : (sp > 1.8f || off > 1.5f) ? 2.f : 1.f;
+          game::follow(c.ped, self, game::vec(0.45f, 0.55f, 0.f), pace);
+          c.nextDrag = now + 0.35;
         }
         ++i;
         continue;

@@ -255,8 +255,9 @@ struct Shown
   std::vector<std::string> labels;
   bool group = false; // made with the group API
   int groupId = 0;
-  std::vector<int> ids; // option or prompt per label
+  std::vector<int> ids; // option per label (group), or the one scrolling prompt
   std::vector<bool> wasDone;
+  std::string text;     // the words on the scrolling prompt now
 };
 Shown g_shown;
 bool g_groupFailed = false; // the group API gave nothing once: world prompts from then on
@@ -313,32 +314,25 @@ bool makeGroup(const Ped& target, const std::vector<std::string>& labels)
   return made > 0;
 }
 
-bool makePrompts(const Ped& target, const std::vector<std::string>& labels)
+bool makePrompts(const Ped& target)
 {
   if (!natives({kRegisterStandalone, kGrant, kCompleted}))
     return false;
   const Vector3 zero = game::vec(0.f, 0.f, 0.f);
-  int made = 0;
-  for (size_t i = 0; i < labels.size(); ++i)
-  {
-    // Stacked above the person, one line per command.
-    const Vector3 off = game::vec(0.f, 0.f, 1.05f - 0.22f * float(i));
-    const int id = vh::invoke<int32_t>(kRegisterStandalone, int32_t(kPlainPress), zero, target, off, TRUE, FALSE,
-                                       int32_t(0), FALSE);
-    core::log("game prompts: _REGISTER_STANDALONE_INTERACTION '%s' -> %d", labels[i].c_str(), id);
-    if (id)
-    {
-      setText(id, labels[i]);
-      vh::invoke<void>(kGrant, int32_t(id));
-      ++made;
-    }
-    g_shown.ids.push_back(id);
-  }
-  return made > 0;
+  // One prompt above the person; its words change as you scroll through the commands.
+  const int id = vh::invoke<int32_t>(kRegisterStandalone, int32_t(kPlainPress), zero, target, game::vec(0.f, 0.f, 1.0f),
+                                     TRUE, FALSE, int32_t(0), FALSE);
+  core::log("game prompts: _REGISTER_STANDALONE_INTERACTION on %s -> %d", game::ref(target).c_str(), id);
+  if (!id)
+    return false;
+  vh::invoke<void>(kGrant, int32_t(id));
+  g_shown.ids.push_back(id);
+  return true;
 }
 }
 
-void tick(const Ped& target, bool ltHeld, const std::vector<std::string>& labels, const std::function<void(int)>& onPress)
+void tick(const Ped& target, bool ltHeld, const std::vector<std::string>& labels, int selected,
+          const std::function<void(int)>& onPress)
 {
   const Mode m = Mode(mode);
   // World prompts only while LT is held (like the game's own lock-on menu); the group is offered while
@@ -352,7 +346,8 @@ void tick(const Ped& target, bool ltHeld, const std::vector<std::string>& labels
     g_status = m == Mode::Off ? "off" : usePrompts ? "world prompts (idle)" : "LT menu (idle)";
     return;
   }
-  const bool same = g_shown.target == target && g_shown.labels == labels && g_shown.group == !usePrompts;
+  // The group is made again when the commands change; the scrolling prompt only when the person changes.
+  const bool same = g_shown.target == target && g_shown.group == !usePrompts && (usePrompts || g_shown.labels == labels);
   bool alive = same && (g_shown.groupId || !g_shown.ids.empty());
   if (alive && !g_shown.group && game::has(kInteractionValid))
     for (int id : g_shown.ids)
@@ -383,7 +378,7 @@ void tick(const Ped& target, bool ltHeld, const std::vector<std::string>& labels
       }
     }
     else
-      ok = makePrompts(target, labels);
+      ok = makePrompts(target);
     g_shown.wasDone.assign(g_shown.ids.size(), false);
     g_status = ok ? (g_shown.group ? "LT menu" : "world prompts") : "failed (see lpdfr.log)";
     if (!ok)
@@ -392,6 +387,21 @@ void tick(const Ped& target, bool ltHeld, const std::vector<std::string>& labels
       g_nextTry = now + 10.0;
       return;
     }
+  }
+
+  // The scrolling prompt shows the selected command.
+  if (!g_shown.group && !g_shown.ids.empty())
+  {
+    selected = std::max(0, std::min(int(labels.size()) - 1, selected));
+    const std::string text = labels.size() > 1
+                                 ? core::fmt("< %s >  %d/%d", labels[size_t(selected)].c_str(), selected + 1, int(labels.size()))
+                                 : labels[size_t(selected)];
+    if (text != g_shown.text)
+    {
+      setText(g_shown.ids[0], text);
+      g_shown.text = text;
+    }
+    g_shown.labels = labels;
   }
 
   // Presses.
@@ -405,10 +415,11 @@ void tick(const Ped& target, bool ltHeld, const std::vector<std::string>& labels
     const bool done = vh::invoke<bool>(kCompleted, int32_t(id));
     if (done && !g_shown.wasDone[i])
     {
-      core::log("game prompts: '%s' chosen", g_shown.labels[i].c_str());
+      const int chosen = g_shown.group ? int(i) : std::max(0, std::min(int(labels.size()) - 1, selected));
+      core::log("game prompts: '%s' chosen", labels[size_t(chosen)].c_str());
       g_shown.wasDone[i] = true;
       removeShown(); // the command changes what's offered: made again next frame
-      onPress(int(i));
+      onPress(chosen);
       return;
     }
     g_shown.wasDone[i] = done;
@@ -430,6 +441,11 @@ void retry()
 bool showing()
 {
   return Mode(mode) != Mode::Off && (g_shown.groupId != 0 || !g_shown.ids.empty());
+}
+
+bool scrolling()
+{
+  return Mode(mode) != Mode::Off && !g_shown.group && !g_shown.ids.empty();
 }
 
 const char* modeName()

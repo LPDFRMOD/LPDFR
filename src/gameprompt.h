@@ -27,13 +27,16 @@ extern int mode; // Mode as int (setting)
 
 // Every frame: the person you face (invalid: none), whether LT is held, and the commands for them.
 // onPress(i) runs when the game reports command i was chosen.
-void tick(const Ped& target, bool ltHeld, const std::vector<std::string>& labels,
+// In world-prompt mode one prompt shows labels[selected] ("< Cuff >  2/4"); you scroll with the d-pad.
+void tick(const Ped& target, bool ltHeld, const std::vector<std::string>& labels, int selected,
           const std::function<void(int)>& onPress);
 void clear();
 // Tries the LT-menu group API again after it fell back to world prompts.
 void retry();
 // TRUE while LPDFR's commands are showing in the game's own UI (the panel and the d-pad block step back).
 bool showing();
+// TRUE while the one scrolling world prompt is up (main takes d-pad up/down to scroll it).
+bool scrolling();
 const char* modeName();
 std::string status();
 }
