@@ -1,5 +1,6 @@
 #include "fleet.h"
 #include "slots.inc"
+#include "paints.inc"
 #include "police.h"
 
 namespace fleet
@@ -559,6 +560,61 @@ void showAhead(uint64_t model, const std::string& rollKey)
     lightsOnly(g_preview);
   }
 }
+}
+
+const Look* savedAt(const std::string& dept, int i);
+
+std::vector<int> paintNumbers()
+{
+  std::vector<int> out;
+  if (!game::exists(g_preview))
+    return out;
+  const uint64_t m = game::model(g_preview);
+  for (const PaintItem& p : kPaints)
+    if (p.model == m && std::find(out.begin(), out.end(), int(p.number)) == out.end())
+      out.push_back(p.number);
+  std::sort(out.begin(), out.end());
+  return out;
+}
+
+void labPaint(int number)
+{
+  if (!game::exists(g_preview) || !game::has(kAddModItem))
+    return;
+  const uint64_t m = game::model(g_preview);
+  constexpr uint32_t kPrimary = 0xFDB508CBu, kSecondary = 0x96853611u;
+  for (uint32_t slot : {kPrimary, kSecondary})
+    if (const uint32_t have = partIn(g_preview, slot))
+      if (game::has(kRemoveModItem))
+        vh::invoke<void>(kRemoveModItem, g_preview, have);
+  for (int i = 0; i < 2; ++i)
+    WAIT(0);
+  for (const PaintItem& p : kPaints)
+    if (p.model == m && p.number == number)
+      vh::invoke<void>(kAddModItem, g_preview, p.item);
+  for (int i = 0; i < 3; ++i)
+    WAIT(0);
+  core::log("livery lab: paint %d -> primary %08X, secondary %08X", number, partIn(g_preview, kPrimary),
+            partIn(g_preview, kSecondary));
+}
+
+bool labUpdateSaved(const std::string& dept, int i)
+{
+  const Look* l = savedAt(dept, i);
+  if (!l || !game::exists(g_preview))
+  {
+    core::notify("Show the saved car first.");
+    return false;
+  }
+  Look& target = g_saved[size_t(l - g_saved.data())];
+  if (game::model(g_preview) != target.model)
+  {
+    core::notify("The car in front of you is a different model.");
+    return false;
+  }
+  target = snapshot(g_preview, dept);
+  core::log("livery lab: updated saved car %d for %s: %s", i + 1, dept.c_str(), lookText(target).c_str());
+  return true;
 }
 
 void labRandom(int model)

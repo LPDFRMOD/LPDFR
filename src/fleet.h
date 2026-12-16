@@ -75,4 +75,8 @@ int savedCount(const std::string& dept);
 std::string savedName(const std::string& dept, int i);
 void labShowSaved(const std::string& dept, int i);
 void labDeleteSaved(const std::string& dept, int i);
+// Paints the shown car offers ("Paint N" numbers); repaint it; overwrite saved car i with it.
+std::vector<int> paintNumbers();
+void labPaint(int number);
+bool labUpdateSaved(const std::string& dept, int i);
 }

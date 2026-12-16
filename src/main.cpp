@@ -151,7 +151,7 @@ void openControls()
 // Livery lab: save whole cars (exactly as they look) for a department.
 void openLiveryLab()
 {
-  static int s_model = 0, s_dept = 0, s_saved = 0;
+  static int s_model = 0, s_dept = 0, s_saved = 0, s_paint = 0;
   ui::push({"Livery lab", [](ui::Items& items) {
               const std::vector<fleet::Model> models = fleet::choices();
               const std::vector<std::pair<std::string, std::string>> depts = duty::departmentList();
@@ -198,6 +198,23 @@ void openLiveryLab()
                                                           fleet::savedCount(dept));
                                            }
                                          }));
+              {
+                const std::vector<int> paints = fleet::paintNumbers();
+                if (!paints.empty())
+                {
+                  s_paint = std::max(0, std::min(int(paints.size()) - 1, s_paint));
+                  std::vector<std::string> paintNames;
+                  for (int n : paints)
+                    paintNames.push_back(core::fmt("Paint %d", n));
+                  items.push_back(ui::choice("Paint the car in front of you", paintNames, &s_paint,
+                                             "Left/right repaints it with each colour this model has."));
+                  items.back().adjust = [paints](int dir) {
+                    const int n = int(paints.size());
+                    s_paint = (s_paint + dir + n) % n;
+                    fleet::labPaint(paints[size_t(s_paint)]);
+                  };
+                }
+              }
               items.push_back(ui::section(core::fmt("Saved for this department: %d", count)));
               if (count > 0)
               {
@@ -212,6 +229,16 @@ void openLiveryLab()
                 items.push_back(ui::action("Show it", "Park this saved car in front of you.", [dept] {
                   fleet::labShowSaved(dept, s_saved);
                 }));
+                items.push_back(ui::colored(ui::action("Update it with the car in front of you",
+                                                       "Show it, repaint it below, then update: saved as it is now.",
+                                                       [dept] {
+                                                         if (fleet::labUpdateSaved(dept, s_saved))
+                                                         {
+                                                           duty::save();
+                                                           core::notify("Saved car %d updated.", s_saved + 1);
+                                                         }
+                                                       }),
+                                            ui::kGreen));
                 items.push_back(ui::action("Delete it", "Remove this saved car.", [dept] {
                   fleet::labDeleteSaved(dept, s_saved);
                   duty::save();
