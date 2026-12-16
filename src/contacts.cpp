@@ -40,6 +40,7 @@ struct Contact
   Vector3 pullSpot{};
 };
 std::vector<Contact> g_list;
+bool g_quietRelease = false; // the caller already said something (a warning)
 Vehicle g_lastVehicle;
 Ped g_cachedTarget;
 double g_targetAt = -1;
@@ -587,7 +588,7 @@ void orderSurrender(const Ped& p)
   radio::react(p, radio::Line::HandsUp);
 }
 
-std::vector<ContextAction> contextActions(const Ped& p)
+std::vector<ContextAction> baseActions(const Ped& p)
 {
   std::vector<ContextAction> out;
   if (!game::exists(p) || game::dead(p))
@@ -651,6 +652,105 @@ std::vector<ContextAction> contextActions(const Ped& p)
                      if (cc)
                        setHold(p, cc->hold == Hold::Stay ? Hold::Follow : Hold::Stay);
                    }});
+  return out;
+}
+
+std::vector<Suggestion> suggestions(const Ped& p)
+{
+  std::vector<Suggestion> out;
+  if (!game::exists(p) || game::dead(p) || pursuit::involves(p))
+    return out;
+  Contact* c = find(p);
+  if (!c || c->role == Role::Suspect)
+    return out;
+  const persona::Record r = persona::of(p);
+  const persona::Conduct cd = persona::conduct(p);
+  const Vehicle car = carOf(p, c);
+  const bool driving = game::exists(car);
+  const std::string call = callouts::reasonFor(p);
+  auto add = [&](std::string label, std::function<void()> fn, std::string why) {
+    if (out.size() < 3)
+      out.push_back({{std::move(label), std::move(fn)}, std::move(why)});
+  };
+
+  if (c->role == Role::Custody)
+  {
+    if (duty::canBook())
+      add("Book suspect", [p] { book(p); }, "You're at the station.");
+    if (!game::inVehicle(p) && game::exists(vehicleFor(p)))
+      add("Put in vehicle", [p] { putIn(p); }, "There's a car right here.");
+    if (!transport::busy() && !duty::canBook())
+      add("Request a transport unit", [] { transport::request(); }, "Hand them over and stay on patrol.");
+    return out;
+  }
+
+  // Grounds for an arrest come first.
+  if (c->idChecked && !r.warrant.empty())
+    add("Arrest: active warrant", [p] { arrest(p); }, "Dispatch says they're wanted for " + r.warrant + ".");
+  if (cd.stolenVehicle)
+    add("Arrest: stolen vehicle", [p] { arrest(p); }, "The car they were driving is reported stolen.");
+  if (cd.dui)
+    add("Arrest: DUI", [p] { arrest(p); }, core::fmt("They blew %.3f, over the limit.", r.bac));
+  if (cd.weaponFound || cd.contrabandFound)
+    add("Arrest: contraband found", [p] { arrest(p); }, cd.weaponFound ? "You found a weapon on them." : "You found contraband.");
+
+  // Then what you haven't checked yet.
+  if (!c->idChecked)
+    add("Ask for ID", [p] { idCheck(p); }, "You don't know who they are yet.");
+  if (driving && !c->vehicleChecked)
+    add("Run the plate", [p] { runVehicle(p, find(p)); }, "Check the car's owner, registration and stolen status.");
+  if (driving && !c->breathTested && (r.bac > 0.04f || call == "dui" || call == "drunk"))
+    add("Breathalyzer", [p] { breathalyze(p, ensure(p, Role::Stopped)); }, "You can smell alcohol.");
+  if (!c->searched && !game::inVehicle(p) && (r.attitude == 1 || r.armed))
+    add("Pat down", [p] {
+          ensure(p, Role::Stopped).searched = true;
+          patDown(p);
+        },
+        r.armed ? "Something about the way they hold their jacket." : "They seem nervous.");
+  if (driving && !c->vehicleSearched && !game::inVehicle(p) && (r.attitude == 1 || r.contraband))
+    add("Search the vehicle", [p] { searchVehicle(p, find(p)); }, "They keep glancing at the car.");
+
+  // Everything checked and nothing serious: finish the stop.
+  if (c->idChecked && (!driving || c->vehicleChecked) && r.warrant.empty() && !cd.dui && !cd.stolenVehicle &&
+      !cd.contrabandFound && !cd.weaponFound)
+  {
+    if (cd.licenseIssue)
+      add("Issue a citation", [p] { openCitation(p); }, "They were driving without a valid license.");
+    else if (driving)
+      add("Let go with a warning", [p] {
+            duty::countWarning();
+            radio::react(p, radio::Line::Warned);
+            g_quietRelease = true;
+            release(p, false);
+          },
+          "They're clean. A warning will do.");
+    else
+      add("Release", [p] { release(p, false); }, "Nothing on them. Let them go.");
+  }
+  return out;
+}
+
+// The suggestions first, then the rest of what fits (without repeats).
+std::vector<ContextAction> contextActions(const Ped& p)
+{
+  std::vector<ContextAction> base = baseActions(p);
+  std::vector<ContextAction> out;
+  // "Drop it" (at gunpoint) stays first.
+  if (!base.empty() && base.front().label == "Drop it! Hands up!")
+  {
+    out.push_back(base.front());
+    base.erase(base.begin());
+  }
+  for (const Suggestion& sg : suggestions(p))
+    out.push_back(sg.action);
+  for (const ContextAction& a : base)
+  {
+    bool dup = false;
+    for (const ContextAction& o : out)
+      dup = dup || o.label == a.label || (o.label.rfind("Arrest", 0) == 0 && a.label == "Cuff");
+    if (!dup)
+      out.push_back(a);
+  }
   return out;
 }
 
@@ -757,8 +857,6 @@ void stop(const Ped& p, bool mayFlee)
   c.nextTask = now + 4.0;
   duty::countStop();
 }
-
-bool g_quietRelease = false; // the caller already said something (a warning)
 
 void release(const Ped& p, bool cited)
 {
@@ -966,6 +1064,18 @@ void openFor(const Ped& target)
                         },
                         r.warrant.empty() ? "No outstanding warrants." : ("Wanted for " + r.warrant + ".")),
                     r.warrant.empty() ? 0u : ui::kRed));
+
+              // What to do next, from what you know so far.
+              const std::vector<Suggestion> sugg = suggestions(p);
+              if (!sugg.empty())
+              {
+                items.push_back(ui::section("Suggested"));
+                for (const Suggestion& sg : sugg)
+                {
+                  const std::function<void()> run = sg.action.run;
+                  items.push_back(ui::colored(ui::action(sg.action.label, sg.why, [run] { run(); }), ui::kAmber));
+                }
+              }
 
               if (fleeing)
               {

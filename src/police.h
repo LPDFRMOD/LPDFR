@@ -180,6 +180,14 @@ struct ContextAction
   std::function<void()> run;
 };
 std::vector<ContextAction> contextActions(const Ped& p);
+// What an officer would do next with this person, from what you know so far (up to three, best first),
+// each with why: "Arrest: active warrant", "Run the plate", "Breathalyzer (smells of alcohol)"...
+struct Suggestion
+{
+  ContextAction action;
+  std::string why;
+};
+std::vector<Suggestion> suggestions(const Ped& p);
 // "Stopped", "In custody (dragging)"...
 std::string status(const Ped& p);
 void tick(double now);
@@ -282,7 +290,9 @@ std::vector<uint64_t> patrolModels();
 namespace armory
 {
 // Gives the duty loadout through the game's inventory; returns how many weapons were given.
-int equip(const Ped& p);
+// force: give again even if the game says they're carried (after a respawn the inventory still lists
+// weapons the new officer doesn't have).
+int equip(const Ped& p, bool force = false);
 }
 
 namespace backup

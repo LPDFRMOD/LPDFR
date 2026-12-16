@@ -913,6 +913,11 @@ void siren(const Vehicle& v, bool on)
     vh::invoke<void>(kMutedSirens, v, FALSE);
   if (has(kSetSiren))
     vh::invoke<void>(kSetSiren, v, on ? TRUE : FALSE);
+  // The light bar itself: in GTA VI SET_VEHICLE_SIREN only sets the siren flag; the emergency lights are
+  // the vehicle's light controller, "special lights" (mode 4 of the siren controller, VISE's notes).
+  constexpr uint64_t kSpecialLights = 0x1B9107B9A2DDFF65ull;
+  if (has(kSpecialLights))
+    vh::invoke<void>(kSpecialLights, v, on ? TRUE : FALSE);
 }
 
 bool sirenOn(const Vehicle& v)

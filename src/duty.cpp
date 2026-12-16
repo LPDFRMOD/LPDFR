@@ -519,9 +519,13 @@ void onRespawned()
   callouts::clear();
   backup::clear();
   contacts::clearAll();
-  armory::equip(game::me());
   game::neverWanted(true);
   spawnPatrolCar();
+  // Weapons once the new officer is ready to take them.
+  radio::later(1.5, [] {
+    if (g_on && game::exists(game::me()) && !game::dead(game::me()))
+      armory::equip(game::me(), true);
+  });
   const std::string where = shortName(stationName());
   core::notify("You were taken to %s. Back in service.", where.c_str());
   radio::say(core::fmt("All units, officer down. %s, report to %s when able. Ten eight.", radio::callsignSpoken().c_str(),
@@ -578,6 +582,24 @@ void tick(double now)
   }
   if (g_on)
   {
+    // Any death on duty (also the game's own respawn): weapons again once you're back on your feet.
+    static bool s_wasDead = false;
+    static double s_aliveAt = 0;
+    if (uniform::wearing())
+      s_wasDead = false; // the uniform respawn gives the weapons itself
+    else if (game::dead(game::me()))
+      s_wasDead = true, s_aliveAt = 0;
+    else if (s_wasDead)
+    {
+      if (s_aliveAt == 0)
+        s_aliveAt = now;
+      else if (now - s_aliveAt > 2.0)
+      {
+        s_wasDead = false;
+        core::log("on duty again after dying: duty weapons re-issued");
+        armory::equip(game::me(), true);
+      }
+    }
     respectTick(now);
     fleet::learnTick(now, jurisdictionCode());
   }

@@ -215,9 +215,9 @@ void fillAmmo(const Ped& p, uint32_t w)
   WEAPON::SET_PED_AMMO_BY_TYPE(p, ammo, mx, 0);
 }
 
-bool give(const Ped& p, uint32_t w)
+bool give(const Ped& p, uint32_t w, bool force)
 {
-  if (carried(p, w))
+  if (!force && carried(p, w))
   {
     fillAmmo(p, w);
     return true;
@@ -226,10 +226,11 @@ bool give(const Ped& p, uint32_t w)
   for (uint64_t fit : {kFitKeep, kFitSwapRemove})
   {
     why.clear();
-    giveItem(p, w, fit, &why);
+    const bool started = giveItem(p, w, fit, &why);
     for (int i = 0; i < 30 && !carried(p, w); ++i)
       WAIT(0);
-    if (carried(p, w))
+    // Forced (after a respawn): only a give the game actually ran counts.
+    if (carried(p, w) && (!force || started))
     {
       fillAmmo(p, w);
       return true;
@@ -303,7 +304,7 @@ std::vector<std::vector<uint32_t>> parseLoadout(const std::string& text)
 }
 }
 
-int equip(const Ped& p)
+int equip(const Ped& p, bool force)
 {
   core::Ini ini;
   ini.load(core::iniPath());
@@ -323,7 +324,7 @@ int equip(const Ped& p)
       core::log("duty weapon %08X: the game doesn't list it as a weapon, tried last", h);
     order.insert(order.end(), later.begin(), later.begin() + long(std::min<size_t>(later.size(), 2)));
     for (uint32_t h : order)
-      if (give(p, h))
+      if (give(p, h, force))
       {
         ++given;
         const char* n = weaponName(h);
