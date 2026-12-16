@@ -162,6 +162,16 @@ void openSettings()
                                          "Other police leave you alone while you are on duty.", [] {
                                            duty::save();
                                          }));
+              items.push_back(ui::action("Officer", "Who you play when you go on duty.", [] {
+                duty::setGender(duty::gender() + 1);
+              }));
+              items.back().value = [] {
+                const char* k[] = {"Male", "Female", "Random"};
+                return "< " + std::string(k[duty::gender()]) + " >";
+              };
+              items.back().adjust = [](int dir) {
+                duty::setGender(duty::gender() + dir);
+              };
               items.push_back(ui::toggle("Start with the game", &duty::autoStart,
                                          "OFF: LPDFR waits until you type lpdfr in the ViceHook console.", [] {
                                            duty::save();
@@ -253,18 +263,20 @@ void buildRoot(ui::Items& items)
 {
   if (!duty::on())
   {
+    items.push_back(ui::colored(ui::action("Go on duty here",
+                                           "Change into the uniform of " + duty::jurisdiction() +
+                                               ", whose jurisdiction you are in, and start your shift.",
+                                           [] {
+                                             duty::clockInHere();
+                                           }),
+                                ui::kGreen));
+    items.back().value = [] {
+      return duty::jurisdiction();
+    };
     if (duty::atStation())
-      items.push_back(ui::action("Go on duty", "Pick your uniform and clock in.", [] {
+      items.push_back(ui::action("Choose a uniform and go on duty", "Pick any uniform in the locker room.", [] {
         duty::clockIn();
       }));
-    else
-      items.push_back(ui::info(
-          "Nearest station",
-          [] {
-            return duty::stationDistance();
-          },
-          "Go to the locker room of " + duty::stationName() + " (the star on the map) and press " +
-              input::prompt(input::Action::Context) + " there to go on duty."));
     items.push_back(ui::link("Shift report", "Your career statistics.", openReport));
     items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
     items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
@@ -331,8 +343,8 @@ void handleKeys()
   {
     if (input::pressed(input::Action::Interact) || input::pressed(input::Action::Traffic) ||
         input::pressed(input::Action::Radio))
-      core::notify("Go on duty first: %s at the %s locker room.", input::prompt(input::Action::Context).c_str(),
-                   duty::stationName().c_str());
+      core::notify("Go on duty first: open the menu (%s) and choose Go on duty here.",
+                   input::prompt(input::Action::Menu).c_str());
     return;
   }
   const Ped self = game::me();
@@ -405,7 +417,7 @@ void drawHud()
   if (!duty::on())
     return;
   std::vector<std::pair<std::string, uint32_t>> lines;
-  lines.push_back({core::fmt("%s  ON DUTY  %s", MOD_NAME, duty::shiftTime().c_str()), ui::kBlue});
+  lines.push_back({core::fmt("%s  ON DUTY  %s", duty::department().c_str(), duty::shiftTime().c_str()), ui::kBlue});
   uint32_t color = ui::kWhite;
   const std::string chase = pursuit::hudLine(&color);
   if (!chase.empty())

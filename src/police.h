@@ -81,8 +81,16 @@ bool on();
 void set(bool on);
 void tick(double now);
 void shutdown();
+// Pick a uniform (at a locker room).
 void clockIn();
+// Go on duty where you stand, in the uniform of the department with jurisdiction here.
+void clockInHere();
 void clockOut();
+// The department whose jurisdiction you are in (nearest station), and the one you are on duty for.
+std::string jurisdiction();
+std::string department();
+int gender(); // 0 male, 1 female, 2 random
+void setGender(int g);
 bool atStation();
 // Close enough to the nearest station to book suspects (booking_range in lpdfr.ini, default 80 m).
 bool canBook();
@@ -209,6 +217,8 @@ namespace uniform
 void bind(volatile uint64_t* slots);
 bool wearing();
 bool put(int index);
+// Changes into this ped model (out of a vehicle only). FALSE (logged) when the model can't be used.
+bool wear(const char* model, bool quiet);
 void takeOff();
 void tick(double now);
 ui::Page picker(std::function<void()> done);

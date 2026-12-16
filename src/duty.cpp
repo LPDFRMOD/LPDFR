@@ -17,11 +17,20 @@ double g_shiftStart = 0, g_nextWanted = 0;
 bool g_wantedSuppressed = false;
 Stats g_career, g_shift;
 
+// A police department: where its station is, and the area code of its officers' ped models
+// (s_m_x_<code>_policeambient_00). Its jurisdiction is the part of the map closer to its station than to
+// any other. Positions come from the GTA VI landmarks data (CC BY 4.0, map.gtadb.org) via Kerosene's
+// locations.txt and are community-placed, so a station is a booking area (booking_range) rather than a
+// door. Only Hamlet's spot (z known) has a duty sergeant and locker. The model codes are matched to
+// towns by name; a model that won't load falls back to Vice Beach's.
 struct Station
 {
   std::string name;
   float x, y, z;
   bool builtIn = false;
+  const char* code = "vb";
+  bool bookable = true; // false: a jurisdiction centre with no known station building
+  bool locker = false;  // a duty sergeant stands here (needs a known height)
   int blip = 0, mapBlip = 0;
   Ped sergeant;
   double nextSpawn = 0, nextTask = 0;
@@ -29,20 +38,38 @@ struct Station
 };
 const char* const kSergeantModel = "s_m_x_vc_policedispatch_00";
 std::vector<Station> g_stations = {
-    {"Hamlet Police Department", -2646.4f, -3536.8f, 10.4f, true},
+    {"Hamlet Police Department", -2646.4f, -3536.8f, 10.4f, true, "ha", true, true},
+    {"Vice City Police Department", -1252.6f, -1412.4f, 0.f, true, "vb"},
+    {"Vice Beach Police Department", 1494.9f, 400.2f, 0.f, true, "vb"},
+    {"Vice Beach Police (Washington Beach)", 1383.1f, 2579.0f, 0.f, true, "wb"},
+    {"Capri Police Department", -7041.9f, 192.6f, 0.f, true, "ca"},
+    {"Belville Police Department", -1451.8f, 2860.5f, 0.f, true, "bv"},
+    {"Leonard County Sheriff's Office", -1568.0f, 2538.1f, 0.f, true, "lc"},
+    {"Leonard County Sheriff (Waning Sands)", -26.3f, 4260.8f, 0.f, true, "lc"},
+    {"Waning Sands Police Department", 144.2f, 4109.0f, 0.f, true, "lc"},
+    {"Ambrosia Police Department", -2838.8f, 4266.2f, 0.f, true, "kc"},
+    {"Watson Bay Police Department", -4989.0f, -3375.9f, 0.f, true, "mc"},
+    {"Kelly County Sheriff (State Prison)", -5045.4f, 1822.2f, 0.f, true, "kc"},
+    {"Port Gellhorn Police Department", -6598.f, 3742.f, 0.f, true, "pg", false},
+    {"Lummox County Sheriff's Office", -3194.f, 7006.f, 0.f, true, "lx", false},
+    {"Mariana County Sheriff's Office", -4356.f, -3791.f, 0.f, true, "mc", false},
 };
+int g_gender = 0; // 0 male, 1 female, 2 random
+std::string g_department;
 constexpr float kLockerRange = 2.5f;
 constexpr int kMaxStations = 8;
 
 Vector3 contactPoint(const Station& s);
-Station* nearest(float* distance)
+Station* nearest(float* distance, bool anyJurisdiction = false)
 {
   const Vector3 here = game::pos(game::me());
   Station* best = nullptr;
   float bestD = 1e9f;
   for (Station& s : g_stations)
   {
-    const float d = game::dist(here, contactPoint(s));
+    if (!s.bookable && !anyJurisdiction)
+      continue;
+    const float d = anyJurisdiction ? game::dist2d(here, game::vec(s.x, s.y, 0.f)) : game::dist2d(here, contactPoint(s));
     if (d < bestD)
       bestD = d, best = &s;
   }
@@ -55,6 +82,8 @@ void ensureBlips()
 {
   for (Station& s : g_stations)
   {
+    if (!s.bookable)
+      continue;
     // The persistent police style is blue and stays on the minimap's edge, but the pause map
     // leaves it out; a second blip (style from station_map_style in lpdfr.ini) shows it there.
     if (!game::blipExists(s.blip))
@@ -167,6 +196,7 @@ void loadStations(const core::Ini& ini)
     if (parts.size() < 4)
       continue;
     Station s{parts[0], float(atof(parts[1].c_str())), float(atof(parts[2].c_str())), float(atof(parts[3].c_str()))};
+    s.locker = true;
     g_stations.push_back(s);
   }
 }
@@ -192,6 +222,8 @@ void load()
   showPrompts = ini.geti("show_prompts", 1) != 0;
   neverWantedOnDuty = ini.geti("never_wanted_on_duty", 1) != 0;
   autoStart = ini.geti("auto_start", 1) != 0;
+  const std::string gender = ini.get("officer_gender", "male");
+  g_gender = gender == "female" ? 1 : gender == "random" ? 2 : 0;
   g_career.arrests = ini.geti("career_arrests", 0);
   g_career.citations = ini.geti("career_citations", 0);
   g_career.callouts = ini.geti("career_callouts", 0);
@@ -208,6 +240,7 @@ void save()
   ini.load(core::iniPath());
   input::save(ini);
   ini.seti("auto_start", autoStart ? 1 : 0);
+  ini.set("officer_gender", g_gender == 1 ? "female" : g_gender == 2 ? "random" : "male");
   ini.seti("auto_callouts", autoCallouts ? 1 : 0);
   ini.seti("callout_minutes", calloutMinutes);
   ini.seti("show_prompts", showPrompts ? 1 : 0);
@@ -241,8 +274,9 @@ void set(bool want)
     g_shiftStart = core::now();
     ++g_career.shifts;
     game::storyPaused(true);
-    core::notify("Sergeant: Morning, officer. You're on the board at %s. Stay safe out there.",
-                 stationName().c_str());
+    if (g_department.empty())
+      g_department = jurisdiction();
+    core::notify("Dispatch: %s unit, you're on the board. Stay safe out there.", g_department.c_str());
     const int n = armory::equip(game::me());
     core::notify(n > 0 ? "Duty weapons issued: %d." : "No duty weapons could be issued (see lpdfr.log).", n);
     core::notify("%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.",
@@ -264,6 +298,7 @@ void set(bool want)
     }
     if (atStation())
       core::notify("Sergeant: Good work today. Get some rest.");
+    g_department.clear();
     core::notify("Off duty. Shift: %d arrests, %d citations, %d calls, %d pursuits.", g_shift.arrests,
                  g_shift.citations, g_shift.callouts, g_shift.pursuits);
   }
@@ -272,8 +307,13 @@ void set(bool want)
 
 bool atStation()
 {
-  float d = 0;
-  return nearest(&d) && d <= kLockerRange && !game::inVehicle(game::me());
+  if (game::inVehicle(game::me()))
+    return false;
+  const Vector3 here = game::pos(game::me());
+  for (const Station& s : g_stations)
+    if (s.locker && game::dist(here, contactPoint(s)) <= kLockerRange)
+      return true;
+  return false;
 }
 
 bool canBook()
@@ -312,6 +352,7 @@ void addStationHere()
     return core::notify("This is too close to %s.", stationName().c_str());
   const Vector3 at = game::pos(game::me());
   Station s{core::fmt("Station %d", int(g_stations.size()) + 1), at.x, at.y, at.z};
+  s.locker = true;
   g_stations.push_back(s);
   save();
   core::log("station added: %s at %.1f, %.1f, %.1f", s.name.c_str(), at.x, at.y, at.z);
@@ -328,7 +369,8 @@ void tick(double now)
     nextBlipCheck = now + 5.0;
   }
   for (Station& st : g_stations)
-    keepSergeant(st, now);
+    if (st.locker)
+      keepSergeant(st, now);
 
   if (now >= g_nextWanted)
   {
@@ -349,7 +391,13 @@ void tick(double now)
 
   if (!atStation())
     return;
-  const Station* s = nearest(nullptr);
+  const Vector3 here = game::pos(game::me());
+  const Station* s = nullptr;
+  for (const Station& st : g_stations)
+    if (st.locker && game::dist(here, contactPoint(st)) <= kLockerRange)
+      s = &st;
+  if (!s)
+    return;
   const bool sergeant = game::exists(s->sergeant) && !game::dead(s->sergeant);
   ui::hint(input::Action::Context, sergeant ? (g_on ? "Tell the sergeant you're done" : "Report to the sergeant")
                                             : (g_on ? "Go off duty" : "Go on duty"));
@@ -360,6 +408,62 @@ void tick(double now)
     else
       clockIn();
   }
+}
+
+std::string jurisdiction()
+{
+  const Station* s = nearest(nullptr, true);
+  return s ? s->name : std::string("Leonida");
+}
+
+std::string department()
+{
+  return g_department.empty() ? jurisdiction() : g_department;
+}
+
+int gender()
+{
+  return g_gender;
+}
+
+void setGender(int g)
+{
+  g_gender = (g % 3 + 3) % 3;
+  save();
+}
+
+// On duty right where you are, as an officer of the department whose jurisdiction you are in.
+void clockInHere()
+{
+  if (g_on)
+    return;
+  if (game::inVehicle(game::me()))
+    return core::notify("Get out of your vehicle to change into uniform, then go on duty.");
+  const Station* s = nearest(nullptr, true);
+  const std::string dept = s ? s->name : std::string("Leonida");
+  const std::string code = s ? s->code : "vb";
+  const bool female = g_gender == 1 || (g_gender == 2 && core::chance(0.5f));
+  std::vector<std::string> models;
+  const char* sex = female ? "f" : "m";
+  const char* other = female ? "m" : "f";
+  models.push_back(core::fmt("s_%s_x_%s_policeambient_00", sex, code.c_str()));
+  models.push_back(core::fmt("s_%s_x_%s_policeambient_00", other, code.c_str()));
+  models.push_back(core::fmt("s_%s_x_vb_policeambient_00", sex));
+  models.push_back("s_m_x_vb_policeambient_00");
+  bool dressed = false;
+  core::notify("Changing into a %s uniform...", dept.c_str());
+  for (const std::string& m : models)
+    if (uniform::wear(m.c_str(), true))
+    {
+      dressed = true;
+      core::log("on duty with %s as %s", dept.c_str(), m.c_str());
+      break;
+    }
+  if (!dressed)
+    core::notify("No %s uniform could be loaded: you go on duty in your own clothes (see lpdfr.log).", dept.c_str());
+  g_department = dept;
+  set(true);
+  ui::close();
 }
 
 void clockIn()

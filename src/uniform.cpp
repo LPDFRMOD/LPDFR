@@ -93,33 +93,50 @@ bool put(int index)
 {
   if (index < 0 || index >= kCount)
     return false;
+  if (wear(kOptions[index].model, false))
+    return true;
+  core::notify("Could not change into this uniform (see lpdfr.log).");
+  return false;
+}
+
+bool wear(const char* model, bool quiet)
+{
   const Ped self = game::me();
   if (game::inVehicle(self))
   {
-    core::notify("Get out of the vehicle to change.");
+    if (!quiet)
+      core::notify("Get out of the vehicle to change.");
     return false;
   }
-  if (wearing())
-    takeOff();
-
-  const Option& o = kOptions[index];
+  struct
+  {
+    const char* model;
+  } o{model};
   const uint64_t key = game::modelKey(o.model);
-  const Ped original = game::me();
-  const Vector3 at = game::pos(original);
-  const float h = game::heading(original);
   if (!game::loadModel(key, 8000))
   {
     core::log("uniform: model %s (%016llX) did not load", o.model, (unsigned long long)key);
-    core::notify("This uniform is not available in this game build.");
     return false;
   }
+  // The model is there: only now take the current uniform off (a failed load keeps it on).
+  if (wearing())
+  {
+    takeOff();
+    if (wearing())
+    {
+      game::releaseModel(key);
+      return false;
+    }
+  }
+  const Ped original = game::me();
+  const Vector3 at = game::pos(original);
+  const float h = game::heading(original);
   Ped officer;
   const bool made = game::createPed(key, game::vec(at.x, at.y, at.z + 0.3f), h, &officer);
   game::releaseModel(key);
   if (!made)
   {
     core::log("uniform: could not spawn %s", o.model);
-    core::notify("Could not change into the uniform (see lpdfr.log).");
     return false;
   }
   game::keep(officer);
@@ -128,7 +145,6 @@ bool put(int index)
   {
     core::log("uniform: the game did not hand you %s", o.model);
     game::removePed(officer);
-    core::notify("Could not change into the uniform (see lpdfr.log).");
     return false;
   }
   game::hide(original, true);
