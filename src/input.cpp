@@ -41,7 +41,7 @@ const char* const kIniPad[] = {"pad_menu", "pad_interact", "pad_traffic", "pad_r
 // Defaults avoid what VODKA, larp and the other installed mods already use: F1-F12 are taken by
 // emulators and menus, and VODKA maps arrows, E, Q, R, F, G, H, N, X, C, V, Tab and Space to pad buttons.
 int g_keys[int(Action::Count)] = {'M', 'Y', 'B', 'T', 'E'};
-WORD g_pad[int(Action::Count)] = {kDpadRight, kDpadUp, kDpadLeft, kDpadDown, kA};
+WORD g_pad[int(Action::Count)] = {kDpadRight, kDpadUp, kX, kDpadDown, kA}; // RB + D-pad left is Kerosene's menu
 WORD g_modifier = kRB;
 int g_promptMode = 0; // 0 auto, 1 keyboard, 2 pad
 

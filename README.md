@@ -28,7 +28,7 @@ then press the button.
 | --- | --- | --- |
 | Police menu | **M** | **RB + D-pad right** |
 | Interact (talk to the person you face or aim at) | **Y** | **RB + D-pad up** |
-| Pull over the car in front / open the traffic stop | **B** | **RB + D-pad left** |
+| Pull over the car in front / open the traffic stop | **B** | **RB + X** |
 | Radio: respond to a call, backup, pursuit units, transport | **T** | **RB + D-pad down** |
 | World prompts (locker room, motor pool) | **E** | **RB + A** |
 | Menus: move / select / back / change value | Arrows, Enter, Backspace | D-pad or left stick, A, B |
