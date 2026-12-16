@@ -38,35 +38,33 @@ Prompts along the bottom of the screen always show what to press on the device y
 
 ## Commands on a person
 
-Hold **LT** (keyboard: hold the right mouse button) on someone near you. A panel on the right shows
-what you can tell them; press the button beside a command. **D-pad right** (key **4**) opens
-everything else for that person. While LT is held the game's own d-pad options are kept out of the way.
+Hold **LT** (keyboard: hold the right mouse button) on someone near you. A list on the right shows
+what you can tell them right now; **D-pad up/down** (arrow keys) picks a command, **A** (Enter)
+does it, **D-pad right** opens everything else for that person. While LT is held the d-pad, A and B
+are kept from the game (no phone).
 
-| Situation | D-pad up / 1 | D-pad left / 2 | A / 3 |
-| --- | --- | --- | --- |
-| Someone on the street | Stop | Hands up | Ask for ID |
-| Stopped, on foot | Ask for ID | Cuff | Pat down |
-| Stopped, in their car | Ask for ID | Order out | Run the plate |
-| In custody | Drag / Let go | Uncuff | Put in vehicle (next to a car) or Follow me / Stay here |
-| In custody, in a car | Take out | | |
-
-With the game's prompts on (the default), the command shows in the game's own prompt above the
-person's head, one at a time: **D-pad up/down** (arrow keys) changes it, the prompt's button or **A**
-(key 3) does it, **D-pad right** opens the full menu. LPDFR's panel is used when the game's prompts
-are off.
-
-**Commands in the game's own UI (experimental):** **Settings → Show commands** can put these commands
-in the game's own hold-LT menu (the default), as the game's own button prompts on the person, or
-leave them in LPDFR's panel only. The LT menu uses an interaction API nobody has documented yet:
-LPDFR logs every step to `lpdfr.log` and falls back to game prompts if the game gives nothing back.
-The panel stays either way.
+| Situation | Commands |
+| --- | --- |
+| Someone on the street | Stop, Hands up, Ask for ID, Ask questions |
+| Stopped, on foot | Ask for ID, Ask questions, Cuff, Pat down |
+| Stopped, in their car | Ask for ID, Ask questions, Order out, Run the plate |
+| In custody | Drag / Let go, Ask questions, Uncuff, Put in vehicle (next to a car) or Follow me / Stay here |
+| In custody, in a car | Take out |
 
 **Drag** holds them by the arm: they walk at your side at your pace wherever you go. **Follow me**
 has them walk behind you (and get into your car when you do); **Stay here** leaves them waiting.
 **Put in vehicle** seats them in the back of whatever car is next to them. **Uncuff** takes the cuffs
 off but keeps them detained, so you can still cite or release them.
 
+**Questions** follow the situation: a traffic stop (license and registration, is this your car,
+where are you coming from, how fast were you going, anything in the car, can I search it...), a
+stop on foot (what are you up to, do you live around here, any ID, anything sharp on you...),
+someone in custody (do you understand your rights, why did you run, anyone to call...) and the
+call that brought you there (what happened here, whose car is this, where's the gun...). Answers
+follow the person's record, car, what they did and their mood; someone with something to hide
+lies, nervously or flatly.
 
+## Playing
 
 1. **Go on duty anywhere**: open the menu (**M**) and choose **Go on duty here**. You become an
    officer of the department whose station is closest: Vice City PD, Vice Beach PD, Hamlet PD,
@@ -175,8 +173,8 @@ it doesn't. `lpdfr.log` records which path was taken. Please report what you see
   callouts, stops, arrests, backup). GPL-3.0.
 - **ViceHook** and its SDK; the native database from ScriptHook VI (CC BY 4.0).
 - Duty weapon handover follows MenyooVI.
-- **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, see `licenses/VISE-LICENSE.txt`): the
-  native hashes of the game's interaction API, and the interaction-text locator in `src/gameprompt.cpp`.
+- **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, see `licenses/VISE-LICENSE.txt`): native
+  hashes and findings (ambient speech, sirens, vehicle presets).
 
 LPDFR adds: the input system with rebinding and controller chords, button prompts, traffic-stop
 pull-overs, questioning, breathalyzer, vehicle registration and search, citations with
