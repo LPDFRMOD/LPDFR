@@ -34,7 +34,9 @@ bool curbNear(Vector3 around, Vector3* out);
 
 // The first model that can be made here, with one of its presets (the same one for the same key, so a
 // department's cars match). Invalid when none could be made.
-Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading, const std::string& presetKey);
+// uniform: the agency's officer code ("vb", "lc"...): its learned look is fitted.
+Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading, const std::string& presetKey,
+                     const std::string& uniform = "");
 // The first ped model that can be made here.
 Ped spawnPed(const std::vector<std::string>& models, Vector3 at, float heading);
 
@@ -49,14 +51,14 @@ void save(core::Ini& ini);
 // Every few seconds on duty: notes what the local police drive.
 void learnTick(double now, const std::string& code);
 // The department's car first (your choice, then the model seen in its area), then the defaults.
-std::vector<Model> forDepartment(const std::string& code, bool sheriff);
+std::vector<Model> forDepartment(const std::string& code, const std::string& uniform, bool sheriff);
 // The choice for a department: index into choices() (0 = automatic) and the livery (preset) number.
 std::vector<Model> choices();
 int& chosenModel(const std::string& code);
 int& chosenLivery(const std::string& code);
-std::string learnedName(const std::string& code);
+std::string learnedName(const std::string& uniform);
 // Parks a preview of the department's car in front of you (the last preview is removed).
-void preview(const std::string& code, bool sheriff);
+void preview(const std::string& code, const std::string& uniform, bool sheriff);
 void clearPreview();
 // The preset of the department's last car has no working lights (a slicktop): never pick it again.
 bool markNoLights(const std::string& code);

@@ -231,9 +231,26 @@ void save(core::Ini& ini)
   }
 }
 
-void learnTick(double now, const std::string& code)
+namespace
 {
-  if (now < g_nextLearn || code.empty())
+// The agency of a police officer by their uniform (ped model s_m_x_<code>_policeambient_00 / s_f_x_...).
+std::string uniformCode(uint64_t pedModel)
+{
+  static std::vector<std::pair<uint64_t, std::string>> table;
+  if (table.empty())
+    for (const char* c : {"ab", "bv", "ca", "ha", "kc", "kl", "lc", "lx", "mc", "pg", "vb", "vc", "vd", "wb", "ws"})
+      for (const char* sex : {"m", "f"})
+        table.push_back({game::modelKey(core::fmt("s_%s_x_%s_policeambient_00", sex, c).c_str()), c});
+  for (const auto& t : table)
+    if (t.first == pedModel)
+      return t.second;
+  return std::string();
+}
+}
+
+void learnTick(double now, const std::string&)
+{
+  if (now < g_nextLearn)
     return;
   g_nextLearn = now + 6.0;
   const std::vector<Model> known = choices();
@@ -242,6 +259,12 @@ void learnTick(double now, const std::string& code)
     const Ped d = game::driverOf(v);
     if (!game::exists(d) || !game::isCop(d) || game::isPlayer(d) || game::claimed(d) || isOurs(v))
       continue;
+    // Whose car it is: the driver's uniform says which agency (a car passing through another
+    // agency's area is still learned for its own).
+    const std::string uc = uniformCode(game::model(d));
+    if (uc.empty())
+      continue;
+    const std::string code = "uniform_" + uc;
     const uint64_t m = game::model(v);
     for (const Model& k : known)
     {
@@ -282,7 +305,7 @@ void learnTick(double now, const std::string& code)
   }
 }
 
-std::vector<Model> forDepartment(const std::string& code, bool sheriff)
+std::vector<Model> forDepartment(const std::string& code, const std::string& uniform, bool sheriff)
 {
   std::vector<Model> out;
   const std::vector<Model> all = choices();
@@ -305,13 +328,10 @@ std::vector<Model> forDepartment(const std::string& code, bool sheriff)
   };
   if (c.model > 0 && size_t(c.model - 1) < all.size())
     out.push_back(withLivery(all[size_t(c.model - 1)]));
-  if (const uint64_t seen = learned(code))
-    for (const Model& m : all)
-      if (m.key == seen)
-        out.push_back(withLivery(m));
-  // A car of theirs whose look was learned, then what they drive, then any cruiser.
+  // A car of theirs whose look was learned (from officers in their uniform), then what they drive, then
+  // any cruiser.
   for (const Look& l : g_looks)
-    if (l.code == code)
+    if (l.code == "uniform_" + uniform)
       for (const Model& m : all)
         if (m.key == l.model)
           out.push_back(withLivery(m));
@@ -332,9 +352,12 @@ int& chosenLivery(const std::string& code)
   return choiceFor(code).livery;
 }
 
-std::string learnedName(const std::string& code)
+std::string learnedName(const std::string& uniform)
 {
-  const uint64_t seen = learned(code);
+  uint64_t seen = 0;
+  for (const Look& l : g_looks)
+    if (l.code == "uniform_" + uniform)
+      seen = l.model;
   for (const Model& m : choices())
     if (m.key == seen)
       return m.name;
@@ -354,8 +377,9 @@ bool markNoLights(const std::string& code)
   return false;
 }
 
-void forgetLook(const std::string& code)
+void forgetLook(const std::string& uniform)
 {
+  const std::string code = "uniform_" + uniform;
   g_forgotten.push_back(code);
   g_looks.erase(std::remove_if(g_looks.begin(), g_looks.end(), [&](const Look& l) { return l.code == code; }),
                 g_looks.end());
@@ -368,16 +392,16 @@ void clearPreview()
   g_preview = Vehicle{};
 }
 
-void preview(const std::string& code, bool sheriff)
+void preview(const std::string& code, const std::string& uniform, bool sheriff)
 {
   clearPreview();
   if (game::inVehicle(game::me()))
     return core::notify("Get out of your vehicle to see a preview.");
-  const std::vector<Model> m = forDepartment(code, sheriff);
+  const std::vector<Model> m = forDepartment(code, uniform, sheriff);
   if (m.empty())
     return;
   const Vector3 at = game::offset(game::me(), 0.f, 7.f, 0.f);
-  g_preview = spawnVehicle({m.front()}, at, game::heading(game::me()) + 90.f, code);
+  g_preview = spawnVehicle({m.front()}, at, game::heading(game::me()) + 90.f, code, uniform);
   if (game::exists(g_preview))
   {
     game::keep(g_preview);
@@ -513,7 +537,8 @@ void bringClose(const Vehicle& v, Vector3 around)
   core::log("fleet: a unit that couldn't get through was brought %.0f m from you", game::dist2d(at, around));
 }
 
-Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading, const std::string& presetKey)
+Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading, const std::string& presetKey,
+                     const std::string& uniform)
 {
   Vehicle car;
   for (const Model& m : models)
@@ -540,8 +565,11 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     else
       core::log("fleet: %s", m.name);
     // The department's own look, as seen on its cars.
-    if (const Look* look = lookFor(presetKey, m.key))
+    if (const Look* look = lookFor("uniform_" + uniform, m.key))
+    {
       fitLook(car, look->parts);
+      core::log("fleet: fitted the look of the %s officers' %s", uniform.c_str(), m.name);
+    }
     core::log("fleet: %s livery %08X", m.name, liveryOf(car));
     return car;
   }

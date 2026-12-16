@@ -147,13 +147,13 @@ bool spawn(Type t, bool forPursuit)
   {
   case Type::Patrol2:
   case Type::Patrol3:
-    models = fleet::forDepartment(duty::jurisdictionKey(), sheriff);
+    models = fleet::forDepartment(duty::jurisdictionKey(), code, sheriff);
     crew = {{officer, "s_m_x_vb_policeambient_00"},
             {core::chance(0.4f) ? officerF : officer, officer, "s_m_x_vb_policeambient_00"}};
     break;
   case Type::Swat:
     models = {fleet::riotVan()};
-    for (const fleet::Model& m : fleet::forDepartment(duty::jurisdictionKey(), sheriff))
+    for (const fleet::Model& m : fleet::forDepartment(duty::jurisdictionKey(), code, sheriff))
       models.push_back(m);
     for (int i = 0; i < 4; ++i)
       crew.push_back({core::fmt("s_m_x_%s_tactical%s_00", code.c_str(), i % 2 ? "heavy" : "light"),
@@ -184,7 +184,7 @@ bool spawn(Type t, bool forPursuit)
     core::log("backup: no road found to bring a unit in on");
     return false;
   }
-  u.car = fleet::spawnVehicle(models, at, heading, duty::jurisdictionKey());
+  u.car = fleet::spawnVehicle(models, at, heading, duty::jurisdictionKey(), code);
   if (!game::exists(u.car))
   {
     core::log("backup: no vehicle could be made for %s", kNames[int(t)]);

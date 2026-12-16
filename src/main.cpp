@@ -157,9 +157,10 @@ void openVehicles()
               items.push_back(ui::info("Jurisdiction", [] {
                 return duty::shortName(duty::jurisdiction());
               }));
-              items.push_back(ui::info("Seen on its streets", [code] {
-                return fleet::learnedName(code);
-              }, "LPDFR notes which police cars drive around here while you're on duty."));
+              const std::string uniform = duty::jurisdictionCode();
+              items.push_back(ui::info("Learned from its officers", [uniform] {
+                return fleet::learnedName(uniform);
+              }, "LPDFR copies a car driven by an officer in this department's uniform when one drives by."));
               items.push_back(ui::section("Its units come in"));
               std::vector<std::string> names = {"Automatic"};
               for (const auto& m : all)
@@ -172,7 +173,7 @@ void openVehicles()
                 m = (m + dir + n) % n;
                 duty::save();
                 if (!game::inVehicle(game::me()))
-                  fleet::preview(code, sheriff);
+                  fleet::preview(code, duty::jurisdictionCode(), sheriff);
               };
               items.push_back(ui::action("Livery", "Each police preset of the car. Pick the one that matches this department.",
                                          [code] {
@@ -188,11 +189,11 @@ void openVehicles()
                 l = (l + dir + 7) % 7;
                 duty::save();
                 if (!game::inVehicle(game::me()))
-                  fleet::preview(code, sheriff);
+                  fleet::preview(code, duty::jurisdictionCode(), sheriff);
               };
               items.push_back(ui::action("Show me", "Park this department's car in front of you to check it.",
                                          [code, sheriff] {
-                                           fleet::preview(code, sheriff);
+                                           fleet::preview(code, duty::jurisdictionCode(), sheriff);
                                          }));
               items.push_back(ui::action("Swap my patrol car", "Replace your patrol car with this one, beside you.", [] {
                 fleet::clearPreview();
@@ -210,7 +211,7 @@ void openVehicles()
               items.push_back(ui::action("Learn the livery again", "Forget this department's livery; the next police car "
                                                                      "that drives by is learned instead.",
                                          [code] {
-                                           fleet::forgetLook(code);
+                                           fleet::forgetLook(duty::jurisdictionCode());
                                            duty::save();
                                            core::notify("LPDFR will learn the livery from the next local police car.");
                                          }));

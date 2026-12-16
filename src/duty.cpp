@@ -113,8 +113,9 @@ void spawnPatrolCar()
   const float a = heading * 0.0174533f;
   at = game::vec(at.x + std::cos(a) * 3.2f, at.y + std::sin(a) * 3.2f, at.z);
   const std::string code = departmentKey();
-  g_patrolCar = fleet::spawnVehicle(fleet::forDepartment(code, department().find("Sheriff") != std::string::npos), at,
-                                    heading, code);
+  g_patrolCar = fleet::spawnVehicle(
+      fleet::forDepartment(code, departmentCode(), department().find("Sheriff") != std::string::npos), at, heading, code,
+      departmentCode());
   if (!game::exists(g_patrolCar))
   {
     core::log("patrol car: none could be made");
