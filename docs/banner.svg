@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="LPDFR: Leonida Police Department First Response">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a1222"/>
+      <stop offset="0.55" stop-color="#101d38"/>
+      <stop offset="1" stop-color="#1b1030"/>
+    </linearGradient>
+    <radialGradient id="red" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ff3b3b" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#ff3b3b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blue" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#2f7bff" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#2f7bff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe08a"/>
+      <stop offset="1" stop-color="#c8921c"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.035"/>
+    </pattern>
+  </defs>
+
+  <rect width="1280" height="360" fill="url(#sky)"/>
+  <rect width="1280" height="360" fill="url(#grid)"/>
+
+  <!-- light bar glow -->
+  <ellipse cx="300" cy="40" rx="420" ry="150" fill="url(#red)">
+    <animate attributeName="opacity" values="1;0.15;1;0.15;0.15;0.15;1" dur="1.4s" repeatCount="indefinite"/>
+  </ellipse>
+  <ellipse cx="980" cy="40" rx="420" ry="150" fill="url(#blue)">
+    <animate attributeName="opacity" values="0.15;0.15;0.15;1;0.15;1;0.15" dur="1.4s" repeatCount="indefinite"/>
+  </ellipse>
+
+  <!-- light bar -->
+  <g transform="translate(440 26)">
+    <rect width="400" height="22" rx="11" fill="#11151f" stroke="#2a3245"/>
+    <rect x="6" y="4" width="186" height="14" rx="7" fill="#ff3b3b">
+      <animate attributeName="opacity" values="1;0.25;1;0.25;0.25;0.25;1" dur="1.4s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="208" y="4" width="186" height="14" rx="7" fill="#2f7bff">
+      <animate attributeName="opacity" values="0.25;0.25;0.25;1;0.25;1;0.25" dur="1.4s" repeatCount="indefinite"/>
+    </rect>
+  </g>
+
+  <!-- badge -->
+  <g transform="translate(200 196)">
+    <path d="M0 -112 L30 -76 L78 -86 L70 -38 L110 -10 L70 18 L78 66 L30 56 L0 92 L-30 56 L-78 66 L-70 18 L-110 -10 L-70 -38 L-78 -86 L-30 -76 Z"
+          fill="url(#gold)" stroke="#7a5510" stroke-width="3"/>
+    <circle cx="0" cy="-10" r="50" fill="#13213f" stroke="#7a5510" stroke-width="3"/>
+    <path d="M0 -44 L9 -18 L37 -18 L14 -2 L23 25 L0 9 L-23 25 L-14 -2 L-37 -18 L-9 -18 Z" fill="url(#gold)"/>
+    <text x="0" y="78" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#4a3208" letter-spacing="2">LEONIDA</text>
+  </g>
+
+  <!-- title -->
+  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
+    <text x="360" y="182" font-size="112" font-weight="800" fill="#ffffff" letter-spacing="6">LPDFR</text>
+    <text x="364" y="226" font-size="27" font-weight="600" fill="#c9d4ea" letter-spacing="1.5">Leonida Police Department · First Response</text>
+    <text x="364" y="268" font-size="20" fill="#8e9ab3">An LSPDFR-style police mod for GTA VI story mode</text>
+    <g transform="translate(364 294)" font-size="15" font-weight="600">
+      <rect width="168" height="30" rx="15" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.15"/>
+      <text x="84" y="20" text-anchor="middle" fill="#dfe6f5">Controller + keyboard</text>
+      <rect x="180" width="150" height="30" rx="15" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.15"/>
+      <text x="255" y="20" text-anchor="middle" fill="#dfe6f5">ViceHook plugin</text>
+      <rect x="342" width="110" height="30" rx="15" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.15"/>
+      <text x="397" y="20" text-anchor="middle" fill="#dfe6f5">GPL-3.0</text>
+    </g>
+  </g>
+
+  <!-- checker stripe -->
+  <g opacity="0.55">
+    <rect y="350" width="1280" height="10" fill="#0d0f16"/>
+    <rect y="350" width="1280" height="5" fill="#2f7bff" fill-opacity="0.6"/>
+  </g>
+</svg>

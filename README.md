@@ -1,135 +1,212 @@
-# LPDFR — Leonida Police Department: First Response
+<p align="center">
+  <img src="docs/banner.svg" alt="LPDFR: Leonida Police Department First Response" width="100%">
+</p>
 
-A police mod for **GTA VI story mode**, in the spirit of LSPDFR. Go on duty, take calls from
-dispatch, pull cars over, run people and plates, chase suspects who run, arrest them and send them
-to jail. Plays with keyboard or controller.
+<p align="center">
+  <a href="https://github.com/LPDFRMOD/LPDFR/releases/latest"><b>Download</b></a> ·
+  <a href="#install">Install</a> ·
+  <a href="#why-lpdfr">Why LPDFR</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="#a-shift">Playing</a> ·
+  <a href="#planned-updates">Roadmap</a>
+</p>
 
-LPDFR is a ViceHook plugin (`LPDFR.asi`) for game build Xbox Series 1.0.2.1 on a PC port
-(VODKA / larp). It is a fork of [VCPDFR](#credits) and keeps its GPL-3.0 license.
+**LPDFR** is a police mod for **GTA VI story mode**, in the spirit of LSPDFR. Go on duty with the
+Vice City Police Department and take calls from dispatch. Pull cars over and run people and plates.
+Chase suspects who run, cuff them and hand them to a transport unit. Call in backup, SWAT, air
+support or EMS when it goes wrong. It plays fully with a controller or with keyboard and mouse.
+
+> [!NOTE]
+> LPDFR is a ViceHook plugin (`LPDFR.asi`) for game build **Xbox Series 1.0.2.1** on a PC port
+> (VODKA / larp). It is an **early test build**: see [Known issues](#known-issues).
+
+---
 
 ## Install
 
-1. Install ViceHook into your port's mods folder (VODKA: the folder that holds `ViceHook.dll`).
-2. Copy `build\LPDFR.asi` into that same folder.
-3. Remove or disable `VCPDFR.asi` if you have it. Both are police mods and would fight over the world.
-4. Start the game and load story mode. LPDFR starts on its own and tells you its menu key.
+1. Install **ViceHook** into your port's mods folder (VODKA: the folder that holds `ViceHook.dll`).
+2. Download `LPDFR.asi` from the [latest release](https://github.com/LPDFRMOD/LPDFR/releases/latest)
+   and put it in that same folder.
+3. Remove or disable `VCPDFR.asi` if you have it: both are police mods and would fight over the world.
+4. Start the game and load story mode. LPDFR starts on its own and shows its menu key.
 
-LPDFR keeps its files in `lpdfr\` beside the plugin: `lpdfr.ini` (settings, keys, career),
-`callouts.ini` (the calls dispatch can send), and `lpdfr.log`. Career stats from VCPDFR are
-carried over the first time.
+LPDFR keeps its files in `mods\lpdfr\`:
+
+| File | What it holds |
+| --- | --- |
+| `lpdfr.ini` | Settings, key bindings, saved police cars, career stats |
+| `callouts.ini` | The calls dispatch can send (made on first run; edit freely) |
+| `lpdfr.log` | What happened, for bug reports |
+
+Career stats from VCPDFR are carried over the first time.
+
+---
+
+## Why LPDFR
+
+LPDFR started as a fork of [VCPDFR](#credits) and keeps its foundations: duty, uniforms, the armory,
+callouts, stops, arrests and backup. On top of that it rebuilds the parts you touch most. This
+comparison is with VCPDFR as published.
+
+| | VCPDFR | LPDFR |
+| --- | --- | --- |
+| **Starting up** | Type `vcpdfr` in the console after every launch and reload | Starts with the game (optional) |
+| **Going on duty** | Hamlet PD locker room only | From the menu anywhere: pick a VCPD uniform, you're taken to the VCPD station |
+| **Controller** | RB + D-pad (RB is also the game's cover button) | LT chords that don't fight the game, plus a hold-LT command panel |
+| **Key bindings** | Fixed | Every action can be rebound, in game, on both pad and keyboard |
+| **Callouts** | 5 kinds, near you | 16 kinds, data-driven (`callouts.ini`), set at a distance with a waypoint |
+| **Traffic stops** | Car stops where it is | Driver signals and pulls over somewhere safe, then drives off when released |
+| **Checks** | ID | ID, plate and registration, breathalyzer, car search, situational questions |
+| **Who someone is** | Name shown at once | Unknown until you check their ID |
+| **Tickets** | Citation | Citation with the actual violations |
+| **Pursuits** | Aim to make them give up | Foot and vehicle pursuits with a live blip and units joining the chase |
+| **Custody** | Suspect follows you | Cuff, drag by the arm, follow, stay, put in or take out of any car |
+| **Transport** | Book at the station | Transport unit drives in Code 3, loads the suspect and leaves |
+| **Backup** | Nearby officers join you | Requested units: patrol (Code 2 or Code 3), SWAT, air and EMS, with lights and siren |
+| **EMS** | None | Treats the wounded and can revive the dead |
+| **Radio** | None | Dispatcher voice over a radio filter, radio chatter, people who talk back |
+| **Dying on duty** | Not handled | Back at the station, re-issued your weapons |
+| **Police cars** | Generic | Livery lab: save whole department cars (paint, decals, lights) |
+
+---
 
 ## Controls
 
-Every binding can be changed in game (**Menu → Controls**: select an action, press the new key or
-button) or in `lpdfr.ini`. Controller actions are chords: hold **LT** (aim), then press the button.
-While LT is held the d-pad, A and B go to LPDFR, not the game. (RB is the game's cover button.)
+<p align="center">
+  <img src="docs/controls.svg" alt="Hold LT and press a D-pad direction or A; on keyboard M, Y, B, T and E" width="90%">
+</p>
 
 | Action | Keyboard | Controller |
 | --- | --- | --- |
 | Police menu | **M** | **LT + D-pad right** |
-| Interact (talk to the person you face or aim at) | **Y** | **LT + D-pad up** |
-| Pull over the car in front / open the traffic stop | **B** | **LT + D-pad left** |
-| Radio: respond to a call, backup, pursuit units, transport | **T** | **LT + D-pad down** |
-| World prompts (locker room, motor pool) | **E** | **LT + A** |
+| Interact: talk to the person you face or aim at | **Y** | **LT + D-pad up** |
+| Pull over the car in front, or open the traffic stop | **B** | **LT + D-pad left** |
+| Radio: respond, backup, pursuit units, transport | **T** | **LT + D-pad down** |
+| Prompts in the world (locker room, motor pool) | **E** | **LT + A** |
 | Menus: move / select / back / change value | Arrows, Enter, Backspace | D-pad or left stick, A, B |
 
-These defaults avoid F5–F10 (VODKA and larp hotkeys) and the keys VODKA maps to the pad.
-Prompts along the bottom of the screen always show what to press on the device you used last.
+Rebind anything in **Menu → Controls**: select an action, then press the new key or button. You can
+also edit the bindings in `lpdfr.ini`. The defaults avoid F5 to F10 (VODKA and larp hotkeys) and keys
+VODKA maps to the pad. The prompts along the bottom of the screen always show the buttons for the
+device you used last.
 
-## Commands on a person
+### Commands on a person
 
-Hold **LT** (keyboard: hold the right mouse button) on someone near you. A list on the right shows
-what you can tell them right now; **D-pad up/down** (arrow keys) picks a command, **A** (Enter)
-does it, **D-pad right** opens everything else for that person. While LT is held the d-pad, A and B
-are kept from the game (no phone).
+Hold **LT** (keyboard: hold the right mouse button) near someone. A panel lists what you can do
+right now, with the commands that fit the situation at the top. **D-pad up/down** (arrow keys) picks
+a command, **A** (Enter) does it, and **D-pad right** opens everything else for that person. A marker
+shows who you're talking to.
 
 | Situation | Commands |
 | --- | --- |
 | Someone on the street | Stop, Hands up, Ask for ID, Ask questions |
+| Aiming at someone | Drop it! Hands up! |
 | Stopped, on foot | Ask for ID, Ask questions, Cuff, Pat down |
 | Stopped, in their car | Ask for ID, Ask questions, Order out, Run the plate |
-| In custody | Drag / Let go, Ask questions, Uncuff, Put in vehicle (next to a car) or Follow me / Stay here |
+| In custody | Drag / Let go, Follow me / Stay here, Put in vehicle, Ask questions, Uncuff |
 | In custody, in a car | Take out |
 
-**Drag** holds them by the arm: they walk at your side at your pace wherever you go. **Follow me**
-has them walk behind you (and get into your car when you do); **Stay here** leaves them waiting.
-**Put in vehicle** seats them in the back of whatever car is next to them. **Uncuff** takes the cuffs
-off but keeps them detained, so you can still cite or release them.
+- **Drag**: you hold them by the arm and they walk at your side.
+- **Follow me**: they walk behind you and get in your car when you do. **Stay here**: they wait.
+- **Uncuff**: takes the cuffs off but keeps them detained, so you can still cite or release them.
 
-**Questions** follow the situation: a traffic stop (license and registration, is this your car,
-where are you coming from, how fast were you going, anything in the car, can I search it...), a
-stop on foot (what are you up to, do you live around here, any ID, anything sharp on you...),
-someone in custody (do you understand your rights, why did you run, anyone to call...) and the
-call that brought you there (what happened here, whose car is this, where's the gun...). Answers
-follow the person's record, car, what they did and their mood; someone with something to hide
+**Questions follow the situation**, with different sets for:
+- a traffic stop: license and registration, whose car it is, where they're coming from, can I search it;
+- a stop on foot;
+- someone in custody;
+- the call that brought you there.
+
+Answers depend on the person's record, car, mood and what they did. Someone with something to hide
 lies, nervously or flatly.
 
-## Playing
+---
 
-1. **Go on duty anywhere**: open the menu (**M**) and choose **Go on duty here**. You become an
-   officer of the department whose station is closest: Vice City PD, Vice Beach PD, Hamlet PD,
-   Capri PD, Belville PD, Leonard County Sheriff, Waning Sands PD, Ambrosia PD, Watson Bay PD,
-   Kelly County Sheriff, Port Gellhorn PD, Lummox County Sheriff or Mariana County Sheriff, in that
-   department's uniform (male, female or random: **Settings → Officer**). You're issued a
-   Klose K17 (the game's Glock), a taser, a baton and a flashlight. Get out of your car first. At the Hamlet locker room (press **E**) you can also pick any
-   uniform, and the motor pool officer outside gives you a patrol car.
-2. **Callouts**: dispatch sends you calls every few minutes. Press **T** to respond. The suspect
-   is marked on the map. When you arrive they comply, run or fight, depending on the call.
-3. **Traffic stops**: drive behind a car and press **B**. The driver signals and pulls over at the
-   side of the road a little way ahead (or stops in place when there's no roadside).
-   Walk up and press **Y**: ask for ID, run the registration, ask questions, use the breathalyzer,
-   order them out, search the car, then cite, warn, arrest or release. Drivers with a warrant,
-   drugs, drink or a stolen car may floor it instead.
-4. **Pursuits**: a suspect who runs is marked red. While you can see them the blip follows them;
-   when you lose sight it shows where they were last seen. Press **T** for pursuit units: nearby
-   police cars join the chase and officers on foot run the suspect down. Cornered drivers bail
-   out, give up, or (if armed and hostile) fight. Stay close or aim at a runner to make them give up.
-5. **Arrests**: arrest a suspect and they follow you and get in the back of your car. Book them
-   at a station, or call a **transport unit** from the radio. It responds Code 3, lights and siren: a
-   police cruiser (Stanier, Buffalo or, for sheriff's offices, Granger, in its police livery) pushes
-   through traffic to the curb beside you and parks with its hazards on. The officer greets you, opens the
-   curbside rear door, walks each suspect over and seats them, then signals and pulls away to jail.
-   A patrol car nearby takes the job when there is one; otherwise one comes in on a road out of
-   sight. A car stuck in traffic drives harder, then is brought in closer. The
-   charges come from what happened: warrants, DUI, contraband, evading, assault on an officer.
-   Every department's station (stars on the map) is a booking point. Station positions come from
-   the community map at map.gtadb.org, so they are approximate: booking works within 80 m.
-   You don't know who someone is until you check their ID (or find their wallet in a pat down, or
-   book them): until then they're "Unknown male" / "Unknown female".
-   **Dying on duty** puts you back at the nearest station as a new officer of your department, with
-   your duty weapons; the scene you left is cleared.
-6. **Police computer** (menu): every person and vehicle you ran this session.
-7. **More stations**: stand where a duty sergeant should be and choose
-   **Settings → Add a police station here**. You can then go on duty and book suspects there.
+## A shift
 
-## Radio
+<p align="center">
+  <img src="docs/shift.svg" alt="On duty, callouts, stops, pursuits, arrests, transport, report" width="100%">
+</p>
 
-Dispatch talks to you over the radio: calls with the district and a suspect description, ID and
-registration checks answered a few seconds after you run them, traffic stops, pursuits, backup and
-transport, all addressed to your callsign (shown in the HUD, kept between shifts). Between calls you
-hear other traffic in the county. The voice is Windows text-to-speech filtered to sound like a
-handheld radio, with key-up chirps and squelch; menus click as you use them.
+1. **Go on duty.** Open the menu and choose **Go on duty (Vice City PD)**.
+   - Pick a uniform: officer, motorcycle, tactical or air unit, male or female.
+   - **Start shift** takes you to the VCPD station in uniform, with a Klose K17 (the game's Glock), a
+     taser, a baton and a flashlight. Take a patrol car from the station lot.
+   - While on duty, people see you as police and don't pick fights, and your wanted level stays at zero.
+2. **Callouts.** Dispatch sends calls every few minutes, a drive away from you (**Settings → Callout
+   distance**). Respond with **T**. A waypoint takes you there, and the people involved appear as you
+   arrive. They comply, run or fight, depending on the call.
+3. **Traffic stops.** Drive behind a car and press **B**. The driver signals and pulls over somewhere
+   safe. Walk up and press **Y**. From there you can:
+   - check their ID, run the plate, ask questions, use the breathalyzer, order them out or search the car;
+   - then cite, warn, arrest or release them.
 
-People talk too: drivers greet you when you walk up, answer your questions out loud, and react
-when they're told to get out, searched, cited, warned, arrested, chased or caught, in their own
-mood (calm, nervous or hostile). Each person has their own voice (male or female, their own pitch)
-and gets quieter with distance. **Settings → People talk** turns it off. **Settings → Radio &
-sound** turns the voice, chatter and sounds on or off and sets the volume. If Windows has no
-text-to-speech voice installed you still get the radio tones.
+   Drivers with a warrant, drugs, drink or a stolen car may floor it instead.
+4. **Pursuits.** A suspect who runs is marked red: the blip follows them while you can see them and
+   shows their last known position when you can't. Press **T** for pursuit units. Runners keep
+   running until caught, and cornered drivers bail out, give up or fight.
+5. **Arrests and transport.** Cuff the suspect, then either book them at a station or call a
+   **transport unit**. The transport unit:
+   - drives in Code 3 and parks at the curb beside you;
+   - opens the rear door, walks each suspect over and seats them;
+   - signals and pulls away to jail.
 
-## Duty loadout
+   Charges come from what happened: warrants, DUI, contraband, evading, assaulting an officer.
+6. **Backup.** On the radio (**T**), ask for:
+   - a **patrol unit**, Code 2 or Code 3 (lights and siren);
+   - **SWAT** (a van of four);
+   - **air support**;
+   - **EMS**, which treats the wounded and can revive someone who died recently.
 
-`duty_loadout` in `lpdfr.ini` sets what you're issued: slots separated by commas, each slot a list of
-weapon hashes separated by `/` (the first one the game accepts is given). The default gives the Klose K17 (the game's Glock; the Klose K17 MCD, Service Pistol or Compact
-Pistol if this build won't give it, never the plain Pistol), the Coil Shocker taser, a baton and a
-flashlight. GTA VI fits weapon attachments as inventory items whose ids aren't known yet, so the flashlight is the handheld one.
+   Units arrive with lights and siren. A unit stuck in traffic is brought in close rather than cancelled.
+7. **Police computer and shift report.** Every person and vehicle you ran, plus your stats for this
+   shift and your whole career.
 
-## Callouts
+**Dying on duty** puts you back at the VCPD station as a new officer, with your duty weapons.
 
-`lpdfr\callouts.ini` holds 16 calls: suspicious person, assault, armed suspect, stolen vehicle,
-wanted person, shots fired, drunk and disorderly, shoplifter, reckless driver, possible DUI,
-hit and run, street fight, domestic disturbance, trespasser, street racing and officer needs
-assistance. Change how often each comes up, how suspects react, or add your own:
+---
+
+## Radio and voices
+
+Dispatch talks to you over the radio, addressed to your callsign:
+- calls, with the district and a suspect description;
+- ID and plate results, a few seconds after you run them;
+- traffic stops, pursuits, backup and transport.
+
+Between calls you hear other traffic in the county. The voice is Windows text-to-speech filtered to
+sound like a handheld radio, with key-up chirps and squelch.
+
+People talk too. Drivers greet you, answer your questions out loud and react when they're searched,
+cited, arrested, chased or caught. Each person has their own voice, in their own mood (calm, nervous
+or hostile). **Settings → People talk** and **Settings → Radio & sound** control all of it.
+
+---
+
+## Livery lab
+
+The game doesn't label police cars by department, so you choose. Go to **Settings → World → Livery
+lab**, on foot:
+
+1. Pick the **Department**.
+2. Get a car that looks right:
+   - **Roll a new one**: parks a police model with a random look. Keep rolling until it's right.
+   - **Copy the nearest police car**: copies a real one within 30 m.
+3. Use **Paint the car in front of you** to repaint it if needed.
+4. Save it.
+
+Every part slot is stored: paint, both livery layers, light bar, sirens and trim. That department's
+patrol car, backup and transport are then built exactly like one of its saved cars.
+
+---
+
+## Customising
+
+<details>
+<summary><b>Callouts</b> (<code>callouts.ini</code>)</summary>
+
+16 calls ship by default: suspicious person, assault, armed suspect, stolen vehicle, wanted person,
+shots fired, drunk and disorderly, shoplifter, reckless driver, possible DUI, hit and run, street
+fight, domestic disturbance, trespasser, street racing and officer needs assistance. You can change
+how often each comes up and how suspects react, or add your own:
 
 ```ini
 [jaywalker]
@@ -145,50 +222,83 @@ weight=6             ; how often it comes up
 code=2               ; 3 = lights and siren
 ```
 
-Choose **Settings → Reload callouts.ini**, or type `lpdfr reload` in the ViceHook console.
+Then choose **Settings → Reload callouts.ini**, or type `lpdfr reload` in the ViceHook console.
+</details>
 
-## Console
+<details>
+<summary><b>Duty loadout</b> (<code>duty_loadout</code> in <code>lpdfr.ini</code>)</summary>
 
-`lpdfr` starts LPDFR (when **Start with the game** is off), `lpdfr off` stops it and cleans up,
-`lpdfr reload` reads the settings and callouts again.
+The setting is a list of slots separated by commas. Each slot is a list of weapon hashes separated by
+`/`, and the first one the game accepts is given. The default gives:
+- the Klose K17 (falling back to the K17 MCD, Service Pistol or Compact Pistol);
+- the Coil Shocker taser;
+- a baton;
+- a flashlight.
 
-## Build
+GTA VI fits weapon attachments as inventory items whose ids aren't known yet, so the flashlight is the
+handheld one.
+</details>
 
-- **MinGW** (MSYS2 `mingw-w64-x86_64-gcc`): `./build-mingw.sh`
-- **Visual Studio 2022** with "Desktop development with C++": `build.bat`
+<details>
+<summary><b>Console</b></summary>
 
-Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
+- `lpdfr` starts LPDFR (when **Start with the game** is off).
+- `lpdfr off` stops it and cleans up.
+- `lpdfr reload` reads the settings and callouts again.
+</details>
 
-## Status
+---
 
-The traffic-stop pull-over, the pursuit driving and the transport unit use game tasks whose
-names were worked out from the game code and haven't been confirmed in game yet. Each one is
-guarded: LPDFR checks the native exists, watches whether the ped actually moves, and falls back
-to a simpler behaviour (stop in place, wander at speed, a transport unit from the station) when
-it doesn't. `lpdfr.log` records which path was taken. Please report what you see.
+## Planned updates
+
+- [ ] **More departments**: Vice Beach PD, the county sheriffs and the other towns, each with its own
+      officers, cars and station start (Vice City PD comes first).
+- [ ] **Built-in department cars**: ship the right VCPD cars, white with their real livery, so no
+      livery lab work is needed.
+- [ ] **Game voices**: have people speak GTA VI's own voice lines instead of Windows voices.
+- [ ] **Weapon attachments**: a pistol-mounted flashlight once GTA VI's attachment ids are known.
+- [ ] **More callouts**, with multi-stage scenes and follow-up calls.
+- [ ] **Station duty**: patrol cars waiting in the station lot, and booking inside the station.
+- [ ] **Stability**: chase down the remaining crash reports.
+
+Ideas and bug reports are welcome in [Issues](https://github.com/LPDFRMOD/LPDFR/issues).
+
+---
 
 ## Known issues
 
-- **Game voice lines are not used.** GTA VI's ambient speech native (`PLAY_PED_AMBIENT_SPEECH_NATIVE`)
-  refused every line LPDFR asked for, and two game crashes happened 11-16 s after such a request
-  (an access violation inside the game's script code), consistent with the game keeping a pointer
-  to the request. People speak with Windows voices instead.
-- **Police liveries** aren't labelled by department in the game data. LPDFR copies the look of real
-  local police cars by their driver's uniform, and the livery lab (Settings > World) lets you assign
-  each version to a department by hand.
+- **Only Vice City PD** can be chosen for a shift. Other departments are a work in progress.
+- **People speak with Windows voices.** GTA VI's ambient speech function refused every line LPDFR
+  asked for, so it isn't used.
+- **Police car looks** aren't labelled by department in the game data. Use the [livery lab](#livery-lab).
+- **Crashes during fistfights** have been seen with the BrutalFistfightsVI and GoreVI mods installed.
+  The cause isn't confirmed. Please report a crash with `lpdfr.log` and VODKA's log.
+- Some behaviours use game functions worked out from the game code that are still being confirmed in
+  game: the traffic-stop pull-over, pursuit driving and the transport unit. Each one falls back to a
+  simpler behaviour when the game doesn't respond, and `lpdfr.log` records which one ran.
+
+---
+
+## Build
+
+| Toolchain | Command |
+| --- | --- |
+| MinGW (MSYS2 `mingw-w64-x86_64-gcc`) | `./build-mingw.sh` |
+| Visual Studio 2022 with "Desktop development with C++" | `build.bat` |
+
+Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
+
+---
 
 ## Credits
 
-- **VCPDFR**: the original police mod this is forked from (duty, uniforms, armory, motor pool,
+- **VCPDFR**: the original police mod LPDFR is forked from (duty, uniforms, armory, motor pool,
   callouts, stops, arrests, backup). GPL-3.0.
-- **ViceHook** and its SDK; the native database from ScriptHook VI (CC BY 4.0).
-- Duty weapon handover follows MenyooVI.
-- **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, see `licenses/VISE-LICENSE.txt`): native
-  hashes and findings (ambient speech, sirens, vehicle presets).
+- **ViceHook** and its SDK. Its native database comes from ScriptHook VI (CC BY 4.0).
+- **MenyooVI**: the way duty weapons are handed over.
+- **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, see `licenses/VISE-LICENSE.txt`):
+  native hashes and research on sirens, vehicle presets, speech and peds.
+- **Kerosene**: research into vehicle part slots and paints.
+- Station positions: the community map at [map.gtadb.org](https://map.gtadb.org) (CC BY 4.0).
 
-LPDFR adds: the input system with rebinding and controller chords, button prompts, traffic-stop
-pull-overs, questioning, breathalyzer, vehicle registration and search, citations with
-violations, pursuits with units, data-driven callouts, charges, transport units, extra stations
-and the police computer.
-
-Licensed under GPL-3.0-or-later (see `LICENSE`).
+Licensed under **GPL-3.0-or-later** (see `LICENSE`).
