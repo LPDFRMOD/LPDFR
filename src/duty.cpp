@@ -129,10 +129,11 @@ void spawnPatrolCar()
     core::notify("Not your department's livery? Settings > World > Department vehicles: pick it once, it's remembered.");
 }
 
+// How group a feels about group b, one way only: they respect you, but you stay neutral toward them
+// (both ways made everyone your friend, and the game won't let you punch a friend).
 void setRelation(int rel, Hash a, Hash b)
 {
   PED::SET_RELATIONSHIP_BETWEEN_GROUPS(rel, a, b);
-  PED::SET_RELATIONSHIP_BETWEEN_GROUPS(rel, b, a);
 }
 
 void respectTick(double now)
@@ -164,7 +165,10 @@ void respectTick(double now)
 void respectClear()
 {
   for (const auto& pr : g_respected)
+  {
     setRelation(kNeutral, pr.first, pr.second);
+    setRelation(kNeutral, pr.second, pr.first); // older builds set it both ways
+  }
   if (!g_respected.empty())
     core::log("relationship: %d group(s) back to neutral", int(g_respected.size()));
   g_respected.clear();

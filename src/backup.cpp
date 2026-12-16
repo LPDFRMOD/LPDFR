@@ -513,16 +513,31 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
       }
       else if (game::dead(patient))
       {
+        // Resuscitation: a fair chance soon after, none after about five minutes.
         const std::string who = persona::name(patient);
+        const double t = game::deadFor(patient);
+        const float odds = t <= 0.0 ? 0.35f : t < 60.0 ? 0.65f : t < 180.0 ? 0.4f : t < 300.0 ? 0.15f : 0.f;
         game::forgetCasualty(patient);
-        Ped body = patient;
-        game::removePed(body);
-        core::notify("EMS pronounced %s dead at the scene. The body was taken away.", who.c_str());
+        if (core::chance(odds) && game::reviveOnFeet(patient))
+        {
+          game::keep(patient);
+          game::wander(patient);
+          core::notify("EMS brought %s back! They're on their feet.", who.c_str());
+          radio::say("Medic unit: patient resuscitated, stable.");
+        }
+        else
+        {
+          Ped body = patient;
+          game::removePed(body);
+          core::notify("EMS couldn't revive %s: pronounced dead at the scene, the body was taken away.", who.c_str());
+        }
       }
       else
       {
-        ENTITY::SET_ENTITY_HEALTH(patient, ENTITY::GET_ENTITY_MAX_HEALTH(patient, FALSE), Entity{}, FALSE, FALSE);
-        core::notify("EMS treated %s.", persona::name(patient).c_str());
+        // Alive but down: healed and helped to their feet.
+        game::reviveOnFeet(patient);
+        game::wander(patient);
+        core::notify("EMS treated %s. They're back on their feet.", persona::name(patient).c_str());
       }
     }
     if (busy || !u.patients.empty())

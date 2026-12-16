@@ -164,7 +164,9 @@ void openLiveryLab()
               depts.push_back({"Not police / not used", "-"});
               auto syncDept = [depts] {
                 const std::vector<uint32_t> pp = fleet::liveryParts();
-                const std::string a = fleet::assignment(pp[size_t(s_livery) % pp.size()]);
+                const std::vector<fleet::Model> mm = fleet::choices();
+                const std::string a =
+                    fleet::assignment(mm[size_t(s_model) % mm.size()].key, pp[size_t(s_livery) % pp.size()]);
                 s_dept = 0;
                 for (size_t i = 0; i < depts.size(); ++i)
                   if (depts[i].second == a)
@@ -178,14 +180,15 @@ void openLiveryLab()
               for (const auto& m : models)
                 modelNames.push_back(m.name);
               items.push_back(ui::choice("Car", modelNames, &s_model, "The car the liveries are shown on."));
-              items.back().adjust = [n = int(models.size())](int dir) {
+              items.back().adjust = [n = int(models.size()), syncDept](int dir) {
                 s_model = (s_model + dir + n) % n;
                 fleet::labShow(s_model, s_livery);
+                syncDept();
               };
               std::vector<std::string> liveryNames;
               for (size_t i = 0; i < parts.size(); ++i)
               {
-                const std::string a = fleet::assignment(parts[i]);
+                const std::string a = fleet::assignment(models[size_t(s_model)].key, parts[i]);
                 liveryNames.push_back(core::fmt("%d of %d%s", int(i) + 1, int(parts.size()), a.empty() ? "" : " *"));
               }
               items.push_back(ui::choice("Livery", liveryNames, &s_livery, "* = already assigned."));
@@ -198,11 +201,13 @@ void openLiveryLab()
               for (const auto& d : depts)
                 names.push_back(d.first);
               const uint32_t part = parts[size_t(s_livery)];
-              items.push_back(ui::choice("Belongs to", names, &s_dept, "Which department wears this livery."));
-              items.back().adjust = [part, depts](int dir) {
+              const uint64_t modelKey = models[size_t(s_model)].key;
+              items.push_back(ui::choice("Belongs to", names, &s_dept,
+                                         "Which department wears this livery on this car (each car is answered on its own)."));
+              items.back().adjust = [part, modelKey, depts](int dir) {
                 const int n = int(depts.size());
                 s_dept = (s_dept + dir + n) % n;
-                fleet::assign(part, depts[size_t(s_dept)].second);
+                fleet::assign(modelKey, part, depts[size_t(s_dept)].second);
                 duty::save();
               };
               items.push_back(ui::action("Show it", "Park the car with this livery in front of you (lights on).", [] {

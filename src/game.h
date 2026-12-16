@@ -134,6 +134,12 @@ constexpr uint32_t kCheer = 0x8A9AE125u;
 void noteCasualty(const Ped& p);
 std::vector<Ped> casualties(Vector3 around, float radius);
 void forgetCasualty(const Ped& p);
+// Seconds since a casualty was noted (0 if unknown).
+double deadFor(const Ped& p);
+// Brings a dead or downed ped back on their feet, full health. False if the game wouldn't.
+bool reviveOnFeet(const Ped& p);
+// Walk about on their own.
+void wander(const Ped& p);
 
 // TRUE when this game build has the native (looked up once).
 bool has(uint64_t id);

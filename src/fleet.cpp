@@ -32,7 +32,16 @@ constexpr uint64_t kRemoveModItem = 0xBAF45734DD937C4Eull; // _REMOVE_MOD_ITEM_F
 std::vector<uint32_t> g_noLights;
 std::vector<std::pair<std::string, uint32_t>> g_lastPreset; // department -> preset of its last car
 std::vector<std::string> g_forgotten;                        // looks to blank out in lpdfr.ini
-std::vector<std::pair<uint32_t, std::string>> g_assigned;    // livery lab: livery part -> department key
+// Livery lab: (car model, livery part) -> department key. The same part is a different picture on each
+// model, so answers are per model.
+struct Assigned
+{
+  uint64_t model;
+  uint32_t part;
+  std::string dept;
+};
+std::vector<Assigned> g_assigned;
+constexpr uint64_t kStanierKey = 0xBF0A70C52349C98Full; // the first lab answers were given on the Stanier
 // Every police livery part seen (the livery slot's item); a preset rolls one of them at random.
 std::vector<uint32_t> g_liveries = {
     0x05945925, 0x0D191472, 0x0F356A32, 0x1C73557D, 0x2345C806, 0x234E1D4F, 0x339344D3, 0x45B1B20F,
@@ -221,9 +230,23 @@ void load(const core::Ini& ini)
       g_learned.push_back({kv.first.substr(11), std::strtoull(kv.second.c_str(), nullptr, 16)});
     else if (kv.first.rfind("livpart_", 0) == 0 && kv.first.size() == 16)
     {
+      // Older answers, given on the Stanier.
       const uint32_t part = uint32_t(std::strtoul(kv.first.c_str() + 8, nullptr, 16));
       if (!kv.second.empty())
-        g_assigned.push_back({part, kv.second});
+        g_assigned.push_back({kStanierKey, part, kv.second});
+      noteLivery(part);
+      g_liveriesChanged = true;
+    }
+    else if (kv.first.rfind("livery_", 0) == 0 && kv.first.size() == 32 && kv.first[23] == '_')
+    {
+      const uint64_t model = std::strtoull(kv.first.substr(7, 16).c_str(), nullptr, 16);
+      const uint32_t part = uint32_t(std::strtoul(kv.first.c_str() + 24, nullptr, 16));
+      bool dup = false;
+      for (Assigned& a : g_assigned)
+        if (a.model == model && a.part == part)
+          a.dept = kv.second, dup = true;
+      if (!kv.second.empty() && !dup)
+        g_assigned.push_back({model, part, kv.second});
       noteLivery(part);
     }
     else if (kv.first == "police_liveries")
@@ -263,7 +286,9 @@ void save(core::Ini& ini)
     ini.set("slicktop_presets", v);
   }
   for (uint32_t part : g_liveries)
-    ini.set(core::fmt("livpart_%08X", part), assignment(part));
+    ini.set(core::fmt("livpart_%08X", part), ""); // old format, moved to livery_<model>_<part>
+  for (const Assigned& a : g_assigned)
+    ini.set(core::fmt("livery_%016llX_%08X", (unsigned long long)a.model, a.part), a.dept);
   if (g_liveriesChanged)
   {
     std::string all;
@@ -417,30 +442,32 @@ std::string learnedName(const std::string& uniform)
   return "not seen yet";
 }
 
-std::string assignment(uint32_t part)
+std::string assignment(uint64_t model, uint32_t part)
 {
-  for (const auto& a : g_assigned)
-    if (a.first == part)
-      return a.second;
+  for (const Assigned& a : g_assigned)
+    if (a.model == model && a.part == part)
+      return a.dept;
   return std::string();
 }
 
-void assign(uint32_t part, const std::string& deptKey)
+void assign(uint64_t model, uint32_t part, const std::string& deptKey)
 {
-  g_assigned.erase(std::remove_if(g_assigned.begin(), g_assigned.end(),
-                                  [&](const std::pair<uint32_t, std::string>& a) { return a.first == part; }),
-                   g_assigned.end());
-  if (!deptKey.empty())
-    g_assigned.push_back({part, deptKey});
-  core::log("livery lab: livery %08X -> %s", part, deptKey.empty() ? "(unassigned)" : deptKey.c_str());
+  bool found = false;
+  for (Assigned& a : g_assigned)
+    if (a.model == model && a.part == part)
+      a.dept = deptKey, found = true;
+  if (!found)
+    g_assigned.push_back({model, part, deptKey});
+  core::log("livery lab: %016llX livery %08X -> %s", (unsigned long long)model, part,
+            deptKey.empty() ? "(unassigned)" : deptKey.c_str());
 }
 
-std::vector<uint32_t> liveriesOf(const std::string& deptKey)
+std::vector<uint32_t> liveriesOf(const std::string& deptKey, uint64_t model)
 {
   std::vector<uint32_t> out;
-  for (const auto& a : g_assigned)
-    if (a.second == deptKey)
-      out.push_back(a.first);
+  for (const Assigned& a : g_assigned)
+    if (a.dept == deptKey && a.model == model)
+      out.push_back(a.part);
   return out;
 }
 
@@ -684,13 +711,13 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     }
     // The liveries you assigned to this department win; otherwise a livery you assigned to another
     // department (or to no police at all) is re-rolled.
-    const std::vector<uint32_t> mine = liveriesOf(presetKey);
+    const std::vector<uint32_t> mine = liveriesOf(presetKey, m.key);
     if (!presetKey.empty() && !mine.empty())
       setLivery(car, mine[size_t(std::rand()) % mine.size()]);
     else if (!presetKey.empty() && !m.presets.empty())
       for (int t = 0; t < 6; ++t)
       {
-        const std::string a = assignment(liveryOf(car));
+        const std::string a = assignment(m.key, liveryOf(car));
         if (a.empty() || a == presetKey)
           break;
         game::applyPreset(car, m.presets[size_t(std::rand()) % m.presets.size()]);

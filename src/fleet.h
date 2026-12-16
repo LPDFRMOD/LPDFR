@@ -65,12 +65,12 @@ bool markNoLights(const std::string& code);
 // Forget the department's learned look (learned again from the next police car that drives by).
 void forgetLook(const std::string& code);
 
-// ---- Livery lab. A preset rolls a random livery, and one livery is used on several models, so
-// liveries (the livery slot's part) are what get assigned to departments. Assigned liveries are put
+// ---- Livery lab. A preset rolls a random livery, and the same livery part is a different picture on
+// each model, so (model, livery part) pairs are what get assigned to departments. Assigned liveries are put
 // on that department's cars.
 std::vector<uint32_t> liveryParts();
 void labShow(int model, int livery);
 // The department key a livery is assigned to ("" none; "-" not police).
-std::string assignment(uint32_t part);
-void assign(uint32_t part, const std::string& deptKey);
+std::string assignment(uint64_t model, uint32_t part);
+void assign(uint64_t model, uint32_t part, const std::string& deptKey);
 }

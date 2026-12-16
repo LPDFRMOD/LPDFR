@@ -809,12 +809,45 @@ namespace
 std::vector<Entity> g_casualties;
 }
 
+std::vector<std::pair<Entity, unsigned long long>> g_deathAt;
+
+double deadFor(const Ped& p)
+{
+  for (const auto& d : g_deathAt)
+    if (d.first == p)
+      return double(GetTickCount64() - d.second) / 1000.0;
+  return 0.0;
+}
+
 void noteCasualty(const Ped& p)
 {
   if (p.valid() && std::find(g_casualties.begin(), g_casualties.end(), p) == g_casualties.end())
+  {
     g_casualties.push_back(p);
+    g_deathAt.push_back({p, GetTickCount64()});
+    if (g_deathAt.size() > 64)
+      g_deathAt.erase(g_deathAt.begin());
+  }
   if (g_casualties.size() > 64)
     g_casualties.erase(g_casualties.begin());
+}
+
+void wander(const Ped& p)
+{
+  if (exists(p) && !dead(p))
+    TASK::TASK_WANDER_STANDARD(p, 10.f, 10);
+}
+
+bool reviveOnFeet(const Ped& p)
+{
+  if (!exists(p))
+    return false;
+  if (dead(p))
+    PED::RESURRECT_PED(p);
+  PED::REVIVE_INJURED_PED(p);
+  ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE), Entity{}, FALSE, FALSE);
+  TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+  return !dead(p);
 }
 
 std::vector<Ped> casualties(Vector3 around, float radius)
