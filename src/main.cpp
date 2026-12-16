@@ -494,7 +494,7 @@ void buildRoot(ui::Items& items)
     items.push_back(ui::info("Unit", [] {
       return radio::callsign();
     }, "Your callsign on the radio."));
-    items.push_back(ui::colored(ui::action("Go on duty here...",
+    items.push_back(ui::colored(ui::action("Go on duty (Vice City PD)...",
                                            "Change into a " + duty::shortName(duty::jurisdiction()) +
                                                " uniform and start your shift right where you stand.",
                                            [] {

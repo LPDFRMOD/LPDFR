@@ -56,6 +56,8 @@ std::vector<Station> g_stations = {
     {"Lummox County Sheriff's Office", -3194.f, 7006.f, 0.f, true, "lx", false},
     {"Mariana County Sheriff's Office", -4356.f, -3791.f, 0.f, true, "mc", false},
 };
+// For now every shift is with the Vice City Police Department (other departments are a work in progress).
+const char* const kOnlyDepartment = "Vice City Police Department";
 const std::pair<const char*, const char*> kShortNames[] = {
     {"Hamlet Police Department", "Hamlet PD"},
     {"Vice City Police Department", "Vice City PD"},
@@ -399,8 +401,7 @@ void set(bool want)
     g_shiftStart = core::now();
     ++g_career.shifts;
     game::storyPaused(true);
-    if (g_department.empty())
-      g_department = jurisdiction();
+    g_department = kOnlyDepartment;
     core::notify("Dispatch: %s, %s is 10-8, in service. Stay safe out there.", shortName(g_department).c_str(),
                  radio::callsign().c_str());
     radio::say(core::fmt("%s, copy %s, ten eight, in service in %s.", shortName(g_department).c_str(),
@@ -408,7 +409,7 @@ void set(bool want)
     const int n = armory::equip(game::me());
     if (n == 0)
       core::notify("No duty weapons could be issued (see lpdfr.log).");
-    spawnPatrolCar();
+    core::notify("Take a patrol car from the station lot.");
     core::notify("%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.",
                  input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Interact).c_str(),
                  input::prompt(input::Action::Traffic).c_str(), input::prompt(input::Action::Radio).c_str());
@@ -480,9 +481,50 @@ int stationCount()
   return int(g_stations.size());
 }
 
+
+Station* homeStation()
+{
+  for (Station& s : g_stations)
+    if (s.name == kOnlyDepartment)
+      return &s;
+  return nullptr;
+}
+
+// A safe place to stand at a station whose height isn't known: you're held above it while the area
+// loads, then put where the game says a person can stand. False (and you're put back) if nothing loads.
+bool goToStation(const Station& s)
+{
+  const Ped me = game::me();
+  const Vector3 from = game::pos(me);
+  const Vector3 high = game::vec(s.x, s.y, 60.f);
+  ENTITY::FREEZE_ENTITY_POSITION(me, TRUE);
+  game::teleport(me, high);
+  constexpr uint64_t kSafeCoord = 0x75BE663549E37178ull, kSideOfRoad = 0x737FF61BE90B904Eull;
+  alignas(16) float out[4] = {0, 0, 0, 0};
+  bool ok = false;
+  for (int t = 0; t < 60 && !ok; ++t) // up to ~6 s
+  {
+    STREAMING::REQUEST_COLLISION_AT_COORD(high);
+    WAIT(100);
+    if (t < 8)
+      continue; // give the area a moment to stream in
+    const Vector3 probe = game::vec(s.x, s.y, 20.f);
+    ok = game::has(kSafeCoord) &&
+         PATHFIND::GET_SAFE_COORD_FOR_PED(probe, TRUE, Any(reinterpret_cast<uintptr_t>(out)), 16) && out[2] != 0.f;
+    if (!ok && game::has(kSideOfRoad))
+      ok = PATHFIND::GET_POSITION_BY_SIDE_OF_ROAD(probe, -1, Any(reinterpret_cast<uintptr_t>(out))) && out[2] != 0.f;
+    if (ok && game::dist2d(game::vec(out[0], out[1], 0.f), game::vec(s.x, s.y, 0.f)) > 150.f)
+      ok = false;
+  }
+  game::teleport(me, ok ? game::vec(out[0], out[1], out[2] + 0.5f) : from);
+  ENTITY::FREEZE_ENTITY_POSITION(me, FALSE);
+  core::log("station: %s %s (%.1f, %.1f, %.1f)", s.name.c_str(), ok ? "reached" : "not reachable", out[0], out[1], out[2]);
+  return ok;
+}
+
 bool respawnSpot(Vector3* at, float* heading)
 {
-  Station* s = nearest(nullptr);
+  Station* s = homeStation() ? homeStation() : nearest(nullptr);
   if (!s)
     return false;
   if (s->locker || s->z != 0.f)
@@ -525,7 +567,6 @@ void onRespawned()
   backup::clear();
   contacts::clearAll();
   game::neverWanted(true);
-  spawnPatrolCar();
   // Weapons once the new officer is ready to take them.
   radio::later(1.5, [] {
     if (g_on && game::exists(game::me()) && !game::dead(game::me()))
@@ -920,9 +961,14 @@ void clockInHere(const std::string& chosenModel)
     return;
   if (game::inVehicle(game::me()))
     return core::notify("Get out of your vehicle to change into uniform, then go on duty.");
-  const Station* s = nearest(nullptr, true);
-  const std::string dept = s ? s->name : std::string("Leonida");
-  const std::string code = s ? s->code : "vb";
+  const Station* s = homeStation();
+  if (!s)
+    return;
+  const std::string dept = s->name;
+  const std::string code = s->code;
+  core::notify("Heading to the %s station...", shortName(dept).c_str());
+  if (!goToStation(*s))
+    core::notify("Couldn't reach the station: going on duty here.");
   const bool female = g_gender == 1 || (g_gender == 2 && core::chance(0.5f));
   std::vector<std::string> models;
   if (!chosenModel.empty())
@@ -953,10 +999,9 @@ void openClockIn()
   if (g_on)
     return;
   static int s_uniform = 0;
-  ui::push({"Go on duty: " + shortName(jurisdiction()), [](ui::Items& items) {
-              const std::string code = jurisdictionCode(), key = jurisdictionKey();
-              const bool sheriff = jurisdiction().find("Sheriff") != std::string::npos;
-              // Uniforms of this department (a model the game doesn't have just won't load).
+  ui::push({"Go on duty: Vice City PD", [](ui::Items& items) {
+              const Station* home = homeStation();
+              const std::string code = home ? home->code : "vc";
               struct Uni
               {
                 std::string label, model;
@@ -967,45 +1012,14 @@ void openClockIn()
               std::vector<std::string> uniNames;
               for (const Uni& u : unis)
                 uniNames.push_back(u.label);
-              items.push_back(ui::info("Department", [] { return jurisdiction(); }));
-              items.push_back(ui::section("Uniform"));
+              items.push_back(ui::info("Department", [] { return std::string(kOnlyDepartment); },
+                                       "Vice City only for now; other departments are on the way."));
               items.push_back(ui::choice("Uniform", uniNames, &s_uniform,
-                                         "Choose for me: the patrol uniform (Settings > Officer picks male or female)."));
-              items.push_back(ui::section("Patrol car"));
-              std::vector<std::string> cars = {"Automatic"};
-              for (const fleet::Model& m : fleet::choices())
-                cars.push_back(m.name);
-              items.push_back(ui::choice("Vehicle", cars, &fleet::chosenModel(key),
-                                         "Automatic: the car learned from this department's officers, else what "
-                                         "they're known to drive."));
-              items.back().adjust = [key, code, sheriff, n = int(cars.size())](int dir) {
-                int& m = fleet::chosenModel(key);
-                m = (m + dir + n) % n;
-                save();
-                fleet::preview(key, code, sheriff);
-              };
-              items.push_back(ui::action("Livery", "Each police livery of the car; the preview follows.", [key, code, sheriff] {
-                fleet::chosenLivery(key) = fleet::chosenLivery(key) % 6 + 1;
-                save();
-                fleet::preview(key, code, sheriff);
-              }));
-              items.back().value = [key] {
-                const int l = fleet::chosenLivery(key);
-                return "< " + (l == 0 ? std::string("Automatic") : std::to_string(l)) + " >";
-              };
-              items.back().adjust = [key, code, sheriff](int dir) {
-                int& l = fleet::chosenLivery(key);
-                l = (l + dir + 7) % 7;
-                save();
-                fleet::preview(key, code, sheriff);
-              };
-              items.push_back(ui::action("Show me the car", "Park it in front of you.", [key, code, sheriff] {
-                fleet::preview(key, code, sheriff);
-              }));
+                                         "Choose for me: a VCPD officer (Settings > Officer picks male or female)."));
               items.push_back(ui::section(""));
-              items.push_back(ui::colored(ui::action("Start shift", "Change into the uniform; your car is parked at the curb.",
+              items.push_back(ui::colored(ui::action("Start shift", "You're taken to the VCPD station in uniform; "
+                                                                    "take a patrol car from the lot.",
                                                      [unis] {
-                                                       fleet::clearPreview();
                                                        const int i = std::max(0, std::min(int(unis.size()) - 1, s_uniform));
                                                        clockInHere(unis[size_t(i)].model);
                                                      }),
