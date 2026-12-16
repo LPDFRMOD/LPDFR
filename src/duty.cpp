@@ -74,6 +74,54 @@ const std::pair<const char*, const char*> kShortNames[] = {
     {"Mariana County Sheriff's Office", "Mariana Co. Sheriff"},
 };
 int g_gender = 0; // 0 male, 1 female, 2 random
+
+// People treat you as a police officer while you're on duty: every relationship group seen around you
+// (civilians, gangs, the police) is set to "respect" with yours, both ways, and back to neutral after.
+constexpr int kRespect = 1, kNeutral = 3;
+std::vector<std::pair<Hash, Hash>> g_respected; // (their group, your group)
+double g_nextRespect = 0;
+
+void setRelation(int rel, Hash a, Hash b)
+{
+  PED::SET_RELATIONSHIP_BETWEEN_GROUPS(rel, a, b);
+  PED::SET_RELATIONSHIP_BETWEEN_GROUPS(rel, b, a);
+}
+
+void respectTick(double now)
+{
+  if (now < g_nextRespect)
+    return;
+  g_nextRespect = now + 3.0;
+  const Hash mine = PED::GET_PED_RELATIONSHIP_GROUP_HASH(game::me());
+  if (!mine)
+    return;
+  std::vector<Hash> groups = {core::joaat("COP")};
+  for (const Ped& p : game::nearbyPeds(70.f, 40))
+  {
+    const Hash g = PED::GET_PED_RELATIONSHIP_GROUP_HASH(p);
+    if (g && g != mine && std::find(groups.begin(), groups.end(), g) == groups.end())
+      groups.push_back(g);
+  }
+  for (Hash g : groups)
+  {
+    const std::pair<Hash, Hash> pair{g, mine};
+    if (std::find(g_respected.begin(), g_respected.end(), pair) != g_respected.end())
+      continue;
+    setRelation(kRespect, g, mine);
+    g_respected.push_back(pair);
+    core::log("relationship: group %08X respects you (%08X)", g, mine);
+  }
+}
+
+void respectClear()
+{
+  for (const auto& pr : g_respected)
+    setRelation(kNeutral, pr.first, pr.second);
+  if (!g_respected.empty())
+    core::log("relationship: %d group(s) back to neutral", int(g_respected.size()));
+  g_respected.clear();
+  g_nextRespect = 0;
+}
 std::string g_department;
 constexpr float kLockerRange = 2.5f;
 constexpr int kMaxStations = 8;
@@ -320,6 +368,7 @@ void set(bool want)
     callouts::clear();
     backup::clear();
     contacts::clearAll();
+    respectClear();
     game::storyPaused(false);
     if (g_wantedSuppressed)
     {
@@ -461,6 +510,8 @@ void tick(double now)
     if (st.locker)
       keepSergeant(st, now);
 
+  if (g_on)
+    respectTick(now);
   if (now >= g_nextWanted)
   {
     if (g_on && neverWantedOnDuty)
@@ -624,6 +675,7 @@ void blipTest()
 
 void shutdown()
 {
+  respectClear();
   for (int& b : g_testBlips)
     game::blipRemove(b);
   g_testBlips.clear();
