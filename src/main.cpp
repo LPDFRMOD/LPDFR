@@ -165,12 +165,14 @@ void openVehicles()
               for (const auto& m : all)
                 names.push_back(m.name);
               items.push_back(ui::choice("Car", names, &fleet::chosenModel(code),
-                                         "Automatic: the car seen on its streets, else a Stanier (Granger for sheriffs).",
+                                         "Left/right changes it; the preview in front of you follows.",
                                          [](int) {}));
-              items.back().adjust = [code, n = int(names.size())](int dir) {
+              items.back().adjust = [code, sheriff, n = int(names.size())](int dir) {
                 int& m = fleet::chosenModel(code);
                 m = (m + dir + n) % n;
                 duty::save();
+                if (!game::inVehicle(game::me()))
+                  fleet::preview(code, sheriff);
               };
               items.push_back(ui::action("Livery", "Each police preset of the car. Pick the one that matches this department.",
                                          [code] {
@@ -181,15 +183,21 @@ void openVehicles()
                 const int l = fleet::chosenLivery(code);
                 return "< " + (l == 0 ? std::string("Automatic") : std::to_string(l)) + " >";
               };
-              items.back().adjust = [code](int dir) {
+              items.back().adjust = [code, sheriff](int dir) {
                 int& l = fleet::chosenLivery(code);
                 l = (l + dir + 7) % 7;
                 duty::save();
+                if (!game::inVehicle(game::me()))
+                  fleet::preview(code, sheriff);
               };
               items.push_back(ui::action("Show me", "Park this department's car in front of you to check it.",
                                          [code, sheriff] {
                                            fleet::preview(code, sheriff);
                                          }));
+              items.push_back(ui::action("Swap my patrol car", "Replace your patrol car with this one, beside you.", [] {
+                fleet::clearPreview();
+                duty::newPatrolCar();
+              }));
             }});
 }
 
@@ -560,36 +568,51 @@ void drawTargetMarker()
     ui::worldMarker(x, y, persona::name(t));
 }
 
-// Your light bar stays on when you get out (the game turns it off with the engine's driver gone).
+// Your light bar stays on when you get out. The game switches it off as you start getting out, so the
+// state is remembered from the last few seconds you sat in the car, and the car is told to keep its
+// engine running and its siren without a driver.
 void keepLightBar(double now)
 {
+  constexpr uint64_t kSirenNoDriver = 0x4691430DE010F97Cull, kKeepEngine = 0x17C5DC7CEAB64580ull,
+                     kMutedSirens = 0xA8F21F3C1960BF50ull;
   static Vehicle s_car;
-  static bool s_wasOn = false, s_inside = false;
-  static double s_reapplyUntil = 0, s_nextReapply = 0;
+  static bool s_inside = false;
+  static double s_lastOn = -100, s_reapplyUntil = 0, s_nextReapply = 0;
   const Vehicle v = game::myVehicle();
   if (game::exists(v))
   {
-    if (!s_inside && v == s_car)
+    if (!s_inside || v != s_car)
     {
-      // Back in: the siren is yours again (heard when you switch it on).
-      constexpr uint64_t kMutedSirens = 0xA8F21F3C1960BF50ull;
+      // Getting in: your car keeps its engine and lights when you leave it, and its siren is yours to sound.
+      if (game::has(kKeepEngine))
+        VEHICLE::SET_VEHICLE_KEEP_ENGINE_ON_WHEN_ABANDONED(v, TRUE);
+      if (game::has(kSirenNoDriver))
+        AUDIO::SET_SIREN_WITH_NO_DRIVER(v, TRUE);
       if (game::has(kMutedSirens))
         vh::invoke<void>(kMutedSirens, v, FALSE);
+      s_lastOn = -100;
     }
     s_inside = true;
     s_car = v;
-    s_wasOn = game::sirenOn(v);
+    if (game::sirenOn(v))
+      s_lastOn = now;
     return;
   }
   if (s_inside)
   {
     s_inside = false;
-    if (s_wasOn && game::exists(s_car))
-      s_reapplyUntil = now + 2.0;
+    if (now - s_lastOn < 5.0 && game::exists(s_car))
+    {
+      s_reapplyUntil = now + 3.0;
+      core::log("light bar: on when you got out, kept on");
+    }
   }
   if (now < s_reapplyUntil && now >= s_nextReapply && game::exists(s_car))
   {
-    s_nextReapply = now + 0.4;
+    s_nextReapply = now + 0.3;
+    if (game::has(kSirenNoDriver))
+      AUDIO::SET_SIREN_WITH_NO_DRIVER(s_car, TRUE);
+    game::engine(s_car, true);
     fleet::lightsOnly(s_car);
   }
 }

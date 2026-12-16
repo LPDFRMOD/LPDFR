@@ -111,6 +111,8 @@ std::string stationName();
 std::string stationDistance();
 std::string shiftTime();
 void addStationHere();
+// A new patrol car at the curb beside you (the department's car as now chosen).
+void newPatrolCar();
 // Where you come back after dying on duty: beside the nearest station, on solid ground.
 bool respawnSpot(Vector3* at, float* heading);
 // After the respawn: weapons again, the scene you left is cleared, dispatch says so.
@@ -197,6 +199,8 @@ void finish(const char* how);
 void released(const Ped& p);
 void clear();
 std::vector<Ped> hostiles();
+// You order a fighting suspect to give up at gunpoint. TRUE when they do.
+bool demandSurrender(const Ped& p);
 void addRows(ui::Items& items);
 std::string hudLine(uint32_t* color);
 int definitionCount();
@@ -215,6 +219,8 @@ bool involves(const Ped& p);
 // Someone this pursuit lost: callouts end with "escaped".
 bool lost(const Ped& p);
 void requestUnits();
+// You order a runner to give up at gunpoint. TRUE when they do.
+bool demandSurrender(const Ped& p);
 int unitCount();
 std::vector<Ped> runnersOnFoot();
 // Every suspect still running, in a car or on foot.

@@ -311,6 +311,28 @@ void requestUnits()
                        added == 1 ? "" : "s"));
 }
 
+bool demandSurrender(const Ped& p)
+{
+  Runner* r = find(p);
+  if (!r || r->resolved)
+    return false;
+  const persona::Record rec = persona::of(p);
+  float pct = r->fighting ? 0.35f : 0.7f;
+  if (rec.armed)
+    pct -= 0.2f;
+  if (rec.attitude == 2)
+    pct -= 0.15f;
+  if (game::distTo(p) > 25.f)
+    pct -= 0.25f;
+  if (!core::chance(std::max(0.1f, pct)))
+    return false;
+  if (r->fighting)
+    game::clearTasks(p, true);
+  r->fighting = false;
+  surrender(*r);
+  return true;
+}
+
 int unitCount()
 {
   return backup::count();

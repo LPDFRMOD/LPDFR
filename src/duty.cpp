@@ -124,6 +124,8 @@ void spawnPatrolCar()
   VEHICLE::SET_VEHICLE_DOORS_LOCKED(g_patrolCar, 1);
   g_patrolBlip = game::blipAdd(game::pos(g_patrolCar), "blip_style_personal_vehicle", "blip_car");
   core::notify("Your patrol car is parked %.0f m away (marked on the map).", game::distTo(g_patrolCar));
+  if (fleet::chosenLivery(code) == 0)
+    core::notify("Not your department's livery? Settings > World > Department vehicles: pick it once, it's remembered.");
 }
 
 void setRelation(int rel, Hash a, Hash b)
@@ -524,6 +526,13 @@ void onRespawned()
   core::notify("You were taken to %s. Back in service.", where.c_str());
   radio::say(core::fmt("All units, officer down. %s, report to %s when able. Ten eight.", radio::callsignSpoken().c_str(),
                        where.c_str()));
+}
+
+void newPatrolCar()
+{
+  if (!g_on)
+    return core::notify("Go on duty first.");
+  spawnPatrolCar();
 }
 
 void addStationHere()

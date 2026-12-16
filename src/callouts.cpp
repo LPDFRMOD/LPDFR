@@ -1182,6 +1182,21 @@ void clear()
   releaseAll();
 }
 
+bool demandSurrender(const Ped& p)
+{
+  for (Suspect& s : g.suspects)
+    if (s.ped == p && !s.resolved && s.act == Act::Fight)
+    {
+      const persona::Record r = persona::of(p);
+      float pct = 0.45f - (r.armed ? 0.2f : 0.f) - (r.attitude == 2 ? 0.1f : 0.f);
+      if (!core::chance(std::max(0.1f, pct)))
+        return false;
+      surrender(s);
+      return true;
+    }
+  return false;
+}
+
 std::vector<Ped> hostiles()
 {
   std::vector<Ped> out;

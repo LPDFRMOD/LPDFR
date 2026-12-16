@@ -557,10 +557,46 @@ std::string status(const Ped& p)
   return s;
 }
 
+// At gunpoint: "drop it, hands up". Runners and fighters may give up; anyone else complies.
+void orderSurrender(const Ped& p)
+{
+  core::notify("\"Police! Drop it! Hands up!\"");
+  if (pursuit::involves(p))
+  {
+    if (!pursuit::demandSurrender(p))
+      core::notify("%s won't give up!", persona::name(p).c_str());
+    return;
+  }
+  for (const Ped& h : callouts::hostiles())
+    if (h == p)
+    {
+      if (!callouts::demandSurrender(p))
+        core::notify("%s won't give up!", persona::name(p).c_str());
+      return;
+    }
+  Contact* c = find(p);
+  if (c && c->role == Role::Custody)
+    return;
+  game::clearTasks(p, !game::inVehicle(p));
+  stop(p, false);
+  if (!game::inVehicle(p))
+  {
+    game::handsUp(p, game::me(), 20000);
+    hold(p, 20.0);
+  }
+  radio::react(p, radio::Line::HandsUp);
+}
+
 std::vector<ContextAction> contextActions(const Ped& p)
 {
   std::vector<ContextAction> out;
-  if (!game::exists(p) || game::dead(p) || pursuit::involves(p))
+  if (!game::exists(p) || game::dead(p))
+    return out;
+  // A weapon pointed at them: the first command is to give up.
+  const Contact* held = find(p);
+  if (game::aimedAt() == p && game::armed(game::me()) && !(held && held->role == Role::Custody))
+    out.push_back({"Drop it! Hands up!", [p] { orderSurrender(p); }});
+  if (pursuit::involves(p))
     return out;
   Contact* c = find(p);
   const bool inCar = game::inVehicle(p);
