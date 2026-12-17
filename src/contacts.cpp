@@ -38,6 +38,10 @@ struct Contact
   Pull pull = Pull::None;
   double pullUntil = 0, pullStarted = 0, nextHold = 0;
   Vector3 pullSpot{};
+  // Someone who went along with the stop may still run for it later, once you step away (rolled at the stop).
+  bool mayBolt = false;
+  double boltAfter = 0;
+  bool refusedOut = false; // refused the first order out of the car
 };
 std::vector<Contact> g_list;
 bool g_quietRelease = false; // the caller already said something (a warning)
@@ -352,9 +356,15 @@ void breathalyze(const Ped& p, Contact& c)
 
 void ask(const Ped& p, const questions::Question& q)
 {
-  radio::pedSay(p, q.answer, true); // the game has no lines for answers: always spoken
-  ui::toast(persona::name(p), {"You: " + q.text, "\"" + q.answer + "\""}, 8.0);
-  core::log("question to %s: %s -> %s", persona::realName(p).c_str(), q.text.c_str(), q.answer.c_str());
+  bool changed = false;
+  const std::string said = questions::deliver(p, q, &changed);
+  radio::pedSay(p, said, true); // the game has no lines for answers: always spoken
+  std::vector<std::string> lines = {"You: " + q.text, "\"" + said + "\""};
+  if (changed)
+    lines.push_back("(That's not what they said before.)");
+  ui::toast(persona::name(p), lines, 8.0);
+  core::log("question to %s: %s -> %s%s", persona::realName(p).c_str(), q.text.c_str(), said.c_str(),
+            changed ? " (story changed)" : "");
 }
 
 double g_notebookUntil = 0;
@@ -570,6 +580,27 @@ void orderOut(const Ped& p)
   Contact& cc = ensure(p, Role::Stopped);
   if (!game::exists(cc.vehicle))
     cc.vehicle = game::vehicleOf(p);
+  // Not everyone gets out the first time: a hostile driver may refuse, a nervous one with something to
+  // hide may stall. Ask again and they comply.
+  if (!cc.refusedOut && game::inVehicle(p))
+  {
+    const persona::Record r = persona::of(p);
+    const bool hiding = r.contraband || !r.warrant.empty();
+    const float odds = r.attitude == 2 ? 0.25f + float(r.nerve) / 250.f : r.attitude == 1 && hiding ? 0.2f : 0.f;
+    if (core::chance(odds))
+    {
+      cc.refusedOut = true;
+      static const char* const kHostile[] = {"I'm not getting out.", "No. I know my rights.",
+                                             "For what? I'm staying right here.", "Not happening.",
+                                             "You'll have to drag me out."};
+      static const char* const kNervous[] = {"Do I really have to?", "Can't we just do this here?",
+                                             "Why? What did I do?", "I-I'd rather stay in the car."};
+      const char* said = r.attitude == 2 ? kHostile[core::randInt(0, 4)] : kNervous[core::randInt(0, 3)];
+      radio::pedSay(p, said, true);
+      ui::toast(persona::name(p), {std::string("\"") + said + "\"", "(Order them out again.)"}, 6.0);
+      return;
+    }
+  }
   cc.pull = Pull::None;
   game::keep(p);
   game::ignoreWorld(p, true);
@@ -846,6 +877,20 @@ void stop(const Ped& p, bool mayFlee)
   game::keep(p);
   game::ignoreWorld(p, true);
   const double now = core::now();
+  {
+    const persona::Record r = persona::of(p);
+    const bool hiding = r.contraband || !r.warrant.empty() ||
+                        (game::inVehicle(p) && persona::vehicle(game::vehicleOf(p), p).stolen);
+    int pct = hiding ? 16 : 2;
+    if (r.nerve < 30)
+      pct += 8;
+    if (r.attitude == 2)
+      pct += 6;
+    c.mayBolt = mayFlee && core::randInt(0, 99) < pct;
+    c.boltAfter = now + double(core::randInt(20, 75));
+    if (c.mayBolt)
+      core::log("stop %s: may run later (after %.0f s)", game::ref(p).c_str(), c.boltAfter - now);
+  }
   if (game::inVehicle(p))
   {
     const Vehicle v = game::vehicleOf(p);
@@ -854,12 +899,15 @@ void stop(const Ped& p, bool mayFlee)
     c.pull = Pull::Pulling;
     c.pullStarted = now;
     c.pullUntil = now + 8.0;
-    game::indicators(v, false, true);
+    // Drivers differ: most signal, some forget; some ease over slowly, some brake right where they are.
+    if (!core::chance(0.12f))
+      game::indicators(v, false, true);
+    const float pace = 0.4f + float(core::randInt(0, 30)) / 100.f;
     // Pull over somewhere safe: the roadside a little way ahead, at a calm speed. A driver who is already
     // stopping, or who has nowhere to go, just stops where they are.
     Vector3 spot;
-    const bool found = game::speed(v) >= 2.f && game::roadsideSpot(v, &spot);
-    if (!found || !game::driveTo(p, v, spot, std::min(8.f, std::max(4.f, game::speed(v) * 0.55f)),
+    const bool found = game::speed(v) >= 2.f && !core::chance(0.12f) && game::roadsideSpot(v, &spot);
+    if (!found || !game::driveTo(p, v, spot, std::min(8.f, std::max(4.f, game::speed(v) * pace)),
                                  game::drive::kNormal, 2.f))
     {
       game::haltVehicle(v, p);
@@ -1158,15 +1206,7 @@ void openFor(const Ped& target)
                   if (inCar)
                     items.push_back(ui::action("Order out of the vehicle", "The person gets out and waits beside it.",
                                                [p] {
-                                                 Contact& cc = ensure(p, Role::Stopped);
-                                                 if (!game::exists(cc.vehicle))
-                                                   cc.vehicle = game::vehicleOf(p);
-                                                 cc.pull = Pull::None;
-                                                 game::keep(p);
-                                                 game::ignoreWorld(p, true);
-                                                 game::leaveVehicle(p);
-                                                 radio::react(p, radio::Line::OrderedOut);
-                                                 cc.nextTask = core::now() + 3.0;
+                                                 orderOut(p);
                                                }));
                   else
                   {
@@ -1315,9 +1355,22 @@ void tick(double now)
     g_lastVehicle = mine;
 
   const Ped self = game::me();
+  std::vector<Ped> bolting;
   for (size_t i = 0; i < g_list.size();)
   {
     Contact& c = g_list[i];
+    // Went along with the stop, but runs for it once you step away (back to your car, or busy elsewhere).
+    if (c.mayBolt && c.role == Role::Stopped && !c.cuffed && now >= c.boltAfter && game::exists(c.ped) &&
+        !game::dead(c.ped))
+    {
+      if (game::distTo(c.ped) > 7.f || game::inVehicle(self))
+      {
+        c.mayBolt = false;
+        bolting.push_back(c.ped);
+      }
+      else
+        c.boltAfter = now + 4.0; // you're right there: wait for a better moment
+    }
     if (!game::exists(c.ped) || game::dead(c.ped))
     {
       if (game::exists(c.ped))
@@ -1471,6 +1524,19 @@ void tick(double now)
         c.nextTask = now + 2.0;
     }
     ++i;
+  }
+  for (const Ped& p : bolting)
+  {
+    if (!find(p))
+      continue;
+    const bool driving = game::inVehicle(p);
+    core::log("stop %s: runs for it mid-stop", game::ref(p).c_str());
+    core::notify("%s is making a run for it!", persona::name(p).c_str());
+    forget(p);
+    if (driving)
+      game::unhalt(p, game::vehicleOf(p));
+    game::ignoreWorld(p, false);
+    pursuit::start(p, driving ? "Fled a traffic stop" : "Fled from a stop");
   }
 }
 

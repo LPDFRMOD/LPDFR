@@ -120,6 +120,18 @@ shows who you're talking to.
 Answers depend on the person's record, car, mood and what they did. Someone with something to hide
 lies, nervously or flatly.
 
+**Everyone is a little different.** Each person has their own way of talking:
+- polite, chatty, curt, sarcastic or jittery;
+- drunk people slur their words.
+
+Ask something twice and they say "like I said...", or snap at you if they're hostile. A nervous liar
+may tell a different story the second time, and LPDFR points that out.
+
+Their behaviour varies too:
+- **Pulling over:** some drivers forget to signal, some ease over slowly, some stop dead.
+- **Getting out:** hostile drivers can refuse the first order to get out.
+- **Running:** someone who went along with the stop may bolt once you walk back to your car.
+
 ---
 
 ## A shift

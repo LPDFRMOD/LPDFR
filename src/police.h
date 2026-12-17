@@ -17,6 +17,18 @@ struct Record
   float bac = 0.f;       // blood alcohol
   int priorArrests = 0;
   int attitude = 0;      // 0 calm, 1 nervous, 2 hostile
+  int trait = 0;         // how they talk: a Trait
+  int nerve = 50;        // 0..99: low folds or bolts under pressure, high holds their ground
+};
+enum Trait
+{
+  kPlain,
+  kPolite,    // "officer", "sir", thanks a lot
+  kTalkative, // says more than you asked
+  kCurt,      // as few words as possible
+  kSarcastic,
+  kJittery,   // stammers, starts over
+  kTraitCount
 };
 Record of(const Ped& p);
 // "Unknown male" / "Unknown female" until you know who they are, then their name.
@@ -73,10 +85,15 @@ namespace questions
 struct Question
 {
   std::string text, answer;
+  std::vector<std::string> alts; // the other stories they could have told (a liar may switch to one)
 };
 // What you can ask this person now: a traffic stop (car given), a stop on foot, someone in custody, plus
 // questions about the call they're part of. Answers follow their record, car, conduct and mood.
 std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Vehicle& car);
+// The answer as they say it this time: in their own way of talking (polite, curt, sarcastic, jittery,
+// chatty), slurred when drunk, impatient or "like I said" when asked again, and a nervous liar may change
+// their story (*changed is set then).
+std::string deliver(const Ped& p, const Question& q, bool* changed);
 }
 
 namespace duty

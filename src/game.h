@@ -190,6 +190,8 @@ bool applyPreset(const Vehicle& v, uint32_t preset);
 // A driver you held at the roadside drives on: the halt is lifted, the engine restarted, and the drive task
 // kept after the ped is let go.
 void resumeDriving(const Ped& driver, const Vehicle& v);
+// Lifts the roadside halt only (engine on, the driver's brake action cleared), for a new task after it.
+void unhalt(const Ped& driver, const Vehicle& v);
 // A place to pull over: the right-hand side of the road 25-65 m ahead of the car (the game's own
 // roadside position). FALSE when the game has none (then just stop).
 bool roadsideSpot(const Vehicle& v, Vector3* out);

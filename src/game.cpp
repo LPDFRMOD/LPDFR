@@ -1059,6 +1059,20 @@ bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target)
   return false;
 }
 
+void unhalt(const Ped& driver, const Vehicle& v)
+{
+  if (!exists(v))
+    return;
+  if (has(0xF043FD1068E2C789ull))
+    VEHICLE::STOP_BRINGING_VEHICLE_TO_HALT(v);
+  engine(v, true);
+  if (exists(driver))
+  {
+    TASK::CLEAR_PED_TASKS(driver, FALSE, FALSE);
+    PED::SET_BLOCKING_OF_NON_TEMPORARY_EVENTS(driver, FALSE);
+  }
+}
+
 void resumeDriving(const Ped& driver, const Vehicle& v)
 {
   if (!exists(driver) || !exists(v))

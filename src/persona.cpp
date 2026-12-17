@@ -126,6 +126,11 @@ Record of(const Ped& p)
   r.attitude = roll(s, 100) < 65 ? 0 : roll(s, 100) < 70 ? 1 : 2;
   if ((r.contraband || !r.warrant.empty()) && r.attitude == 0 && roll(s, 100) < 60)
     r.attitude = 1;
+  // Rolled last so everything above stays as it was for people met before.
+  r.trait = roll(s, kTraitCount);
+  r.nerve = roll(s, 100);
+  if (r.attitude == 2 && r.trait == kPolite)
+    r.trait = kSarcastic; // hostile and polite don't go together
 
   if (const Override* o = g_overrides.find(p))
   {
