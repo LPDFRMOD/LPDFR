@@ -239,8 +239,10 @@ void start(const Ped& suspect, const char* reason)
                     g_runners.end());
   }
   const double now = core::now();
+  bool fresh = false;
   if (!g_active)
   {
+    fresh = true;
     g_active = true;
     g_startedAt = now;
     g_reason = reason ? reason : "Fleeing suspect";
@@ -277,6 +279,18 @@ void start(const Ped& suspect, const char* reason)
                        radio::describe(suspect, persona::of(suspect).age).c_str(),
                        radio::headingWord(game::heading(r.onFoot ? Entity(suspect) : Entity(r.vehicle))),
                        radio::district(at).c_str()));
+  // A new pursuit: Code 3 units are sent at once (after dispatch's broadcast). pursuit_auto_backup = 0 in
+  // lpdfr.ini leaves it to you.
+  if (fresh)
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    if (ini.get("pursuit_auto_backup", "1") != "0")
+      radio::later(4.0, [] {
+        if (g_active)
+          requestUnits();
+      });
+  }
 }
 
 bool active()
