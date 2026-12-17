@@ -20,7 +20,12 @@ struct Runner
   double startedAt = 0, nextTask = 0, slowSince = 0, farSince = 0, nextBlip = 0, nextSurrender = 0;
   int taskTries = 0;
   Vector3 lastSeen{};
+  // Out of sight too long: an air unit searches before they count as escaped.
+  bool searching = false, spotted = false;
+  double searchUntil = 0, nextSpot = 0;
 };
+constexpr double kSearchTime = 90.0;  // the air unit's search: no sighting for this long and they got away
+constexpr float kSpotRange = 170.f;   // the helicopter sees the suspect within this
 
 struct Unit
 {
@@ -42,6 +47,7 @@ std::vector<Lost> g_lost; // escaped suspects, remembered for a minute so the ca
 std::string g_reason;
 double g_startedAt = 0;
 bool g_active = false;
+bool g_airSearch = true; // pursuit_air_search in lpdfr.ini
 
 constexpr float kVisual = 140.f;    // closer than this you see the suspect: the blip follows them
 constexpr float kLoseRange = 480.f; // farther than this for kLoseTime and they got away
@@ -285,6 +291,7 @@ void start(const Ped& suspect, const char* reason)
   {
     core::Ini ini;
     ini.load(core::iniPath());
+    g_airSearch = ini.get("pursuit_air_search", "1") != "0";
     if (ini.get("pursuit_auto_backup", "1") != "0")
       radio::later(4.0, [] {
         if (g_active)
@@ -433,15 +440,64 @@ void tick(double now)
       r.nextBlip = now + (d < kVisual ? 0.0 : 6.0);
     }
 
+    // The air unit looking for them: within range of the helicopter they're spotted (not always at once:
+    // trees, roofs, tunnels), and the blip and your waypoint go to them.
+    if (r.searching && now >= r.nextSpot)
+    {
+      r.nextSpot = now + 2.0;
+      Vector3 heli;
+      if (backup::airPosition(&heli) && game::dist2d(heli, at) < kSpotRange && core::chance(0.7f))
+      {
+        if (!r.spotted)
+        {
+          core::notify("Air one has eyes on %s. Waypoint set.", persona::name(r.ped).c_str());
+          radio::say(core::fmt("Air one, we have the suspect in %s, %s.", radio::district(at).c_str(),
+                               game::inVehicle(r.ped) ? "still mobile" : "on foot"));
+        }
+        r.spotted = true;
+        r.searchUntil = now + kSearchTime;
+        game::blipMove(r.blip, at);
+        r.lastSeen = at;
+        r.nextBlip = now + 6.0;
+        game::setWaypoint(at);
+      }
+      else if (r.spotted && now - (r.searchUntil - kSearchTime) > 10.0)
+      {
+        r.spotted = false;
+        radio::say("Air one, we've lost visual. Continuing the search.");
+      }
+    }
+
     if (d > kLoseRange)
     {
       if (r.farSince == 0)
         r.farSince = now;
-      else if (now - r.farSince > kLoseTime)
+      else if (now - r.farSince > kLoseTime && !r.searching && g_airSearch)
       {
+        // Before giving up on them: the air unit searches.
+        if (backup::requestAirSearch())
+        {
+          r.searching = true;
+          r.spotted = false;
+          r.searchUntil = now + kSearchTime;
+          r.nextSpot = now + 4.0;
+          core::notify("Dispatch: %s is out of sight. Air one is searching %s.", persona::name(r.ped).c_str(),
+                       radio::district(r.lastSeen).c_str());
+          radio::say(core::fmt("All units, suspect out of sight, last seen in %s. Air one, begin a search.",
+                               radio::district(r.lastSeen).c_str()));
+        }
+        else
+          r.searching = true, r.searchUntil = now; // no air unit available: they got away
+      }
+      else if (now - r.farSince > kLoseTime && (!g_airSearch || (r.searching && now >= r.searchUntil)))
+      {
+        Vector3 heli;
+        const bool airUp = r.searching && backup::airPosition(&heli);
+        if (r.searching)
+          game::clearWaypoint();
         core::notify("Dispatch: all units, we lost %s. Suspect escaped.", persona::name(r.ped).c_str());
-        radio::say(core::fmt("All units, suspect lost, last seen in %s. Resume normal patrol.",
-                             radio::district(r.lastSeen).c_str()));
+        radio::say(core::fmt("All units, suspect lost, last seen in %s.%s Resume normal patrol.",
+                             radio::district(r.lastSeen).c_str(), airUp ? " Air one is clear." : ""));
         resolve(r, "Suspect escaped");
         g_lost.push_back({r.ped, now});
         contacts::dropSuspect(r.ped);
@@ -451,7 +507,14 @@ void tick(double now)
       }
     }
     else
+    {
       r.farSince = 0;
+      if (r.searching)
+      {
+        r.searching = r.spotted = false; // you're back on them
+        game::clearWaypoint();
+      }
+    }
 
     // Was in a car and is now out of it: keep running on foot.
     if (!r.onFoot && !game::inVehicle(r.ped))
@@ -645,6 +708,9 @@ std::string hudLine(uint32_t* color)
   if (!best)
     return std::string();
   *color = ui::kRed;
+  if (best->searching && best->searchUntil > core::now())
+    return core::fmt("AIR SEARCH  %s  %.0f m  %.0f s left", best->spotted ? "AIR ONE HAS VISUAL" : "searching", bestD,
+                     best->searchUntil - core::now());
   const bool seen = bestD < kVisual;
   const float kmh = game::speed(game::inVehicle(best->ped) ? Entity(game::vehicleOf(best->ped)) : Entity(best->ped)) * 3.6f;
   return core::fmt("PURSUIT  %s  %s  %.0f m  %.0f km/h  units %d", game::inVehicle(best->ped) ? "vehicle" : "on foot",

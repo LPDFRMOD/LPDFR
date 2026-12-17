@@ -335,7 +335,8 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
   {
     if (now >= u.nextTask && game::exists(driver) && game::has(kHeliChase))
     {
-      const Ped target = nearestRunner(game::pos(self), 1500.f);
+      // The runner nearest the helicopter, however far from you: it goes looking for them.
+      const Ped target = nearestRunner(game::exists(u.car) ? game::pos(u.car) : game::pos(self), 8000.f);
       TASK::TASK_HELI_CHASE(driver, target.valid() ? target : self, game::vec(0.f, 0.f, 45.f));
       u.nextTask = now + 6.0;
       u.stage = Stage::OnScene;
@@ -630,6 +631,27 @@ void request(Type t)
   case Type::Count:
     break;
   }
+}
+
+bool airPosition(Vector3* out)
+{
+  for (const Unit& u : g_units)
+    if (u.type == Type::Air && u.stage != Stage::Leaving && game::exists(u.car))
+    {
+      *out = game::pos(u.car);
+      return true;
+    }
+  return false;
+}
+
+bool requestAirSearch()
+{
+  Vector3 at;
+  if (airPosition(&at))
+    return true;
+  if (int(g_units.size()) >= kMaxUnits || !spawn(Type::Air, true))
+    return false;
+  return true;
 }
 
 void request()

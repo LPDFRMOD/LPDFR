@@ -352,6 +352,10 @@ void request(Type t);
 void request(); // Code 3 patrol
 // Patrol units that join a pursuit (chase the suspect, not you). Returns how many were sent.
 int requestPursuit(int cars);
+// An air unit to search for a suspect out of sight: TRUE when one is already up or one was sent.
+bool requestAirSearch();
+// Where your air unit is (FALSE when none is up and working).
+bool airPosition(Vector3* out);
 void dismiss();
 int count();
 // Officers of your units on the ground (for catching runners).

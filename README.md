@@ -155,7 +155,7 @@ Their behaviour varies too:
 
    Drivers with a warrant, drugs, drink or a stolen car may floor it instead.
 4. **Pursuits.** A suspect who runs is marked red: the blip follows them while you can see them and
-   shows their last known position when you can't. Two Code 3 units join automatically (`pursuit_auto_backup = 0` turns that off), and **T** calls more. Runners keep
+   shows their last known position when you can't. Two Code 3 units join automatically (`pursuit_auto_backup = 0` turns that off), and **T** calls more. If they get out of sight, an air unit searches for up to 90 seconds and sets your waypoint when it spots them (`pursuit_air_search = 0` turns that off). Runners keep
    running until caught, and cornered drivers bail out, give up or fight.
 5. **Arrests and transport.** Cuff the suspect, then either book them at a station or call a
    **transport unit**. The transport unit:
