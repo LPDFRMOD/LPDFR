@@ -201,6 +201,7 @@ std::vector<Model> choices()
   for (const Model& x : {kMontagne, kLowline, kBison, kLandstalker, kGauntlet})
     m.push_back(x);
   m.push_back(riotVan());
+  m.push_back(towTruck());
   return m;
 }
 
@@ -755,6 +756,14 @@ std::vector<Model> cruisers(bool sheriffFirst)
 Model riotVan()
 {
   return {0x0BB9FDEFC4BDE3DBull, {0x0948AC66u, 0x178648E1u, 0x07EC61DCu}, "Police Riot"};
+}
+
+Model towTruck()
+{
+  return {game::modelKey("towtruck"),
+          {0xC9BD063Cu, 0x7CA87402u, 0x689467FEu, 0xA2B88B4Du, 0x0BC580F5u, 0x61F6022Au, 0xACB622E5u, 0x938581E5u,
+           0x13391A09u, 0x41E1775Du, 0xA2D2ECC9u, 0xFFBA5E01u, 0x471963A4u},
+          "Yankee (tow truck)"};
 }
 
 Model ambulance()

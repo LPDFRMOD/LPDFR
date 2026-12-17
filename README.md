@@ -162,11 +162,11 @@ lies, nervously or flatly.
 
    **Tow truck:** look at an empty vehicle on foot and choose **Call a tow truck** on the radio page.
    You can also choose **Tow the vehicle** on a stopped driver's menu once they're out of the car. The
-   driver loads it and takes it away. GTA VI has no tow truck model, so the tow unit is a heavy-duty pickup
-   pulling a trailer (the gooseneck first). In `lpdfr.ini`:
-   - `tow_truck_model` and `tow_trailer_model` change the models (`none` means no trailer);
-   - `tow_bed_adjust` raises or lowers the car on the trailer;
-   - `tow_gap`, `tow_lift` and `tow_pitch` set how the car hangs behind the truck when there's no trailer.
+   driver hooks it up and tows it away. The tow truck is the game's Yankee, a truck built from parts: its
+   preset decides whether it's a box truck, a flatbed or a tow truck. Pick the right one once in the
+   **Livery lab**: choose **Tow truck** as the department and **Yankee (tow truck)** as the model, roll until
+   you see the tow version, then save it. In `lpdfr.ini`, `tow_gap`, `tow_lift` and `tow_pitch` set how the
+   towed car hangs behind the truck.
 7. **Police computer and shift report.** Every person and vehicle you ran, plus your stats for this
    shift and your whole career.
 

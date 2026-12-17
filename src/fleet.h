@@ -17,6 +17,9 @@ struct Model
 };
 std::vector<Model> cruisers(bool sheriffFirst);
 Model riotVan();
+// The Yankee (model "towtruck"): one truck built from parts, a box truck, a flatbed or a tow truck by its
+// preset. Its 13 presets; the livery lab's "Tow truck" saves the right one.
+Model towTruck();
 Model ambulance();
 Model helicopter();
 

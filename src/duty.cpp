@@ -827,6 +827,7 @@ std::vector<std::pair<std::string, std::string>> departmentList()
     }
   out.push_back({"Vice-Dale County PD", "Vice_Dale_PD"});
   out.push_back({"Leonida Highway Patrol", "Highway_Patrol"});
+  out.push_back({"Tow truck (for the tow unit)", "Tow_Truck"});
   return out;
 }
 

@@ -21,8 +21,9 @@ enum class Stage
   Leaving  // tows it away
 };
 
-const char* const kTruckDefault = "bison3800,bobcatxl,bison,yosemite1500";
-const char* const kTrailerDefault = "trailergooseneck,trailersmall,trailercar";
+// "towtruck" is the Yankee, built as the look saved under Tow truck in the livery lab (else one of its presets).
+const char* const kTruckDefault = "towtruck";
+const char* const kTrailerDefault = "none";
 const std::vector<std::string> kDrivers = {"s_m_x_aa_constructionworker_00", "s_m_x_aa_factoryworker_00",
                                            "s_m_x_aa_dockworker_00", "s_m_x_aa_construction_uniform_mixed_mid_00"};
 constexpr double kDriveLimit = 100.0; // not there by then: brought in close
@@ -176,11 +177,18 @@ bool spawnTruck(const Vehicle& target)
   }
   Vehicle truck;
   for (const std::string& m : g_truckModels)
-    if (game::createVehicle(game::modelKey(m.c_str()), at, heading, &truck))
+  {
+    if (m == "towtruck")
+      truck = fleet::spawnVehicle({fleet::towTruck()}, at, heading, "Tow_Truck");
+    else
+      game::createVehicle(game::modelKey(m.c_str()), at, heading, &truck);
+    if (game::exists(truck))
     {
-      core::log("tow: truck %s", m.c_str());
+      core::log("tow: truck %s%s", m.c_str(),
+                m == "towtruck" && fleet::savedCount("Tow_Truck") == 0 ? " (no look saved in the livery lab yet)" : "");
       break;
     }
+  }
   if (!game::exists(truck))
   {
     core::log("tow: no tow truck model could be made");
