@@ -200,6 +200,31 @@ People talk too. Drivers greet you, answer your questions out loud and react whe
 cited, arrested, chased or caught. Each person has their own voice, in their own mood (calm, nervous
 or hostile). **Settings → People talk** and **Settings → Radio & sound** control all of it.
 
+### ElevenLabs voices (optional)
+
+With an [ElevenLabs](https://elevenlabs.io) API key, the dispatcher and every person speak with
+ElevenLabs voices instead of the Windows ones:
+1. Close the game.
+2. Add this line to `lpdfr.ini`, using your own key: `elevenlabs_key=YOUR_KEY`
+
+**How it works:**
+- **Voices:** LPDFR reads the voices in your ElevenLabs account and gives each person a male or female
+  voice by their model. It's the same voice every time you meet them.
+- **Dispatcher:** reads through the radio filter.
+- **Credits:** each new line costs ElevenLabs credits. Lines are saved in `lpdfr\voices`, so a line
+  said again is free.
+- **Fallback:** if ElevenLabs can't answer (no internet, a wrong key, out of credits), the Windows
+  voices take over.
+
+**Optional settings in `lpdfr.ini`:**
+- `elevenlabs_model` (default `eleven_flash_v2_5`, the fastest);
+- `elevenlabs_dispatcher_voice`: a voice ID for dispatch;
+- `elevenlabs_male_voices` and `elevenlabs_female_voices`: comma-separated voice IDs to use instead
+  of your whole account;
+- `elevenlabs=0`: turns it off without removing the key.
+
+The words people say are sent to ElevenLabs to be spoken. Keep your key out of anything you share.
+
 ---
 
 ## Livery lab

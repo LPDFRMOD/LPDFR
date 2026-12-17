@@ -33,7 +33,7 @@ lib /nologo /machine:x64 /def:"%SDK%\ViceHook.def" /out:build\ViceHook.lib >nul
 if errorlevel 1 goto fail
 
 echo Building LPDFR.asi...
-cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /I"%SDK%\inc" /Isrc /Fobuild\ src\*.cpp /link /LIBPATH:build ViceHook.lib user32.lib winmm.lib ole32.lib /OUT:build\LPDFR.asi
+cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /D_CRT_SECURE_NO_WARNINGS /I"%SDK%\inc" /Isrc /Fobuild\ src\*.cpp /link /LIBPATH:build ViceHook.lib user32.lib winmm.lib ole32.lib winhttp.lib /OUT:build\LPDFR.asi
 if errorlevel 1 goto fail
 
 echo.

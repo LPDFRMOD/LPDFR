@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "eleven.h"
 
 #include <mmsystem.h>
 #include <objbase.h>
@@ -26,8 +27,10 @@ const GUID kWaveFormatEx = {0xC31ADBAE, 0x527F, 0x4FF5, {0xA2, 0x30, 0xF6, 0x2B,
 std::deque<std::string> g_queue;
 struct PedLine
 {
-  std::string xml;
+  std::string xml, text; // SAPI markup (pitch, pace), and the plain words for ElevenLabs
   float gain;
+  uint64_t seed;
+  bool male;
 };
 std::deque<PedLine> g_pedQueue;
 volatile LONG g_pedBusy = 0;
@@ -287,16 +290,21 @@ std::string xmlEscape(const std::string& s)
 void startPed(const PedLine& line)
 {
   const float gain = line.gain * float(volume) / 100.f;
-  const std::string xml = line.xml;
-  if (!runDetached([xml, gain] {
-        if (g_ttsFails < 3 && !g_stop)
+  const PedLine l = line;
+  if (!runDetached([l, gain] {
+        // ElevenLabs first (their own voice from your account), the Windows voice when it can't.
+        std::vector<float> words;
+        if (eleven::enabled() && !g_stop)
+          words = eleven::speak(l.text, eleven::voiceFor(l.seed, l.male));
+        if (words.empty() && g_ttsFails < 3 && !g_stop)
         {
           const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-          std::vector<float> words = SUCCEEDED(co) ? speak(xml, true) : std::vector<float>{};
+          words = SUCCEEDED(co) ? speak(l.xml, true) : std::vector<float>{};
           if (SUCCEEDED(co))
             CoUninitialize();
-          play(toPcm(words, gain));
         }
+        if (!words.empty() && !g_stop)
+          play(toPcm(words, gain));
         InterlockedExchange(&g_pedBusy, 0);
       }))
     InterlockedExchange(&g_pedBusy, 0);
@@ -310,16 +318,22 @@ void startVoice(const std::string& text)
         Rng rng;
         rng.s ^= GetTickCount();
         std::vector<float> s = keyUp(rng);
-        if (tts && g_ttsFails < 3 && !g_stop)
+        std::vector<float> words;
+        if (tts && eleven::enabled() && !g_stop)
+          words = eleven::speak(text, eleven::dispatcherVoice());
+        if (tts && words.empty() && g_ttsFails < 3 && !g_stop)
         {
           const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-          std::vector<float> words = SUCCEEDED(co) ? speak(text) : std::vector<float>{};
+          words = SUCCEEDED(co) ? speak(text) : std::vector<float>{};
           if (SUCCEEDED(co))
             CoUninitialize();
           if (words.empty())
             InterlockedIncrement(&g_ttsFails);
           else
             InterlockedExchange(&g_ttsFails, 0);
+        }
+        if (!words.empty())
+        {
           radioFilter(words, rng);
           s.insert(s.end(), words.begin(), words.end());
         }
@@ -381,6 +395,7 @@ void load(const core::Ini& ini)
     pedVoices = v == "windows" ? 1 : v == "off" || v == "0" ? 2 : 0;
   }
   volume = std::max(0, std::min(100, ini.geti("radio_volume", 80)));
+  eleven::load(ini);
   const std::string saved = ini.get("callsign");
   if (!saved.empty())
     g_callsign = saved;
@@ -441,6 +456,9 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
   l.xml = core::fmt("<voice required=\"Gender=%s\"><rate absspeed=\"%d\"><pitch absmiddle=\"%d\">%s</pitch></rate></voice>",
                     male ? "Male" : "Female", rate, pitch, xmlEscape(line).c_str());
   l.gain = std::max(0.25f, 1.f - d / 40.f);
+  l.text = line;
+  l.seed = seed;
+  l.male = male;
   if (g_pedQueue.size() >= 3)
     g_pedQueue.pop_front();
   g_pedQueue.push_back(l);
