@@ -119,7 +119,7 @@ constexpr float kSwitchBy = 8.f;   // a new one must score this much better to t
 
 // How well P sits in your view: degrees off the camera's line, plus a little for distance; lower is better.
 // 1e9 when P is out of reach or outside CONE degrees (wider when P is right next to you).
-float footScore(const Ped& p, float cone)
+float footScore(const Ped& p, float cone, bool los = true)
 {
   if (!game::exists(p) || game::dead(p))
     return 1e9f;
@@ -139,8 +139,8 @@ float footScore(const Ped& p, float cone)
   float score = angle + d * 1.5f;
   if (find(p))
     score -= 3.f; // someone you are dealing with wins a near tie
-  if (!game::clearLos(game::me(), p))
-    score += 25.f; // behind a wall or a car
+  if (los && !game::clearLos(game::me(), p))
+    score += 25.f; // behind a wall or a car (a raycast: only for the few best placed)
   return score;
 }
 
@@ -189,13 +189,23 @@ Ped computeTarget()
     if (game::exists(c.ped) && !game::dead(c.ped) && game::distTo(c.ped) < kFootRange &&
         std::find(pool.begin(), pool.end(), c.ped) == pool.end())
       pool.push_back(c.ped);
-  Ped best;
-  float bestScore = 1e9f;
+  // Placed by angle and distance first; the line-of-sight raycast only for the two best of those.
+  std::vector<std::pair<float, Ped>> ranked;
   for (const Ped& p : pool)
   {
-    const float s = footScore(p, kPickCone);
+    const float s = footScore(p, kPickCone, false);
+    if (s < 1e8f)
+      ranked.push_back({s, p});
+  }
+  std::sort(ranked.begin(), ranked.end(),
+            [](const std::pair<float, Ped>& a, const std::pair<float, Ped>& b) { return a.first < b.first; });
+  Ped best;
+  float bestScore = 1e9f;
+  for (size_t i = 0; i < ranked.size() && i < 2; ++i)
+  {
+    const float s = footScore(ranked[i].second, kPickCone);
     if (s < bestScore)
-      bestScore = s, best = p;
+      bestScore = s, best = ranked[i].second;
   }
   return best;
 }

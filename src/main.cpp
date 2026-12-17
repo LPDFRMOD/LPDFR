@@ -150,6 +150,91 @@ void openControls()
 }
 
 // Livery lab: save whole cars (exactly as they look) for a department.
+// Where LPDFR's time goes each frame: every 30 s the average and worst frame, and the parts that cost the most,
+// go to ViceHook.log ("perf: ..."). Measured around each part of the script's loop (not the WAIT).
+namespace Perf
+{
+struct Slot
+{
+  const char* name;
+  double total = 0, worst = 0;
+};
+std::vector<Slot> g_slots;
+LARGE_INTEGER g_freq{}, g_frameStart{};
+double g_frameTotal = 0, g_frameWorst = 0, g_nextReport = 0;
+int g_frames = 0;
+
+double ms(LARGE_INTEGER a, LARGE_INTEGER b)
+{
+  return double(b.QuadPart - a.QuadPart) * 1000.0 / double(g_freq.QuadPart);
+}
+
+void add(const char* name, double v)
+{
+  for (Slot& s : g_slots)
+    if (s.name == name)
+    {
+      s.total += v;
+      s.worst = std::max(s.worst, v);
+      return;
+    }
+  g_slots.push_back({name, v, v});
+}
+
+void frameStart()
+{
+  if (!g_freq.QuadPart)
+    QueryPerformanceFrequency(&g_freq);
+  QueryPerformanceCounter(&g_frameStart);
+}
+
+void frameEnd(double now)
+{
+  LARGE_INTEGER t;
+  QueryPerformanceCounter(&t);
+  const double f = ms(g_frameStart, t);
+  g_frameTotal += f;
+  g_frameWorst = std::max(g_frameWorst, f);
+  ++g_frames;
+  if (g_nextReport == 0)
+    g_nextReport = now + 30.0;
+  if (now < g_nextReport || g_frames == 0)
+    return;
+  std::sort(g_slots.begin(), g_slots.end(), [](const Slot& a, const Slot& b) { return a.total > b.total; });
+  std::string top;
+  for (size_t i = 0; i < g_slots.size() && i < 5; ++i)
+    top += core::fmt(" %s %.2f (worst %.1f)", g_slots[i].name, g_slots[i].total / g_frames, g_slots[i].worst);
+  core::log("perf: %.2f ms a frame on average, worst %.1f ms, over %d frames; most:%s", g_frameTotal / g_frames,
+            g_frameWorst, g_frames, top.c_str());
+  g_slots.clear();
+  g_frameTotal = g_frameWorst = 0;
+  g_frames = 0;
+  g_nextReport = now + 30.0;
+}
+
+struct Scope
+{
+  const char* name;
+  LARGE_INTEGER t0;
+  explicit Scope(const char* n) : name(n)
+  {
+    QueryPerformanceCounter(&t0);
+  }
+  ~Scope()
+  {
+    LARGE_INTEGER t1;
+    QueryPerformanceCounter(&t1);
+    add(name, ms(t0, t1));
+  }
+};
+}
+#define PERF(name, expr)                                                                                               \
+  do                                                                                                                   \
+  {                                                                                                                    \
+    Perf::Scope perfScope_(name);                                                                                      \
+    expr;                                                                                                              \
+  } while (0)
+
 void openLiveryLab()
 {
   static int s_model = 0, s_dept = 0, s_saved = 0, s_paint = 0;
@@ -986,28 +1071,30 @@ void scriptMain()
       duty::save();
       core::notify("Binding saved.");
     }
+    Perf::frameStart();
     if (game::exists(game::me()))
     {
-      uniform::tick(now);
-      duty::tick(now);
-      motorpool::tick(now);
-      contacts::tick(now);
-      callouts::tick(now);
-      pursuit::tick(now);
-      transport::tick(now);
-      tow::tick(now);
-      backup::tick(now);
-      radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending());
-      handleContext();
-      handleKeys();
-      addHints();
-      keepLightBar(now);
+      PERF("uniform", uniform::tick(now));
+      PERF("duty", duty::tick(now));
+      PERF("motorpool", motorpool::tick(now));
+      PERF("contacts", contacts::tick(now));
+      PERF("callouts", callouts::tick(now));
+      PERF("pursuit", pursuit::tick(now));
+      PERF("transport", transport::tick(now));
+      PERF("tow", tow::tick(now));
+      PERF("backup", backup::tick(now));
+      PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
+      PERF("context", handleContext());
+      PERF("keys", handleKeys());
+      PERF("hints", addHints());
+      PERF("lightbar", keepLightBar(now));
     }
-    radio::tick(now);
+    PERF("radio", radio::tick(now));
     if (game::exists(game::me()) && !ui::isOpen())
-      drawTargetMarker();
-    ui::tick(now);
-    drawHud();
+      PERF("marker", drawTargetMarker());
+    PERF("ui", ui::tick(now));
+    PERF("hud", drawHud());
+    Perf::frameEnd(now);
     ui::drawToast(now);
     ui::drawHints();
     WAIT(0);
