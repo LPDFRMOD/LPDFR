@@ -75,4 +75,6 @@ int key(Action a);
 std::string keyName(int vk);
 int parseKey(const std::string& s);
 std::string padName(Action a);
+// A pad button's Xbox name ("A", "LT") as the pad in use calls it: Cross, L2 ... on a PlayStation pad.
+std::string padLabel(const std::string& xbox);
 }

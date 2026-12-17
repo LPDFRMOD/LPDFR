@@ -659,7 +659,7 @@ void handleContext()
   ui::commandPanel(persona::name(facing), contacts::status(facing), rows, s_selected);
   const bool pad = input::device() == input::Device::Pad;
   ui::hintRaw(pad ? "D-pad up/down" : "Up/Down", "Choose");
-  ui::hintRaw(pad ? "A" : "Enter", "Do it");
+  ui::hintRaw(pad ? input::padLabel("A") : "Enter", "Do it");
   ui::hintRaw(pad ? "D-pad right" : "Right", "Full menu");
 
   if (more || (doIt && s_selected == n - 1))
@@ -757,7 +757,7 @@ void addHints()
   {
     if (input::contextHeld())
       return; // the command panel is showing
-    ui::hintRaw(input::device() == input::Device::Pad ? "Hold LT" : "Hold right mouse", "Commands: " + persona::name(target));
+    ui::hintRaw(input::device() == input::Device::Pad ? input::padLabel("Hold LT") : "Hold right mouse", "Commands: " + persona::name(target));
   }
   const Ped driver = contacts::stoppedDriverNear(25.f);
   if (driver.valid() && driver != target)

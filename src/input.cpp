@@ -147,6 +147,29 @@ Buttons parsePad(const std::string& s, Buttons def)
   }
   return def;
 }
+
+// The pad last used is a PlayStation one (ViceHook 0.12.0+ says so; older ones never do).
+bool playStationPad()
+{
+  using Fn = int (*)();
+  static Fn fn = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleA("ViceHook.dll"), "getPadKind"));
+  return fn && fn() == 2; // VH_PAD_PLAYSTATION
+}
+}
+
+std::string padLabel(const std::string& xbox)
+{
+  if (!playStationPad())
+    return xbox;
+  static const std::pair<const char*, const char*> kPs[] = {
+      {"A", "Cross"}, {"B", "Circle"}, {"X", "Square"}, {"Y", "Triangle"},  {"LB", "L1"},
+      {"RB", "R1"},   {"LT", "L2"},    {"RT", "R2"},    {"View", "Create"}, {"Menu", "Options"}};
+  for (const auto& m : kPs)
+    if (xbox == m.first)
+      return m.second;
+  if (xbox.rfind("Hold LT", 0) == 0)
+    return "Hold L2" + xbox.substr(7);
+  return xbox;
 }
 
 void load(const core::Ini& ini)
@@ -426,8 +449,8 @@ std::string padName(Action a)
   if (!b->bit)
     return "none";
   if (!g_modifier)
-    return b->label;
-  return std::string(padButton(g_modifier)->label) + " + " + b->label;
+    return padLabel(b->label);
+  return padLabel(padButton(g_modifier)->label) + " + " + padLabel(b->label);
 }
 
 std::string prompt(Action a)
@@ -437,12 +460,12 @@ std::string prompt(Action a)
 
 std::string promptOk()
 {
-  return device() == Device::Pad ? "A" : "Enter";
+  return device() == Device::Pad ? padLabel("A") : "Enter";
 }
 
 std::string promptBack()
 {
-  return device() == Device::Pad ? "B" : "Backspace";
+  return device() == Device::Pad ? padLabel("B") : "Backspace";
 }
 
 std::string promptAdjust()
@@ -484,7 +507,7 @@ std::string contextPrompt(int slot)
   if (slot < 0 || slot > 4)
     return "";
   if (device() == Device::Pad)
-    return padButton(g_pad[int(kCtxActions[slot])])->label;
+    return padLabel(padButton(g_pad[int(kCtxActions[slot])])->label);
   return std::string(1, char(kCtxKeys[slot]));
 }
 
