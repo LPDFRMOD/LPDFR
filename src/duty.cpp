@@ -957,7 +957,7 @@ void setGender(int g)
 }
 
 // On duty right where you are, as an officer of the department whose jurisdiction you are in.
-void clockInHere(const std::string& chosenModel)
+void clockInHere(const std::string& chosenModel, bool stayHere)
 {
   if (g_on)
     return;
@@ -968,9 +968,12 @@ void clockInHere(const std::string& chosenModel)
     return;
   const std::string dept = s->name;
   const std::string code = s->code;
-  core::notify("Heading to the %s station...", shortName(dept).c_str());
-  if (!goToStation(*s))
-    core::notify("Couldn't reach the station: going on duty here.");
+  if (!stayHere)
+  {
+    core::notify("Heading to the %s station...", shortName(dept).c_str());
+    if (!goToStation(*s))
+      core::notify("Couldn't reach the station: going on duty here.");
+  }
   const bool female = g_gender == 1 || (g_gender == 2 && core::chance(0.5f));
   std::vector<std::string> models;
   if (!chosenModel.empty())
@@ -1001,6 +1004,7 @@ void openClockIn()
   if (g_on)
     return;
   static int s_uniform = 0;
+  static bool s_stayHere = false;
   ui::push({"Go on duty: Vice City PD", [](ui::Items& items) {
               const Station* home = homeStation();
               const std::string code = home ? home->code : "vc";
@@ -1018,12 +1022,17 @@ void openClockIn()
                                        "Vice City only for now; other departments are on the way."));
               items.push_back(ui::choice("Uniform", uniNames, &s_uniform,
                                          "Choose for me: a VCPD officer (Settings > Officer picks male or female)."));
+              items.push_back(ui::toggle("Stay here", &s_stayHere,
+                                         "On: change into uniform and start right where you are. Off: you're taken "
+                                         "to the VCPD station first."));
               items.push_back(ui::section(""));
-              items.push_back(ui::colored(ui::action("Start shift", "You're taken to the VCPD station in uniform; "
-                                                                    "take a patrol car from the lot.",
+              items.push_back(ui::colored(ui::action("Start shift",
+                                                     s_stayHere ? "You change into uniform here and start your shift."
+                                                                : "You're taken to the VCPD station in uniform; take a "
+                                                                  "patrol car from the lot.",
                                                      [unis] {
                                                        const int i = std::max(0, std::min(int(unis.size()) - 1, s_uniform));
-                                                       clockInHere(unis[size_t(i)].model);
+                                                       clockInHere(unis[size_t(i)].model, s_stayHere);
                                                      }),
                                           ui::kGreen));
             }});
