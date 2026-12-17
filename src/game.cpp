@@ -552,26 +552,48 @@ Vector3 camPos()
 
 namespace
 {
-float wrapDiff(float a, float b)
+// 1 degrees, 2 radians, 0 not known yet. Learned from the gameplay camera (as Kerosene does): it looks at you,
+// so whichever reading of its rotation points at you is the right one; 12 clear votes decide. Until then,
+// radians (what build 1.0.2.1 uses).
+int g_rotUnits = 0, g_degVotes = 0, g_radVotes = 0;
+
+Vector3 dirFrom(Vector3 rot, bool degrees)
 {
-  float d = std::fmod(std::fabs(a - b), 360.f);
-  return d > 180.f ? 360.f - d : d;
+  const float k = degrees ? 0.01745329f : 1.f;
+  const float px = rot.x * k, yz = rot.z * k;
+  return vec(-std::sin(yz) * std::cos(px), std::cos(yz) * std::cos(px), std::sin(px));
 }
 
-// 1 degrees, 2 radians, 0 not known yet: learned once by comparing your heading (always degrees) with your
-// rotation's yaw, while you face well away from north (where the two units look alike).
-int g_rotUnits = 0;
-bool rotInDegrees()
+void learnRotUnits(Vector3 rot)
 {
   if (g_rotUnits)
-    return g_rotUnits == 1;
-  const Ped self = me();
-  const float h = ENTITY::GET_ENTITY_HEADING(self);
-  if (h < 20.f || h > 340.f)
-    return true; // can't tell yet: assume degrees this time
-  const float z = ENTITY::GET_ENTITY_ROTATION(self, 2).z;
-  g_rotUnits = wrapDiff(h, z) <= wrapDiff(h, z * 57.29578f) ? 1 : 2;
-  core::log("rotations are in %s (heading %.1f, rotation yaw %.3f)", g_rotUnits == 1 ? "degrees" : "radians", h, z);
+    return;
+  const Vector3 cam = CAM::GET_GAMEPLAY_CAM_COORD();
+  Vector3 at = pos(me());
+  at.z += 0.4f;
+  float dx = at.x - cam.x, dy = at.y - cam.y, dz = at.z - cam.z;
+  const float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+  if (len < 0.5f || len > 15.f)
+    return; // first person, or a camera somewhere else
+  dx /= len, dy /= len, dz /= len;
+  const Vector3 fd = dirFrom(rot, true), fr = dirFrom(rot, false);
+  const float dd = fd.x * dx + fd.y * dy + fd.z * dz, dr = fr.x * dx + fr.y * dy + fr.z * dz;
+  if (std::fabs(dd - dr) < 0.4f)
+    return; // this angle can't tell them apart
+  if (dd > 0.8f && dd > dr)
+    ++g_degVotes;
+  if (dr > 0.8f && dr > dd)
+    ++g_radVotes;
+  if (g_degVotes >= 12 && g_degVotes > g_radVotes * 4)
+    g_rotUnits = 1;
+  if (g_radVotes >= 12 && g_radVotes > g_degVotes * 4)
+    g_rotUnits = 2;
+  if (g_rotUnits)
+    core::log("rotations are in %s", g_rotUnits == 1 ? "degrees" : "radians");
+}
+
+bool rotInDegrees()
+{
   return g_rotUnits == 1;
 }
 }
@@ -615,7 +637,7 @@ bool hitchTrailer(const Vehicle& truck, const Vehicle& trailer)
   constexpr uint64_t kAttach = 0x7423906E9A963923ull, kTrailerOf = 0x613CF8BE307985DCull;
   if (!exists(truck) || !exists(trailer) || !has(kAttach))
     return false;
-  VEHICLE::ATTACH_VEHICLE_TO_TRAILER(truck, trailer, 1.f);
+  VEHICLE::ATTACH_VEHICLE_TO_TRAILER(truck, trailer, 10.f);
   if (!has(kTrailerOf))
     return true; // can't check: take the game's word
   for (int i = 0; i < 10; ++i)
@@ -649,6 +671,7 @@ bool attached(const Entity& e)
 Vector3 camForward()
 {
   const Vector3 r = CAM::GET_GAMEPLAY_CAM_ROT(2); // x pitch, z yaw
+  learnRotUnits(r);
   const float pitch = rotToDegrees(r.x) * 0.01745329f, yaw = rotToDegrees(r.z) * 0.01745329f;
   Vector3 f{};
   f.x = -std::sin(yaw) * std::cos(pitch);

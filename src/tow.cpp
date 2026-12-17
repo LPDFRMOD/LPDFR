@@ -22,7 +22,7 @@ enum class Stage
 };
 
 const char* const kTruckDefault = "bison3800,bobcatxl,bison,yosemite1500";
-const char* const kTrailerDefault = "trailercar";
+const char* const kTrailerDefault = "trailergooseneck,trailersmall,trailercar";
 const std::vector<std::string> kDrivers = {"s_m_x_aa_constructionworker_00", "s_m_x_aa_factoryworker_00",
                                            "s_m_x_aa_dockworker_00", "s_m_x_aa_construction_uniform_mixed_mid_00"};
 constexpr double kDriveLimit = 100.0; // not there by then: brought in close
