@@ -54,7 +54,7 @@ comparison is with VCPDFR as published.
 | **Going on duty** | Hamlet PD locker room only | From the menu anywhere: pick a VCPD uniform, you're taken to the VCPD station |
 | **Controller** | RB + D-pad (RB is also the game's cover button) | LT chords that don't fight the game, plus a hold-LT command panel |
 | **Key bindings** | Fixed | Every action can be rebound, in game, on both pad and keyboard |
-| **Callouts** | 5 kinds, near you | 16 kinds, data-driven (`callouts.ini`), set at a distance with a waypoint |
+| **Callouts** | 5 kinds, near you | 35 calls with twists mid-call, callout packs and an API for other mods, set at a distance with a waypoint |
 | **Traffic stops** | Car stops where it is | Driver signals and pulls over somewhere safe, then drives off when released |
 | **Checks** | ID | ID, plate and registration, breathalyzer, car search, situational questions |
 | **Who someone is** | Name shown at once | Unknown until you check their ID |
@@ -147,7 +147,8 @@ Their behaviour varies too:
    - While on duty, people see you as police and don't pick fights, and your wanted level stays at zero.
 2. **Callouts.** Dispatch sends calls every few minutes, a drive away from you (**Settings → Callout
    distance**). Respond with **T**. A waypoint takes you there, and the people involved appear as you
-   arrive. They comply, run or fight, depending on the call.
+   arrive. They comply, run or fight, depending on the call, and calls can turn mid-way: a suspect
+   pulls a gun as you get close, an accomplice shows up, a calm subject bolts once stopped.
 3. **Traffic stops.** Drive behind a car and press **B**. The driver signals and pulls over somewhere
    safe. Walk up and press **Y**. From there you can:
    - check their ID, run the plate, ask questions, use the breathalyzer, order them out or search the car;
@@ -249,24 +250,34 @@ patrol car, backup and transport are then built exactly like one of its saved ca
 <details>
 <summary><b>Callouts</b> (<code>callouts.ini</code>)</summary>
 
-16 calls ship by default: suspicious person, assault, armed suspect, stolen vehicle, wanted person,
-shots fired, drunk and disorderly, shoplifter, reckless driver, possible DUI, hit and run, street
-fight, domestic disturbance, trespasser, street racing and officer needs assistance. You can change
-how often each comes up and how suspects react, or add your own:
+35 calls ship with LPDFR, from suspicious persons and DUIs to burglaries, carjackings, bar fights,
+people in crisis, getaway cars and street takeovers. Each call has:
+- text that varies each time it comes up;
+- a number of suspects;
+- reaction odds;
+- **twists**: things that happen during the call, like an accomplice showing up or a suspect
+  pulling a gun.
+
+You can change any call, turn it off, or add your own in `callouts.ini`. You can also drop callout
+packs into `lpdfr\callouts\`:
 
 ```ini
 [jaywalker]
-title=Jaywalker
-details=A pedestrian keeps walking into traffic.
+title=Jaywalker|Pedestrian in traffic
+details=A pedestrian keeps walking into traffic in {district}.
 kind=single          ; single, assault, group, driver, racers, officer
+suspects=1-2
 comply=80            ; reaction weights when you arrive
 flee=15
 fight=5
-armed=0              ; percent chance of a gun
-drunk=1              ; over the legal limit
 weight=6             ; how often it comes up
-code=2               ; 3 = lights and siren
+event=near:10 20% -> flee
+event=stopped -> say:I had the light!|Cars should stop for me!
 ```
+
+Other mods can register, offer and follow calls through ViceHook's event bus. The full format, the
+twists and the API are in **[docs/CALLOUTS.md](docs/CALLOUTS.md)**, with an example pack and a Lua mod
+that makes up calls as you play.
 
 Then choose **Settings → Reload callouts.ini**, or type `lpdfr reload` in the ViceHook console.
 </details>
@@ -303,7 +314,8 @@ handheld one.
       livery lab work is needed.
 - [ ] **Game voices**: have people speak GTA VI's own voice lines instead of Windows voices.
 - [ ] **Weapon attachments**: a pistol-mounted flashlight once GTA VI's attachment ids are known.
-- [ ] **More callouts**, with multi-stage scenes and follow-up calls.
+- [x] **More callouts**, with twists mid-call, callout packs and an API for other mods.
+- [ ] **Follow-up calls**: one call leading to the next.
 - [ ] **Station duty**: patrol cars waiting in the station lot, and booking inside the station.
 - [ ] **Stability**: chase down the remaining crash reports.
 

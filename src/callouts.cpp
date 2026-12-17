@@ -1,7 +1,10 @@
-// Callouts: dispatch sends you calls near you. Every call is a definition in mods\lpdfr\callouts.ini: who is
-// involved (one person, an attacker and a victim, a group, a driver, two racers, someone fighting an
-// officer), how they behave when you arrive (comply / flee / fight weights), and what they carry (a gun, a
-// warrant, drink, a stolen car). Edit the file, or add your own sections, while the game is closed.
+// Callouts: dispatch sends you calls near you. Every call is a definition: who is involved (one or more people,
+// an attacker and a victim, a group, a driver, two racers, someone fighting an officer), how they behave when you
+// arrive (comply / flee / fight weights), what they carry (a gun, a warrant, drink, a stolen car), and twists
+// that change the call while you're on it (event= lines: on arrival, after a while, when you get close, once
+// they're stopped). Definitions come from, in order (a later one with the same [id] replaces an earlier one):
+// LPDFR's built-in calls, mods\lpdfr\callouts.ini, every .ini in mods\lpdfr\callouts\ (callout packs), and
+// other mods through ViceHook's event bus (docs/CALLOUTS.md).
 #include "police.h"
 #include "radio.h"
 #include "fleet.h"
@@ -21,15 +24,52 @@ enum class Kind
   Officer  // someone attacking a police officer
 };
 
+// A twist: when TRIGGER happens (once per call), with CHANCE percent, do ACTION.
+enum class Trigger
+{
+  Arrive,  // you arrive on scene
+  After,   // ARG seconds after you arrived
+  Near,    // you come within ARG metres of a suspect
+  Stopped  // a suspect is stopped (they complied, or you stopped them)
+};
+enum class Action
+{
+  Flee,       // the suspect runs (a pursuit)
+  Fight,      // the suspect attacks you
+  Surrender,  // hands up
+  Comply,     // stops and waits for you
+  Arm,        // the suspect has a gun after all
+  Accomplice, // another suspect turns up; TEXT: what they do (fight, flee or comply)
+  VictimFlee, // the victim runs away
+  Say,        // the suspect says TEXT
+  Notify,     // a message on screen: TEXT
+  Radio,      // dispatch says TEXT
+  Backup,     // a Code 3 unit is sent to you
+  End         // the call ends; TEXT: the outcome
+};
+struct Event
+{
+  Trigger trigger = Trigger::Arrive;
+  float arg = 0.f;
+  int chance = 100;
+  Action action = Action::Notify;
+  std::string text;
+  bool all = false; // the action is for every suspect, not just the first
+};
+
 struct Def
 {
-  std::string id, title, details, onScene;
+  std::string id, title, details, onScene; // title, details and on_scene may hold variants: a | b | c
   Kind kind = Kind::Single;
   int comply = 50, flee = 30, fight = 20;
   int armed = 0; // percent
   bool warrant = false, drunk = false, stolen = false;
   int weight = 10, code = 2;
   bool enabled = true;
+  int minSuspects = 0, maxSuspects = 0; // single and group calls: how many (0: the kind's own number)
+  std::vector<Event> events;
+  bool eventsSet = false; // any event= line (event=none clears): without one, a replacement keeps the old twists
+  std::string source; // where it came from (built-in, callouts.ini, a pack, a mod)
 };
 
 const char* const kDefaults = R"(# LPDFR callouts. Each [section] is one call dispatch can send you.
@@ -53,6 +93,16 @@ const char* const kDefaults = R"(# LPDFR callouts. Each [section] is one call di
 #   weight    how often this call comes up compared to the others
 #   code      2 = respond normally, 3 = lights and siren
 #   enabled   0 turns the call off
+#   suspects  how many people (single and group calls), like 2 or 1-3
+#   title / details / on_scene can hold variants: Burglary|Break-in  (one is picked each time), and
+#             {district} {direction} {distance} {desc} {callsign} are filled in
+#   event     a twist, as many lines as you like:  event=<when> [chance%] -> <what>[:<text>]
+#             when:  arrive | after:<seconds> | near:<metres> | stopped
+#             what:  flee | fight | surrender | comply | arm   (add :all for every suspect)
+#                    accomplice:<fight|flee|comply> | victim_flee | say:<line> | notify:<text>
+#                    radio:<text> | backup | end:<outcome>
+#             A section that replaces one of LPDFR's calls keeps its twists unless it has event= lines
+#             of its own (event=none removes them).
 
 [suspicious]
 title=Suspicious person
@@ -64,6 +114,9 @@ flee=25
 fight=20
 armed=5
 weight=12
+event=near:10 12% -> arm
+event=near:8 12% -> fight
+event=stopped 10% -> flee
 
 [assault]
 title=Assault in progress
@@ -74,6 +127,8 @@ flee=45
 fight=45
 weight=10
 code=3
+event=arrive 35% -> victim_flee
+event=after:25 20% -> accomplice:fight
 
 [armed]
 title=Armed suspect
@@ -85,6 +140,8 @@ fight=75
 armed=100
 weight=6
 code=3
+event=near:25 35% -> surrender
+event=arrive 50% -> say:Stay back! I swear I'll do it!
 
 [stolen]
 title=Stolen vehicle
@@ -96,6 +153,7 @@ fight=0
 stolen=1
 weight=9
 code=3
+event=stopped 20% -> flee
 
 [warrant]
 title=Wanted person
@@ -107,6 +165,8 @@ flee=45
 fight=15
 warrant=1
 weight=9
+event=stopped 25% -> flee
+event=near:6 10% -> fight
 
 [shots]
 title=Shots fired
@@ -118,6 +178,8 @@ fight=60
 armed=100
 weight=5
 code=3
+event=after:20 30% -> accomplice:fight
+event=arrive -> radio:All units, shots fired in {district}. Use caution.
 
 [drunk]
 title=Drunk and disorderly
@@ -129,6 +191,8 @@ flee=15
 fight=25
 drunk=1
 weight=10
+event=after:40 20% -> fight
+event=arrive 40% -> say:Heeey, officer! Come have a drink!
 
 [shoplifter]
 title=Shoplifter
@@ -138,6 +202,7 @@ comply=15
 flee=80
 fight=5
 weight=9
+event=near:12 20% -> surrender
 
 [reckless]
 title=Reckless driver
@@ -158,6 +223,7 @@ flee=25
 fight=0
 drunk=1
 weight=9
+event=stopped 15% -> flee
 
 [hitrun]
 title=Hit and run
@@ -178,6 +244,7 @@ flee=40
 fight=30
 weight=7
 code=3
+event=near:15 30% -> flee:all
 
 [domestic]
 title=Domestic disturbance
@@ -187,6 +254,9 @@ comply=50
 flee=20
 fight=30
 weight=8
+event=arrive 30% -> victim_flee
+event=near:8 25% -> fight
+event=arrive 30% -> say:This is a private matter!
 
 [trespass]
 title=Trespasser
@@ -196,6 +266,8 @@ comply=75
 flee=20
 fight=5
 weight=8
+event=stopped 10% -> flee
+event=arrive 40% -> say:I have every right to be here!
 
 [racing]
 title=Street racing
@@ -217,9 +289,254 @@ fight=70
 armed=40
 weight=4
 code=3
+event=arrive -> backup
+event=after:15 30% -> accomplice:fight
+)";
+
+// LPDFR's newer calls, always loaded (a section with the same [id] in callouts.ini or a pack replaces one; enabled=0
+// turns one off). Same format as callouts.ini.
+const char* const kExtra = R"(
+[burglary]
+title=Burglary in progress|Break-in in progress|Residential burglary
+details=A homeowner hears someone breaking in downstairs.|Neighbours see people climbing through a window in {district}.|An alarm company reports a forced entry, someone is still inside.
+kind=single
+suspects=1-2
+comply=20
+flee=60
+fight=20
+armed=15
+weight=8
+code=3
+event=near:20 30% -> flee:all
+event=after:20 25% -> accomplice:flee
+event=arrive 30% -> radio:{callsign}, caller says the suspects are still on the property.
+
+[robbery]
+title=Armed robbery|Robbery in progress|Store robbery
+details=A clerk reports a robbery at gunpoint. The suspect is still nearby.|A person with a gun just robbed a convenience store in {district}.
+kind=single
+comply=10
+flee=50
+fight=40
+armed=80
+weight=6
+code=3
+event=near:25 30% -> fight
+event=near:12 25% -> surrender
+event=arrive -> radio:All units, armed robbery suspect in {district}, approach with caution.
+
+[carjacking]
+title=Carjacking|Vehicle hijacking
+details=A driver was pulled out of their car at a light. The suspect took off in it.|A caller reports a carjacking in {district}, the suspect may be armed.
+kind=driver
+comply=10
+flee=80
+fight=10
+armed=40
+stolen=1
+weight=6
+code=3
+event=stopped 30% -> fight
+
+[vandalism]
+title=Vandalism|Graffiti in progress|Criminal mischief
+details=Someone is spray painting a wall in {district}.|A caller reports kids smashing car windows.|A person is kicking in shop windows.
+kind=single
+suspects=1-3
+comply=45
+flee=50
+fight=5
+weight=8
+event=near:20 40% -> flee:all
+event=stopped 20% -> say:It's art, man! It's not a crime!
+
+[noise]
+title=Noise complaint|Loud party|Disturbance
+details=Neighbours complain about loud music and shouting.|A caller reports a party that's out of control in {district}.
+kind=single
+comply=80
+flee=5
+fight=15
+drunk=1
+weight=8
+event=arrive 50% -> say:What? I can't hear you over the music!
+event=stopped 15% -> fight
+
+[panhandler]
+title=Aggressive panhandler|Person harassing customers
+details=A person is following shoppers and demanding money.|Store staff report a man blocking the entrance and yelling at customers.
+kind=single
+comply=60
+flee=15
+fight=25
+weight=7
+event=near:8 20% -> fight
+event=arrive 40% -> say:I just need a couple bucks, that's all!
+
+[crisis]
+title=Person in crisis|Welfare check|Distressed person
+details=A caller reports a person shouting and talking to themselves in the street.|Family members ask for a welfare check, the person isn't answering.|A person is standing in traffic yelling at cars.
+on_scene=Approach calmly. Talk to them before anything else.
+kind=single
+comply=55
+flee=30
+fight=15
+weight=7
+event=arrive 60% -> say:Stay back! Everybody's watching me!|Please, just leave me alone!
+event=after:30 40% -> surrender
+event=near:4 10% -> fight
+
+[roadrage]
+title=Road rage|Drivers fighting in traffic
+details=Two drivers are tailgating and cutting each other off.|Two cars are chasing each other through {district} after a fender bender.
+kind=racers
+comply=30
+flee=40
+fight=30
+weight=6
+code=3
+event=stopped 30% -> fight:all
+
+[wrongway]
+title=Wrong-way driver|Vehicle driving against traffic
+details=Several callers report a car driving the wrong way.|A car is driving into oncoming traffic in {district}.
+kind=driver
+comply=60
+flee=40
+fight=0
+drunk=1
+weight=5
+code=3
+
+[asleep]
+title=Driver asleep at the wheel|Unresponsive driver
+details=A car is stopped in a lane with the driver slumped over.|Callers report a driver passed out at a green light.
+on_scene=Wake the driver, then check if they're fit to drive.
+kind=driver
+comply=90
+flee=10
+fight=0
+drunk=1
+weight=6
+event=stopped 20% -> flee
+event=stopped 30% -> say:Huh? What? Where am I?
+
+[drugdeal]
+title=Drug deal in progress|Narcotics activity
+details=A caller sees two people trading packages on a corner in {district}.|Residents report drug dealing outside an apartment block.
+kind=single
+suspects=2
+comply=20
+flee=60
+fight=20
+armed=25
+weight=7
+event=near:25 50% -> flee
+event=after:15 25% -> accomplice:fight
+
+[barfight]
+title=Bar fight|Fight outside a bar
+details=Bouncers report a brawl spilling into the street.|Several drunk patrons are fighting outside a bar in {district}.
+kind=group
+suspects=2-4
+comply=30
+flee=30
+fight=40
+drunk=1
+weight=6
+code=3
+event=near:10 30% -> fight:all
+
+[driveoff]
+title=Gas drive-off|Fuel theft
+details=A driver filled up and drove off without paying.|A gas station reports a car that left without paying.
+kind=driver
+comply=40
+flee=60
+fight=0
+weight=6
+
+[felon]
+title=Fleeing felon|Escaped prisoner spotted
+details=A person who walked away from a work program was seen in {district}.|A wanted felon was recognised by a store clerk.
+kind=single
+comply=15
+flee=70
+fight=15
+armed=30
+warrant=1
+weight=5
+code=3
+event=near:20 40% -> flee
+event=arrive -> radio:All units, the subject is a known flight risk.
+
+[brandishing]
+title=Person waving a gun|Brandishing a weapon
+details=A man is waving a pistol at passing cars.|Callers report someone threatening people with a gun in {district}.
+kind=single
+comply=15
+flee=25
+fight=60
+armed=100
+weight=4
+code=3
+event=near:25 45% -> surrender
+event=arrive -> say:Back off! Everybody back off!
+
+[getaway]
+title=Robbery getaway car|Bank robbery suspects fleeing
+details=A bank was robbed, the suspects drove off in a car. They're armed.|Robbery suspects are fleeing in a car through {district}.
+kind=driver
+comply=5
+flee=85
+fight=10
+armed=70
+stolen=1
+weight=4
+code=3
+event=arrive -> radio:All units, robbery suspects are armed and dangerous.
+event=stopped 40% -> fight
+
+[harassment]
+title=Harassment|Person being followed
+details=A woman reports a man following her and shouting at her.|A caller says someone keeps grabbing people's arms in {district}.
+kind=assault
+comply=55
+flee=30
+fight=15
+weight=6
+event=arrive 40% -> victim_flee
+event=stopped 20% -> say:I didn't touch anybody!
+
+[hitrunped]
+title=Hit and run, pedestrian struck|Pedestrian hit by a car
+details=A car hit a pedestrian and didn't stop.|Witnesses say a driver ran over someone in {district} and kept going.
+kind=driver
+comply=20
+flee=80
+fight=0
+weight=4
+code=3
+event=arrive -> radio:EMS has been dispatched to the victim. Find that car.
+
+[streettakeover]
+title=Street takeover|Cars doing donuts in an intersection
+details=Cars are blocking an intersection and doing donuts in {district}.|A crowd is watching cars spin out in a parking lot.
+kind=racers
+comply=10
+flee=85
+fight=5
+weight=4
+code=3
 )";
 
 std::vector<Def> g_defs;
+std::vector<Def> g_apiDefs; // calls other mods registered (kept when the files are loaded again)
+struct Inbox
+{
+  std::string name, json;
+};
+std::vector<Inbox> g_inbox; // API requests, handled on LPDFR's own tick
 
 enum class Act
 {
@@ -260,6 +577,9 @@ struct Call
   float sceneHeading = 0.f;
   int sceneBlip = 0;
   std::vector<uint64_t> pedModels, carModels; // what people and cars look like around here
+  std::string title, details, onScene;        // this call's text (a variant, placeholders filled)
+  std::vector<char> fired;                    // the definition's events that already happened
+  double onSceneAt = 0;
 };
 Call g;
 double g_nextOffer = 0;
@@ -300,6 +620,69 @@ Kind kindOf(const std::string& s)
   if (s == "officer")
     return Kind::Officer;
   return Kind::Single;
+}
+
+std::string lower(std::string s)
+{
+  for (char& c : s)
+    c = char(tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+std::string trim(const std::string& s)
+{
+  const size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
+  return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+// "near:15 40% -> fight:all", "after:30 -> accomplice:flee", "arrive 25% -> say:Get away from me!"
+bool parseEvent(const std::string& line, Event* e)
+{
+  const size_t arrow = line.find("->");
+  if (arrow == std::string::npos)
+    return false;
+  const std::string left = lower(trim(line.substr(0, arrow))), right = trim(line.substr(arrow + 2));
+  // Left: the trigger (with its number) and an optional chance.
+  std::string trig = left, pct;
+  const size_t sp = left.find(' ');
+  if (sp != std::string::npos)
+    trig = left.substr(0, sp), pct = trim(left.substr(sp + 1));
+  const size_t colon = trig.find(':');
+  const std::string tname = trig.substr(0, colon);
+  e->arg = colon == std::string::npos ? 0.f : float(atof(trig.c_str() + colon + 1));
+  if (tname == "arrive")
+    e->trigger = Trigger::Arrive;
+  else if (tname == "after")
+    e->trigger = Trigger::After;
+  else if (tname == "near")
+    e->trigger = Trigger::Near;
+  else if (tname == "stopped")
+    e->trigger = Trigger::Stopped;
+  else
+    return false;
+  if (e->trigger == Trigger::Near && e->arg <= 0.f)
+    e->arg = 15.f;
+  e->chance = pct.empty() ? 100 : std::max(0, std::min(100, atoi(pct.c_str())));
+  // Right: the action and its text.
+  const size_t c2 = right.find(':');
+  const std::string aname = lower(trim(right.substr(0, c2)));
+  e->text = c2 == std::string::npos ? std::string() : trim(right.substr(c2 + 1));
+  static const std::pair<const char*, Action> kActions[] = {
+      {"flee", Action::Flee},          {"fight", Action::Fight},           {"surrender", Action::Surrender},
+      {"comply", Action::Comply},      {"arm", Action::Arm},               {"accomplice", Action::Accomplice},
+      {"victim_flee", Action::VictimFlee}, {"say", Action::Say},           {"notify", Action::Notify},
+      {"radio", Action::Radio},        {"backup", Action::Backup},         {"end", Action::End}};
+  bool found = false;
+  for (const auto& a : kActions)
+    if (aname == a.first)
+      e->action = a.second, found = true;
+  if (!found)
+    return false;
+  const Action a = e->action;
+  if ((a == Action::Flee || a == Action::Fight || a == Action::Surrender || a == Action::Comply || a == Action::Arm) &&
+      lower(e->text) == "all")
+    e->all = true, e->text.clear();
+  return true;
 }
 
 std::vector<Def> parse(const std::string& text)
@@ -375,13 +758,31 @@ std::vector<Def> parse(const std::string& text)
       cur->code = n == 3 ? 3 : 2;
     else if (k == "enabled")
       cur->enabled = n != 0;
+    else if (k == "suspects")
+    {
+      const size_t dash = v.find('-');
+      cur->minSuspects = std::max(1, std::min(4, n));
+      cur->maxSuspects = dash == std::string::npos ? cur->minSuspects
+                                                   : std::max(cur->minSuspects, std::min(4, atoi(v.c_str() + dash + 1)));
+    }
+    else if (k == "event")
+    {
+      cur->eventsSet = true;
+      if (lower(trim(v)) == "none")
+        continue;
+      Event e;
+      if (parseEvent(v, &e))
+        cur->events.push_back(e);
+      else
+        core::log("callouts: [%s] event not understood: %s", cur->id.c_str(), v.c_str());
+    }
   }
-  out.erase(std::remove_if(out.begin(), out.end(),
-                           [](const Def& d) {
-                             return !d.enabled || d.weight <= 0 || d.comply + d.flee + d.fight <= 0;
-                           }),
-            out.end());
   return out;
+}
+
+bool usable(const Def& d)
+{
+  return d.enabled && d.weight >= 0 && d.comply + d.flee + d.fight > 0; // weight 0: only offered on request
 }
 
 const char* compass(Vector3 from, Vector3 to)
@@ -517,6 +918,12 @@ bool buildNear(int index)
     }
     if (c.suspects.empty())
       c.suspects.push_back({pool[size_t(core::randInt(0, int(std::min<size_t>(pool.size(), 6)) - 1))]});
+    // More than one: people standing near the first.
+    const int want = d.minSuspects ? core::randInt(d.minSuspects, d.maxSuspects) : 1;
+    for (const Ped& p : pool)
+      if (int(c.suspects.size()) < want && p != c.suspects[0].ped &&
+          game::dist(game::pos(p), game::pos(c.suspects[0].ped)) < 15.f)
+        c.suspects.push_back({p});
     break;
   }
   case Kind::Assault:
@@ -673,6 +1080,81 @@ uint64_t anyOf(const std::vector<uint64_t>& v)
   return v.empty() ? 0 : v[size_t(core::randInt(0, int(v.size()) - 1))];
 }
 
+// One of "a | b | c".
+std::string variant(const std::string& text)
+{
+  std::vector<std::string> parts;
+  size_t at = 0;
+  for (;;)
+  {
+    const size_t bar = text.find('|', at);
+    parts.push_back(trim(text.substr(at, bar == std::string::npos ? std::string::npos : bar - at)));
+    if (bar == std::string::npos)
+      break;
+    at = bar + 1;
+  }
+  return parts[size_t(core::randInt(0, int(parts.size()) - 1))];
+}
+
+// {district}, {direction}, {distance}, {desc} (the suspect, when dispatch has a description) and {callsign}.
+std::string fill(std::string text)
+{
+  const Vector3 at = focus();
+  std::string desc = "no description yet";
+  if (!g.suspects.empty() && game::exists(g.suspects[0].ped))
+    desc = radio::describe(g.suspects[0].ped, persona::of(g.suspects[0].ped).age);
+  const std::pair<const char*, std::string> keys[] = {
+      {"{district}", radio::district(at)},
+      {"{direction}", compass(game::pos(game::me()), at)},
+      {"{distance}", core::fmt("%.0f m", focusDistance())},
+      {"{desc}", desc},
+      {"{callsign}", radio::callsignSpoken()}};
+  for (const auto& k : keys)
+    for (size_t p = text.find(k.first); p != std::string::npos; p = text.find(k.first, p + k.second.size()))
+      text.replace(p, strlen(k.first), k.second);
+  return text;
+}
+
+void emit(const char* name, const std::string& json);
+std::string jsonText(const std::string& s);
+
+// Offers call INDEX (FALSE when it can't be set up here). Announced on screen, on the radio and on the bus.
+bool offerIndex(int index)
+{
+  if (index < 0 || index >= int(g_defs.size()) || !build(index))
+    return false;
+  const Def& d = g_defs[size_t(index)];
+  g.title = fill(variant(d.title));
+  g.details = fill(variant(d.details));
+  g.onScene = d.onScene.empty() ? std::string() : variant(d.onScene);
+  g.fired.assign(d.events.size(), 0);
+  const Vector3 at = focus();
+  const std::string where = radio::district(at);
+  core::notify("Dispatch: %s in %s, %.0f m %s of you%s. %s to respond.", g.title.c_str(), where.c_str(),
+               focusDistance(), compass(game::pos(game::me()), at), d.code == 3 ? ", Code 3" : "",
+               input::prompt(input::Action::Radio).c_str());
+  radio::sfx(radio::Sfx::Alert);
+  std::string spoken = core::fmt("%s, %s, report of a %s in %s.", radio::callsignSpoken().c_str(),
+                                 d.code == 3 ? "code three" : "code two", g.title.c_str(), where.c_str());
+  if (!g.suspects.empty())
+  {
+    const Ped s0 = g.suspects[0].ped;
+    if (drivers(d.kind))
+      spoken += " Driver is " + radio::describe(s0, persona::of(s0).age) + ".";
+    else if (d.kind != Kind::Group)
+      spoken += " Suspect described as " + radio::describe(s0, persona::of(s0).age) + ".";
+  }
+  if (d.armed >= 50)
+    spoken += " Suspect may be armed.";
+  radio::say(spoken);
+  core::log("callout offered: %s (%s, from %s), %s %.0f m away", g.title.c_str(), d.id.c_str(), d.source.c_str(),
+            g.atScene ? "scene" : "suspect nearby", focusDistance());
+  emit("lpdfr.callout.offered", core::fmt("{\"id\":%s,\"title\":%s,\"district\":%s,\"distance\":%.0f,\"code\":%d}",
+                                          jsonText(d.id).c_str(), jsonText(g.title).c_str(), jsonText(where).c_str(),
+                                          focusDistance(), d.code));
+  return true;
+}
+
 bool offer()
 {
   if (g_defs.empty())
@@ -680,36 +1162,14 @@ bool offer()
   // Weighted shuffle: heavier calls come up more often, but every call gets a try.
   std::vector<std::pair<float, int>> order;
   for (int i = 0; i < int(g_defs.size()); ++i)
-    order.push_back({core::randFloat(0.f, 1.f) * float(g_defs[size_t(i)].weight), i});
+    if (g_defs[size_t(i)].weight > 0)
+      order.push_back({core::randFloat(0.f, 1.f) * float(g_defs[size_t(i)].weight), i});
   std::sort(order.begin(), order.end(), [](const std::pair<float, int>& a, const std::pair<float, int>& b) {
     return a.first > b.first;
   });
   for (const auto& o : order)
-    if (build(o.second))
-    {
-      const Vector3 at = focus();
-      const std::string where = radio::district(at);
-      core::notify("Dispatch: %s in %s, %.0f m %s of you%s. %s to respond.", def().title.c_str(), where.c_str(),
-                   focusDistance(), compass(game::pos(game::me()), at), def().code == 3 ? ", Code 3" : "",
-                   input::prompt(input::Action::Radio).c_str());
-      radio::sfx(radio::Sfx::Alert);
-      std::string spoken = core::fmt("%s, %s, report of a %s in %s.", radio::callsignSpoken().c_str(),
-                                     def().code == 3 ? "code three" : "code two", def().title.c_str(), where.c_str());
-      if (!g.suspects.empty())
-      {
-        const Ped s0 = g.suspects[0].ped;
-        if (drivers(def().kind))
-          spoken += " Driver is " + radio::describe(s0, persona::of(s0).age) + ".";
-        else if (def().kind != Kind::Group)
-          spoken += " Suspect described as " + radio::describe(s0, persona::of(s0).age) + ".";
-      }
-      if (def().armed >= 50)
-        spoken += " Suspect may be armed.";
-      radio::say(spoken);
-      core::log("callout offered: %s (%s), %s %.0f m away", def().title.c_str(), def().id.c_str(),
-                g.atScene ? "scene" : "suspect nearby", focusDistance());
+    if (offerIndex(o.second))
       return true;
-    }
   return false;
 }
 
@@ -735,7 +1195,7 @@ void act(Suspect& s, Act a)
     contacts::stop(s.ped, false);
     break;
   case Act::Flee:
-    pursuit::start(s.ped, def().title.c_str());
+    pursuit::start(s.ped, g.title.c_str());
     break;
   case Act::Fight:
     game::ignoreWorld(s.ped, true);
@@ -770,6 +1230,8 @@ void resolve(Suspect& s, const char* outcome)
   s.outcome = outcome;
   game::blipRemove(s.blip);
   core::log("callout suspect %s: %s", game::ref(s.ped).c_str(), outcome);
+  emit("lpdfr.callout.suspect", core::fmt("{\"id\":%s,\"outcome\":%s}", jsonText(def().id).c_str(),
+                                          jsonText(outcome).c_str()));
 }
 
 void complete()
@@ -779,6 +1241,401 @@ void complete()
     if (s.outcome)
       how = s.outcome;
   finish(how);
+}
+
+// ---- Twists ----
+
+// The suspect an action is for: the first one still in play.
+int targetIndex()
+{
+  for (size_t i = 0; i < g.suspects.size(); ++i)
+  {
+    const Suspect& s = g.suspects[i];
+    if (!s.resolved && game::exists(s.ped) && !game::dead(s.ped) && !contacts::inCustody(s.ped))
+      return int(i);
+  }
+  return -1;
+}
+
+// Someone you had stopped is let go by contacts (quietly), so the twist can take over.
+void takeBack(Suspect& s)
+{
+  if (contacts::isStopped(s.ped))
+  {
+    contacts::letGo(s.ped);
+    if (game::inVehicle(s.ped))
+      game::unhalt(s.ped, game::vehicleOf(s.ped));
+  }
+}
+
+void doTo(Suspect& s, Action a)
+{
+  if (s.resolved || !game::exists(s.ped) || game::dead(s.ped) || contacts::inCustody(s.ped))
+    return;
+  const bool chased = pursuit::involves(s.ped);
+  switch (a)
+  {
+  case Action::Flee:
+    if (!chased)
+    {
+      takeBack(s);
+      act(s, Act::Flee);
+    }
+    break;
+  case Action::Fight:
+    if (!chased)
+    {
+      takeBack(s);
+      act(s, Act::Fight);
+    }
+    break;
+  case Action::Surrender:
+    if (!chased)
+      surrender(s);
+    break;
+  case Action::Comply:
+    if (!chased && !contacts::isStopped(s.ped))
+      act(s, Act::Comply);
+    break;
+  case Action::Arm:
+  {
+    game::armBasic(s.ped);
+    persona::Override o;
+    o.armed = 1;
+    persona::setOverride(s.ped, o);
+    break;
+  }
+  default:
+    break;
+  }
+}
+
+// Another suspect turns up near the first and does WHAT (fight, flee or comply).
+void accomplice(const std::string& what)
+{
+  const int t = targetIndex();
+  const Vector3 around = t >= 0 ? game::pos(g.suspects[size_t(t)].ped) : focus();
+  if (g.pedModels.empty())
+    for (const Ped& p : game::nearbyPeds(120.f, 32))
+      if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p))
+        g.pedModels.push_back(game::model(p));
+  Vector3 spot;
+  const float a = core::randFloat(0.f, 6.283f);
+  const Vector3 probe = game::vec(around.x + std::cos(a) * 9.f, around.y + std::sin(a) * 9.f, around.z);
+  if (!fleet::footSpot(probe, &spot))
+    spot = probe;
+  const Ped p = spawnKey(anyOf(g.pedModels), spot, core::randFloat(0.f, 360.f));
+  if (!game::exists(p))
+    return;
+  Suspect ns;
+  ns.ped = p;
+  game::keep(p);
+  persona::Override o;
+  o.attitude = 2;
+  persona::setOverride(p, o);
+  ns.blip = game::blipAdd(game::pos(p), "blip_style_heat_vehicle", "blip_npc_target");
+  contacts::addSuspect(p);
+  g.suspects.push_back(ns);
+  core::notify("A second suspect has shown up!");
+  const std::string w = lower(what);
+  act(g.suspects.back(), w == "flee" ? Act::Flee : w == "comply" ? Act::Comply : Act::Fight);
+}
+
+void runEvent(const Def& d, size_t i)
+{
+  const Event& e = d.events[i];
+  core::log("callout %s: twist %d fires", d.id.c_str(), int(i));
+  emit("lpdfr.callout.twist", core::fmt("{\"id\":%s,\"event\":%d}", jsonText(d.id).c_str(), int(i)));
+  const int t = targetIndex();
+  switch (e.action)
+  {
+  case Action::Flee:
+  case Action::Fight:
+  case Action::Surrender:
+  case Action::Comply:
+  case Action::Arm:
+    if (e.all)
+    {
+      for (size_t k = 0; k < g.suspects.size(); ++k)
+        doTo(g.suspects[k], e.action);
+    }
+    else if (t >= 0)
+      doTo(g.suspects[size_t(t)], e.action);
+    break;
+  case Action::Accomplice:
+    accomplice(e.text);
+    break;
+  case Action::VictimFlee:
+    if (game::exists(g.victim) && !game::dead(g.victim) && !game::isCop(g.victim))
+    {
+      game::ignoreWorld(g.victim, true);
+      game::fleeFrom(g.victim, t >= 0 ? game::pos(g.suspects[size_t(t)].ped) : game::pos(game::me()));
+    }
+    break;
+  case Action::Say:
+    if (t >= 0 && !e.text.empty())
+      radio::pedSay(g.suspects[size_t(t)].ped, fill(variant(e.text)), true);
+    break;
+  case Action::Notify:
+    if (!e.text.empty())
+      core::notify("%s", fill(variant(e.text)).c_str());
+    break;
+  case Action::Radio:
+    if (!e.text.empty())
+      radio::say(fill(variant(e.text)));
+    break;
+  case Action::Backup:
+    backup::request(backup::Type::Patrol3);
+    break;
+  case Action::End:
+  {
+    static std::string s_how;
+    s_how = e.text.empty() ? "Code 4" : e.text;
+    finish(s_how.c_str());
+    break;
+  }
+  }
+}
+
+// The definition's twists whose moment has come (each once per call, with its chance).
+void fireEvents(double now)
+{
+  if (g.state != State::OnScene)
+    return;
+  const Def& d = def();
+  if (g.fired.size() != d.events.size())
+    g.fired.assign(d.events.size(), 0);
+  for (size_t i = 0; i < d.events.size() && g.state == State::OnScene; ++i)
+  {
+    if (g.fired[i])
+      continue;
+    const Event& e = d.events[i];
+    bool due = false;
+    switch (e.trigger)
+    {
+    case Trigger::Arrive:
+      due = true;
+      break;
+    case Trigger::After:
+      due = now - g.onSceneAt >= double(e.arg);
+      break;
+    case Trigger::Near:
+      for (const Suspect& s : g.suspects)
+        due = due || (!s.resolved && game::exists(s.ped) && game::distTo(s.ped) <= e.arg);
+      break;
+    case Trigger::Stopped:
+      for (const Suspect& s : g.suspects)
+        due = due || (!s.resolved && game::exists(s.ped) && contacts::isStopped(s.ped));
+      break;
+    }
+    if (!due)
+      continue;
+    g.fired[i] = 1;
+    if (core::randInt(1, 100) <= e.chance)
+      runEvent(d, i);
+  }
+}
+}
+
+// ---- The API: other mods (Lua or plugins) over ViceHook's event bus. docs/CALLOUTS.md ----
+namespace
+{
+bool readText(const std::wstring& path, std::string* out)
+{
+  FILE* fp = _wfopen(path.c_str(), L"rb");
+  if (!fp)
+    return false;
+  char buf[4096];
+  size_t n;
+  while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
+    out->append(buf, n);
+  fclose(fp);
+  return true;
+}
+
+std::string jsonText(const std::string& s)
+{
+  std::string out = "\"";
+  for (unsigned char c : s)
+  {
+    if (c == '"' || c == '\\')
+      out += '\\', out += char(c);
+    else if (c == '\n')
+      out += "\\n";
+    else if (c < 0x20)
+      out += ' ';
+    else
+      out += char(c);
+  }
+  return out + "\"";
+}
+
+// A field of a flat JSON object: a string (unescaped) or a number, as text. Empty when it isn't there.
+std::string jsonField(const std::string& json, const char* key)
+{
+  const std::string k = std::string("\"") + key + "\"";
+  size_t at = json.find(k);
+  if (at == std::string::npos)
+    return std::string();
+  at = json.find(':', at + k.size());
+  if (at == std::string::npos)
+    return std::string();
+  at = json.find_first_not_of(" \t\r\n", at + 1);
+  if (at == std::string::npos)
+    return std::string();
+  if (json[at] != '"')
+  {
+    const size_t end = json.find_first_of(",}", at);
+    return trim(json.substr(at, end == std::string::npos ? std::string::npos : end - at));
+  }
+  std::string out;
+  for (size_t i = at + 1; i < json.size(); ++i)
+  {
+    const char c = json[i];
+    if (c == '"')
+      break;
+    if (c != '\\' || i + 1 >= json.size())
+    {
+      out += c;
+      continue;
+    }
+    const char e = json[++i];
+    if (e == 'n')
+      out += '\n';
+    else if (e == 't')
+      out += '\t';
+    else if (e == 'r')
+      out += '\r';
+    else if (e == 'u' && i + 4 < json.size())
+    {
+      const unsigned cp = unsigned(strtoul(json.substr(i + 1, 4).c_str(), nullptr, 16));
+      i += 4;
+      if (cp < 0x80)
+        out += char(cp);
+      else if (cp < 0x800)
+        out += char(0xC0 | (cp >> 6)), out += char(0x80 | (cp & 0x3F));
+      else
+        out += char(0xE0 | (cp >> 12)), out += char(0x80 | ((cp >> 6) & 0x3F)), out += char(0x80 | (cp & 0x3F));
+    }
+    else
+      out += e;
+  }
+  return out;
+}
+
+void emit(const char* name, const std::string& json)
+{
+  using Fn = BOOL (*)(const char*, const char*);
+  static Fn fn = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleA("ViceHook.dll"), "eventEmit"));
+  if (fn)
+    fn(name, json.c_str());
+}
+
+void onApiEvent(const char* name, const char* json, void*)
+{
+  if (g_inbox.size() < 64)
+    g_inbox.push_back({name ? name : "", json ? json : ""});
+}
+
+void subscribeApi()
+{
+  static bool done = false;
+  if (done)
+    return;
+  done = true;
+  using Fn = int (*)(HMODULE, const char*, void (*)(const char*, const char*, void*), void*);
+  const Fn sub = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleA("ViceHook.dll"), "eventSubscribe"));
+  if (!sub)
+  {
+    core::log("callout API: this ViceHook has no event bus (0.12.0 or newer needed)");
+    return;
+  }
+  for (const char* n : {"lpdfr.callouts.register", "lpdfr.callouts.remove", "lpdfr.callouts.offer",
+                        "lpdfr.callouts.end", "lpdfr.callouts.list"})
+    sub(g_module, n, onApiEvent, nullptr);
+  core::log("callout API: listening on the event bus");
+  emit("lpdfr.ready", core::fmt("{\"version\":%s}", jsonText(MOD_VERSION).c_str()));
+}
+
+int indexOf(const std::string& id)
+{
+  for (size_t i = 0; i < g_defs.size(); ++i)
+    if (g_defs[i].id == id)
+      return int(i);
+  return -1;
+}
+
+void handleApi(const Inbox& m)
+{
+  // The text may be a JSON object ({"ini": "..."}) or, for register, the ini text itself.
+  const bool object = !m.json.empty() && m.json[0] == '{';
+  if (m.name == "lpdfr.callouts.register")
+  {
+    const std::string ini = object ? jsonField(m.json, "ini") : m.json;
+    std::string source = object ? jsonField(m.json, "source") : std::string();
+    if (source.empty())
+      source = "a mod";
+    int added = 0;
+    for (Def d : parse(ini))
+    {
+      d.source = source;
+      auto same = std::find_if(g_apiDefs.begin(), g_apiDefs.end(), [&d](const Def& o) { return o.id == d.id; });
+      if (same != g_apiDefs.end())
+        *same = d;
+      else
+        g_apiDefs.push_back(d);
+      const int at = indexOf(d.id);
+      if (!usable(d))
+        continue;
+      if (at >= 0)
+        g_defs[size_t(at)] = d;
+      else
+        g_defs.push_back(d);
+      ++added;
+    }
+    core::log("callout API: %s registered %d call(s)", source.c_str(), added);
+    emit("lpdfr.callouts.registered", core::fmt("{\"source\":%s,\"count\":%d}", jsonText(source).c_str(), added));
+  }
+  else if (m.name == "lpdfr.callouts.remove")
+  {
+    const std::string id = object ? jsonField(m.json, "id") : m.json;
+    g_apiDefs.erase(std::remove_if(g_apiDefs.begin(), g_apiDefs.end(), [&id](const Def& d) { return d.id == id; }),
+                    g_apiDefs.end());
+    const int at = indexOf(id);
+    if (at >= 0 && !(g.state != State::None && g.def == at))
+    {
+      g_defs.erase(g_defs.begin() + at);
+      if (g.state != State::None && g.def > at)
+        --g.def;
+    }
+  }
+  else if (m.name == "lpdfr.callouts.offer")
+  {
+    const std::string id = object ? jsonField(m.json, "id") : m.json;
+    const int at = indexOf(id);
+    const char* why = !duty::on() ? "off duty" : g.state != State::None ? "busy" : at < 0 ? "unknown id" : nullptr;
+    if (!why && !offerIndex(at))
+      why = "no place for it here";
+    if (why)
+      emit("lpdfr.callout.refused", core::fmt("{\"id\":%s,\"why\":%s}", jsonText(id).c_str(), jsonText(why).c_str()));
+    else
+      g_nextOffer = 1e18;
+  }
+  else if (m.name == "lpdfr.callouts.end")
+  {
+    static std::string s_how;
+    s_how = object ? jsonField(m.json, "outcome") : m.json;
+    if (s_how.empty())
+      s_how = "Code 4";
+    finish(s_how.c_str());
+  }
+  else if (m.name == "lpdfr.callouts.list")
+  {
+    std::string ids;
+    for (const Def& d : g_defs)
+      ids += (ids.empty() ? "" : ",") + jsonText(d.id);
+    emit("lpdfr.callouts", "{\"ids\":[" + ids + "]}");
+  }
 }
 }
 
@@ -791,28 +1648,64 @@ void load()
     releaseAll();
     scheduleNext(core::now());
   }
+  // Every source in order; a later [id] replaces an earlier one (so a pack can change or turn off a call).
+  std::vector<Def> all;
+  auto merge = [&all](std::vector<Def> defs, const std::string& source) {
+    for (Def& d : defs)
+    {
+      d.source = source;
+      auto same = std::find_if(all.begin(), all.end(), [&d](const Def& o) { return o.id == d.id; });
+      if (same != all.end())
+      {
+        if (!d.eventsSet)
+          d.events = same->events;
+        *same = d;
+      }
+      else
+        all.push_back(d);
+    }
+  };
+  merge(parse(kDefaults), "built-in");
+  merge(parse(kExtra), "built-in");
   const std::wstring path = core::dataDir() + L"callouts.ini";
   std::string text;
-  if (FILE* fp = _wfopen(path.c_str(), L"rb"))
-  {
-    char buf[4096];
-    size_t n;
-    while ((n = fread(buf, 1, sizeof(buf), fp)) > 0)
-      text.append(buf, n);
-    fclose(fp);
-  }
+  if (readText(path, &text))
+    merge(parse(text), "callouts.ini");
   else if (FILE* out = _wfopen(path.c_str(), L"wb"))
   {
     fwrite(kDefaults, 1, strlen(kDefaults), out);
     fclose(out);
   }
-  g_defs = text.empty() ? std::vector<Def>{} : parse(text);
-  if (g_defs.empty())
+  // Callout packs: every .ini in callouts\ (alphabetical, so a pack can be named to load after another).
+  const std::wstring dir = core::dataDir() + L"callouts";
+  CreateDirectoryW(dir.c_str(), nullptr);
+  std::vector<std::wstring> packs;
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW((dir + L"\\*.ini").c_str(), &fd);
+  if (h != INVALID_HANDLE_VALUE)
   {
-    g_defs = parse(kDefaults);
-    if (!text.empty())
-      core::log("callouts.ini has no usable calls: using the built-in ones");
+    do
+      if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        packs.push_back(fd.cFileName);
+    while (FindNextFileW(h, &fd));
+    FindClose(h);
   }
+  std::sort(packs.begin(), packs.end());
+  for (const std::wstring& f : packs)
+  {
+    std::string pack;
+    if (!readText(dir + L"\\" + f, &pack))
+      continue;
+    const std::string name(f.begin(), f.end());
+    const std::vector<Def> defs = parse(pack);
+    core::log("callout pack %s: %d call(s)", name.c_str(), int(defs.size()));
+    merge(defs, "pack " + name);
+  }
+  for (const Def& d : g_apiDefs)
+    merge({d}, d.source);
+  all.erase(std::remove_if(all.begin(), all.end(), [](const Def& d) { return !usable(d); }), all.end());
+  g_defs = all;
+  subscribeApi();
   core::log("%d callouts loaded", int(g_defs.size()));
 }
 
@@ -839,6 +1732,12 @@ void tick(double now)
   if (onDuty && !g_wasOnDuty)
     g_nextOffer = now + 30.0;
   g_wasOnDuty = onDuty;
+  while (!g_inbox.empty())
+  {
+    const Inbox m = g_inbox.front();
+    g_inbox.erase(g_inbox.begin());
+    handleApi(m);
+  }
   if (!onDuty)
     return;
 
@@ -955,12 +1854,19 @@ void tick(double now)
   if (g.state == State::EnRoute && focusDistance() < sceneRange)
   {
     g.state = State::OnScene;
+    g.onSceneAt = now;
     dropWaypoint();
-    core::log("callout on scene: %s", def().title.c_str());
+    core::log("callout on scene: %s", g.title.c_str());
     radio::chirp();
     radio::say(core::fmt("Copy %s, on scene at %s.", radio::callsignSpoken().c_str(), radio::district(focus()).c_str()));
-    if (!def().onScene.empty())
-      core::notify("%s", def().onScene.c_str());
+    {
+      const Vector3 at = focus();
+      emit("lpdfr.callout.on_scene", core::fmt("{\"id\":%s,\"title\":%s,\"x\":%.1f,\"y\":%.1f,\"z\":%.1f,\"suspects\":%d}",
+                                               jsonText(def().id).c_str(), jsonText(g.title).c_str(), at.x, at.y, at.z,
+                                               int(g.suspects.size())));
+    }
+    if (!g.onScene.empty())
+      core::notify("%s", g.onScene.c_str());
     // The fight stops when you arrive: everyone reacts to you instead.
     for (Suspect& s : g.suspects)
       if (!s.resolved && !pursuit::involves(s.ped))
@@ -972,6 +1878,9 @@ void tick(double now)
     }
   }
 
+  fireEvents(now);
+  if (g.state == State::None)
+    return; // a twist ended the call
   bool all = true;
   for (const Suspect& s : g.suspects)
     all = all && s.resolved;
@@ -1084,16 +1993,23 @@ bool spawnActors()
   switch (d.kind)
   {
   case Kind::Single:
-    g.suspects.push_back({onFoot(0.f, 0.f)});
+  {
+    const int n = d.minSuspects ? core::randInt(d.minSuspects, d.maxSuspects) : 1;
+    for (int i = 0; i < n; ++i)
+      g.suspects.push_back({onFoot(float(i) * 1.6f, float(i % 2) * 1.1f)});
     break;
+  }
   case Kind::Assault:
     g.suspects.push_back({onFoot(0.f, 0.f)});
     g.victim = onFoot(1.5f, 1.0f);
     break;
   case Kind::Group:
-    for (int i = 0; i < 3; ++i)
+  {
+    const int n = d.minSuspects ? std::max(2, core::randInt(d.minSuspects, d.maxSuspects)) : core::randInt(2, 3);
+    for (int i = 0; i < n; ++i)
       g.suspects.push_back({onFoot(float(i) * 1.4f, float(i % 2) * 1.2f)});
     break;
+  }
   case Kind::Driver:
     g.suspects.push_back({driver(0.f)});
     break;
@@ -1137,13 +2053,14 @@ void accept()
     g.sceneBlip = game::blipAdd(g.scene, "blip_style_heat_vehicle", "blip_npc_target");
   else
     startScene();
-  core::notify("Responding%s: %s. %s", d.code == 3 ? " Code 3" : "", d.title.c_str(), d.details.c_str());
+  core::notify("Responding%s: %s. %s", d.code == 3 ? " Code 3" : "", g.title.c_str(), g.details.c_str());
   g_waypointAt = focus();
   game::setWaypoint(g_waypointAt);
   g_waypoint = true;
   g_nextWaypoint = core::now() + 10.0;
   radio::chirp();
   radio::say(core::fmt("Copy %s, show you en route%s.", radio::callsignSpoken().c_str(), d.code == 3 ? ", code three" : ""));
+  emit("lpdfr.callout.accepted", core::fmt("{\"id\":%s,\"title\":%s}", jsonText(d.id).c_str(), jsonText(g.title).c_str()));
   ui::close();
 }
 
@@ -1162,7 +2079,9 @@ void finish(const char* how)
   if (g.state == State::None)
     return;
   const bool counted = g.state == State::EnRoute || g.state == State::OnScene;
-  core::notify("Callout over (%s): %s.", def().title.c_str(), how);
+  core::notify("Callout over (%s): %s.", g.title.c_str(), how);
+  emit("lpdfr.callout.ended", core::fmt("{\"id\":%s,\"title\":%s,\"outcome\":%s}", jsonText(def().id).c_str(),
+                                        jsonText(g.title).c_str(), jsonText(how).c_str()));
   if (counted)
     radio::say(core::fmt("Copy %s, code four, back in service.", radio::callsignSpoken().c_str()));
   if (counted && strcmp(how, "Code 4") != 0)
@@ -1215,7 +2134,7 @@ void addRows(ui::Items& items)
   if (g.state == State::Pending)
   {
     items.push_back(ui::section("Dispatch"));
-    items.push_back(ui::colored(ui::action(core::fmt("Respond: %s", def().title.c_str()), def().details, [] {
+    items.push_back(ui::colored(ui::action(core::fmt("Respond: %s", g.title.c_str()), g.details, [] {
                                   accept();
                                 }),
                                 ui::kAmber));
@@ -1228,11 +2147,11 @@ void addRows(ui::Items& items)
   {
     items.push_back(ui::section("Current call"));
     items.push_back(ui::info(
-        def().title,
+        g.title,
         [] {
           return core::fmt("%s  %.0f m", g.state == State::OnScene ? "on scene" : "en route", focusDistance());
         },
-        def().details));
+        g.details));
     items.push_back(ui::action("Code 4: end the call", "End this callout now.", [] {
       finish("Code 4");
     }));
@@ -1248,13 +2167,13 @@ std::string hudLine(uint32_t* color)
   if (g.state == State::Pending)
   {
     *color = ui::kAmber;
-    return core::fmt("DISPATCH: %s  %.0f m  (%s to respond)", def().title.c_str(), focusDistance(),
+    return core::fmt("DISPATCH: %s  %.0f m  (%s to respond)", g.title.c_str(), focusDistance(),
                      input::prompt(input::Action::Radio).c_str());
   }
   if (active())
   {
     *color = g.state == State::OnScene ? ui::kRed : ui::kWhite;
-    return core::fmt("%s%s  %s  %.0f m", def().code == 3 ? "CODE 3  " : "", def().title.c_str(),
+    return core::fmt("%s%s  %s  %.0f m", def().code == 3 ? "CODE 3  " : "", g.title.c_str(),
                      g.state == State::OnScene ? "ON SCENE" : "EN ROUTE", focusDistance());
   }
   return std::string();

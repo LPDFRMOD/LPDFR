@@ -851,6 +851,11 @@ void addSuspect(const Ped& p)
     c.role = Role::Suspect;
 }
 
+void letGo(const Ped& p)
+{
+  forget(p);
+}
+
 void dropSuspect(const Ped& p)
 {
   if (Contact* c = find(p))

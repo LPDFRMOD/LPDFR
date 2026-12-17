@@ -184,6 +184,8 @@ bool isSuspect(const Ped& p);
 bool isStopped(const Ped& p);
 void addSuspect(const Ped& p);
 void dropSuspect(const Ped& p);
+// No longer stopped or held: forgotten by contacts without a word (a callout twist takes over).
+void letGo(const Ped& p);
 // Stops a person on foot or pulls over a driver. A driver with something to hide may run instead.
 void stop(const Ped& p, bool mayFlee = true);
 void release(const Ped& p, bool cited);

@@ -127,6 +127,32 @@ void sirenUpkeep(Unit& u, double now)
   }
 }
 
+// A road 150-300 m from the suspect, at least 120 m from you and not in front of your camera. FALSE: none found
+// (the unit just keeps driving).
+bool repositionForPursuit(const Vehicle& car, Vector3 suspect)
+{
+  const Vector3 me = game::pos(game::me()), cam = game::camPos(), fwd = game::camForward();
+  for (float dist : {220.f, 280.f, 170.f, 300.f})
+  {
+    Vector3 at;
+    float h = 0.f;
+    if (!fleet::roadNear(suspect, dist, &at, &h))
+      continue;
+    const float ds = game::dist2d(at, suspect), dm = game::dist2d(at, me);
+    if (ds < 150.f || ds > 330.f || dm < 120.f)
+      continue;
+    const float dx = at.x - cam.x, dy = at.y - cam.y;
+    const float len = std::max(1.f, std::sqrt(dx * dx + dy * dy));
+    if ((dx * fwd.x + dy * fwd.y) / len > 0.5f && dm < 250.f)
+      continue; // you'd see it appear
+    game::teleport(car, game::vec(at.x, at.y, at.z + 0.5f));
+    game::setHeading(car, h);
+    core::log("backup: pursuit unit moved to a road %.0f m from the suspect (%.0f m from you)", ds, dm);
+    return true;
+  }
+  return false;
+}
+
 bool spawn(Type t, bool forPursuit)
 {
   const Vector3 here = game::pos(game::me());
@@ -175,7 +201,7 @@ bool spawn(Type t, bool forPursuit)
     at = game::vec(here.x + std::cos(a) * 260.f, here.y + std::sin(a) * 260.f, here.z + 75.f);
     heading = std::atan2(-(here.x - at.x), here.y - at.y) * 57.29578f;
   }
-  else if (!fleet::roadNear(here, forPursuit ? 160.f : 220.f, &at, &heading) &&
+  else if (!fleet::roadNear(here, forPursuit ? 260.f : 220.f, &at, &heading) &&
            !fleet::roadNear(here, 110.f, &at, &heading))
   {
     core::log("backup: no road found to bring a unit in on");
@@ -374,7 +400,20 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
         radio::react(driver, radio::Line::BackupOfficer);
       return;
     }
-    if (now - u.progressAt > 25.0 || now >= u.deadline)
+    if (runner.valid() && (now - u.progressAt > 25.0 || now >= u.deadline))
+    {
+      // A pursuit unit that can't get through: never dropped onto the chase. It's moved to a road well back
+      // from the suspect, out of your view, and drives in from there (once in a while, and only when far).
+      u.progressAt = now;
+      u.best = 1e9f;
+      u.deadline = now + 45.0;
+      if (d > 300.f && repositionForPursuit(u.car, goal))
+      {
+        ++u.broughtClose;
+        u.nextTask = now;
+      }
+    }
+    else if (now - u.progressAt > 25.0 || now >= u.deadline)
     {
       // Stuck, lost or just too slow: it's brought in close to you and finishes the drive from there.
       fleet::bringClose(u.car, goal);
