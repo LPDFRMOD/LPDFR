@@ -537,6 +537,17 @@ struct Inbox
   std::string name, json;
 };
 std::vector<Inbox> g_inbox; // API requests, handled on LPDFR's own tick
+bool g_busy = false;        // 10-6: you told dispatch you're busy, no calls until 10-8
+
+// Why dispatch won't send you a call now (nullptr: it will).
+const char* holdReason()
+{
+  if (g_busy)
+    return "you're 10-6";
+  if (contacts::custodyCount() > 0)
+    return "you have someone in custody";
+  return nullptr;
+}
 
 enum class Act
 {
@@ -1613,7 +1624,7 @@ void handleApi(const Inbox& m)
   {
     const std::string id = object ? jsonField(m.json, "id") : m.json;
     const int at = indexOf(id);
-    const char* why = !duty::on() ? "off duty" : g.state != State::None ? "busy" : at < 0 ? "unknown id" : nullptr;
+    const char* why = !duty::on() ? "off duty" : g.state != State::None ? "busy" : at < 0 ? "unknown id" : holdReason();
     if (!why && !offerIndex(at))
       why = "no place for it here";
     if (why)
@@ -1744,7 +1755,10 @@ void tick(double now)
   if (g.state == State::None)
   {
     // No new calls while you are busy with a pursuit.
-    if (duty::autoCallouts && now >= g_nextOffer && !pursuit::active())
+    // Held (10-6, or someone in custody): the next call comes a minute after the hold ends at the earliest.
+    if (holdReason() && g_nextOffer < now + 60.0)
+      g_nextOffer = now + 60.0;
+    if (duty::autoCallouts && now >= g_nextOffer && !pursuit::active() && !holdReason())
     {
       if (!offer())
         g_nextOffer = now + 20.0;
@@ -1904,6 +1918,8 @@ void request()
     return core::notify("Go on duty first.");
   if (g.state != State::None)
     return core::notify("You already have a call.");
+  if (const char* why = holdReason())
+    return core::notify("Dispatch: no calls while %s.", why);
   if (!offer())
     core::notify("Dispatch: nothing to report close you. Try a busier area.");
 }
@@ -2129,8 +2145,44 @@ std::vector<Ped> hostiles()
   return out;
 }
 
+void setBusy(bool busy)
+{
+  if (g_busy == busy)
+    return;
+  g_busy = busy;
+  radio::chirp();
+  if (busy)
+  {
+    core::notify("10-6: you're busy. Dispatch holds your calls until you go 10-8.");
+    radio::say(core::fmt("%s, ten six.", radio::callsignSpoken().c_str()));
+    radio::later(2.5, [] { radio::say(core::fmt("Copy %s, ten six.", radio::callsignSpoken().c_str())); });
+  }
+  else
+  {
+    core::notify("10-8: back in service. Calls resume.");
+    radio::say(core::fmt("%s, ten eight.", radio::callsignSpoken().c_str()));
+    radio::later(2.5, [] { radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str())); });
+    scheduleNext(core::now());
+  }
+}
+
+bool busy()
+{
+  return g_busy;
+}
+
 void addRows(ui::Items& items)
 {
+  // Your status first: 10-6 (busy, no calls) or 10-8 (available).
+  items.push_back(ui::section("Status"));
+  if (g_busy)
+    items.push_back(ui::colored(ui::action("10-8: back in service", "You're 10-6. Tell dispatch you're available for calls again.",
+                                           [] { setBusy(false); }),
+                                ui::kGreen));
+  else
+    items.push_back(ui::action("10-6: busy, hold my calls", "Dispatch sends you no callouts until you go 10-8.",
+                               [] { setBusy(true); }));
+
   if (g.state == State::Pending)
   {
     items.push_back(ui::section("Dispatch"));
@@ -2175,6 +2227,11 @@ std::string hudLine(uint32_t* color)
     *color = g.state == State::OnScene ? ui::kRed : ui::kWhite;
     return core::fmt("%s%s  %s  %.0f m", def().code == 3 ? "CODE 3  " : "", g.title.c_str(),
                      g.state == State::OnScene ? "ON SCENE" : "EN ROUTE", focusDistance());
+  }
+  if (g_busy && duty::on())
+  {
+    *color = ui::kGrey;
+    return "10-6  BUSY: no calls";
   }
   return std::string();
 }

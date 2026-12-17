@@ -229,6 +229,9 @@ void clearAll();
 namespace callouts
 {
 void load();
+// 10-6 (busy: dispatch holds your calls) and 10-8 (back in service).
+void setBusy(bool busy);
+bool busy();
 void tick(double now);
 bool pending();
 bool active();

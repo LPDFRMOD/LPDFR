@@ -147,7 +147,7 @@ Their behaviour varies too:
    - While on duty, people see you as police and don't pick fights, and your wanted level stays at zero.
 2. **Callouts.** Dispatch sends calls every few minutes, a drive away from you (**Settings → Callout
    distance**). Respond with **T**. A waypoint takes you there, and the people involved appear as you
-   arrive. They comply, run or fight, depending on the call, and calls can turn mid-way: a suspect
+   arrive. No calls come while someone is in your custody, or while you're **10-6** (radio page; **10-8** puts you back in service). They comply, run or fight, depending on the call, and calls can turn mid-way: a suspect
    pulls a gun as you get close, an accomplice shows up, a calm subject bolts once stopped.
 3. **Traffic stops.** Drive behind a car and press **B**. The driver signals and pulls over somewhere
    safe. Walk up and press **Y**. From there you can:
