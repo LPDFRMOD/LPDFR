@@ -162,8 +162,11 @@ lies, nervously or flatly.
 
    **Tow truck:** look at an empty vehicle on foot and choose **Call a tow truck** on the radio page.
    You can also choose **Tow the vehicle** on a stopped driver's menu once they're out of the car. The
-   driver hooks it up and tows it away. `tow_gap`, `tow_lift` and `tow_pitch` in `lpdfr.ini` adjust how
-   the vehicle hangs behind the truck.
+   driver loads it and takes it away. GTA VI has no tow truck model, so the tow unit is a heavy-duty pickup
+   pulling a car trailer. In `lpdfr.ini`:
+   - `tow_truck_model` and `tow_trailer_model` change the models (`none` means no trailer);
+   - `tow_bed_adjust` raises or lowers the car on the trailer;
+   - `tow_gap`, `tow_lift` and `tow_pitch` set how the car hangs behind the truck when there's no trailer.
 7. **Police computer and shift report.** Every person and vehicle you ran, plus your stats for this
    shift and your whole career.
 

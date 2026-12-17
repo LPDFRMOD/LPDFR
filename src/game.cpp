@@ -586,17 +586,46 @@ float degreesToRot(float d)
   return rotInDegrees() ? d : d * 0.01745329f;
 }
 
-float halfLength(const Entity& e, float fallback)
+bool modelBox(const Entity& e, Vector3* outMin, Vector3* outMax)
 {
   constexpr uint64_t kDims = 0x2FAB58182347222Aull; // GET_MODEL_DIMENSIONS
   if (!exists(e) || !has(kDims))
-    return fallback;
+    return false;
   alignas(16) float mn[8] = {}, mx[8] = {};
   vh::invoke<void>(kDims, model(e), reinterpret_cast<Any>(mn), reinterpret_cast<Any>(mx));
-  const float len = mx[1] - mn[1];
-  if (!std::isfinite(len) || len < 1.f || len > 30.f)
+  const float w = mx[0] - mn[0], l = mx[1] - mn[1], h = mx[2] - mn[2];
+  if (!std::isfinite(w) || !std::isfinite(l) || !std::isfinite(h) || l < 1.f || l > 30.f || w <= 0.f || h <= 0.f ||
+      h > 15.f)
+    return false;
+  *outMin = vec(mn[0], mn[1], mn[2]);
+  *outMax = vec(mx[0], mx[1], mx[2]);
+  return true;
+}
+
+float halfLength(const Entity& e, float fallback)
+{
+  Vector3 mn{}, mx{};
+  if (!modelBox(e, &mn, &mx))
     return fallback;
-  return std::max(std::fabs(mn[1]), std::fabs(mx[1]));
+  return std::max(std::fabs(mn.y), std::fabs(mx.y));
+}
+
+bool hitchTrailer(const Vehicle& truck, const Vehicle& trailer)
+{
+  constexpr uint64_t kAttach = 0x7423906E9A963923ull, kTrailerOf = 0x613CF8BE307985DCull;
+  if (!exists(truck) || !exists(trailer) || !has(kAttach))
+    return false;
+  VEHICLE::ATTACH_VEHICLE_TO_TRAILER(truck, trailer, 1.f);
+  if (!has(kTrailerOf))
+    return true; // can't check: take the game's word
+  for (int i = 0; i < 10; ++i)
+  {
+    WAIT(0);
+    alignas(16) Entity got{};
+    if (VEHICLE::GET_VEHICLE_TRAILER_VEHICLE(truck, reinterpret_cast<Any>(&got)) && got == trailer)
+      return true;
+  }
+  return false;
 }
 
 void attach(const Entity& child, const Entity& parent, Vector3 offset, float pitch)

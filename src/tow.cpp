@@ -1,6 +1,8 @@
-// Tow: a tow truck comes for a vehicle (the one you look at, or a stopped driver's), the driver gets out and
-// hooks it up, and the truck tows it away. The truck is made out of sight on a road near the vehicle; every
-// step has a time limit, so a tow always finishes.
+// Tow: a tow unit comes for a vehicle (the one you look at, or a stopped driver's), the driver gets out and
+// loads it, and the unit takes it away. GTA VI (1.0.2.1) has no tow truck model ("towtruck" is the Yankee box
+// truck), so the unit is a heavy-duty pickup pulling a car trailer, the vehicle carried on the trailer; with no
+// trailer, the vehicle hangs behind the pickup, nose up. Models and placement are in lpdfr.ini. The unit is
+// made out of sight on a road near the vehicle; every step has a time limit, so a tow always finishes.
 #include "police.h"
 #include "radio.h"
 #include "fleet.h"
@@ -19,21 +21,42 @@ enum class Stage
   Leaving  // tows it away
 };
 
-const char* const kTruckModels[] = {"towtruck"};
+const char* const kTruckDefault = "bison3800,bobcatxl,bison,yosemite1500";
+const char* const kTrailerDefault = "trailercar";
 const std::vector<std::string> kDrivers = {"s_m_x_aa_constructionworker_00", "s_m_x_aa_factoryworker_00",
                                            "s_m_x_aa_dockworker_00", "s_m_x_aa_construction_uniform_mixed_mid_00"};
 constexpr double kDriveLimit = 100.0; // not there by then: brought in close
 
 Stage g_stage = Stage::None;
 Ped g_driver;
-Vehicle g_truck, g_target;
+Vehicle g_truck, g_trailer, g_target;
 int g_blip = 0, g_targetBlip = 0;
 double g_deadline = 0, g_nextTask = 0, g_stageStart = 0, g_requestedAt = 0, g_progressAt = 0;
 float g_bestDistance = 1e9f;
 Vector3 g_leaveFrom{};
 
-// lpdfr.ini: where the towed vehicle hangs behind the truck (metres) and how far its nose is lifted (degrees).
-float g_gap = 0.4f, g_lift = 0.35f, g_pitch = 7.f;
+// lpdfr.ini: the models (comma lists, first that can be made; tow_trailer_model = none for no trailer), where the
+// vehicle sits on the trailer (bed height adjust, metres) and, with no trailer, where it hangs behind the truck
+// (gap and lift in metres, nose lift in degrees).
+std::vector<std::string> g_truckModels, g_trailerModels;
+float g_bed = 0.f, g_gap = 0.4f, g_lift = 0.35f, g_pitch = 7.f;
+
+std::vector<std::string> splitList(const std::string& s)
+{
+  std::vector<std::string> out;
+  std::string cur;
+  for (char c : s + ",")
+    if (c == ',')
+    {
+      const size_t a = cur.find_first_not_of(" \t"), b = cur.find_last_not_of(" \t");
+      if (a != std::string::npos)
+        out.push_back(cur.substr(a, b - a + 1));
+      cur.clear();
+    }
+    else
+      cur += c;
+  return out;
+}
 
 void setStage(Stage s, double now, double limit)
 {
@@ -47,6 +70,10 @@ void loadSettings()
 {
   core::Ini ini;
   ini.load(core::iniPath());
+  g_truckModels = splitList(ini.get("tow_truck_model", kTruckDefault));
+  const std::string trailer = ini.get("tow_trailer_model", kTrailerDefault);
+  g_trailerModels = trailer == "none" ? std::vector<std::string>{} : splitList(trailer);
+  g_bed = float(std::atof(ini.get("tow_bed_adjust", "0").c_str()));
   g_gap = float(std::atof(ini.get("tow_gap", "0.4").c_str()));
   g_lift = float(std::atof(ini.get("tow_lift", "0.35").c_str()));
   g_pitch = float(std::atof(ini.get("tow_pitch", "7").c_str()));
@@ -63,6 +90,7 @@ void release()
     if (game::attached(g_target))
       game::removeVehicle(g_target); // it went with the truck
     game::removePed(g_driver);
+    game::removeVehicle(g_trailer);
     game::removeVehicle(g_truck);
   }
   else
@@ -74,18 +102,32 @@ void release()
       game::release(g_driver);
     }
     game::release(g_truck);
+    if (game::exists(g_trailer))
+      game::release(g_trailer);
   }
   if (game::exists(g_target))
     game::release(g_target);
   g_driver = Ped{};
   g_truck = Vehicle{};
+  g_trailer = Vehicle{};
   g_target = Vehicle{};
   g_stage = Stage::None;
 }
 
-// Behind the truck, nose lifted: front of the vehicle just past the truck's rear.
+// On the trailer's bed (its wheels on the top of the trailer's box), else behind the truck, nose lifted.
 void hookUp()
 {
+  if (game::exists(g_trailer))
+  {
+    Vector3 tMin{}, tMax{}, cMin{}, cMax{};
+    const float bedTop = game::modelBox(g_trailer, &tMin, &tMax) ? tMax.z : 0.9f;
+    const float carBottom = game::modelBox(g_target, &cMin, &cMax) ? -cMin.z : 0.6f;
+    const Vector3 off = game::vec(0.f, 0.f, bedTop + carBottom + g_bed);
+    game::attach(g_target, g_trailer, off, 0.f);
+    core::log("tow: on the trailer (bed top %.2f, vehicle bottom %.2f, adjust %.2f): %d", bedTop, carBottom, g_bed,
+              game::attached(g_target) ? 1 : 0);
+    return;
+  }
   const float truckHalf = game::halfLength(g_truck, 3.4f), carHalf = game::halfLength(g_target, 2.4f);
   const Vector3 off = game::vec(0.f, -(truckHalf + carHalf + g_gap), g_lift);
   game::attach(g_target, g_truck, off, g_pitch);
@@ -133,13 +175,32 @@ bool spawnTruck(const Vehicle& target)
     return false;
   }
   Vehicle truck;
-  for (const char* m : kTruckModels)
-    if (game::createVehicle(game::modelKey(m), at, heading, &truck))
+  for (const std::string& m : g_truckModels)
+    if (game::createVehicle(game::modelKey(m.c_str()), at, heading, &truck))
+    {
+      core::log("tow: truck %s", m.c_str());
       break;
+    }
   if (!game::exists(truck))
   {
     core::log("tow: no tow truck model could be made");
     return false;
+  }
+  // The trailer, made behind the truck and hitched; not hitched, it's taken away and the truck tows alone.
+  for (const std::string& m : g_trailerModels)
+  {
+    Vehicle trailer;
+    const float back = game::halfLength(truck, 3.f) + 4.5f;
+    if (!game::createVehicle(game::modelKey(m.c_str()), game::offset(truck, 0.f, -back, 0.5f), heading, &trailer))
+      continue;
+    if (game::hitchTrailer(truck, trailer))
+    {
+      g_trailer = trailer;
+      core::log("tow: trailer %s hitched", m.c_str());
+      break;
+    }
+    core::log("tow: trailer %s would not hitch", m.c_str());
+    game::removeVehicle(trailer);
   }
   Ped driver = fleet::spawnPed(kDrivers, game::offset(truck, -2.5f, 0.f, 0.f), heading);
   if (!game::exists(driver))
@@ -157,8 +218,8 @@ bool spawnTruck(const Vehicle& target)
 
 Vector3 truckGoal()
 {
-  // Stop just in front of the vehicle, so the truck's rear is at its nose.
-  return game::offset(g_target, 0.f, 8.f, 0.f);
+  // Stop just in front of the vehicle (further with a trailer, so the trailer ends beside it).
+  return game::offset(g_target, 0.f, game::exists(g_trailer) ? 4.f : 8.f, 0.f);
 }
 }
 
@@ -192,6 +253,8 @@ void request(const Vehicle& v)
   const double now = core::now();
   game::keep(g_target);
   game::keep(g_truck);
+  if (game::exists(g_trailer))
+    game::keep(g_trailer);
   game::keep(g_driver);
   game::claim(g_driver);
   game::ignoreWorld(g_driver, true);

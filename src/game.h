@@ -101,6 +101,10 @@ float rotToDegrees(float a);
 float degreesToRot(float d);
 // Half the length of an entity's model (front to back), metres; FALLBACK when the game won't say.
 float halfLength(const Entity& e, float fallback);
+// The model's box around its origin (min and max corners, metres). FALSE when the game won't say.
+bool modelBox(const Entity& e, Vector3* mn, Vector3* mx);
+// Hitches TRAILER to TRUCK; TRUE once the game reports it hitched.
+bool hitchTrailer(const Vehicle& truck, const Vehicle& trailer);
 // Fixes CHILD to PARENT at OFFSET (parent's right, forward, up) turned by PITCH degrees (nose up > 0).
 void attach(const Entity& child, const Entity& parent, Vector3 offset, float pitch);
 void detach(const Entity& e);
