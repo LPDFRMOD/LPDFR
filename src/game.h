@@ -91,6 +91,20 @@ bool removePed(Entity& p);
 void haltVehicle(const Vehicle& v, const Ped& driver);
 
 Entity aimedAt();
+// The gameplay camera: where it is and the unit vector it looks along.
+Vector3 camPos();
+Vector3 camForward();
+// TRUE when nothing solid is between the two (the game's line-of-sight test).
+bool clearLos(const Entity& from, const Entity& to);
+// Rotation angles from the game in degrees, whichever unit this build's rotation natives use.
+float rotToDegrees(float a);
+float degreesToRot(float d);
+// Half the length of an entity's model (front to back), metres; FALLBACK when the game won't say.
+float halfLength(const Entity& e, float fallback);
+// Fixes CHILD to PARENT at OFFSET (parent's right, forward, up) turned by PITCH degrees (nose up > 0).
+void attach(const Entity& child, const Entity& parent, Vector3 offset, float pitch);
+void detach(const Entity& e);
+bool attached(const Entity& e);
 std::vector<Ped> nearbyPeds(float radius, int max);
 std::vector<Vehicle> nearbyVehicles(float radius, int max);
 

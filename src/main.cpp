@@ -38,6 +38,7 @@ void shutdownWorld()
 {
   pursuit::clear();
   transport::clear();
+  tow::clear();
   callouts::clear();
   backup::clear();
   contacts::clearAll();
@@ -469,6 +470,14 @@ void openRadio()
                                            "Send every unit with you back to patrol.", [] {
                                              backup::dismiss();
                                            }));
+              if (!tow::busy())
+                items.push_back(ui::action("Call a tow truck",
+                                           "Look at the vehicle first (on foot, within 30 m): a tow truck comes "
+                                           "and takes it away.",
+                                           [] {
+                                             ui::close();
+                                             tow::requestLooking();
+                                           }));
               if (contacts::custodyCount() > 0 && !transport::busy())
                 items.push_back(ui::action("Request a transport unit",
                                            "Another unit takes everyone in custody to jail.", [] {
@@ -787,6 +796,9 @@ void drawHud()
   const std::string trans = transport::hudLine();
   if (!trans.empty())
     lines.push_back({trans, ui::kGrey});
+  const std::string towing = tow::hudLine();
+  if (!towing.empty())
+    lines.push_back({towing, ui::kGrey});
   const int held = contacts::custodyCount(), units = backup::count();
   if (held || units)
     lines.push_back({core::fmt("Custody: %d   Backup: %d", held, units), ui::kGrey});
@@ -983,6 +995,7 @@ void scriptMain()
       callouts::tick(now);
       pursuit::tick(now);
       transport::tick(now);
+      tow::tick(now);
       backup::tick(now);
       radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending());
       handleContext();

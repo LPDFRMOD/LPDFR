@@ -418,6 +418,7 @@ void set(bool want)
   {
     pursuit::clear();
     transport::clear();
+    tow::clear();
     callouts::clear();
     backup::clear();
     contacts::clearAll();
@@ -563,6 +564,7 @@ void onRespawned()
 {
   pursuit::clear();
   transport::clear();
+  tow::clear();
   callouts::clear();
   backup::clear();
   contacts::clearAll();

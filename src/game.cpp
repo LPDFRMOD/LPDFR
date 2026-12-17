@@ -545,6 +545,94 @@ void haltVehicle(const Vehicle& v, const Ped& driver)
     TASK::TASK_VEHICLE_TEMP_ACTION(driver, v, 6, 20000);
 }
 
+Vector3 camPos()
+{
+  return CAM::GET_GAMEPLAY_CAM_COORD();
+}
+
+namespace
+{
+float wrapDiff(float a, float b)
+{
+  float d = std::fmod(std::fabs(a - b), 360.f);
+  return d > 180.f ? 360.f - d : d;
+}
+
+// 1 degrees, 2 radians, 0 not known yet: learned once by comparing your heading (always degrees) with your
+// rotation's yaw, while you face well away from north (where the two units look alike).
+int g_rotUnits = 0;
+bool rotInDegrees()
+{
+  if (g_rotUnits)
+    return g_rotUnits == 1;
+  const Ped self = me();
+  const float h = ENTITY::GET_ENTITY_HEADING(self);
+  if (h < 20.f || h > 340.f)
+    return true; // can't tell yet: assume degrees this time
+  const float z = ENTITY::GET_ENTITY_ROTATION(self, 2).z;
+  g_rotUnits = wrapDiff(h, z) <= wrapDiff(h, z * 57.29578f) ? 1 : 2;
+  core::log("rotations are in %s (heading %.1f, rotation yaw %.3f)", g_rotUnits == 1 ? "degrees" : "radians", h, z);
+  return g_rotUnits == 1;
+}
+}
+
+float rotToDegrees(float a)
+{
+  return rotInDegrees() ? a : a * 57.29578f;
+}
+
+float degreesToRot(float d)
+{
+  return rotInDegrees() ? d : d * 0.01745329f;
+}
+
+float halfLength(const Entity& e, float fallback)
+{
+  constexpr uint64_t kDims = 0x2FAB58182347222Aull; // GET_MODEL_DIMENSIONS
+  if (!exists(e) || !has(kDims))
+    return fallback;
+  alignas(16) float mn[8] = {}, mx[8] = {};
+  vh::invoke<void>(kDims, model(e), reinterpret_cast<Any>(mn), reinterpret_cast<Any>(mx));
+  const float len = mx[1] - mn[1];
+  if (!std::isfinite(len) || len < 1.f || len > 30.f)
+    return fallback;
+  return std::max(std::fabs(mn[1]), std::fabs(mx[1]));
+}
+
+void attach(const Entity& child, const Entity& parent, Vector3 offset, float pitch)
+{
+  ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(child, parent, FALSE);
+  ENTITY::ATTACH_ENTITY_TO_ENTITY(child, parent, 0, offset, vec(degreesToRot(pitch), 0.f, 0.f), FALSE, FALSE, FALSE,
+                                  FALSE, 2);
+}
+
+void detach(const Entity& e)
+{
+  if (exists(e) && ENTITY::IS_ENTITY_ATTACHED(e))
+    ENTITY::DETACH_ENTITY(e, TRUE, TRUE);
+}
+
+bool attached(const Entity& e)
+{
+  return exists(e) && ENTITY::IS_ENTITY_ATTACHED(e);
+}
+
+Vector3 camForward()
+{
+  const Vector3 r = CAM::GET_GAMEPLAY_CAM_ROT(2); // x pitch, z yaw
+  const float pitch = rotToDegrees(r.x) * 0.01745329f, yaw = rotToDegrees(r.z) * 0.01745329f;
+  Vector3 f{};
+  f.x = -std::sin(yaw) * std::cos(pitch);
+  f.y = std::cos(yaw) * std::cos(pitch);
+  f.z = std::sin(pitch);
+  return f;
+}
+
+bool clearLos(const Entity& from, const Entity& to)
+{
+  return ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(from, to, 17, FALSE) != FALSE;
+}
+
 Entity aimedAt()
 {
   alignas(16) Entity target;

@@ -108,6 +108,38 @@ Vehicle carOf(const Ped& p, const Contact* c)
   return c && game::exists(c->vehicle) ? c->vehicle : Vehicle{};
 }
 
+constexpr float kFootRange = 10.f; // metres from you
+constexpr float kPickCone = 22.f;  // degrees off the camera's line to pick someone new
+constexpr float kKeepCone = 40.f;  // ... and to keep the one you have
+constexpr float kSwitchBy = 8.f;   // a new one must score this much better to take over
+
+// How well P sits in your view: degrees off the camera's line, plus a little for distance; lower is better.
+// 1e9 when P is out of reach or outside CONE degrees (wider when P is right next to you).
+float footScore(const Ped& p, float cone)
+{
+  if (!game::exists(p) || game::dead(p))
+    return 1e9f;
+  const float d = game::distTo(p);
+  if (d > kFootRange)
+    return 1e9f;
+  const Vector3 cam = game::camPos(), fwd = game::camForward();
+  Vector3 at = game::pos(p);
+  at.z += 0.4f; // the chest, not the hips
+  const float dx = at.x - cam.x, dy = at.y - cam.y, dz = at.z - cam.z;
+  const float len = std::max(0.1f, std::sqrt(dx * dx + dy * dy + dz * dz));
+  const float dot = std::max(-1.f, std::min(1.f, (dx * fwd.x + dy * fwd.y + dz * fwd.z) / len));
+  const float angle = std::acos(dot) * 57.2958f;
+  const float limit = d < 2.5f ? std::max(cone, 45.f) : cone;
+  if (angle > limit)
+    return 1e9f;
+  float score = angle + d * 1.5f;
+  if (find(p))
+    score -= 3.f; // someone you are dealing with wins a near tie
+  if (!game::clearLos(game::me(), p))
+    score += 25.f; // behind a wall or a car
+  return score;
+}
+
 Ped computeTarget()
 {
   const Ped self = game::me();
@@ -143,25 +175,23 @@ Ped computeTarget()
     return best;
   }
 
+  // On foot: whoever is nearest the middle of the screen (the camera's line), not the way your body faces.
+  // People you are dealing with (stopped, suspects, in custody) count too, but only when you look at them.
+  std::vector<Ped> pool;
+  for (const Ped& p : game::nearbyPeds(kFootRange, 24))
+    if (usable(p))
+      pool.push_back(p);
   for (const Contact& c : g_list)
-    if (game::exists(c.ped) && game::distTo(c.ped) < 8.f)
-      return c.ped;
-
-  const Vector3 fwd = game::offset(self, 0.f, 1.f, 0.f);
-  const float fx = fwd.x - here.x, fy = fwd.y - here.y;
+    if (game::exists(c.ped) && !game::dead(c.ped) && game::distTo(c.ped) < kFootRange &&
+        std::find(pool.begin(), pool.end(), c.ped) == pool.end())
+      pool.push_back(c.ped);
   Ped best;
   float bestScore = 1e9f;
-  for (const Ped& p : game::nearbyPeds(7.f, 16))
+  for (const Ped& p : pool)
   {
-    if (!usable(p))
-      continue;
-    const Vector3 at = game::pos(p);
-    const float dx = at.x - here.x, dy = at.y - here.y;
-    const float len = std::max(0.1f, std::sqrt(dx * dx + dy * dy));
-    const float ahead = (dx * fx + dy * fy) / len;
-    const float score = len * (1.6f - ahead);
-    if (score < bestScore)
-      bestScore = score, best = p;
+    const float s = footScore(p, kPickCone);
+    if (s < bestScore)
+      bestScore = s, best = p;
   }
   return best;
 }
@@ -995,10 +1025,25 @@ std::vector<Ped> custodyOnFoot()
 Ped interactionTarget()
 {
   const double now = core::now();
-  if (now - g_targetAt > 0.5)
+  const bool onFoot = !game::inVehicle(game::me());
+  const bool held = game::exists(g_cachedTarget) && !game::dead(g_cachedTarget);
+  // Holding LT on someone keeps them until you let go (or walk away), whatever crosses the screen.
+  if (onFoot && held && input::contextHeld() && game::distTo(g_cachedTarget) < 20.f)
+    return g_cachedTarget;
+  if (now - g_targetAt > 0.15)
   {
-    g_cachedTarget = computeTarget();
     g_targetAt = now;
+    const Entity aimed = game::aimedAt();
+    Ped next = computeTarget();
+    // On foot the one you have stays while you still look roughly at them, unless someone else is clearly
+    // more in the middle of the screen; aiming your gun at someone always takes them.
+    if (onFoot && held && next != g_cachedTarget && !(game::isPed(aimed) && Ped(aimed) == next))
+    {
+      const float keep = footScore(g_cachedTarget, kKeepCone);
+      if (keep < 1e8f && (!next.valid() || footScore(next, kPickCone) > keep - kSwitchBy))
+        next = g_cachedTarget;
+    }
+    g_cachedTarget = next;
   }
   if (!game::exists(g_cachedTarget) || game::dead(g_cachedTarget))
     return Ped{};
@@ -1124,9 +1169,16 @@ void openFor(const Ped& target)
                                                  cc.nextTask = core::now() + 3.0;
                                                }));
                   else
+                  {
                     items.push_back(ui::action("Search the vehicle", "Look through the car and the trunk.", [p] {
                       searchVehicle(p, find(p));
                     }));
+                    if (!tow::busy())
+                      items.push_back(ui::action("Tow the vehicle", "A tow truck comes and takes their car away.",
+                                                 [car] {
+                                                   tow::request(car);
+                                                 }));
+                  }
                 }
               }
 

@@ -64,6 +64,7 @@ comparison is with VCPDFR as published.
 | **Transport** | Book at the station | Transport unit drives in Code 3, loads the suspect and leaves |
 | **Backup** | Nearby officers join you | Requested units: patrol (Code 2 or Code 3), SWAT, air and EMS, with lights and siren |
 | **EMS** | None | Treats the wounded and can revive the dead |
+| **Towing** | None | A tow truck hooks up the vehicle you point out and takes it away |
 | **Radio** | None | Dispatcher voice over a radio filter, radio chatter, people who talk back |
 | **Dying on duty** | Not handled | Back at the station, re-issued your weapons |
 | **Police cars** | Generic | Livery lab: save whole department cars (paint, decals, lights) |
@@ -158,6 +159,11 @@ lies, nervously or flatly.
    - **EMS**, which treats the wounded and can revive someone who died recently.
 
    Units arrive with lights and siren. A unit stuck in traffic is brought in close rather than cancelled.
+
+   **Tow truck:** look at an empty vehicle on foot and choose **Call a tow truck** on the radio page.
+   You can also choose **Tow the vehicle** on a stopped driver's menu once they're out of the car. The
+   driver hooks it up and tows it away. `tow_gap`, `tow_lift` and `tow_pitch` in `lpdfr.ini` adjust how
+   the vehicle hangs behind the truck.
 7. **Police computer and shift report.** Every person and vehicle you ran, plus your stats for this
    shift and your whole career.
 
