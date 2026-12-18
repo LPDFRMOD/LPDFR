@@ -343,7 +343,7 @@ bool demandSurrender(const Ped& p)
   if (!r || r->resolved)
     return false;
   const persona::Record rec = persona::of(p);
-  float pct = r->fighting ? 0.35f : 0.7f;
+  float pct = r->fighting ? 0.5f : 0.8f;
   if (rec.armed)
     pct -= 0.2f;
   if (rec.attitude == 2)

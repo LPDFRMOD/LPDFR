@@ -294,6 +294,8 @@ void request()
   g_slowSince = 0;
   g_altStyle = false;
   g_blip = game::blipAdd(game::pos(g_car), "blip_style_cop_persistent", "blip_car");
+  game::blipColour(g_blip, {"color_white"}); // prisoner transport: white
+  game::blipScale(g_blip, 1.3f);
   game::siren(g_car, true);
   game::driveTo(g_driver, g_car, parkTarget(), kCode3Speed, game::drive::kRushed, 4.f);
   g_next = 0;

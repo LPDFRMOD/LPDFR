@@ -411,20 +411,21 @@ void book(const Ped& p)
 bool wantsToRun(const Ped& p)
 {
   const persona::Record r = persona::of(p);
-  int pct = game::inVehicle(p) ? 4 : 0;
+  // Most people pull over and stay put, even with something to hide.
+  int pct = game::inVehicle(p) ? 2 : 0;
   if (!r.warrant.empty())
-    pct += game::inVehicle(p) ? 35 : 25;
+    pct += game::inVehicle(p) ? 18 : 12;
   if (game::inVehicle(p) && persona::vehicle(game::vehicleOf(p), p).stolen)
-    pct += 45;
+    pct += 25;
   if (r.contraband)
-    pct += 15;
+    pct += 7;
   if (r.bac >= 0.08f && game::inVehicle(p))
-    pct += 12;
+    pct += 6;
   if (game::inVehicle(p) && (r.license == "Suspended" || r.license == "None"))
-    pct += 8;
+    pct += 4;
   if (r.attitude == 2)
-    pct = pct * 3 / 2;
-  return core::randInt(0, 99) < std::min(pct, 75);
+    pct = pct * 5 / 4;
+  return core::randInt(0, 99) < std::min(pct, 45);
 }
 
 void openCitation(const Ped& p)
@@ -596,7 +597,7 @@ void orderOut(const Ped& p)
   {
     const persona::Record r = persona::of(p);
     const bool hiding = r.contraband || !r.warrant.empty();
-    const float odds = r.attitude == 2 ? 0.25f + float(r.nerve) / 250.f : r.attitude == 1 && hiding ? 0.2f : 0.f;
+    const float odds = r.attitude == 2 ? 0.12f + float(r.nerve) / 400.f : r.attitude == 1 && hiding ? 0.08f : 0.f;
     if (core::chance(odds))
     {
       cc.refusedOut = true;
@@ -896,11 +897,11 @@ void stop(const Ped& p, bool mayFlee)
     const persona::Record r = persona::of(p);
     const bool hiding = r.contraband || !r.warrant.empty() ||
                         (game::inVehicle(p) && persona::vehicle(game::vehicleOf(p), p).stolen);
-    int pct = hiding ? 16 : 2;
+    int pct = hiding ? 8 : 1;
     if (r.nerve < 30)
-      pct += 8;
+      pct += 4;
     if (r.attitude == 2)
-      pct += 6;
+      pct += 3;
     c.mayBolt = mayFlee && core::randInt(0, 99) < pct;
     c.boltAfter = now + double(core::randInt(20, 75));
     if (c.mayBolt)

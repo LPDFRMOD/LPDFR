@@ -176,6 +176,14 @@ Their behaviour varies too:
 4. **Pursuits.** A suspect who runs is marked red: the blip follows them while you can see them and
    shows their last known position when you can't. Two Code 3 units join automatically (`pursuit_auto_backup = 0` turns that off), and **T** calls more. If they get out of sight, an air unit searches for up to 90 seconds and sets your waypoint when it spots them (`pursuit_air_search = 0` turns that off). Runners keep
    running until caught, and cornered drivers bail out, give up or fight.
+   - **Shots fired:** when you fire a gun (not the taser), dispatch hears "shots fired, 10-99" and two
+     Code 3 units are sent at once (`shots_fired_backup = 0` turns that off).
+   - **Calm streets:** on duty, passers-by don't panic at sirens, drawn guns or crashes
+     (`calm_bystanders = 0` turns that off). Most people you stop comply; few run or fight.
+   - **Traffic control** (radio page): stop all traffic within 25-150 m of you, shown in red on the
+     map, until you open the road again or leave.
+   - **Unit colours on the map:** patrol blue, SWAT purple, air yellow, EMS green, transport white,
+     tow truck orange. Units that get stuck are moved to a road out of your sight, never dropped on scene.
 5. **Arrests and transport.** Cuff the suspect, then either book them at a station or call a
    **transport unit**. The transport unit:
    - drives in Code 3 and parks at the curb beside you;

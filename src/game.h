@@ -121,6 +121,9 @@ int blipAdd(Vector3 at, const char* style, const char* icon);
 void blipMove(int blip, Vector3 at);
 bool blipExists(int blip);
 void blipRemove(int& blip);
+// A blip's colour (a HUD colour name: "color_blue", "color_green"...; the first one the game takes) and size.
+void blipColour(int blip, std::initializer_list<const char*> colours);
+void blipScale(int blip, float scale);
 
 bool keyDown(int vk);
 bool gameFocused();

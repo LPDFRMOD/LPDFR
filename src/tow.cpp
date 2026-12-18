@@ -267,6 +267,8 @@ void request(const Vehicle& v)
   game::claim(g_driver);
   game::ignoreWorld(g_driver, true);
   g_blip = game::blipAdd(game::pos(g_truck), "blip_style_friendly", "blip_car");
+  game::blipColour(g_blip, {"color_orange", "color_yellow"}); // tow truck: orange
+  game::blipScale(g_blip, 1.3f);
   g_targetBlip = game::blipAdd(game::pos(g_target), "blip_style_objective_minor", "blip_car");
   game::driveTo(g_driver, g_truck, truckGoal(), 20.f, game::drive::kNormal, 3.f);
   g_requestedAt = now;

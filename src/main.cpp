@@ -40,6 +40,7 @@ void shutdownWorld()
   transport::clear();
   tow::clear();
   holster::clear();
+  scene::clear();
   callouts::clear();
   backup::clear();
   contacts::clearAll();
@@ -556,6 +557,24 @@ void openRadio()
                                            "Send every unit with you back to patrol.", [] {
                                              backup::dismiss();
                                            }));
+              items.push_back(ui::section("Traffic control"));
+              if (scene::trafficStopped())
+                items.push_back(ui::colored(ui::action(core::fmt("Open the road (%.0f m held)", scene::trafficRadius()),
+                                                       "Let the stopped traffic drive on.",
+                                                       [] { scene::stopTraffic(false); }),
+                                            ui::kGreen));
+              else
+              {
+                static int s_radius = 1;
+                static const float kRadii[] = {25.f, 50.f, 100.f, 150.f};
+                items.push_back(ui::choice("Radius", {"25 m", "50 m", "100 m", "150 m"}, &s_radius,
+                                           "How far around you traffic is stopped."));
+                items.push_back(ui::action("Stop all traffic",
+                                           "Every car within the radius stops and waits, shown on the map. Your "
+                                           "units, pursuits and you are left alone.",
+                                           [] { scene::stopTraffic(true, kRadii[std::max(0, std::min(3, s_radius))]); }));
+              }
+              items.push_back(ui::section("Services"));
               if (!tow::busy())
                 items.push_back(ui::action("Call a tow truck",
                                            "Look at the vehicle first (on foot, within 30 m): a tow truck comes "
@@ -1086,6 +1105,7 @@ void scriptMain()
       PERF("transport", transport::tick(now));
       PERF("tow", tow::tick(now));
       PERF("holster", holster::tick(now));
+      PERF("scene", scene::tick(now));
       PERF("backup", backup::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());

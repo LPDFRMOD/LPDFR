@@ -843,6 +843,29 @@ void blipMove(int blip, Vector3 at)
     HUD::SET_BLIP_COORDS(blip, at);
 }
 
+void blipColour(int blip, std::initializer_list<const char*> colours)
+{
+  // MAP::_BLIP_OVERRIDE_COLOUR (VISE): GTA VI's SET_BLIP_COLOUR, by HUD colour hash.
+  constexpr uint64_t kOverrideColour = 0xB8122E322D15FD34ull;
+  if (!blip || !has(kOverrideColour))
+    return;
+  for (const char* c : colours)
+    if (vh::invoke<uint64_t>(kOverrideColour, int32_t(blip), TRUE, core::joaat(c)) & 0xFF)
+      return;
+  static bool s_logged = false;
+  if (!s_logged)
+  {
+    s_logged = true;
+    core::log("blip colour: none of the colours was taken (first: %s)", *colours.begin());
+  }
+}
+
+void blipScale(int blip, float scale)
+{
+  if (blip)
+    HUD::SET_BLIP_SCALE(blip, scale);
+}
+
 bool blipExists(int blip)
 {
   return blip && HUD::DOES_BLIP_EXIST(blip) != FALSE;

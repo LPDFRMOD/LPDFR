@@ -114,6 +114,37 @@ Ped nearestRunner(Vector3 from, float within)
   return best;
 }
 
+// Each kind of unit has its own colour on the map, a little larger than the game's blips: patrol blue, SWAT
+// purple, air yellow, EMS green.
+void colourBlip(int blip, Type t)
+{
+  switch (t)
+  {
+  case Type::Patrol2:
+  case Type::Patrol3:
+    game::blipColour(blip, {"color_blue", "color_bluelight", "color_white"});
+    break;
+  case Type::Swat:
+    game::blipColour(blip, {"color_purple", "color_purplelight", "color_red"});
+    break;
+  case Type::Air:
+    game::blipColour(blip, {"color_yellow"});
+    break;
+  case Type::Ems:
+    game::blipColour(blip, {"color_green", "color_greenlight", "color_white"});
+    break;
+  case Type::Count:
+    break;
+  }
+  game::blipScale(blip, 1.3f);
+}
+
+bool onScreen(const Entity& e)
+{
+  float x = 0, y = 0;
+  return game::screenPos(game::pos(e), &x, &y) && x > 0.f && x < 1.f && y > 0.f && y < 1.f;
+}
+
 void sirenUpkeep(Unit& u, double now)
 {
   if (!u.code3 || now < u.nextSiren || !game::exists(u.car))
@@ -127,30 +158,38 @@ void sirenUpkeep(Unit& u, double now)
   }
 }
 
-// A road 150-300 m from the suspect, at least 120 m from you and not in front of your camera. FALSE: none found
-// (the unit just keeps driving).
-bool repositionForPursuit(const Vehicle& car, Vector3 suspect)
+// A unit that can't get through is never dropped on the scene: it's moved to a road `lo`-`hi` m from the
+// target, at least `fromMe` m from you and not in front of your camera, and drives in from there. FALSE: none
+// found (the unit just keeps driving).
+bool relocateOutOfView(const Vehicle& car, Vector3 target, float lo, float hi, float fromMe)
 {
   const Vector3 me = game::pos(game::me()), cam = game::camPos(), fwd = game::camForward();
-  for (float dist : {220.f, 280.f, 170.f, 300.f})
+  for (float dist : {(lo + hi) / 2.f, hi, lo + 10.f, hi - 20.f})
   {
     Vector3 at;
     float h = 0.f;
-    if (!fleet::roadNear(suspect, dist, &at, &h))
+    if (!fleet::roadNear(target, dist, &at, &h))
       continue;
-    const float ds = game::dist2d(at, suspect), dm = game::dist2d(at, me);
-    if (ds < 150.f || ds > 330.f || dm < 120.f)
+    const float ds = game::dist2d(at, target), dm = game::dist2d(at, me);
+    if (ds < lo || ds > hi + 30.f || dm < fromMe)
       continue;
     const float dx = at.x - cam.x, dy = at.y - cam.y;
     const float len = std::max(1.f, std::sqrt(dx * dx + dy * dy));
     if ((dx * fwd.x + dy * fwd.y) / len > 0.5f && dm < 250.f)
       continue; // you'd see it appear
+    if (game::dist2d(game::pos(car), target) < ds + 20.f)
+      return false; // it's no further back than that already
     game::teleport(car, game::vec(at.x, at.y, at.z + 0.5f));
     game::setHeading(car, h);
-    core::log("backup: pursuit unit moved to a road %.0f m from the suspect (%.0f m from you)", ds, dm);
+    core::log("backup: a stuck unit was moved to a road %.0f m from where it's going (%.0f m from you)", ds, dm);
     return true;
   }
   return false;
+}
+
+bool repositionForPursuit(const Vehicle& car, Vector3 suspect)
+{
+  return relocateOutOfView(car, suspect, 150.f, 300.f, 120.f);
 }
 
 bool spawn(Type t, bool forPursuit)
@@ -184,7 +223,8 @@ bool spawn(Type t, bool forPursuit)
                       "s_m_x_aa_armoredswat_00"});
     break;
   case Type::Ems:
-    models = {fleet::ambulance()};
+    // The base ambulance (its own light bar) first; the kit version 2 if it can't be made.
+    models = {fleet::ambulance(), {game::modelKey("ambulance2"), {0xFA358EC9u}, "Ambulance (version 2)"}};
     crew = {{"s_m_x_aa_emt_00"}, {core::chance(0.5f) ? "s_f_x_aa_emt_00" : "s_m_x_aa_emt_00", "s_m_x_aa_emt_00"}};
     break;
   case Type::Air:
@@ -207,7 +247,7 @@ bool spawn(Type t, bool forPursuit)
     core::log("backup: no road found to bring a unit in on");
     return false;
   }
-  u.car = fleet::spawnVehicle(models, at, heading, duty::jurisdictionKey(), code);
+  u.car = fleet::spawnVehicle(models, at, heading, t == Type::Ems ? "EMS" : duty::jurisdictionKey(), code);
   if (!game::exists(u.car))
   {
     core::log("backup: no vehicle could be made for %s", kNames[int(t)]);
@@ -244,6 +284,7 @@ bool spawn(Type t, bool forPursuit)
   if (u.code3)
     game::siren(u.car, true);
   u.blip = game::blipAdd(game::pos(u.car), t == Type::Ems ? "blip_style_friendly" : "blip_style_cop_persistent", nullptr);
+  colourBlip(u.blip, t);
   const double now = core::now();
   u.progressAt = now;
   u.deadline = now + 90.0; // not there by then: brought in close
@@ -384,7 +425,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     if (d < u.best - 8.f)
       u.best = d, u.progressAt = now;
     // Brought in close once already and still not there: the crew get out and walk the rest.
-    const bool giveUpDriving = u.broughtClose > 0 && now - u.progressAt > 20.0;
+    const bool giveUpDriving = (u.broughtClose > 0 && now - u.progressAt > 20.0 && d < 120.f) || (now - u.progressAt > 45.0 && d < 80.f);
     const bool arrived = !chasingCar && (d < 28.f || (d < 45.f && game::stopped(u.car)) || giveUpDriving);
     if (arrived)
     {
@@ -415,10 +456,13 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     }
     else if (now - u.progressAt > 25.0 || now >= u.deadline)
     {
-      // Stuck, lost or just too slow: it's brought in close to you and finishes the drive from there.
-      fleet::bringClose(u.car, goal);
-      ++u.broughtClose;
-      core::log("backup: %s brought in close", kNames[int(u.type)]);
+      // Stuck, lost or just too slow: never dropped on the scene. Moved (once in a while, only when it's far)
+      // to a road out of your sight 120-200 m away, and it drives in from there.
+      if (game::dist(game::pos(u.car), goal) > 220.f && relocateOutOfView(u.car, goal, 120.f, 200.f, 110.f))
+      {
+        ++u.broughtClose;
+        core::log("backup: %s moved closer, out of sight", kNames[int(u.type)]);
+      }
       u.progressAt = now;
       u.best = 1e9f;
       u.deadline = now + 60.0;
@@ -523,9 +567,11 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
           game::standStill(m.ped, 6000);
           core::notify("EMS is treating %s.", patient == me ? "you" : persona::name(patient).c_str());
         }
-        else if (now - m.walkSince > 15.0 || (now - m.walkSince > 6.0 && game::speed(m.ped) < 0.3f))
+        else if ((now - m.walkSince > 25.0 || (now - m.walkSince > 10.0 && game::speed(m.ped) < 0.3f)) &&
+                 (d < 6.f || !onScreen(m.ped)))
         {
-          // Couldn't get to them (a body is no walking target for the game): put the medic beside them.
+          // Couldn't get to them (a body is no walking target for the game): the medic is put beside them, but
+          // only from close by or where you can't see it happen.
           game::teleport(m.ped, game::offset(patient, 0.9f, 0.f, 0.f));
           m.walkSince = now;
         }

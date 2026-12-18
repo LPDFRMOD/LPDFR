@@ -288,6 +288,18 @@ std::string hudLine();
 }
 
 // A tow truck for a vehicle: the one you look at, or a stopped driver's.
+// The scene around you on duty: calm bystanders, the shots-fired 10-99 call, traffic control (scene.cpp).
+namespace scene
+{
+void tick(double now);
+void clear();
+void reload();
+// Stop (or let go) all traffic within `radius` m of where you stand.
+void stopTraffic(bool on, float radius = 40.f);
+bool trafficStopped();
+float trafficRadius();
+} // namespace scene
+
 // Light bar stages on the siren button: lights only, then siren, then off (lightbar.cpp, from Lightbar).
 namespace lightbar
 {

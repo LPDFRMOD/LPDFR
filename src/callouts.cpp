@@ -1848,7 +1848,7 @@ void tick(double now)
     {
       s.nextAim = now + 1.5;
       const bool aimed = game::aimedAt() == s.ped && d < 18.f;
-      if (aimed && core::chance(0.12f))
+      if (aimed && core::chance(0.25f))
         surrender(s);
     }
   }
@@ -2124,7 +2124,7 @@ bool demandSurrender(const Ped& p)
     if (s.ped == p && !s.resolved && s.act == Act::Fight)
     {
       const persona::Record r = persona::of(p);
-      float pct = 0.45f - (r.armed ? 0.2f : 0.f) - (r.attitude == 2 ? 0.1f : 0.f);
+      float pct = 0.6f - (r.armed ? 0.2f : 0.f) - (r.attitude == 2 ? 0.1f : 0.f);
       if (!core::chance(std::max(0.1f, pct)))
         return false;
       surrender(s);

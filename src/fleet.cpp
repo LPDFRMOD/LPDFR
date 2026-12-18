@@ -806,7 +806,7 @@ Model towTruck()
 
 Model ambulance()
 {
-  return {game::modelKey("ambulance2"), {0xFA358EC9u}, "Ambulance"};
+  return {game::modelKey("ambulance"), {}, "Ambulance"};
 }
 
 Model helicopter()

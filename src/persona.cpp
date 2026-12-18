@@ -123,8 +123,8 @@ Record of(const Ped& p)
   const int drink = roll(s, 100);
   r.bac = drink < 82 ? 0.f : drink < 92 ? 0.01f + float(roll(s, 6)) * 0.01f : 0.08f + float(roll(s, 14)) * 0.01f;
   r.priorArrests = roll(s, 100) < 30 ? 1 + roll(s, 4) : 0;
-  r.attitude = roll(s, 100) < 65 ? 0 : roll(s, 100) < 70 ? 1 : 2;
-  if ((r.contraband || !r.warrant.empty()) && r.attitude == 0 && roll(s, 100) < 60)
+  r.attitude = roll(s, 100) < 80 ? 0 : roll(s, 100) < 80 ? 1 : 2;
+  if ((r.contraband || !r.warrant.empty()) && r.attitude == 0 && roll(s, 100) < 40)
     r.attitude = 1;
   // Rolled last so everything above stays as it was for people met before.
   r.trait = roll(s, kTraitCount);
