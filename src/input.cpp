@@ -65,6 +65,9 @@ volatile LONG g_presses[256] = {};
 double g_repeatAt[256] = {};
 volatile LONG g_keysDown = 0;
 double g_lastKeyboard = -10;
+volatile LONG g_kbTouched = 0; // a key went down since the last poll: prompts show keys
+float g_mouseX = -1.f, g_mouseY = -1.f;
+uint32_t g_mouseButtons = 0;
 
 Device g_device = Device::Keyboard;
 bool g_contextMode = false, g_contextHeld = false, g_blockWhileHeld = true;
@@ -229,7 +232,10 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp)
   else if (isUp && was && g_keysDown > 0)
     InterlockedDecrement(&g_keysDown);
   if (!isUp && !wasDown)
+  {
     InterlockedIncrement(&g_presses[key]);
+    InterlockedExchange(&g_kbTouched, 1);
+  }
   g_lastKeyboard = core::now();
 }
 
@@ -316,6 +322,20 @@ void tick(double now, bool menuOpen)
       InterlockedExchange(&g_presses[vk], 0);
   if (kbAny || g_nav.up || g_nav.down || g_nav.left || g_nav.right || g_nav.ok || g_nav.back)
     g_device = Device::Keyboard;
+  // Any key, or the mouse moved or clicked: you're on keyboard and mouse (the prompts show keys).
+  if (InterlockedExchange(&g_kbTouched, 0))
+    g_device = Device::Keyboard;
+  {
+    VhMouse m{};
+    m.size = sizeof(m);
+    if (getMouseState(&m) && m.inside)
+    {
+      const bool moved = g_mouseX >= 0.f && (std::fabs(m.x - g_mouseX) > 0.01f || std::fabs(m.y - g_mouseY) > 0.01f);
+      if (moved || (m.buttons & ~g_mouseButtons))
+        g_device = Device::Keyboard;
+      g_mouseX = m.x, g_mouseY = m.y, g_mouseButtons = m.buttons;
+    }
+  }
 
   // Pad. VODKA turns keys into pad buttons too (arrows are the d-pad, Enter is A, ...): pad input that
   // shows up while a key is down, or just after one, is the keyboard's echo and is left alone.
@@ -340,6 +360,11 @@ void tick(double now, bool menuOpen)
   g_padPrev = b;
   if (echo)
     return;
+  // Any pad button pressed, a stick pushed or a trigger pulled: you're on the pad (the prompts show its buttons).
+  auto pushed = [](SHORT v) { return v > 16000 || v < -16000; };
+  if ((b & ~was) || pushed(pad.thumbLX) || pushed(pad.thumbLY) || pushed(pad.thumbRX) || pushed(pad.thumbRY) ||
+      pad.leftTrigger > 100 || pad.rightTrigger > 100)
+    g_device = Device::Pad;
   // Holding the modifier: the d-pad, A and B belong to LPDFR, not the game (no phone or weapon wheel).
   if (g_modifier && (b & g_modifier) && g_blockWhileHeld)
     blockGameInput(VH_BLOCK_PAD_NAV);

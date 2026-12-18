@@ -156,6 +156,16 @@ struct Verify
 };
 std::vector<Verify> g_verify;
 
+// Cars waiting for their preset to finish before the saved look goes on.
+struct PendingLook
+{
+  Vehicle v;
+  std::vector<std::pair<uint32_t, uint32_t>> parts;
+  std::vector<uint32_t> last; // the parts in those slots at the last look
+  double stableSince, giveUpAt, next;
+};
+std::vector<PendingLook> g_pending;
+
 int partsOff(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts, std::string* which)
 {
   int off = 0;
@@ -700,6 +710,44 @@ bool labCopyNearest(const std::string& dept)
 
 void upkeep(double now)
 {
+  // Presets finishing: when the parts haven't changed for 3/4 s (or after 6 s), the saved look goes on.
+  for (size_t i = 0; i < g_pending.size();)
+  {
+    PendingLook& pl = g_pending[i];
+    if (!game::exists(pl.v))
+    {
+      g_pending.erase(g_pending.begin() + long(i));
+      continue;
+    }
+    if (now < pl.next)
+    {
+      ++i;
+      continue;
+    }
+    pl.next = now + 0.25;
+    std::vector<uint32_t> cur;
+    cur.reserve(pl.parts.size());
+    for (const auto& sp : pl.parts)
+      cur.push_back(partIn(pl.v, sp.first));
+    if (cur != pl.last)
+    {
+      pl.last = cur;
+      pl.stableSince = now;
+    }
+    if (now - pl.stableSince < 0.75 && now < pl.giveUpAt)
+    {
+      ++i;
+      continue;
+    }
+    std::vector<std::pair<uint32_t, uint32_t>> preset;
+    for (size_t k = 0; k < pl.parts.size(); ++k)
+      preset.push_back({pl.parts[k].first, cur[k]});
+    fitLook(pl.v, pl.parts);
+    g_verify.push_back({pl.v, pl.parts, now + 1.0, 6, preset});
+    core::log("fleet: preset on after %.1f s; the saved look fitted", now - (pl.giveUpAt - 6.0));
+    g_pending.erase(g_pending.begin() + long(i));
+  }
+
   for (size_t i = 0; i < g_verify.size();)
   {
     Verify& c = g_verify[i];
@@ -732,7 +780,8 @@ void upkeep(double now)
     {
       const uint32_t slot = c.parts[k].first;
       auto ps = std::find_if(c.preset.begin(), c.preset.end(), [&](const auto& p) { return p.first == slot; });
-      if (c.tries <= 4 && partIn(c.v, slot) == 0 && ps != c.preset.end() && ps->second != 0 && ps->second != c.parts[k].second)
+      if (c.tries <= 4 && c.parts[k].second != 0 && partIn(c.v, slot) == 0 && ps != c.preset.end() && ps->second != 0 &&
+          ps->second != c.parts[k].second)
       {
         core::log("fleet: slot %08X won't take %08X: the preset's %08X put back", slot, c.parts[k].second, ps->second);
         fitOnce(c.v, {{slot, ps->second}});
@@ -1046,20 +1095,8 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
       if (!presetKey.empty() && l.code == presetKey && l.model == m.key)
         mine.push_back(&l);
     const Look* pick = mine.empty() ? nullptr : mine[size_t(std::rand()) % mine.size()];
-    std::vector<std::pair<uint32_t, uint32_t>> presetParts;
-    if (!mine.empty() && !m.presets.empty())
-    {
-      // A saved car still gets one of the model's police presets first, and the game is given a moment to put
-      // all of its parts on: some police parts (the light bar) only take on a car that has one. The saved
-      // parts then go on over it, so nothing of the preset mixes in afterwards.
-      const uint32_t preset = m.presets[std::hash<std::string>{}(presetKey) % m.presets.size()];
-      if (game::applyPreset(car, preset))
-        for (int f = 0; f < 45 && game::exists(car); ++f)
-          WAIT(0);
-      for (const auto& sp : pick->parts)
-        presetParts.push_back({sp.first, partIn(car, sp.first)});
-    }
-    if (mine.empty() && !m.presets.empty())
+    bool waitForPreset = false;
+    if (!m.presets.empty())
     {
       const uint32_t preset = m.presets[std::hash<std::string>{}(presetKey) % m.presets.size()];
       const bool applied = game::applyPreset(car, preset);
@@ -1070,14 +1107,22 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
       if (!known)
         g_lastPreset.push_back({presetKey, preset});
       core::log("fleet: %s with preset %08X (%s)", m.name, preset, applied ? "applied" : "preset native missing");
+      waitForPreset = applied;
     }
     else
       core::log("fleet: %s", m.name);
-    // Else the department's look as seen on its officers' cars.
-    if (!mine.empty())
+    // A car you saved (or LPDFR learned): it leaves with the department's preset on (its livery and light bar),
+    // and the saved parts go on only once the game has finished putting the preset on (that takes a few
+    // seconds, part by part; fitted any sooner, the preset's late parts wiped them).
+    if (pick && waitForPreset)
+    {
+      g_pending.push_back({car, pick->parts, {}, core::now(), core::now() + 6.0, core::now() + 0.3});
+      core::log("fleet: %s will be rebuilt as a car saved for %s once its preset is on", m.name, presetKey.c_str());
+    }
+    else if (pick)
     {
       fitLook(car, pick->parts);
-      g_verify.push_back({car, pick->parts, core::now() + 1.0, 6, presetParts});
+      g_verify.push_back({car, pick->parts, core::now() + 1.0, 6, {}});
       core::log("fleet: %s rebuilt as a car saved for %s", m.name, presetKey.c_str());
     }
     else if (const Look* look = lookFor("uniform_" + uniform, m.key))
