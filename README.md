@@ -101,15 +101,21 @@ device you used last.
 Hold **K** (controller: **View**) and speak; let go when you're done. It uses Windows' own speech
 recognition, offline, with your default microphone, and only listens while you hold the button.
 
-- **Radio:** "requesting backup" (Code 3), "backup code two", "request SWAT", "air support", "send EMS",
-  "request transport", "send a tow truck", "shots fired" / "ten ninety-nine", "show me ten six" / "ten
-  eight", "code four" (releases your units), "show me responding" (takes the waiting call), "in pursuit"
-  (pursuit units), "stop traffic" / "open the road".
-- **The person in front of you** (or the driver you stopped): "license and registration", "step out of
-  the vehicle", "turn off the engine", "run the plate", "hands up", "turn around" (pat down), "you're under
-  arrest", "breathalyzer", "follow me", "stay here", "get in the car", "I'm writing you a ticket", "I'll let
-  you off with a warning", "you're free to go", and any question on their **Ask questions** page, said as
-  written ("How much have you had to drink tonight?").
+It understands well over a thousand ways of saying things, and each can start with "dispatch", "control",
+"sir", "ma'am", "hey"... and end with "please", "over", "right now", "for me"... Some examples:
+
+- **Radio:** "I need backup" (Code 3), "send a unit code two", "get me SWAT", "get a bird up", "roll an
+  ambulance", "I have one in custody" (transport), "send a wrecker", "shots fired" / "officer needs
+  assistance" / "I'm taking fire", "show me ten six" / "ten eight", "code four" / "I've got it from here",
+  "cancel backup" / "disregard", "show me en route" / "I'll take it", "decline the call", "on scene",
+  "I'm in pursuit" / "suspect is fleeing", "give me a traffic break" / "open the road", "show me on a
+  traffic stop" (pulls over the car in front), "run a plate", "run a name" / "check for warrants", "ten four".
+- **The person in front of you** (or the driver you stopped): "license and registration", "step out of the
+  car", "keys on the dash", "hands where I can see them", "get on the ground", "drop the weapon", "turn
+  around", "hands on the hood", "you're under arrest", "blow into this", "sit on the curb", "follow me",
+  "watch your head", "I'm writing you a ticket", "I'll let you off with a warning", "drive safe", and every
+  question on their **Ask questions** page, as written or in your own words ("do you know why I pulled you
+  over", "where you headed", "any weapons in the car", "you been drinking", "mind if I search the car").
 
 What you said shows on screen. Settings in `lpdfr.ini`: `voice = 0` turns it off, `voice_key` and
 `voice_pad` (VIEW, LB, RB, LS, RS, ...) change the button, `voice_min_confidence` (0 to 1) sets how sure it
