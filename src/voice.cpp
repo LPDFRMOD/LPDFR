@@ -1,4 +1,4 @@
-// Voice: hold the push-to-talk button (K on the keyboard, View on a pad; lpdfr.ini voice_key / voice_pad) and
+// Voice: hold the push-to-talk button (K on the keyboard, the right stick click R3 on a pad; lpdfr.ini voice_key / voice_pad) and
 // speak. Radio commands go to dispatch ("requesting backup", "show me ten six", "shots fired"...), and while
 // someone is in front of you (or the driver you stopped) you talk to them: "license and registration", "step
 // out of the vehicle", "hands up", "you're under arrest", and any question on their questions page, said as
@@ -702,7 +702,7 @@ void recogniser()
 // ---- Script thread ----
 bool g_loaded = false, g_enabled = true;
 int g_key = 'K';
-WORD g_padButton = 0x0020; // View
+WORD g_padButton = 0x0080; // right stick click (R3)
 float g_minConfidence = 0.3f;
 bool g_held = false;
 double g_stopAt = 0, g_nextToast = 0;
@@ -729,7 +729,7 @@ WORD padBit(const std::string& name)
   for (const auto& b : k)
     if (n == b.first)
       return b.second;
-  return 0x0020;
+  return 0x0080;
 }
 
 void loadSettings()
@@ -739,7 +739,7 @@ void loadSettings()
   g_enabled = ini.geti("voice", 1) != 0;
   const std::string key = ini.get("voice_key", "K");
   g_key = key.size() == 1 ? std::toupper(static_cast<unsigned char>(key[0])) : 'K';
-  g_padButton = padBit(ini.get("voice_pad", "VIEW"));
+  g_padButton = padBit(ini.get("voice_pad", "RS"));
   g_minConfidence = float(std::atof(ini.get("voice_min_confidence", "0.3").c_str()));
   g_loaded = true;
 }

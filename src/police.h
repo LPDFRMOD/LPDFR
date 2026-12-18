@@ -295,7 +295,7 @@ std::string hudLine();
 }
 
 // A tow truck for a vehicle: the one you look at, or a stopped driver's.
-// Voice commands: hold push-to-talk (K / View) and speak to dispatch or the person in front of you (voice.cpp).
+// Voice commands: hold push-to-talk (K / R3) and speak to dispatch or the person in front of you (voice.cpp).
 namespace voice
 {
 void tick(double now);

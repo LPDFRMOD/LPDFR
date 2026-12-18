@@ -151,7 +151,6 @@ void openControls()
             }});
 }
 
-// Livery lab: save whole cars (exactly as they look) for a department.
 // Where LPDFR's time goes each frame: every 30 s the average and worst frame, and the parts that cost the most,
 // go to ViceHook.log ("perf: ..."). Measured around each part of the script's loop (not the WAIT).
 namespace Perf
@@ -237,171 +236,69 @@ struct Scope
     expr;                                                                                                              \
   } while (0)
 
-void openLiveryLab()
-{
-  static int s_model = 0, s_dept = 0, s_saved = 0, s_paint = 0;
-  ui::push({"Livery lab", [](ui::Items& items) {
-              const std::vector<fleet::Model> models = fleet::choices();
-              const std::vector<std::pair<std::string, std::string>> depts = duty::departmentList();
-              if (models.empty() || depts.empty())
-                return;
-              s_model = std::max(0, std::min(int(models.size()) - 1, s_model));
-              s_dept = std::max(0, std::min(int(depts.size()) - 1, s_dept));
-              const std::string dept = depts[size_t(s_dept)].second;
-              const int count = fleet::savedCount(dept);
-              s_saved = count ? std::max(0, std::min(count - 1, s_saved)) : 0;
-              items.push_back(ui::info("How it works", [] { return std::string(); },
-                                       "Roll cars until one looks right for a department (or stand by a real one) and "
-                                       "save it. That department's cars are then built exactly like its saved cars."));
-              std::vector<std::string> deptNames;
-              for (const auto& d : depts)
-                deptNames.push_back(d.first);
-              items.push_back(ui::choice("Department", deptNames, &s_dept, "Whose cars you're saving."));
-              items.push_back(ui::section("Find a car"));
-              std::vector<std::string> modelNames;
-              for (const auto& m : models)
-                modelNames.push_back(m.name);
-              items.push_back(ui::choice("Model", modelNames, &s_model, "Left/right picks the model; Roll shows it."));
-              items.push_back(ui::action("Roll a new one", "Parks this model with a random police look in front of you.", [] {
-                fleet::labRandom(s_model);
-              }));
-              items.push_back(ui::colored(ui::action("Save the car in front of you", "Saved for the department above, "
-                                                     "exactly as it looks (paint, decals, lights).",
-                                                     [dept] {
-                                                       if (fleet::labSave(dept))
-                                                       {
-                                                         duty::save();
-                                                         core::notify("Saved for %s (%d saved).", dept.c_str(),
-                                                                      fleet::savedCount(dept));
-                                                       }
-                                                     }),
-                                          ui::kGreen));
-              items.push_back(ui::action("Copy the nearest police car", "A real police car within 30 m (parked or "
-                                         "driving), saved for the department above.",
-                                         [dept] {
-                                           if (fleet::labCopyNearest(dept))
-                                           {
-                                             duty::save();
-                                             core::notify("Copied for %s (%d saved).", dept.c_str(),
-                                                          fleet::savedCount(dept));
-                                           }
-                                         }));
-              {
-                const std::vector<int> paints = fleet::paintNumbers();
-                if (!paints.empty())
-                {
-                  s_paint = std::max(0, std::min(int(paints.size()) - 1, s_paint));
-                  std::vector<std::string> paintNames;
-                  for (int n : paints)
-                    paintNames.push_back(core::fmt("Paint %d", n));
-                  items.push_back(ui::choice("Paint the car in front of you", paintNames, &s_paint,
-                                             "Left/right repaints it with each colour this model has."));
-                  items.back().adjust = [paints](int dir) {
-                    const int n = int(paints.size());
-                    s_paint = (s_paint + dir + n) % n;
-                    fleet::labPaint(paints[size_t(s_paint)]);
-                  };
-                }
-              }
-              items.push_back(ui::section(core::fmt("Saved for this department: %d", count)));
-              if (count > 0)
-              {
-                std::vector<std::string> savedNames;
-                for (int k = 0; k < count; ++k)
-                  savedNames.push_back(core::fmt("%d. %s", k + 1, fleet::savedName(dept, k).c_str()));
-                items.push_back(ui::choice("Saved car", savedNames, &s_saved, "Left/right shows each one."));
-                items.back().adjust = [dept, count](int dir) {
-                  s_saved = (s_saved + dir + count) % count;
-                  fleet::labShowSaved(dept, s_saved);
-                };
-                items.push_back(ui::action("Show it", "Park this saved car in front of you.", [dept] {
-                  fleet::labShowSaved(dept, s_saved);
-                }));
-                items.push_back(ui::colored(ui::action("Update it with the car in front of you",
-                                                       "Show it, repaint it below, then update: saved as it is now.",
-                                                       [dept] {
-                                                         if (fleet::labUpdateSaved(dept, s_saved))
-                                                         {
-                                                           duty::save();
-                                                           core::notify("Saved car %d updated.", s_saved + 1);
-                                                         }
-                                                       }),
-                                            ui::kGreen));
-                items.push_back(ui::action("Delete it", "Remove this saved car.", [dept] {
-                  fleet::labDeleteSaved(dept, s_saved);
-                  duty::save();
-                  core::notify("Deleted.");
-                }));
-              }
-            }});
-}
-
+// Department vehicles: the real cars LPDFR copied (each police car of the game you drive near your station is
+// saved, exactly as it looks). Your patrol car, backup and transport are built like one of them.
 void openVehicles()
 {
+  static int s_saved = 0;
   ui::push({"Department vehicles", [](ui::Items& items) {
-              const std::string code = duty::jurisdictionKey();
-              const bool sheriff = duty::jurisdiction().find("Sheriff") != std::string::npos;
-              const std::vector<fleet::Model> all = fleet::choices();
-              items.push_back(ui::info("Jurisdiction", [] {
-                return duty::shortName(duty::jurisdiction());
-              }));
-              const std::string uniform = duty::jurisdictionCode();
-              items.push_back(ui::info("Learned from its officers", [uniform] {
-                return fleet::learnedName(uniform);
-              }, "LPDFR copies a car driven by an officer in this department's uniform when one drives by."));
-              items.push_back(ui::section("Its units come in"));
-              std::vector<std::string> names = {"Automatic"};
-              for (const auto& m : all)
-                names.push_back(m.name);
-              items.push_back(ui::choice("Car", names, &fleet::chosenModel(code),
-                                         "Left/right changes it; the preview in front of you follows.",
-                                         [](int) {}));
-              items.back().adjust = [code, sheriff, n = int(names.size())](int dir) {
-                int& m = fleet::chosenModel(code);
-                m = (m + dir + n) % n;
-                duty::save();
-                if (!game::inVehicle(game::me()))
-                  fleet::preview(code, duty::jurisdictionCode(), sheriff);
-              };
-              items.push_back(ui::action("Livery", "Each police preset of the car. Pick the one that matches this department.",
-                                         [code] {
-                                           fleet::chosenLivery(code) = fleet::chosenLivery(code) % 6 + 1;
+              const std::string dept = duty::departmentKey().empty() ? std::string("Vice_City_PD") : duty::departmentKey();
+              const int count = fleet::savedCount(dept);
+              s_saved = count ? std::max(0, std::min(count - 1, s_saved)) : 0;
+              items.push_back(ui::info("Department", [] { return std::string("Vice City PD"); },
+                                       "Vice City only for now."));
+              items.push_back(ui::info("How it works", [] { return std::string(); },
+                                       "Take a police car from the station lot (or any real VCPD car): LPDFR copies "
+                                       "its exact look. Your patrol car, backup and transport are built like the cars "
+                                       "saved here, picked at random."));
+              items.push_back(ui::section(core::fmt("Saved cars: %d of %d", count, fleet::kMaxLearned)));
+              if (count > 0)
+              {
+                std::vector<std::string> names;
+                for (int k = 0; k < count; ++k)
+                  names.push_back(core::fmt("%d. %s", k + 1, fleet::savedName(dept, k).c_str()));
+                items.push_back(ui::choice("Car", names, &s_saved, "Left/right parks each one in front of you."));
+                items.back().adjust = [dept, count](int dir) {
+                  s_saved = (s_saved + dir + count) % count;
+                  if (!game::inVehicle(game::me()))
+                    fleet::labShowSaved(dept, s_saved);
+                };
+                items.push_back(ui::action("Show it", "Park this car in front of you (on foot).", [dept] {
+                  if (game::inVehicle(game::me()))
+                    return core::notify("Get out of your vehicle first.");
+                  fleet::labShowSaved(dept, s_saved);
+                }));
+                items.push_back(ui::colored(ui::action("Delete it", "Units stop using this look.", [dept] {
+                                              fleet::clearPreview();
+                                              fleet::labDeleteSaved(dept, s_saved);
+                                              duty::save();
+                                              core::notify("Deleted.");
+                                            }),
+                                            ui::kRed));
+              }
+              else
+                items.push_back(ui::info("None yet", [] { return std::string(); },
+                                         "Drive a police car from the station lot and it's saved here."));
+              items.push_back(ui::section(""));
+              items.push_back(ui::action("Save the car I'm in", "Copy the police car you're sitting in now, wherever "
+                                         "you are.",
+                                         [dept] {
+                                           const Vehicle v = game::myVehicle();
+                                           if (!game::exists(v))
+                                             return core::notify("Get in the police car first.");
+                                           if (fleet::savedCount(dept) >= fleet::kMaxLearned)
+                                             return core::notify("%d cars saved already: delete one first.",
+                                                                 fleet::kMaxLearned);
+                                           if (!fleet::learnRealCar(v, dept))
+                                             return core::notify("Not saved: it's already saved, it was made by LPDFR, "
+                                                                 "or it isn't a police car LPDFR knows.");
                                            duty::save();
+                                           core::notify("Saved (%d saved).", fleet::savedCount(dept));
                                          }));
-              items.back().value = [code] {
-                const int l = fleet::chosenLivery(code);
-                return "< " + (l == 0 ? std::string("Automatic") : std::to_string(l)) + " >";
-              };
-              items.back().adjust = [code, sheriff](int dir) {
-                int& l = fleet::chosenLivery(code);
-                l = (l + dir + 7) % 7;
-                duty::save();
-                if (!game::inVehicle(game::me()))
-                  fleet::preview(code, duty::jurisdictionCode(), sheriff);
-              };
-              items.push_back(ui::action("Show me", "Park this department's car in front of you to check it.",
-                                         [code, sheriff] {
-                                           fleet::preview(code, duty::jurisdictionCode(), sheriff);
-                                         }));
-              items.push_back(ui::action("Swap my patrol car", "Replace your patrol car with this one, beside you.", [] {
-                fleet::clearPreview();
-                duty::newPatrolCar();
-              }));
-              items.push_back(ui::action("This car has no lights", "A slicktop: LPDFR won't use this version again and "
-                                                                     "gives you another car.",
-                                         [code] {
-                                           if (!fleet::markNoLights(code))
-                                             return core::notify("No car of this department has been made yet.");
-                                           duty::save();
+              items.push_back(ui::action("Swap my patrol car", "A new patrol car built like a saved one, beside you.",
+                                         [] {
                                            fleet::clearPreview();
                                            duty::newPatrolCar();
-                                         }));
-              items.push_back(ui::action("Learn the livery again", "Forget this department's livery; the next police car "
-                                                                     "that drives by is learned instead.",
-                                         [code] {
-                                           fleet::forgetLook(duty::jurisdictionCode());
-                                           duty::save();
-                                           core::notify("LPDFR will learn the livery from the next local police car.");
                                          }));
             }});
 }
@@ -497,9 +394,8 @@ void openSettings()
               };
               items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
               items.push_back(ui::section("World"));
-              items.push_back(ui::link("Department vehicles", "Which car each department's units drive.", openVehicles));
-              items.push_back(ui::link("Livery lab", "Look at every police car version and say which department it is.",
-                                       openLiveryLab));
+              items.push_back(ui::link("Department vehicles", "The real police cars LPDFR copied: your patrol car and "
+                                       "units are built like them.", openVehicles));
               items.push_back(ui::action(core::fmt("Use this vehicle as patrol car (%d on file)", motorpool::modelCount()),
                                          "The motor pool hands out cars of this model.", [] {
                                            motorpool::useCurrentVehicle();

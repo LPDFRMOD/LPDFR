@@ -71,7 +71,7 @@ comparison is with VCPDFR as published.
 | **Towing** | None | A tow truck hooks up the vehicle you point out and takes it away |
 | **Radio** | None | Dispatcher voice over a radio filter, radio chatter, people who talk back |
 | **Dying on duty** | Not handled | Back at the station, re-issued your weapons |
-| **Police cars** | Generic | Livery lab: save whole department cars (paint, decals, lights) |
+| **Police cars** | Generic | Copies the real VCPD cars you drive (paint, decals, lights) |
 
 ---
 
@@ -88,7 +88,7 @@ comparison is with VCPDFR as published.
 | Pull over the car in front, or open the traffic stop | **B** | **LT + D-pad left** |
 | Radio: respond, backup, pursuit units, transport | **T** | **LT + D-pad down** |
 | Prompts in the world (locker room, motor pool) | **E** | **LT + A** |
-| Push to talk: speak to dispatch or the person in front of you | hold **K** | hold **View** |
+| Push to talk: speak to dispatch or the person in front of you | hold **K** | hold **R3** (right stick click) |
 | Menus: move / select / back / change value | Arrows, Enter, Backspace | D-pad or left stick, A, B |
 
 Rebind anything in **Menu → Controls**: select an action, then press the new key or button. You can
@@ -98,7 +98,7 @@ device you used last.
 
 ### Voice commands
 
-Hold **K** (controller: **View**) and speak; let go when you're done. It uses Windows' own speech
+Hold **K** (controller: click and hold the right stick, **R3**) and speak; let go when you're done. It uses Windows' own speech
 recognition, offline, with your default microphone, and only listens while you hold the button.
 
 It understands well over a thousand ways of saying things, and each can start with "dispatch", "control",
@@ -118,7 +118,7 @@ It understands well over a thousand ways of saying things, and each can start wi
   over", "where you headed", "any weapons in the car", "you been drinking", "mind if I search the car").
 
 What you said shows on screen. Settings in `lpdfr.ini`: `voice = 0` turns it off, `voice_key` and
-`voice_pad` (VIEW, LB, RB, LS, RS, ...) change the button, `voice_min_confidence` (0 to 1) sets how sure it
+`voice_pad` (RS, LS, LB, RB, VIEW, ...) change the button, `voice_min_confidence` (0 to 1) sets how sure it
 must be. It needs Windows speech recognition for English (US), which Windows includes.
 
 ### Commands on a person
@@ -227,11 +227,8 @@ Their behaviour varies too:
 
    **Tow truck:** look at an empty vehicle on foot and choose **Call a tow truck** on the radio page.
    You can also choose **Tow the vehicle** on a stopped driver's menu once they're out of the car. The
-   driver hooks it up and tows it away. The tow truck is the game's Yankee, a truck built from parts: its
-   preset decides whether it's a box truck, a flatbed or a tow truck. Pick the right one once in the
-   **Livery lab**: choose **Tow truck** as the department and **Yankee (tow truck)** as the model, roll until
-   you see the tow version, then save it. In `lpdfr.ini`, `tow_gap`, `tow_lift` and `tow_pitch` set how the
-   towed car hangs behind the truck.
+   driver hooks it up and tows it away. The tow truck is the game's Yankee in its tow-truck version. In
+   `lpdfr.ini`, `tow_gap`, `tow_lift` and `tow_pitch` set how the towed car hangs behind the truck.
 7. **Police computer and shift report.** Every person and vehicle you ran, plus your stats for this
    shift and your whole career.
 
@@ -280,20 +277,14 @@ The words people say are sent to ElevenLabs to be spoken. Keep your key out of a
 
 ---
 
-## Livery lab
+## Department vehicles
 
-The game doesn't label police cars by department, so you choose. Go to **Settings → World → Livery
-lab**, on foot:
+The game doesn't label police cars by department, so LPDFR copies real ones. Take a police car from the
+VCPD station lot: LPDFR saves its exact look, every part slot (paint, both livery layers, light bar, sirens
+and trim). Your patrol car, backup and transport are then built like one of the saved cars, up to 6.
 
-1. Pick the **Department**.
-2. Get a car that looks right:
-   - **Roll a new one**: parks a police model with a random look. Keep rolling until it's right.
-   - **Copy the nearest police car**: copies a real one within 30 m.
-3. Use **Paint the car in front of you** to repaint it if needed.
-4. Save it.
-
-Every part slot is stored: paint, both livery layers, light bar, sirens and trim. That department's
-patrol car, backup and transport are then built exactly like one of its saved cars.
+**Settings → World → Department vehicles** lists the saved cars: show each one in front of you, delete
+one, save the car you're sitting in (anywhere), or swap your patrol car.
 
 ---
 
@@ -362,8 +353,7 @@ handheld one.
 
 - [ ] **More departments**: Vice Beach PD, the county sheriffs and the other towns, each with its own
       officers, cars and station start (Vice City PD comes first).
-- [ ] **Built-in department cars**: ship the right VCPD cars, white with their real livery, so no
-      livery lab work is needed.
+- [ ] **Built-in department cars**: ship the right VCPD cars, so none have to be copied first.
 - [ ] **Game voices**: have people speak GTA VI's own voice lines instead of Windows voices.
 - [ ] **Weapon attachments**: a pistol-mounted flashlight once GTA VI's attachment ids are known.
 - [x] **More callouts**, with twists mid-call, callout packs and an API for other mods.
@@ -380,7 +370,7 @@ Ideas and bug reports are welcome in [Issues](https://github.com/LPDFRMOD/LPDFR/
 - **Only Vice City PD** can be chosen for a shift. Other departments are a work in progress.
 - **People speak with Windows voices.** GTA VI's ambient speech function refused every line LPDFR
   asked for, so it isn't used.
-- **Police car looks** aren't labelled by department in the game data. Use the [livery lab](#livery-lab).
+- **Police car looks** aren't labelled by department in the game data. LPDFR copies real ones: see [Department vehicles](#department-vehicles).
 - **Crashes during fistfights** have been seen with the BrutalFistfightsVI and GoreVI mods installed.
   The cause isn't confirmed. Please report a crash with `lpdfr.log` and VODKA's log.
 - Some behaviours use game functions worked out from the game code that are still being confirmed in

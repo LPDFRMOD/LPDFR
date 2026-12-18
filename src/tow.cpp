@@ -185,7 +185,7 @@ bool spawnTruck(const Vehicle& target)
     if (game::exists(truck))
     {
       core::log("tow: truck %s%s", m.c_str(),
-                m == "towtruck" && fleet::savedCount("Tow_Truck") == 0 ? " (no look saved in the livery lab yet)" : "");
+                m == "towtruck" && fleet::savedCount("Tow_Truck") == 0 ? "" : "");
       break;
     }
   }
