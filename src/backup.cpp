@@ -48,6 +48,7 @@ struct Unit
   Stage stage = Stage::Responding;
   bool code3 = false, mounted = true, pursuitUnit = false, sirenChecked = false;
   double deadline = 0, nextTask = 0, progressAt = 0, nextSiren = 0, leaveAt = 0;
+  double dispatchedAt = 0, movedAt = 0; // when it was sent, and last moved closer
   float best = 1e9f;
   int broughtClose = 0;
   int stalls = 0;          // re-tasks without progress: the driving style is switched each time
@@ -178,7 +179,7 @@ void sirenUpkeep(Unit& u, double now)
 // A unit that can't get through is never dropped on the scene: it's moved to a road `lo`-`hi` m from the
 // target, at least `fromMe` m from you and not in front of your camera, and drives in from there. FALSE: none
 // found (the unit just keeps driving).
-bool relocateOutOfView(const Vehicle& car, Vector3 target, float lo, float hi, float fromMe)
+bool relocateOutOfView(const Vehicle& car, Vector3 target, float lo, float hi, float fromMe, bool anyView = false)
 {
   const Vector3 me = game::pos(game::me()), cam = game::camPos(), fwd = game::camForward();
   for (float dist : {(lo + hi) / 2.f, hi, lo + 10.f, hi - 20.f})
@@ -192,7 +193,7 @@ bool relocateOutOfView(const Vehicle& car, Vector3 target, float lo, float hi, f
       continue;
     const float dx = at.x - cam.x, dy = at.y - cam.y;
     const float len = std::max(1.f, std::sqrt(dx * dx + dy * dy));
-    if ((dx * fwd.x + dy * fwd.y) / len > 0.5f && dm < 250.f)
+    if (!anyView && (dx * fwd.x + dy * fwd.y) / len > 0.5f && dm < 250.f)
       continue; // you'd see it appear
     if (game::dist2d(game::pos(car), target) < ds + 20.f)
       return false; // it's no further back than that already
@@ -260,7 +261,7 @@ bool spawn(Type t, bool forPursuit)
   }
   // Close enough to be there in well under a minute, far enough to come in out of sight. (Further out, the road
   // home can loop a long way round: a unit 220 m off can have a 1 km drive.)
-  else if (!fleet::roadNear(here, forPursuit ? 200.f : 130.f, &at, &heading) &&
+  else if (!fleet::roadNear(here, forPursuit ? 200.f : 110.f, &at, &heading) &&
            !fleet::roadNear(here, 90.f, &at, &heading))
   {
     core::log("backup: no road found to bring a unit in on");
@@ -306,7 +307,8 @@ bool spawn(Type t, bool forPursuit)
   colourBlip(u.blip, t);
   const double now = core::now();
   u.progressAt = now;
-  u.deadline = now + 90.0; // not there by then: brought in close
+  u.dispatchedAt = now;
+  u.deadline = now + 20.0; // not there by then: brought in close
   if (t == Type::Air && game::has(kHeliChase))
     TASK::TASK_HELI_CHASE(driverOf(u), game::me(), game::vec(0.f, 0.f, 45.f));
   core::log("backup: %s dispatched %.0f m away", kNames[int(t)], game::dist(here, at));
@@ -540,7 +542,22 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     const bool giveUpDriving = (u.broughtClose > 0 && now - u.progressAt > 20.0 && d < 120.f) || (now - u.progressAt > 45.0 && d < 80.f);
     // Under fire: they stop where they are once close and fight on foot.
     const bool fight = police(u.type) && !threats.empty() && d < 80.f;
-    const bool arrived = !chasingCar && (d < 28.f || (d < 45.f && game::stopped(u.car)) || giveUpDriving || fight);
+    // Never more than 30 s: a unit that's close but can't get the car any nearer (your spot is off the road, a
+    // one-way loop...) stops and the crew come the rest of the way on foot; at 30 s every unit does.
+    const double age = now - u.dispatchedAt;
+    const bool stuckClose = d < 70.f && age > 8.0 && game::speed(u.car) < 2.f;
+    const bool movedNoGood = u.movedAt > 0 && now - u.movedAt > 10.0 && d < 110.f;
+    const bool late = !runner.valid() && (age > 30.0 || stuckClose || movedNoGood);
+    if (late && !giveUpDriving && d >= 28.f)
+      core::log("backup: %s gets out %.0f m away after %.0f s (%s)", kNames[int(u.type)], d, age,
+                age > 30.0 ? "30 s up" : stuckClose ? "can't get closer" : "still not through after being moved");
+    // 30 s up and still not close: moved to the nearest road 25-60 m from you (seen or not, never on top of you),
+    // and they get out there.
+    if (late && age > 30.0 && d > 60.f && !relocateOutOfView(u.car, goal, 25.f, 60.f, 25.f) &&
+        !relocateOutOfView(u.car, goal, 25.f, 60.f, 25.f, true))
+      relocateOutOfView(u.car, goal, 25.f, 100.f, 25.f, true);
+    const bool arrived =
+        !chasingCar && (d < 28.f || (d < 45.f && game::stopped(u.car)) || giveUpDriving || fight || late);
     if (arrived)
     {
       game::haltVehicle(u.car, driver);
@@ -574,17 +591,19 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
       // drives in from there; each time it still doesn't get through, the road it's put on is closer
       // (120-200 m, then 70-120 m, then 45-75 m), so it always gets there in the end.
       static const float kLo[] = {80.f, 55.f, 40.f}, kHi[] = {130.f, 85.f, 60.f}, kFromMe[] = {70.f, 50.f, 35.f};
-      const int step = std::min(u.broughtClose, 2);
+      // Closer each time, and by the time it's been 20 s straight to 40-60 m.
+      const int step = std::max(std::min(u.broughtClose, 2), now - u.dispatchedAt > 18.0 ? 2 : 0);
       if (game::dist(game::pos(u.car), goal) > kHi[step] + 20.f &&
           relocateOutOfView(u.car, goal, kLo[step], kHi[step], kFromMe[step]))
       {
         ++u.broughtClose;
+        u.movedAt = now;
         u.taskedAt = -1e9;
         core::log("backup: %s moved closer, out of sight (%d)", kNames[int(u.type)], u.broughtClose);
       }
       u.progressAt = now;
       u.best = 1e9f;
-      u.deadline = now + 60.0;
+      u.deadline = now + 10.0;
       u.nextTask = now; // drive on at once
     }
     if (now >= u.nextTask)
