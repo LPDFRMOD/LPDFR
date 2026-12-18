@@ -222,6 +222,13 @@ struct Suggestion
 std::vector<Suggestion> suggestions(const Ped& p);
 // "Stopped", "In custody (dragging)"...
 std::string status(const Ped& p);
+// Voice commands: who you're talking to (the person you face, or the driver you stopped, within 12 m), the
+// questions you can ask them, asking one, and running a command of their page by its label (the first of
+// `labels` that the page has now). FALSE when it can't be done now.
+Ped voiceTarget();
+std::vector<std::string> voiceQuestions(const Ped& p);
+bool voiceAsk(const Ped& p, const std::string& text);
+bool voiceAction(const Ped& p, const std::vector<std::string>& labels);
 void tick(double now);
 void clearAll();
 }
@@ -288,6 +295,15 @@ std::string hudLine();
 }
 
 // A tow truck for a vehicle: the one you look at, or a stopped driver's.
+// Voice commands: hold push-to-talk (K / View) and speak to dispatch or the person in front of you (voice.cpp).
+namespace voice
+{
+void tick(double now);
+// wait: outside the loader lock, before a reload (lets the recogniser thread finish).
+void shutdown(bool wait);
+void reload();
+} // namespace voice
+
 // The scene around you on duty: calm bystanders, the shots-fired 10-99 call, traffic control (scene.cpp).
 namespace scene
 {
@@ -296,6 +312,8 @@ void clear();
 void reload();
 // Stop (or let go) all traffic within `radius` m of where you stand.
 void stopTraffic(bool on, float radius = 40.f);
+// "Shots fired, 10-99": dispatch is told and two Code 3 units are sent (also called when you fire a gun).
+void shotsFired();
 bool trafficStopped();
 float trafficRadius();
 } // namespace scene

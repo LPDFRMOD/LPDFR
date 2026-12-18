@@ -1106,6 +1106,7 @@ void scriptMain()
       PERF("tow", tow::tick(now));
       PERF("holster", holster::tick(now));
       PERF("scene", scene::tick(now));
+      PERF("voice", voice::tick(now));
       PERF("fleet", fleet::upkeep(now));
       PERF("backup", backup::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
@@ -1172,13 +1173,17 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
     // ViceHook 0.10.0+: a handler run just before a reload, outside the loader lock.
     if (auto reg = reinterpret_cast<void (*)(HMODULE, void (*)())>(
             GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "unloadHandlerRegister")))
-      reg(module, [] { radio::drain(); });
+      reg(module, [] {
+        radio::drain();
+        voice::shutdown(true);
+      });
     keyboardHandlerRegister(input::onKeyboard);
     loaderNote(module, "loaded");
     break;
   case DLL_PROCESS_DETACH:
     loaderNote(module, "unloading");
     radio::shutdown(reserved != nullptr);
+    voice::shutdown(false);
     if (g_shared)
     {
       InterlockedCompareExchange64(&g_shared->owner, 0, g_token);

@@ -71,9 +71,18 @@ void shotsTick(double now)
   const uint32_t w = game::has(kHeldWeapon) ? uint32_t(vh::invoke<uint64_t>(kHeldWeapon, me)) : 0;
   if (w == kUnarmed || std::find(std::begin(kTasers), std::end(kTasers), w) != std::end(kTasers))
     return;
+  core::log("shots fired: weapon %08X", w);
+  shotsFired();
+}
+} // namespace
+
+void shotsFired()
+{
+  const double now = core::now();
   g_lastShotsCall = now;
+  const Ped me = game::me();
   const std::string where = radio::district(game::pos(me));
-  core::log("shots fired: weapon %08X, 10-99 called", w);
+  core::log("shots fired: 10-99 called");
   core::notify("Shots fired! Dispatch is sending Code 3 units to you.");
   radio::say(core::fmt("Shots fired, shots fired! %s, ten ninety nine, officer needs assistance in %s!",
                        radio::callsignSpoken().c_str(), where.c_str()));
@@ -88,6 +97,8 @@ void shotsTick(double now)
   });
 }
 
+namespace
+{
 bool ignoredDriver(const Ped& d)
 {
   return !game::exists(d) || game::isPlayer(d) || game::claimed(d) || game::isCop(d);

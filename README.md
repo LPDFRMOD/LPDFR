@@ -88,12 +88,32 @@ comparison is with VCPDFR as published.
 | Pull over the car in front, or open the traffic stop | **B** | **LT + D-pad left** |
 | Radio: respond, backup, pursuit units, transport | **T** | **LT + D-pad down** |
 | Prompts in the world (locker room, motor pool) | **E** | **LT + A** |
+| Push to talk: speak to dispatch or the person in front of you | hold **K** | hold **View** |
 | Menus: move / select / back / change value | Arrows, Enter, Backspace | D-pad or left stick, A, B |
 
 Rebind anything in **Menu → Controls**: select an action, then press the new key or button. You can
 also edit the bindings in `lpdfr.ini`. The defaults avoid F5 to F10 (VODKA and larp hotkeys) and keys
 VODKA maps to the pad. The prompts along the bottom of the screen always show the buttons for the
 device you used last.
+
+### Voice commands
+
+Hold **K** (controller: **View**) and speak; let go when you're done. It uses Windows' own speech
+recognition, offline, with your default microphone, and only listens while you hold the button.
+
+- **Radio:** "requesting backup" (Code 3), "backup code two", "request SWAT", "air support", "send EMS",
+  "request transport", "send a tow truck", "shots fired" / "ten ninety-nine", "show me ten six" / "ten
+  eight", "code four" (releases your units), "show me responding" (takes the waiting call), "in pursuit"
+  (pursuit units), "stop traffic" / "open the road".
+- **The person in front of you** (or the driver you stopped): "license and registration", "step out of
+  the vehicle", "turn off the engine", "run the plate", "hands up", "turn around" (pat down), "you're under
+  arrest", "breathalyzer", "follow me", "stay here", "get in the car", "I'm writing you a ticket", "I'll let
+  you off with a warning", "you're free to go", and any question on their **Ask questions** page, said as
+  written ("How much have you had to drink tonight?").
+
+What you said shows on screen. Settings in `lpdfr.ini`: `voice = 0` turns it off, `voice_key` and
+`voice_pad` (VIEW, LB, RB, LS, RS, ...) change the button, `voice_min_confidence` (0 to 1) sets how sure it
+must be. It needs Windows speech recognition for English (US), which Windows includes.
 
 ### Commands on a person
 
