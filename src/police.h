@@ -394,6 +394,10 @@ namespace weaponparts
 // Fits the Tactical frame and the Brighthour Compact light on the K17 the ped carries. TRUE when both are on.
 // Waits (script thread). lpdfr.ini duty_weapon_light = 0 turns it off.
 bool dutyLight(const Ped& p);
+// Turns the light on the K17 in your hands on while you aim and off when you stop (only if it put it on).
+// lpdfr.ini aim_light = 0 turns it off.
+void aimTick(double now);
+void clear();
 }
 
 namespace backup

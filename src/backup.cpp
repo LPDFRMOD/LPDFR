@@ -49,6 +49,8 @@ struct Unit
   Vector3 roadGoal{};      // the road point beside where it's going (a car can't route to a point off the road)
   Vector3 roadFor{};
   bool hasRoadGoal = false;
+  Vector3 taskedTo{};      // where the drive task last sent it, and when
+  double taskedAt = -1e9;
   Vector3 leaveFrom{};
   // EMS: who needs them, and what each medic is doing
   std::vector<Ped> patients, treated;
@@ -466,12 +468,17 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     }
     else if (now - u.progressAt > 25.0 || now >= u.deadline)
     {
-      // Stuck, lost or just too slow: never dropped on the scene. Moved (once in a while, only when it's far)
-      // to a road out of your sight 120-200 m away, and it drives in from there.
-      if (game::dist(game::pos(u.car), goal) > 220.f && relocateOutOfView(u.car, goal, 120.f, 200.f, 110.f))
+      // Stuck, lost or just too slow: never dropped on the scene. Moved to a road out of your sight and it
+      // drives in from there; each time it still doesn't get through, the road it's put on is closer
+      // (120-200 m, then 70-120 m, then 45-75 m), so it always gets there in the end.
+      static const float kLo[] = {120.f, 70.f, 45.f}, kHi[] = {200.f, 120.f, 75.f}, kFromMe[] = {110.f, 60.f, 40.f};
+      const int step = std::min(u.broughtClose, 2);
+      if (game::dist(game::pos(u.car), goal) > kHi[step] + 20.f &&
+          relocateOutOfView(u.car, goal, kLo[step], kHi[step], kFromMe[step]))
       {
         ++u.broughtClose;
-        core::log("backup: %s moved closer, out of sight", kNames[int(u.type)]);
+        u.taskedAt = -1e9;
+        core::log("backup: %s moved closer, out of sight (%d)", kNames[int(u.type)], u.broughtClose);
       }
       u.progressAt = now;
       u.best = 1e9f;
@@ -494,16 +501,23 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
           u.roadGoal = u.hasRoadGoal ? at : goal;
           u.roadFor = goal;
         }
-        // Not moving: try the other driving style (and say so once in the log).
+        // Not getting closer: try the other driving style (and say so once in the log).
         const bool stalled = now - u.progressAt > 10.0;
         if (stalled)
           ++u.stalls;
         const bool alt = (u.stalls % 2) == 1;
         if (stalled && u.stalls <= 2)
-          core::log("backup: %s isn't moving (%.0f m out, speed %.1f): driving style %s", kNames[int(u.type)], d,
-                    game::speed(u.car), alt ? "normal" : "rushed");
-        game::driveTo(driver, u.car, u.roadGoal, alt ? 22.f : (u.code3 ? 30.f : 22.f),
-                      alt ? game::drive::kNormal : game::drive::kRushed, 10.f);
+          core::log("backup: %s isn't getting closer (%.0f m out, speed %.1f): driving style %s", kNames[int(u.type)],
+                    d, game::speed(u.car), alt ? "normal" : "rushed");
+        // The drive task is given again only when it's needed: every new task makes the driver work out the
+        // route again from where it is, and given every few seconds it can keep a car going the wrong way.
+        if (stalled || now - u.taskedAt > 20.0 || game::dist2d(u.taskedTo, u.roadGoal) > 15.f)
+        {
+          game::driveTo(driver, u.car, u.roadGoal, alt ? 22.f : (u.code3 ? 30.f : 22.f),
+                        alt ? game::drive::kNormal : game::drive::kRushed, 10.f);
+          u.taskedTo = u.roadGoal;
+          u.taskedAt = now;
+        }
       }
       u.nextTask = now + 5.0;
     }

@@ -40,6 +40,7 @@ void shutdownWorld()
   transport::clear();
   tow::clear();
   holster::clear();
+  weaponparts::clear();
   scene::clear();
   callouts::clear();
   backup::clear();
@@ -1001,6 +1002,7 @@ void scriptMain()
       PERF("transport", transport::tick(now));
       PERF("tow", tow::tick(now));
       PERF("holster", holster::tick(now));
+      PERF("aimlight", weaponparts::aimTick(now));
       PERF("scene", scene::tick(now));
       PERF("voice", voice::tick(now));
       PERF("fleet", fleet::upkeep(now));

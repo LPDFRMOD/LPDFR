@@ -338,7 +338,8 @@ The setting is a list of slots separated by commas. Each slot is a list of weapo
 
 The K17 then gets its weapon light: the Tactical frame and the Brighthour Compact light, fitted through
 the game's own inventory the way Kerosene does it (`duty_weapon_light = 0` turns that off). The handheld
-flashlight comes too.
+flashlight comes too. The K17's light switches on by itself while you aim and off again when you
+lower the gun (`aim_light = 0` turns that off; a light you switched on yourself is left alone).
 </details>
 
 <details>

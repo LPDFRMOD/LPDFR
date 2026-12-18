@@ -900,6 +900,14 @@ bool roadNear(Vector3 around, float distance, Vector3* out, float* heading)
       continue;
     *out = at;
     *heading = h[0];
+    // A unit coming in is turned to face where it's going: put down facing away, it drives off looking for a
+    // place to turn round (on a divided road that can be a long way) and never gets closer.
+    if (distance >= 50.f)
+    {
+      const float r = h[0] * 0.0174533f;
+      if (-std::sin(r) * (around.x - at.x) + std::cos(r) * (around.y - at.y) < 0.f)
+        *heading = std::fmod(h[0] + 180.f, 360.f);
+    }
     return true;
   }
   return false;

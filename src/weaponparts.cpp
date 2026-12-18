@@ -640,4 +640,89 @@ bool dutyLight(const Ped& p)
   redraw(p, kK17);
   return all;
 }
+
+// ---- The K17's light comes on while you aim ----
+namespace
+{
+constexpr uint64_t kFreeAiming = 0xB41E31626C906982ull;   // IS_PLAYER_FREE_AIMING(player)
+constexpr uint64_t kAimCam = 0x46F61F889670BA90ull;       // IS_AIM_CAM_ACTIVE()
+constexpr uint64_t kWeaponObject = 0x650F4A03C4C6F56Cull; // GET_CURRENT_PED_WEAPON_ENTITY_INDEX(ped, 0)
+constexpr uint64_t kLightIsOn = 0x0EDAF24C4F42011Dull;    // _IS_FLASHLIGHT_ON_WEAPON_OBJECT(object)
+constexpr uint64_t kSetLight = 0xF293FF178DF6CD4Bull;     // _SET_FLASHLIGHT_ON_WEAPON_OBJECT(object, on)
+
+int g_aimLight = -1;     // lpdfr.ini aim_light, read once
+bool g_weLit = false;    // the light is on because LPDFR put it on (so LPDFR may put it off again)
+Entity g_litObject{};
+double g_aimEnded = 0;
+double g_nextCheck = 0;
+bool g_logged = false;
+
+bool k17InHand(const Ped& p)
+{
+  uint64_t cur = 0;
+  vh::invoke<uint64_t>(0x465FE2ABC5781BB4ull, p, reinterpret_cast<Any>(&cur), int32_t(0), FALSE);
+  return uint32_t(cur) == kK17 || uint32_t(cur) == 0x857A5CD9u;
+}
+
+void lightOff()
+{
+  if (g_weLit && g_litObject.valid() && (ENTITY::DOES_ENTITY_EXIST(g_litObject) & 0xFF))
+    vh::invoke<void>(kSetLight, g_litObject, FALSE);
+  g_weLit = false;
+  g_litObject = Entity{};
+}
+} // namespace
+
+void aimTick(double now)
+{
+  if (g_aimLight < 0)
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    g_aimLight = ini.geti("aim_light", 1) != 0 ? 1 : 0;
+  }
+  if (!g_aimLight || now < g_nextCheck)
+    return;
+  g_nextCheck = now + 0.1;
+  if (!game::has(kWeaponObject) || !game::has(kSetLight) || !game::has(kLightIsOn))
+    return;
+  const Ped p = game::me();
+  const bool aiming = game::exists(p) && !game::dead(p) && !game::inVehicle(p) &&
+                      ((game::has(kFreeAiming) && (vh::invoke<uint64_t>(kFreeAiming, game::playerId()) & 0xFF)) ||
+                       (game::has(kAimCam) && (vh::invoke<uint64_t>(kAimCam) & 0xFF))) &&
+                      k17InHand(p);
+  if (aiming)
+  {
+    g_aimEnded = 0;
+    const Entity gun = vh::invoke<Entity>(kWeaponObject, p, int32_t(0));
+    if (!gun.valid() || !(ENTITY::DOES_ENTITY_EXIST(gun) & 0xFF))
+      return;
+    if (!(vh::invoke<uint64_t>(kLightIsOn, gun) & 0xFF))
+    {
+      vh::invoke<void>(kSetLight, gun, TRUE);
+      g_weLit = true;
+      g_litObject = gun;
+      if (!g_logged)
+      {
+        g_logged = true;
+        core::log("weapon parts: K17 light on while aiming: %s",
+                  (vh::invoke<uint64_t>(kLightIsOn, gun) & 0xFF) ? "on" : "the game didn't turn it on (no light fitted?)");
+      }
+    }
+    return;
+  }
+  // Off half a second after you lower the gun (not between shots or a quick re-aim), and only if LPDFR put it on.
+  if (!g_weLit)
+    return;
+  if (g_aimEnded == 0)
+    g_aimEnded = now;
+  else if (now - g_aimEnded > 0.5)
+    lightOff();
+}
+
+void clear()
+{
+  lightOff();
+  g_aimLight = -1;
+}
 } // namespace weaponparts
