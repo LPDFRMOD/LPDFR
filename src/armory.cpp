@@ -245,8 +245,8 @@ bool give(const Ped& p, uint32_t w, bool force)
 // lists most guns twice, as a brand name and a model name, and only one of them may be a weapon in this build).
 // The first one the game gives is kept. duty_loadout in lpdfr.ini changes it.
 // Slot 1 is the Glock (Klose K17, then its MCD variant, then the Service and Compact pistols: never the plain
-// Pistol). Slot 2 the taser (Coil Shocker / Shocker Stun Gun). GTA VI fits attachments as inventory items
-// whose ids aren't known yet, so the flashlight comes as the handheld one.
+// Pistol). Slot 2 the taser (Coil Shocker / Shocker Stun Gun). The K17 then gets its weapon light
+// (weaponparts.cpp); the handheld flashlight comes too.
 const char* const kDefaultLoadout = "0x5875B5DC/0x857A5CD9/0x58A6DAA2/0xA3A53E1C/0xC79AFBE5/0xC911BFE8, "
                                     "0xF591E1D5/0x5BCC9B46, 0x304358ED, 0xEBA4BBDE";
 
@@ -335,6 +335,9 @@ int equip(const Ped& p, bool force)
   }
   if (!names.empty())
     core::notify("Issued: %s.", names.c_str());
+  // The K17's weapon light (Tactical frame + Brighthour Compact), fitted the way the game fits parts.
+  if (given && weaponparts::dutyLight(p))
+    core::notify("Your K17 has its weapon light.");
   return given;
 }
 }

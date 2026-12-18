@@ -173,7 +173,8 @@ Their behaviour varies too:
 1. **Go on duty.** Open the menu and choose **Go on duty (Vice City PD)**.
    - Pick a uniform: officer, motorcycle, tactical or air unit, male or female.
    - **Start shift** takes you to the VCPD station in uniform, with a Klose K17 (the game's Glock), a
-     taser, a baton and a flashlight.
+     taser, a baton and a flashlight. The K17 comes with its weapon light fitted (Tactical frame and
+     Brighthour Compact light).
    - **Your patrol car:** on your first shift, take a patrol car from the station lot. LPDFR copies that
      real VCPD car's exact look (livery, paint, light bar). From then on a car built like it is parked for you
      when your shift starts, and VCPD backup and transport use it too. Each different lot car you drive is
@@ -335,8 +336,9 @@ The setting is a list of slots separated by commas. Each slot is a list of weapo
 - a baton;
 - a flashlight.
 
-GTA VI fits weapon attachments as inventory items whose ids aren't known yet, so the flashlight is the
-handheld one.
+The K17 then gets its weapon light: the Tactical frame and the Brighthour Compact light, fitted through
+the game's own inventory the way Kerosene does it (`duty_weapon_light = 0` turns that off). The handheld
+flashlight comes too.
 </details>
 
 <details>
@@ -355,7 +357,6 @@ handheld one.
       officers, cars and station start (Vice City PD comes first).
 - [ ] **Built-in department cars**: ship the right VCPD cars, so none have to be copied first.
 - [ ] **Game voices**: have people speak GTA VI's own voice lines instead of Windows voices.
-- [ ] **Weapon attachments**: a pistol-mounted flashlight once GTA VI's attachment ids are known.
 - [x] **More callouts**, with twists mid-call, callout packs and an API for other mods.
 - [ ] **Follow-up calls**: one call leading to the next.
 - [ ] **Station duty**: patrol cars waiting in the station lot, and booking inside the station.
@@ -398,7 +399,9 @@ Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
 - **MenyooVI**: the way duty weapons are handed over.
 - **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, see `licenses/VISE-LICENSE.txt`):
   native hashes and research on sirens, vehicle presets, speech and peds.
-- **Kerosene**: research into vehicle part slots and paints.
+- **Kerosene** ([ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene), MIT, see
+  `licenses/Kerosene-LICENSE.txt`): research into vehicle part slots and paints, and the weapon-part fitting
+  that puts the light on the duty K17 (`src/weaponparts.cpp`).
 - **Lightbar** by keiranross ([keiranross/lightbar](https://github.com/keiranross/lightbar), GPL-3.0): the
   light bar stages, ported from its Luau script to C++ (`src/lightbar.cpp`). If you also run
   `lightbar.luau` under VISE, set `lightbar = 0` so only one of them handles the siren button.

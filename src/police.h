@@ -388,6 +388,14 @@ namespace armory
 int equip(const Ped& p, bool force = false);
 }
 
+// Weapon parts (weaponparts.cpp, from Kerosene): the duty K17's weapon light, fitted as the game fits parts.
+namespace weaponparts
+{
+// Fits the Tactical frame and the Brighthour Compact light on the K17 the ped carries. TRUE when both are on.
+// Waits (script thread). lpdfr.ini duty_weapon_light = 0 turns it off.
+bool dutyLight(const Ped& p);
+}
+
 namespace backup
 {
 enum class Type
