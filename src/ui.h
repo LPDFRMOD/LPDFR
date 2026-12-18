@@ -53,6 +53,10 @@ void panel(float x, float y, float w, const std::vector<std::pair<std::string, u
 // want them; drawHints shows and clears them.
 void hint(input::Action a, const std::string& text);
 void hintRaw(const std::string& button, const std::string& text);
+// Draws a button label ("A", "LT + D-pad right", "Hold LT", "Enter", "Up/Down", "Hold right mouse"...) as icons:
+// the pad's own buttons, key caps for keys, a mouse for the mouse. y is the top, h the height. Returns the width;
+// with draw false it only measures.
+float buttonIcons(const std::string& label, float x, float y, float h, bool draw = true);
 void drawHints();
 
 // A marker over a person in the world: a diamond and a name chip (screen position from the game).
@@ -66,6 +70,7 @@ struct Plate
   uint32_t accent = 0x3D7BFFFF;
   float distance = 0.f;
   bool focus = false; // the person you'd talk to (LT): brighter, a white pointer
+  std::string key;    // a button drawn as its icon at the start of the line under the name ("" none)
 };
 void nameplate(float x, float y, const Plate& p);
 // The same person off screen: a small chip at the edge of the screen in their direction (angle in radians from

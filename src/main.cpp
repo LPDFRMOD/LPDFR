@@ -735,9 +735,9 @@ void drawTargetMarker()
     else if (contacts::known(p))
       pl.sub = contacts::status(p), pl.accent = ui::kAmber;
     else
-      pl.sub = "Talk: " + input::prompt(input::Action::Interact);
+      pl.key = input::prompt(input::Action::Interact), pl.sub = "Talk";
     if (pl.focus && cp)
-      pl.sub = "Talk: " + input::prompt(input::Action::Interact) + "  \xC2\xB7  " + pl.sub;
+      pl.key = input::prompt(input::Action::Interact), pl.sub = "Talk  \xC2\xB7  " + pl.sub;
     return pl;
   };
 

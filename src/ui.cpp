@@ -351,29 +351,339 @@ void hintRaw(const std::string& button, const std::string& text)
   g_hints.push_back({button, text});
 }
 
+// ---- Button icons ----
+// Controller buttons drawn as the pad shows them (Xbox: coloured A B X Y, bumpers, triggers, sticks, D-pad,
+// View and Menu; PlayStation: cross, circle, square, triangle, L1/R1, L2/R2), keyboard keys as key caps and the
+// mouse as a mouse. Labels joined with " + " draw as a row; "Hold " in front draws as a word.
+namespace
+{
+// Window height over width: circles stay round on any screen.
+float aspect()
+{
+  static float s_aspect = 9.f / 16.f;
+  static double s_next = 0;
+  const double now = core::now();
+  if (now >= s_next)
+  {
+    s_next = now + 2.0;
+    const HWND fg = GetForegroundWindow();
+    DWORD pid = 0;
+    if (fg)
+      GetWindowThreadProcessId(fg, &pid);
+    RECT r{};
+    if (fg && pid == GetCurrentProcessId() && GetClientRect(fg, &r) && r.right > 0 && r.bottom > 0)
+      s_aspect = float(r.bottom) / float(r.right);
+  }
+  return s_aspect;
+}
+
+void circle(float cx, float cy, float rh, uint32_t c, int n = 24)
+{
+  float pts[64 * 2];
+  const float rw = rh * aspect();
+  for (int i = 0; i < n; ++i)
+  {
+    const float a = 6.2831853f * float(i) / float(n);
+    pts[i * 2] = cx + std::cos(a) * rw;
+    pts[i * 2 + 1] = cy + std::sin(a) * rh;
+  }
+  drawPoly(pts, n, c);
+}
+
+void ring(float cx, float cy, float rh, float th, uint32_t c, int n = 24)
+{
+  const float rw = rh * aspect();
+  for (int i = 0; i < n; ++i)
+  {
+    const float a0 = 6.2831853f * float(i) / float(n), a1 = 6.2831853f * float(i + 1) / float(n);
+    drawLine(cx + std::cos(a0) * rw, cy + std::sin(a0) * rh, cx + std::cos(a1) * rw, cy + std::sin(a1) * rh, th, c);
+  }
+}
+
+// A rectangle with rounded corners (radius r as a fraction of the window's height).
+void rounded(float x, float y, float w, float h, float r, uint32_t c)
+{
+  const float rw = std::min(r * aspect(), w * 0.5f), rh = std::min(r, h * 0.5f);
+  float pts[40 * 2];
+  int n = 0;
+  const float cx[4] = {x + w - rw, x + rw, x + rw, x + w - rw}, cy[4] = {y + rh, y + rh, y + h - rh, y + h - rh};
+  n = 20;
+  // Corners anticlockwise from the top right, five points each.
+  for (int i = 0; i < n; ++i)
+  {
+    const int k = i / 5;
+    const float a = 1.5707963f * float(k) + 1.5707963f * float(i % 5) / 4.f;
+    pts[i * 2] = cx[k] + std::cos(a) * rw;
+    pts[i * 2 + 1] = cy[k] - std::sin(a) * rh;
+  }
+  drawPoly(pts, n, c);
+}
+
+constexpr uint32_t kKeyFace = 0xE9EEF5FF, kKeyEdge = 0x9AA6B8FF, kKeyInk = 0x0E1626FF;
+constexpr uint32_t kPadBody = 0x1A1F2BFF, kPadRim = 0x5B6478FF;
+
+bool is(const std::string& s, std::initializer_list<const char*> l)
+{
+  for (const char* k : l)
+    if (s == k)
+      return true;
+  return false;
+}
+
+std::string upperOf(std::string s)
+{
+  for (char& c : s)
+    c = char(std::toupper(static_cast<unsigned char>(c)));
+  return s;
+}
+
+// One icon. Returns its width; draws it only when draw is true. y is the top, h the height.
+float glyph(const std::string& t, float x, float y, float h, bool draw)
+{
+  const float a = aspect();
+  const float cw = h * a; // a circle's width
+  const float cx = x + cw * 0.5f, cy = y + h * 0.5f, r = h * 0.5f;
+  // Xbox face buttons
+  if (is(t, {"A", "B", "X", "Y"}))
+  {
+    if (draw)
+    {
+      const uint32_t col = t == "A" ? 0x5DC24BFF : t == "B" ? 0xE5483DFF : t == "X" ? 0x3B8FE8FF : 0xF2C230FF;
+      circle(cx, cy, r, kPadBody);
+      ring(cx, cy, r * 0.92f, h * 0.07f, col);
+      drawTextFont(t.c_str(), cx, cy - h * 0.36f, h * 0.68f, col, 1, 2);
+    }
+    return cw;
+  }
+  // PlayStation face buttons
+  if (is(t, {"Cross", "Circle", "Square", "Triangle"}))
+  {
+    if (draw)
+    {
+      circle(cx, cy, r, kPadBody);
+      const float s = r * 0.48f, sw = s * a, th = h * 0.075f;
+      if (t == "Cross")
+      {
+        const uint32_t c = 0x7DB4EBFF;
+        drawLine(cx - sw, cy - s, cx + sw, cy + s, th, c);
+        drawLine(cx - sw, cy + s, cx + sw, cy - s, th, c);
+      }
+      else if (t == "Circle")
+        ring(cx, cy, s, th, 0xFF6B6BFF);
+      else if (t == "Square")
+      {
+        const uint32_t c = 0xE896CCFF;
+        drawLine(cx - sw, cy - s, cx + sw, cy - s, th, c);
+        drawLine(cx + sw, cy - s, cx + sw, cy + s, th, c);
+        drawLine(cx + sw, cy + s, cx - sw, cy + s, th, c);
+        drawLine(cx - sw, cy + s, cx - sw, cy - s, th, c);
+      }
+      else
+      {
+        const uint32_t c = 0x48DDB2FF;
+        drawLine(cx, cy - s, cx + sw, cy + s * 0.75f, th, c);
+        drawLine(cx + sw, cy + s * 0.75f, cx - sw, cy + s * 0.75f, th, c);
+        drawLine(cx - sw, cy + s * 0.75f, cx, cy - s, th, c);
+      }
+    }
+    return cw;
+  }
+  // Bumpers: a flat rounded bar
+  if (is(t, {"LB", "RB", "L1", "R1"}))
+  {
+    const float w = cw * 1.75f;
+    if (draw)
+    {
+      rounded(x, y + h * 0.18f, w, h * 0.64f, h * 0.2f, kPadRim);
+      rounded(x + h * 0.05f * a, y + h * 0.22f, w - h * 0.1f * a, h * 0.56f, h * 0.18f, kPadBody);
+      drawTextFont(t.c_str(), x + w * 0.5f, y + h * 0.5f - h * 0.27f, h * 0.5f, kWhite, 1, 2);
+    }
+    return w;
+  }
+  // Triggers: taller, rounded on top
+  if (is(t, {"LT", "RT", "L2", "R2"}))
+  {
+    const float w = cw * 1.25f;
+    if (draw)
+    {
+      rounded(x, y, w, h, h * 0.42f, kPadRim);
+      rounded(x + h * 0.05f * a, y + h * 0.05f, w - h * 0.1f * a, h * 0.9f, h * 0.38f, kPadBody);
+      drawRect(x + h * 0.05f * a, y + h * 0.6f, w - h * 0.1f * a, h * 0.35f, kPadBody);
+      drawTextFont(t.c_str(), x + w * 0.5f, y + h * 0.5f - h * 0.25f, h * 0.48f, kWhite, 1, 2);
+    }
+    return w;
+  }
+  // Sticks: a ring with L / R and a dot
+  if (is(t, {"L3", "R3", "LS", "RS"}))
+  {
+    if (draw)
+    {
+      circle(cx, cy, r, kPadRim);
+      circle(cx, cy, r * 0.8f, kPadBody);
+      const std::string l(1, t[0]);
+      drawTextFont(l.c_str(), cx, cy - h * 0.3f, h * 0.56f, kWhite, 1, 2);
+    }
+    return cw;
+  }
+  // View / Create: two small overlapping squares; Menu / Options: three lines
+  if (is(t, {"View", "Create", "Menu", "Options"}))
+  {
+    if (draw)
+    {
+      circle(cx, cy, r, kPadBody);
+      ring(cx, cy, r * 0.92f, h * 0.05f, kPadRim);
+      const float s = r * 0.32f, sw = s * a, th = h * 0.05f;
+      if (t == "View" || t == "Create")
+      {
+        drawRect(cx - sw * 1.3f, cy - s * 1.1f, sw * 1.6f, s * 1.5f, 0xFFFFFFC0);
+        drawRect(cx - sw * 0.3f, cy - s * 0.4f, sw * 1.6f, s * 1.5f, kWhite);
+      }
+      else
+        for (int i = -1; i <= 1; ++i)
+          drawLine(cx - sw * 1.3f, cy + float(i) * s * 0.8f, cx + sw * 1.3f, cy + float(i) * s * 0.8f, th, kWhite);
+    }
+    return cw;
+  }
+  // D-pad: a cross, the arms you press lit
+  if (t.rfind("D-pad", 0) == 0)
+  {
+    if (draw)
+    {
+      const std::string dir = t.size() > 6 ? t.substr(6) : "";
+      const float arm = h * 0.34f, armW = arm * a;
+      drawRect(cx - armW * 0.5f, y + h * 0.04f, armW, h * 0.92f, kPadRim);
+      drawRect(cx - cw * 0.46f, cy - arm * 0.5f, cw * 0.92f, arm, kPadRim);
+      const uint32_t lit = kWhite;
+      auto has = [&](const char* d) { return dir.find(d) != std::string::npos; };
+      if (has("up"))
+        drawRect(cx - armW * 0.5f, y + h * 0.04f, armW, h * 0.3f, lit);
+      if (has("down"))
+        drawRect(cx - armW * 0.5f, y + h * 0.66f, armW, h * 0.3f, lit);
+      if (has("left"))
+        drawRect(cx - cw * 0.46f, cy - arm * 0.5f, cw * 0.3f, arm, lit);
+      if (has("right"))
+        drawRect(cx + cw * 0.16f, cy - arm * 0.5f, cw * 0.3f, arm, lit);
+    }
+    return cw;
+  }
+  // The mouse
+  if (is(t, {"right mouse", "left mouse", "middle mouse", "Right mouse", "Left mouse", "RMB", "LMB", "Mouse"}))
+  {
+    const float w = cw * 0.72f;
+    if (draw)
+    {
+      rounded(x, y, w, h, h * 0.36f, kKeyFace);
+      const bool right = t[0] == 'r' || t[0] == 'R';
+      const bool left = t[0] == 'l' || t[0] == 'L';
+      if (right || left)
+        drawRect(right ? x + w * 0.5f : x + w * 0.12f, y + h * 0.1f, w * 0.38f, h * 0.34f, kBlue);
+      drawLine(x + w * 0.5f, y + h * 0.05f, x + w * 0.5f, y + h * 0.45f, h * 0.04f, kKeyEdge);
+      drawLine(x + w * 0.08f, y + h * 0.45f, x + w * 0.92f, y + h * 0.45f, h * 0.04f, kKeyEdge);
+    }
+    return w;
+  }
+  // A keyboard key: a key cap with its name (arrows as arrows)
+  std::string label = t;
+  if (t == "Up")
+    label = "\xE2\x86\x91";
+  else if (t == "Down")
+    label = "\xE2\x86\x93";
+  else if (t == "Left")
+    label = "\xE2\x86\x90";
+  else if (t == "Right")
+    label = "\xE2\x86\x92";
+  else if (t.size() <= 3)
+    label = upperOf(t);
+  const float size = h * 0.56f;
+  const float tw = getTextWidth(label.c_str(), size);
+  const float w = std::max(cw, (tw > 0.f ? tw : textWidth(label, size)) + cw * 0.55f);
+  if (draw)
+  {
+    rounded(x, y + h * 0.02f, w, h * 0.98f, h * 0.18f, kKeyEdge);
+    rounded(x, y, w, h * 0.9f, h * 0.18f, kKeyFace);
+    drawText(label.c_str(), x + w * 0.5f, y + h * 0.45f - size * 0.55f, size, kKeyInk, 1);
+  }
+  return w;
+}
+} // namespace
+
+float buttonIcons(const std::string& label, float x, float y, float h, bool draw)
+{
+  float cur = x;
+  std::string rest = label;
+  const float gap = h * aspect() * 0.18f;
+  // "Hold X": the word, then the button
+  if (rest.rfind("Hold ", 0) == 0)
+  {
+    const float size = h * 0.55f;
+    if (draw)
+      drawText("Hold", cur, y + (h - size) * 0.45f, size, kWhite, 0);
+    const float tw = getTextWidth("Hold", size);
+    cur += (tw > 0.f ? tw : textWidth("Hold", size)) + gap;
+    rest = rest.substr(5);
+  }
+  // "Up/Down", "D-pad up/down": one icon for a D-pad pair, two keys for the arrows
+  size_t at = 0;
+  bool first = true;
+  while (at <= rest.size())
+  {
+    const size_t plus = rest.find(" + ", at);
+    const std::string part = rest.substr(at, plus == std::string::npos ? std::string::npos : plus - at);
+    if (!first)
+    {
+      const float size = h * 0.55f;
+      if (draw)
+        drawText("+", cur + gap * 0.5f, y + (h - size) * 0.45f, size, kGrey, 0);
+      cur += gap * 2.f + h * aspect() * 0.3f;
+    }
+    first = false;
+    if (part.find('/') != std::string::npos && part.rfind("D-pad", 0) != 0)
+    {
+      // "Up/Down", "Left/Right": a key for each
+      size_t s = 0;
+      while (s <= part.size())
+      {
+        const size_t slash = part.find('/', s);
+        cur += glyph(part.substr(s, slash == std::string::npos ? std::string::npos : slash - s), cur, y, h, draw) + gap;
+        if (slash == std::string::npos)
+          break;
+        s = slash + 1;
+      }
+      cur -= gap;
+    }
+    else
+      cur += glyph(part, cur, y, h, draw);
+    if (plus == std::string::npos)
+      break;
+    at = plus + 3;
+  }
+  return cur - x;
+}
+
 void drawHints()
 {
   if (g_hints.empty())
     return;
-  // One row of "[key] text" chips, centred near the bottom of the screen.
-  constexpr float size = 0.019f, pad = 0.006f, gap = 0.010f, h = 0.032f, y = 0.885f;
-  auto width = [&](const std::string& s) {
-    return float(s.size()) * size * 0.30f;
+  // One row of "[button] text" chips, centred near the bottom of the screen: the button as its icon (the pad's
+  // own, or the key / mouse on keyboard and mouse).
+  constexpr float size = 0.019f, pad = 0.006f, gap = 0.010f, h = 0.034f, y = 0.885f, icon = 0.024f;
+  auto textW = [&](const std::string& s) {
+    const float w = getTextWidth(s.c_str(), size);
+    return w > 0.f ? w : textWidth(s, size);
   };
   float total = 0;
   for (const Hint& hn : g_hints)
-    total += width(hn.button) + width(hn.text) + pad * 4 + gap;
+    total += buttonIcons(hn.button, 0.f, 0.f, icon, false) + textW(hn.text) + pad * 4 + gap;
   total -= gap;
   float x = 0.5f - total * 0.5f;
   for (const Hint& hn : g_hints)
   {
-    const float bw = width(hn.button) + pad * 2, tw = width(hn.text) + pad * 2;
+    const float bw = buttonIcons(hn.button, 0.f, 0.f, icon, false) + pad * 2, tw = textW(hn.text) + pad * 2;
     shadow(x, y, bw + tw, h);
-    drawRect(x, y, bw, h, kSel);
-    drawText(hn.button.c_str(), x + bw * 0.5f, y + (h - size) * 0.5f, size, kSelText, 1);
-    drawRect(x + bw, y, tw, h, kPanel);
-    drawRect(x + bw, y + h - 0.002f, tw, 0.002f, kBlue);
-    drawText(hn.text.c_str(), x + bw + pad, y + (h - size) * 0.5f, size, kWhite, 0);
+    drawRect(x, y, bw + tw, h, kPanel);
+    drawRect(x, y + h - 0.002f, bw + tw, 0.002f, kBlue);
+    buttonIcons(hn.button, x + pad, y + (h - icon) * 0.5f, icon, true);
+    drawText(hn.text.c_str(), x + bw, y + (h - size) * 0.5f, size, kWhite, 0);
     x += bw + tw + gap;
   }
   g_hints.clear();
@@ -470,10 +780,11 @@ void nameplate(float x, float y, const Plate& p)
   const std::string sub = fit(p.sub, subSize, 0.24f);
   const float nameW = measure(name, nameSize);
   const float tagW = p.tag.empty() ? 0.f : measure(p.tag, tagSize) + 0.008f * scale;
-  const float subW = sub.empty() ? 0.f : measure(sub, subSize);
+  const float subW = (sub.empty() ? 0.f : measure(sub, subSize)) +
+                     (p.key.empty() ? 0.f : buttonIcons(p.key, 0.f, 0.f, subSize * 1.25f, false) + 0.004f);
   const float lineW = nameW + (tagW > 0.f ? gap + tagW : 0.f);
   const float w = edge + pad * 2.f + std::max(lineW, subW);
-  const float h = pad * 1.6f + nameSize * 1.05f + (sub.empty() ? 0.f : subSize * 1.15f);
+  const float h = pad * 1.6f + nameSize * 1.05f + (sub.empty() && p.key.empty() ? 0.f : subSize * 1.3f);
   const float pointerH = 0.011f * scale;
   const float left = x - w * 0.5f, top = y - pointerH - h;
 
@@ -501,7 +812,15 @@ void nameplate(float x, float y, const Plate& p)
     drawRect(px, py, tagW, ph, fade(p.accent, a));
     drawText(p.tag.c_str(), px + tagW * 0.5f, py + (ph - tagSize) * 0.5f, tagSize, fade(kInk, a), 1);
   }
-  if (!sub.empty())
+  if (!p.key.empty())
+  {
+    // The talk button as its icon, then the line.
+    const float ih = subSize * 1.25f, iy = ny + nameSize * 1.05f - subSize * 0.12f;
+    const float iw = buttonIcons(p.key, tx, iy, ih, true);
+    if (!sub.empty())
+      drawText(sub.c_str(), tx + iw + 0.004f, ny + nameSize * 1.05f, subSize, fade(kGrey, a), 0);
+  }
+  else if (!sub.empty())
     drawText(sub.c_str(), tx, ny + nameSize * 1.05f, subSize, fade(kGrey, a), 0);
 
   // Pointer: a small downward chevron under the card's middle.
@@ -680,13 +999,30 @@ void tick(double)
 
   // Button help for the device you are using.
   const bool canAdjust = n > 0 && items[size_t(top.sel)].adjust;
-  std::string help = input::promptOk() + " select   " + input::promptBack() + " back";
+  std::vector<std::pair<std::string, const char*>> help = {{input::promptOk(), "select"}, {input::promptBack(), "back"}};
   if (canAdjust)
-    help += "   " + input::promptAdjust() + " change";
-  drawRect(kX, y, kW, 0.024f, kBar);
-  drawRect(kX, y, kW, 0.0012f, 0xFFFFFF14);
-  drawText(help.c_str(), kX + kW * 0.5f, y + 0.0045f, 0.0145f, 0x9FB0C8FF, 1);
-  y += 0.024f;
+    help.push_back({input::promptAdjust(), "change"});
+  {
+    constexpr float barH = 0.030f, icon = 0.020f, size = 0.0145f;
+    drawRect(kX, y, kW, barH, kBar);
+    drawRect(kX, y, kW, 0.0012f, 0xFFFFFF14);
+    auto textW = [&](const char* s) {
+      const float w = getTextWidth(s, size);
+      return w > 0.f ? w : textWidth(s, size);
+    };
+    float total = 0.f;
+    for (const auto& hp : help)
+      total += buttonIcons(hp.first, 0.f, 0.f, icon, false) + 0.004f + textW(hp.second) + 0.012f;
+    total -= 0.012f;
+    float hx = kX + (kW - total) * 0.5f;
+    for (const auto& hp : help)
+    {
+      hx += buttonIcons(hp.first, hx, y + (barH - icon) * 0.5f, icon, true) + 0.004f;
+      drawText(hp.second, hx, y + (barH - size) * 0.5f, size, 0x9FB0C8FF, 0);
+      hx += textW(hp.second) + 0.012f;
+    }
+    y += barH;
+  }
 
   if (n > 0 && !items[size_t(top.sel)].desc.empty())
   {
