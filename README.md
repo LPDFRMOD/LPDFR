@@ -149,6 +149,8 @@ Their behaviour varies too:
    - **Start shift** takes you to the VCPD station in uniform, with a Klose K17 (the game's Glock), a
      taser, a baton and a flashlight. Take a patrol car from the station lot.
    - While on duty, people see you as police and don't pick fights, and your wanted level stays at zero.
+   - Drawing and holstering your pistol uses the police right-hip holster animations, not the civilian
+     waistband draw. You can keep walking or running while you draw (`duty_holster = 0` turns it off).
 2. **Callouts.** Dispatch sends calls every few minutes, a drive away from you (**Settings → Callout
    distance**). Respond with **T**. A waypoint takes you there, and the people involved appear as you
    arrive. No calls come while someone is in your custody, or while you're **10-6** (radio page; **10-8** puts you back in service). They comply, run or fight, depending on the call, and calls can turn mid-way: a suspect
@@ -361,6 +363,9 @@ Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
 - **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, see `licenses/VISE-LICENSE.txt`):
   native hashes and research on sirens, vehicle presets, speech and peds.
 - **Kerosene**: research into vehicle part slots and paints.
+- **CopHolster** by DutchxArms ([dutchxarms/GTA6-Copholster](https://github.com/dutchxarms/GTA6-Copholster)):
+  the idea for the duty holster, and which of the game's animations it uses. LPDFR's version is its own code.
+  If you also run CopHolster, set `duty_holster = 0` so the two don't both react to the same button.
 - Station positions: the community map at [map.gtadb.org](https://map.gtadb.org) (CC BY 4.0).
 
 Licensed under **GPL-3.0-or-later** (see `LICENSE`).

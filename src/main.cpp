@@ -39,6 +39,7 @@ void shutdownWorld()
   pursuit::clear();
   transport::clear();
   tow::clear();
+  holster::clear();
   callouts::clear();
   backup::clear();
   contacts::clearAll();
@@ -1082,6 +1083,7 @@ void scriptMain()
       PERF("pursuit", pursuit::tick(now));
       PERF("transport", transport::tick(now));
       PERF("tow", tow::tick(now));
+      PERF("holster", holster::tick(now));
       PERF("backup", backup::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());

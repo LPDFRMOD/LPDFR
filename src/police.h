@@ -288,6 +288,14 @@ std::string hudLine();
 }
 
 // A tow truck for a vehicle: the one you look at, or a stopped driver's.
+// Police holster animations for your sidearm while on duty (holster.cpp).
+namespace holster
+{
+void tick(double now);
+void clear();
+void reload();
+} // namespace holster
+
 namespace tow
 {
 void request(const Vehicle& v);
