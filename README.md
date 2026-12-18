@@ -11,6 +11,10 @@
   <a href="#planned-updates">Roadmap</a>
 </p>
 
+<p align="center">
+  <img src="https://visitor-badge.laobi.icu/badge?page_id=LPDFRMOD.LPDFR&left_text=visitors" alt="Visitors">
+</p>
+
 **LPDFR** is a police mod for **GTA VI story mode**, in the spirit of LSPDFR. Go on duty with the
 Vice City Police Department and take calls from dispatch. Pull cars over and run people and plates.
 Chase suspects who run, cuff them and hand them to a transport unit. Call in backup, SWAT, air
