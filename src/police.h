@@ -319,6 +319,8 @@ void clear();
 // Lights the car if it's dark. TRUE when its light bar is lit.
 bool ensureLit(const Vehicle& v);
 bool lit(const Vehicle& v);
+// 1: the car has a light bar (a light pattern in its light set), 0: it hasn't, -1: can't tell (another build).
+int lightBar(const Vehicle& v);
 } // namespace elights
 
 namespace voice

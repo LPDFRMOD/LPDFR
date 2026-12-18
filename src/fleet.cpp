@@ -153,6 +153,8 @@ struct Verify
   double at;
   int tries;
   std::vector<std::pair<uint32_t, uint32_t>> preset; // what the preset had in those slots (0: nothing)
+  uint32_t barPreset = 0;  // the preset that brought the light bar: put back if the saved look took it off
+  uint64_t model = 0;
 };
 std::vector<Verify> g_verify;
 
@@ -160,11 +162,47 @@ std::vector<Verify> g_verify;
 struct PendingLook
 {
   Vehicle v;
-  std::vector<std::pair<uint32_t, uint32_t>> parts;
-  std::vector<uint32_t> last; // the parts in those slots at the last look
+  std::vector<std::pair<uint32_t, uint32_t>> parts; // the saved look (none: the preset only)
+  std::vector<uint32_t> last;                       // the parts in those slots at the last look
   double stableSince, giveUpAt, next;
+  uint64_t model = 0;
+  std::vector<uint32_t> presets; // the model's police presets, to find one with a light bar
+  size_t first = 0, tried = 0;   // the one tried first, and how many so far
+  double appliedAt = 0;
 };
 std::vector<PendingLook> g_pending;
+
+// Per model: the police preset known to bring a light bar, and models whose saved look takes it off again.
+std::vector<std::pair<uint64_t, uint32_t>> g_barPreset;
+std::vector<uint64_t> g_skipSaved;
+
+uint32_t barPresetOf(uint64_t model)
+{
+  for (const auto& b : g_barPreset)
+    if (b.first == model)
+      return b.second;
+  core::Ini ini;
+  ini.load(core::iniPath());
+  const std::string v = ini.get(core::fmt("lightbar_preset_%016llx", (unsigned long long)model));
+  const uint32_t p = v.empty() ? 0 : uint32_t(std::strtoul(v.c_str(), nullptr, 16));
+  g_barPreset.push_back({model, p});
+  return p;
+}
+
+void rememberBarPreset(uint64_t model, uint32_t preset)
+{
+  for (auto& b : g_barPreset)
+    if (b.first == model)
+    {
+      if (b.second == preset)
+        return;
+      b.second = preset;
+    }
+  core::Ini ini;
+  ini.load(core::iniPath());
+  ini.set(core::fmt("lightbar_preset_%016llx", (unsigned long long)model), core::fmt("%08X", preset));
+  ini.save(core::iniPath());
+}
 
 int partsOff(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts, std::string* which)
 {
@@ -739,6 +777,36 @@ void upkeep(double now)
       ++i;
       continue;
     }
+    // A light bar? The light set is built as the preset's parts go on: give it 3 s, then try the next preset.
+    const int bar = elights::lightBar(pl.v);
+    const uint32_t current = pl.presets.empty() ? 0 : pl.presets[(pl.first + pl.tried - 1) % pl.presets.size()];
+    if (bar == 0 && now - pl.appliedAt < 3.0)
+    {
+      ++i;
+      continue;
+    }
+    if (bar == 0 && pl.tried < pl.presets.size())
+    {
+      const uint32_t next = pl.presets[(pl.first + pl.tried) % pl.presets.size()];
+      core::log("fleet: preset %08X has no light bar; trying %08X", current, next);
+      game::applyPreset(pl.v, next);
+      ++pl.tried;
+      pl.appliedAt = now;
+      pl.stableSince = now;
+      pl.giveUpAt = now + 6.0;
+      pl.last.clear();
+      ++i;
+      continue;
+    }
+    if (bar == 1)
+      rememberBarPreset(pl.model, current);
+    else if (bar == 0)
+      core::log("fleet: none of this model's %d police presets brought a light bar", int(pl.presets.size()));
+    if (pl.parts.empty())
+    {
+      g_pending.erase(g_pending.begin() + long(i));
+      continue;
+    }
     // Only the saved look's parts go on: a slot that was empty on the car you drove doesn't empty the preset's
     // (the preset's light bar and siren parts sit in slots the saved car may not have used).
     std::vector<std::pair<uint32_t, uint32_t>> preset, fit;
@@ -752,7 +820,7 @@ void upkeep(double now)
         ++kept;
     }
     fitLook(pl.v, fit);
-    g_verify.push_back({pl.v, fit, now + 1.0, 6, preset});
+    g_verify.push_back({pl.v, fit, now + 1.0, 6, preset, bar == 1 ? current : 0u, pl.model});
     core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",
               now - (pl.giveUpAt - 6.0), kept);
     g_pending.erase(g_pending.begin() + long(i));
@@ -773,6 +841,19 @@ void upkeep(double now)
     }
     std::string which;
     const int off = partsOff(c.v, c.parts, &which);
+    // The saved look took the preset's light bar off: the preset goes back on, and this model's saved look is
+    // left off its cars from now on (the bar matters more than the exact look).
+    if (c.barPreset && elights::lightBar(c.v) == 0)
+    {
+      core::log("fleet: the saved look took the light bar off: preset %08X put back; saved looks for this model are "
+                "skipped from now on",
+                c.barPreset);
+      game::applyPreset(c.v, c.barPreset);
+      if (std::find(g_skipSaved.begin(), g_skipSaved.end(), c.model) == g_skipSaved.end())
+        g_skipSaved.push_back(c.model);
+      g_verify.erase(g_verify.begin() + long(i));
+      continue;
+    }
     if (off == 0)
     {
       g_verify.erase(g_verify.begin() + long(i));
@@ -1104,11 +1185,19 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     for (const Look& l : g_saved)
       if (!presetKey.empty() && l.code == presetKey && l.model == m.key)
         mine.push_back(&l);
-    const Look* pick = mine.empty() ? nullptr : mine[size_t(std::rand()) % mine.size()];
+    const bool skipSaved = std::find(g_skipSaved.begin(), g_skipSaved.end(), m.key) != g_skipSaved.end();
+    const Look* pick = mine.empty() || skipSaved ? nullptr : mine[size_t(std::rand()) % mine.size()];
     bool waitForPreset = false;
+    size_t firstPreset = 0;
     if (!m.presets.empty())
     {
-      const uint32_t preset = m.presets[std::hash<std::string>{}(presetKey) % m.presets.size()];
+      // The preset known to bring a light bar for this model, else the department's.
+      firstPreset = std::hash<std::string>{}(presetKey) % m.presets.size();
+      const uint32_t bar = barPresetOf(m.key);
+      for (size_t k = 0; k < m.presets.size(); ++k)
+        if (bar && m.presets[k] == bar)
+          firstPreset = k;
+      const uint32_t preset = m.presets[firstPreset];
       const bool applied = game::applyPreset(car, preset);
       bool known = false;
       for (auto& lp : g_lastPreset)
@@ -1124,10 +1213,19 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     // A car you saved (or LPDFR learned): it leaves with the department's preset on (its livery and light bar),
     // and the saved parts go on only once the game has finished putting the preset on (that takes a few
     // seconds, part by part; fitted any sooner, the preset's late parts wiped them).
-    if (pick && waitForPreset)
+    if (waitForPreset && (pick || presetKey != "EMS"))
     {
-      g_pending.push_back({car, pick->parts, {}, core::now(), core::now() + 6.0, core::now() + 0.3});
-      core::log("fleet: %s will be rebuilt as a car saved for %s once its preset is on", m.name, presetKey.c_str());
+      // Checked once the preset is on: a light bar, or the next preset; then the saved look (if any).
+      PendingLook pl{car, pick ? pick->parts : std::vector<std::pair<uint32_t, uint32_t>>{}, {}, core::now(),
+                     core::now() + 6.0, core::now() + 0.3};
+      pl.model = m.key;
+      pl.presets = m.presets;
+      pl.first = firstPreset;
+      pl.tried = 1;
+      pl.appliedAt = core::now();
+      g_pending.push_back(pl);
+      if (pick)
+        core::log("fleet: %s will be rebuilt as a car saved for %s once its preset is on", m.name, presetKey.c_str());
     }
     else if (pick)
     {

@@ -208,6 +208,14 @@ void clear()
   g_cars.clear();
 }
 
+int lightBar(const Vehicle& v)
+{
+  const LightSet l = lightSet(v);
+  if (!l.e)
+    return -1;
+  return l.mask != 0 ? 1 : 0;
+}
+
 bool lit(const Vehicle& v)
 {
   const LightSet l = lightSet(v);
