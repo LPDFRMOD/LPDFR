@@ -145,6 +145,36 @@ void fitLook(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
   }
 }
 
+// Rebuilt cars are checked again for a few seconds: parts the game changed after the fit are put back.
+struct Verify
+{
+  Vehicle v;
+  std::vector<std::pair<uint32_t, uint32_t>> parts;
+  double at;
+  int tries;
+};
+std::vector<Verify> g_verify;
+
+int partsOff(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts, std::string* which)
+{
+  int off = 0;
+  for (uint32_t slot : kAllSlots)
+  {
+    uint32_t want = 0;
+    for (const auto& pr : parts)
+      if (pr.first == slot)
+        want = pr.second;
+    const uint32_t have = partIn(v, slot);
+    if (have != want)
+    {
+      ++off;
+      if (which && which->size() < 300)
+        *which += core::fmt("%s%08X=%08X(want %08X)", which->empty() ? "" : ",", slot, have, want);
+    }
+  }
+  return off;
+}
+
 void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts)
 {
   if (!game::has(kAddModItem) || !game::exists(v))
@@ -667,6 +697,41 @@ bool labCopyNearest(const std::string& dept)
   return true;
 }
 
+void upkeep(double now)
+{
+  for (size_t i = 0; i < g_verify.size();)
+  {
+    Verify& c = g_verify[i];
+    if (!game::exists(c.v))
+    {
+      g_verify.erase(g_verify.begin() + long(i));
+      continue;
+    }
+    if (now < c.at)
+    {
+      ++i;
+      continue;
+    }
+    std::string which;
+    const int off = partsOff(c.v, c.parts, &which);
+    if (off == 0)
+    {
+      g_verify.erase(g_verify.begin() + long(i));
+      continue;
+    }
+    if (--c.tries <= 0)
+    {
+      core::log("fleet: a rebuilt car still has %d part(s) unlike the saved one: %s", off, which.c_str());
+      g_verify.erase(g_verify.begin() + long(i));
+      continue;
+    }
+    core::log("fleet: %d part(s) of a rebuilt car changed after the fit, fitted again: %s", off, which.c_str());
+    fitOnce(c.v, c.parts);
+    c.at = now + 1.0;
+    ++i;
+  }
+}
+
 bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
 {
   if (!game::exists(v) || dept.empty() || isOurs(v) || v == g_preview)
@@ -877,6 +942,32 @@ bool footSpot(Vector3 around, Vector3* out)
   return false;
 }
 
+bool onHighway(Vector3 node)
+{
+  constexpr uint64_t kSafeCoord = 0x75BE663549E37178ull, kNodeProps = 0x578EFCBCA05A775Eull;
+  bool pavement = true;
+  if (game::has(kSafeCoord))
+  {
+    alignas(16) float o[4] = {0, 0, 0, 0};
+    pavement = PATHFIND::GET_SAFE_COORD_FOR_PED(node, TRUE, Any(reinterpret_cast<uintptr_t>(o)), 16) && o[2] != 0.f &&
+               game::dist2d(game::vec(o[0], o[1], 0.f), node) < 25.f && std::fabs(o[2] - node.z) < 8.f;
+  }
+  // The game's own node flags, logged to learn which bit marks a highway in GTA VI.
+  static int s_logged = 0;
+  if (s_logged < 25 && game::has(kNodeProps))
+  {
+    alignas(16) int32_t density[4] = {}, flags[4] = {};
+    if (PATHFIND::GET_VEHICLE_NODE_PROPERTIES(node, Any(reinterpret_cast<uintptr_t>(density)),
+                                              Any(reinterpret_cast<uintptr_t>(flags))))
+    {
+      ++s_logged;
+      core::log("road node %.0f, %.0f: density %d, flags %08X, pavement %d", node.x, node.y, density[0], flags[0],
+                pavement ? 1 : 0);
+    }
+  }
+  return !pavement;
+}
+
 bool curbNear(Vector3 around, Vector3* out)
 {
   if (!game::has(kClosestNodeWithHeading))
@@ -924,7 +1015,13 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     if (!made)
       continue;
     g_ours.push_back(car);
-    if (!m.presets.empty())
+    // A car you saved (or LPDFR learned from a real one) for this department: rebuilt exactly, with no random
+    // preset first (the game puts a preset's parts on over several frames, after ours, and they'd mix).
+    std::vector<const Look*> mine;
+    for (const Look& l : g_saved)
+      if (!presetKey.empty() && l.code == presetKey && l.model == m.key)
+        mine.push_back(&l);
+    if (mine.empty() && !m.presets.empty())
     {
       const uint32_t preset = m.presets[std::hash<std::string>{}(presetKey) % m.presets.size()];
       const bool applied = game::applyPreset(car, preset);
@@ -938,15 +1035,12 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     }
     else
       core::log("fleet: %s", m.name);
-    // A car you saved for this department in the livery lab: rebuilt exactly. Else the department's
-    // look as seen on its officers' cars.
-    std::vector<const Look*> mine;
-    for (const Look& l : g_saved)
-      if (!presetKey.empty() && l.code == presetKey && l.model == m.key)
-        mine.push_back(&l);
+    // Else the department's look as seen on its officers' cars.
     if (!mine.empty())
     {
-      fitLook(car, mine[size_t(std::rand()) % mine.size()]->parts);
+      const Look* pick = mine[size_t(std::rand()) % mine.size()];
+      fitLook(car, pick->parts);
+      g_verify.push_back({car, pick->parts, core::now() + 1.0, 6});
       core::log("fleet: %s rebuilt as a car saved for %s", m.name, presetKey.c_str());
     }
     else if (const Look* look = lookFor("uniform_" + uniform, m.key))

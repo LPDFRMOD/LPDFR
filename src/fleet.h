@@ -32,6 +32,8 @@ bool footSpot(Vector3 around, Vector3* out);
 // A place to put a unit that couldn't get through: a road ~60 m away, else the curb beside you, else a
 // spot 30 m behind you at your height. Always gives somewhere.
 void bringClose(const Vehicle& v, Vector3 around);
+// TRUE when the road at `node` looks like a highway: nowhere for a person to stand within 25 m (no pavement).
+bool onHighway(Vector3 node);
 // The right-hand curb of the road beside `around`.
 bool curbNear(Vector3 around, Vector3* out);
 
@@ -42,6 +44,9 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
                      const std::string& uniform = "");
 // The first ped model that can be made here.
 Ped spawnPed(const std::vector<std::string>& models, Vector3 at, float heading);
+
+// Every tick: rebuilt cars are checked for a few seconds and parts the game changed are fitted again.
+void upkeep(double now);
 
 // Lights on with the siren quiet (a unit on scene).
 void lightsOnly(const Vehicle& v);

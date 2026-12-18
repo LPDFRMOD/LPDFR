@@ -45,6 +45,10 @@ struct Unit
   double deadline = 0, nextTask = 0, progressAt = 0, nextSiren = 0, leaveAt = 0;
   float best = 1e9f;
   int broughtClose = 0;
+  int stalls = 0;          // re-tasks without progress: the driving style is switched each time
+  Vector3 roadGoal{};      // the road point beside where it's going (a car can't route to a point off the road)
+  Vector3 roadFor{};
+  bool hasRoadGoal = false;
   Vector3 leaveFrom{};
   // EMS: who needs them, and what each medic is doing
   std::vector<Ped> patients, treated;
@@ -151,10 +155,16 @@ void sirenUpkeep(Unit& u, double now)
     return;
   u.nextSiren = now + 2.0;
   game::siren(u.car, true); // AI driving can switch it off: keep it on while responding
-  if (!u.sirenChecked && game::has(kIsSirenOn))
+  // The sound is a separate "muted" flag on the car: when the lights are on but it's silent, unmute again.
+  constexpr uint64_t kSirenAudioOn = 0xC32047AEEAF9E21Bull, kMutedSirens = 0xA8F21F3C1960BF50ull;
+  const bool lit = game::has(kIsSirenOn) && VEHICLE::IS_VEHICLE_SIREN_ON(u.car) != FALSE;
+  const bool loud = game::has(kSirenAudioOn) && (vh::invoke<uint64_t>(kSirenAudioOn, u.car) & 0xFF);
+  if (lit && !loud && game::has(kMutedSirens))
+    vh::invoke<void>(kMutedSirens, u.car, FALSE);
+  if (!u.sirenChecked && now - u.progressAt > 3.0)
   {
     u.sirenChecked = true;
-    core::log("backup: %s siren on: %d", kNames[int(u.type)], VEHICLE::IS_VEHICLE_SIREN_ON(u.car) ? 1 : 0);
+    core::log("backup: %s 3 s in: lights %d, siren sound %d", kNames[int(u.type)], lit ? 1 : 0, loud ? 1 : 0);
   }
 }
 
@@ -473,7 +483,28 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
       if (chasingCar)
         game::driveChase(driver, u.car, runner);
       else
-        game::driveTo(driver, u.car, goal, u.code3 ? 36.f : 24.f, game::drive::kRushed, 10.f);
+      {
+        // Drive to the road beside the goal: the game finds no route to a point off the road (a car park, a
+        // lawn, a station lot) and the car just sits there.
+        if (!u.hasRoadGoal || game::dist2d(u.roadFor, goal) > 25.f)
+        {
+          Vector3 at;
+          float h = 0.f;
+          u.hasRoadGoal = fleet::curbNear(goal, &at) || fleet::roadAt(goal, &at, &h);
+          u.roadGoal = u.hasRoadGoal ? at : goal;
+          u.roadFor = goal;
+        }
+        // Not moving: try the other driving style (and say so once in the log).
+        const bool stalled = now - u.progressAt > 10.0;
+        if (stalled)
+          ++u.stalls;
+        const bool alt = (u.stalls % 2) == 1;
+        if (stalled && u.stalls <= 2)
+          core::log("backup: %s isn't moving (%.0f m out, speed %.1f): driving style %s", kNames[int(u.type)], d,
+                    game::speed(u.car), alt ? "normal" : "rushed");
+        game::driveTo(driver, u.car, u.roadGoal, alt ? 22.f : (u.code3 ? 30.f : 22.f),
+                      alt ? game::drive::kNormal : game::drive::kRushed, 10.f);
+      }
       u.nextTask = now + 5.0;
     }
     return;

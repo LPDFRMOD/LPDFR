@@ -1030,7 +1030,8 @@ bool buildScene(int index)
   float lo = 0, hi = 0;
   distanceBand(&lo, &hi);
   bool found = false;
-  for (int tries = 0; tries < 8 && !found; ++tries)
+  int highways = 0;
+  for (int tries = 0; tries < 16 && !found; ++tries)
   {
     const float a = core::randFloat(0.f, 6.2832f), d = core::randFloat(lo, hi);
     const Vector3 probe = game::vec(here.x + std::cos(a) * d, here.y + std::sin(a) * d, here.z);
@@ -1038,11 +1039,19 @@ bool buildScene(int index)
     float h = 0.f;
     if (fleet::roadAt(probe, &node, &h) && game::dist2d(node, here) > lo * 0.7f && game::dist2d(node, probe) < 300.f)
     {
+      // Not on a highway: calls happen on streets, where people walk.
+      if (fleet::onHighway(node))
+      {
+        ++highways;
+        continue;
+      }
       c.scene = node;
       c.sceneHeading = h;
       found = true;
     }
   }
+  if (highways)
+    core::log("callout: %d highway spot(s) skipped", highways);
   if (!found)
     return false;
   for (const Ped& p : game::nearbyPeds(120.f, 48))

@@ -1106,6 +1106,7 @@ void scriptMain()
       PERF("tow", tow::tick(now));
       PERF("holster", holster::tick(now));
       PERF("scene", scene::tick(now));
+      PERF("fleet", fleet::upkeep(now));
       PERF("backup", backup::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());
