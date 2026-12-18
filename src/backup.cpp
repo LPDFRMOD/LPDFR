@@ -777,10 +777,15 @@ void request()
 
 int requestPursuit(int cars)
 {
-  int made = 0;
-  for (int i = 0; i < cars && int(g_units.size()) < kMaxUnits; ++i)
-    made += spawn(Type::Patrol3, true) ? 1 : 0;
-  return made;
+  // The first now, the others a few seconds apart: building cars in the same moment is heavy on the game.
+  if (cars <= 0 || int(g_units.size()) >= kMaxUnits || !spawn(Type::Patrol3, true))
+    return 0;
+  for (int i = 1; i < cars; ++i)
+    radio::later(4.0 * i, [] {
+      if (pursuit::active() && int(g_units.size()) < kMaxUnits)
+        spawn(Type::Patrol3, true);
+    });
+  return cars;
 }
 
 void dismiss()

@@ -77,9 +77,13 @@ void shotsTick(double now)
   core::notify("Shots fired! Dispatch is sending Code 3 units to you.");
   radio::say(core::fmt("Shots fired, shots fired! %s, ten ninety nine, officer needs assistance in %s!",
                        radio::callsignSpoken().c_str(), where.c_str()));
+  // One unit at a time, seconds apart: building two cars in the same moment is heavy on the game.
   radio::later(3.0, [] {
-    const int have = backup::count();
-    for (int i = 0; i < 2 && have + i < 6; ++i)
+    if (backup::count() < 6)
+      backup::request(backup::Type::Patrol3);
+  });
+  radio::later(8.0, [] {
+    if (backup::count() < 6)
       backup::request(backup::Type::Patrol3);
   });
 }
