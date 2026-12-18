@@ -364,6 +364,26 @@ void openSettings()
                 radio::pedVoices = (radio::pedVoices + dir + 3) % 3;
                 duty::save();
               };
+              items.push_back(ui::section("Voice commands"));
+              items.push_back(ui::action("Microphone", "The microphone your voice commands are heard on.", [] {
+                const auto mics = voice::micNames();
+                voice::setMic((voice::micIndex() + 1) % int(mics.size()));
+              }));
+              items.back().value = [] {
+                const auto mics = voice::micNames();
+                const int i = voice::micIndex();
+                return "< " + (i < int(mics.size()) ? mics[size_t(i)] : mics[0]) + " >";
+              };
+              items.back().adjust = [](int dir) {
+                const int n = int(voice::micNames().size());
+                voice::setMic((voice::micIndex() + dir + n) % n);
+              };
+              items.push_back(ui::action("Free speech", "ON: say commands in your own words; what you say is matched to "
+                                                        "the nearest command. OFF: only the listed wordings.",
+                                         [] { voice::setFreeSpeech(!voice::freeSpeech()); }));
+              items.back().value = [] { return std::string(voice::freeSpeech() ? "< On >" : "< Off >"); };
+              items.back().adjust = [](int) { voice::setFreeSpeech(!voice::freeSpeech()); };
+              items.push_back(ui::section("Sounds"));
               items.push_back(ui::toggle("Sounds", &radio::sounds, "Radio chirps, dispatch tones and menu sounds.", [] {
                 duty::save();
               }));

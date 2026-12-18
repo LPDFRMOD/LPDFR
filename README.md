@@ -121,6 +121,11 @@ What you said shows on screen. Settings in `lpdfr.ini`: `voice = 0` turns it off
 `voice_pad` (RS, LS, LB, RB, VIEW, ...) change the button, `voice_min_confidence` (0 to 1) sets how sure it
 must be. It needs Windows speech recognition for English (US), which Windows includes.
 
+**Settings → Voice commands** picks the microphone (any Windows recording device, saved as `voice_mic`).
+With **Free speech** on (`voice_free_speech`), anything you say is also written down and matched to the
+nearest command, so other wordings work too. Anything that isn't a command counts as roleplay: the person
+you're talking to answers in kind (by what you said and their mood), or dispatch acknowledges on the radio.
+
 ### Commands on a person
 
 Hold **LT** (keyboard: hold the right mouse button) near someone. A panel lists what you can do

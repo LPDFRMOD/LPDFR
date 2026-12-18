@@ -491,6 +491,18 @@ std::atomic<int> g_state{0}; // 0 starting, 1 ready, -1 not available
 HANDLE g_thread = nullptr;
 std::atomic<bool> g_running{false};
 std::string g_failure;
+// Microphones (Windows' speech audio inputs), found by the recogniser thread; the one to use is set before it
+// starts (empty: Windows' default). A new choice restarts the thread.
+struct Mic
+{
+  std::wstring id;
+  std::string name;
+};
+std::vector<Mic> g_mics;
+std::wstring g_micId;
+std::string g_micName = "Windows default";
+std::atomic<bool> g_restart{false};
+std::atomic<bool> g_freeSpeech{true}; // free speech too (dictation), matched to the nearest command
 
 std::wstring widen(const std::string& s)
 {
@@ -527,6 +539,9 @@ void fail(const char* why, HRESULT hr)
   g_state = -1;
 }
 
+constexpr ULONGLONG kInterest = (1ULL << SPEI_RECOGNITION) | (1ULL << SPEI_FALSE_RECOGNITION) |
+                                (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2);
+
 void recogniser()
 {
   const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -550,25 +565,85 @@ void recogniser()
     reco->SetRecognizer(token);
   if (id)
     CoTaskMemFree(id);
-  hr = CoCreateInstance(kClsidAudioIn, nullptr, CLSCTX_ALL, kIidUnknown, reinterpret_cast<void**>(&audio));
-  if (FAILED(hr) || FAILED(hr = reco->SetInput(audio, TRUE)))
+  // The microphones Windows offers speech recognition, and the one you picked (if it's still there).
+  std::wstring want;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    want = g_micId;
+  }
+  std::vector<Mic> mics;
+  ISpObjectTokenCategory* audioCat = nullptr;
+  ISpObjectToken* micToken = nullptr;
+  std::string micName = "Windows default";
+  if (SUCCEEDED(CoCreateInstance(kClsidTokenCategory, nullptr, CLSCTX_ALL, kIidTokenCategory,
+                                 reinterpret_cast<void**>(&audioCat))) &&
+      SUCCEEDED(audioCat->SetId(L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\AudioInput", FALSE)))
+  {
+    IEnumSpObjectTokens* list = nullptr;
+    if (SUCCEEDED(audioCat->EnumTokens(nullptr, nullptr, &list)) && list)
+    {
+      ISpObjectToken* t = nullptr;
+      ULONG n = 0;
+      while (list->Next(1, &t, &n) == S_OK && n == 1 && t)
+      {
+        wchar_t* tid = nullptr;
+        wchar_t* desc = nullptr;
+        t->GetId(&tid);
+        t->GetStringValue(nullptr, &desc);
+        Mic m{tid ? tid : L"", desc ? narrow(desc) : "Microphone"};
+        if (!want.empty() && m.id == want && !micToken)
+        {
+          micToken = t;
+          micToken->AddRef();
+          micName = m.name;
+        }
+        mics.push_back(m);
+        if (tid)
+          CoTaskMemFree(tid);
+        if (desc)
+          CoTaskMemFree(desc);
+        t->Release();
+        t = nullptr;
+      }
+      list->Release();
+    }
+  }
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    g_mics = mics;
+    g_micName = micName;
+  }
+  if (micToken)
+    hr = reco->SetInput(micToken, TRUE);
+  else
+  {
+    hr = CoCreateInstance(kClsidAudioIn, nullptr, CLSCTX_ALL, kIidUnknown, reinterpret_cast<void**>(&audio));
+    if (SUCCEEDED(hr))
+      hr = reco->SetInput(audio, TRUE);
+  }
+  if (FAILED(hr))
   {
     fail("no microphone", hr);
-    release(audio), release(token), release(cat), release(reco);
+    release(audio), release(micToken), release(audioCat), release(token), release(cat), release(reco);
     CoUninitialize();
     return;
   }
   reco->SetRecoState(SPRST_INACTIVE);
   if (FAILED(hr = reco->CreateRecoContext(&ctx)) || FAILED(hr = ctx->SetNotifyWin32Event()) ||
-      FAILED(hr = ctx->SetInterest((1ULL << SPEI_RECOGNITION) | (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2),
-                                   (1ULL << SPEI_RECOGNITION) | (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2))) ||
-      FAILED(hr = ctx->CreateGrammar(1, &grammar)))
+      FAILED(hr = ctx->SetInterest(kInterest, kInterest)) || FAILED(hr = ctx->CreateGrammar(1, &grammar)))
   {
     fail("the recogniser wouldn't start", hr);
-    release(grammar), release(ctx), release(audio), release(token), release(cat), release(reco);
+    release(grammar), release(ctx), release(audio), release(micToken), release(audioCat), release(token), release(cat),
+        release(reco);
     CoUninitialize();
     return;
   }
+  // Free speech: Windows' dictation alongside the command list. What it writes down is matched to the nearest
+  // command on the script thread, so a wording that isn't on the list still works.
+  ISpRecoGrammar* dictation = nullptr;
+  if (g_freeSpeech && SUCCEEDED(ctx->CreateGrammar(2, &dictation)) && FAILED(dictation->LoadDictation(nullptr, SPLO_STATIC)))
+    release(dictation);
+  // (kInterest is defined above the function.)
   SPSTATEHANDLE rules[3] = {};
   const wchar_t* const kRuleNames[3] = {L"radio", L"person", L"questions"};
   for (int g = 0; g < 3; ++g)
@@ -655,6 +730,8 @@ void recogniser()
     {
       listening = want;
       grammar->SetRuleState(nullptr, nullptr, want ? SPRS_ACTIVE : SPRS_INACTIVE);
+      if (dictation)
+        dictation->SetDictationState(want ? SPRS_ACTIVE : SPRS_INACTIVE);
       reco->SetRecoState(want ? SPRST_ACTIVE : SPRST_INACTIVE);
     }
     WaitForSingleObject(ev, 40);
@@ -669,7 +746,7 @@ void recogniser()
         if (SUCCEEDED(r->GetPhrase(&ph)) && ph)
         {
           Heard h;
-          h.id = ph->pProperties ? int(ph->pProperties->vValue.lVal) : -1;
+          h.id = ph->ullGrammarID == 2 ? -2 : ph->pProperties ? int(ph->pProperties->vValue.lVal) : -1;
           h.confidence = ph->Rule.SREngineConfidence;
           h.level = ph->Rule.Confidence;
           wchar_t* text = nullptr;
@@ -683,6 +760,11 @@ void recogniser()
           g_heard.push_back(h);
         }
       }
+      else if (e.eEventId == SPEI_FALSE_RECOGNITION)
+      {
+        std::lock_guard<std::mutex> lock(g_mx);
+        g_heard.push_back({-3, 0.f, -1, ""});
+      }
       // Free what the event holds (SpClearEvent).
       if (e.elParamType == SPET_LPARAM_IS_OBJECT || e.elParamType == SPET_LPARAM_IS_TOKEN)
       {
@@ -694,7 +776,8 @@ void recogniser()
     }
   }
   reco->SetRecoState(SPRST_INACTIVE);
-  release(grammar), release(ctx), release(audio), release(token), release(cat), release(reco);
+  release(dictation), release(grammar), release(ctx), release(audio), release(micToken), release(audioCat), release(token),
+      release(cat), release(reco);
   if (SUCCEEDED(co))
     CoUninitialize();
 }
@@ -709,6 +792,17 @@ double g_stopAt = 0, g_nextToast = 0;
 bool g_reportedState = false;
 Ped g_talkingTo;
 std::vector<std::string> g_questions;
+// The phrase list as built (for matching free speech), who it was built for, and when to look again.
+struct Known
+{
+  std::vector<std::string> words;
+  int id;
+  std::string text;
+};
+std::vector<Known> g_known;
+Ped g_builtFor;
+bool g_built = false;
+double g_nextBuild = 0;
 
 using PadFn = BOOL (*)(VhPad*);
 PadFn padFn()
@@ -741,6 +835,11 @@ void loadSettings()
   g_key = key.size() == 1 ? std::toupper(static_cast<unsigned char>(key[0])) : 'K';
   g_padButton = padBit(ini.get("voice_pad", "RS"));
   g_minConfidence = float(std::atof(ini.get("voice_min_confidence", "0.3").c_str()));
+  g_freeSpeech = ini.geti("voice_free_speech", 1) != 0;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    g_micId = widen(ini.get("voice_mic", ""));
+  }
   g_loaded = true;
 }
 
@@ -775,16 +874,75 @@ std::string spoken(const std::string& text)
   return out;
 }
 
-void buildGrammar()
+// Words that don't tell commands apart (fillers, openers, closers).
+bool filler(const std::string& w)
+{
+  static const char* const k[] = {"the", "a", "an", "to", "me", "please", "uh", "um", "okay", "ok", "hey", "sir",
+                                  "maam", "dispatch", "control", "over", "now", "right", "can", "could", "you",
+                                  "i", "need", "get", "go", "and", "so", "just", "some", "yo", "buddy", "man", "for",
+                                  "would", "will", "be", "is", "are", "of", "my", "your"};
+  for (const char* f : k)
+    if (w == f)
+      return true;
+  return false;
+}
+
+std::vector<std::string> keyWords(const std::string& text)
+{
+  std::vector<std::string> out;
+  std::string w;
+  auto flush = [&] {
+    if (!w.empty() && !filler(w) && std::find(out.begin(), out.end(), w) == out.end())
+      out.push_back(w);
+    w.clear();
+  };
+  for (char c : spoken(text))
+  {
+    if (c == ' ')
+      flush();
+    else if (c != '\'' && c != '-')
+      w += c;
+  }
+  flush();
+  return out;
+}
+
+// Free speech matched to the phrase list: the phrase sharing the most of its key words with what was said.
+// -1 when nothing comes close.
+int nearest(const std::string& said, std::string* phrase, float* score)
+{
+  const std::vector<std::string> a = keyWords(said);
+  if (a.empty())
+    return -1;
+  int best = -1;
+  float bestScore = 0.f;
+  for (const Known& k : g_known)
+  {
+    if (k.words.empty())
+      continue;
+    int common = 0;
+    for (const std::string& w : k.words)
+      common += std::find(a.begin(), a.end(), w) != a.end() ? 1 : 0;
+    const float s = float(common) / float(std::max(a.size(), k.words.size()));
+    if (s > bestScore)
+      bestScore = s, best = k.id, *phrase = k.text;
+  }
+  *score = bestScore;
+  return bestScore >= 0.6f ? best : -1;
+}
+
+void buildGrammar(bool log = true)
 {
   std::vector<Phrase> list;
   std::vector<std::string> seen; // a phrase goes to the first command that has it
+  std::vector<Known> known;
   auto add = [&](const std::string& text, int id, int group) {
     const std::string k = spoken(text);
     if (k.empty() || std::find(seen.begin(), seen.end(), k) != seen.end())
       return;
     seen.push_back(k);
     list.push_back({widen(k), id, group});
+    known.push_back({keyWords(k), id, k});
   };
   g_talkingTo = contacts::voiceTarget();
   g_questions.clear();
@@ -807,8 +965,12 @@ void buildGrammar()
   for (const RadioCmd& c : radioCmds())
     for (const char* p : c.phrases)
       add(p, int(c.id), 0);
-  core::log("voice: listening for %d phrases%s", int(list.size()),
-            game::exists(g_talkingTo) ? core::fmt(" (talking to %s)", persona::name(g_talkingTo).c_str()).c_str() : "");
+  if (log)
+    core::log("voice: listening for %d phrases%s", int(list.size()),
+              game::exists(g_talkingTo) ? core::fmt(" (talking to %s)", persona::name(g_talkingTo).c_str()).c_str() : "");
+  g_known.swap(known);
+  g_builtFor = g_talkingTo;
+  g_built = true;
   std::lock_guard<std::mutex> lock(g_mx);
   g_grammar.swap(list);
   g_grammarNew = true;
@@ -897,10 +1059,108 @@ void runRadio(int id)
   }
 }
 
-void carryOut(const Heard& h)
+// Something said that isn't a command (small talk, roleplay): a fitting answer from the person you're talking to,
+// by what you said and their mood, or from dispatch. FALSE when it was too short to be anything.
+bool rpReply(const std::string& said)
 {
-  core::log("voice: heard \"%s\" (command %d, confidence %.2f, level %d)", h.text.c_str(), h.id, h.confidence,
-            h.level);
+  const std::string t = " " + spoken(said) + " ";
+  int words = 0;
+  for (size_t i = 1; i < t.size(); ++i)
+    words += t[i] == ' ' && t[i - 1] != ' ' ? 1 : 0;
+  if (words < 2)
+    return false;
+  auto has = [&](std::initializer_list<const char*> ks) {
+    for (const char* k : ks)
+      if (t.find(std::string(" ") + k + " ") != std::string::npos)
+        return true;
+    return false;
+  };
+  auto pick = [](std::initializer_list<const char*> l) { return std::string(*(l.begin() + core::randInt(0, int(l.size()) - 1))); };
+  ui::toast("You", {"\"" + said + "\""}, 3.0);
+  if (game::exists(g_talkingTo) && !game::dead(g_talkingTo))
+  {
+    const int mood = persona::of(g_talkingTo).attitude; // 0 calm, 1 nervous, 2 hostile
+    std::string line;
+    if (has({"hello", "hi", "hey", "morning", "afternoon", "evening", "howdy"}))
+      line = mood == 2 ? pick({"What do you want?", "Yeah, hi. What is it?", "Here we go..."})
+           : mood == 1 ? pick({"H-hi, officer.", "Hello... is something wrong?", "Uh, hi. Evening."})
+                       : pick({"Hello, officer.", "Hi there.", "Good evening, officer. What can I do for you?"});
+    else if (has({"how", "doing", "day", "going"}) && has({"are", "is", "you", "your"}))
+      line = mood == 2 ? pick({"It was fine until you showed up.", "Better if you let me go.", "Why do you care?"})
+           : mood == 1 ? pick({"I'm... fine. Fine. Why?", "Okay, I guess. Am I in trouble?", "Been better, honestly."})
+                       : pick({"Not bad, thanks. You?", "Pretty good, officer.", "Can't complain. Long day."});
+    else if (has({"thank", "thanks", "appreciate", "cooperation"}))
+      line = mood == 2 ? pick({"Whatever.", "Yeah, sure.", "Are we done?"})
+                       : pick({"No problem.", "Sure thing, officer.", "You're welcome."});
+    else if (has({"sorry", "apologize", "apologies"}))
+      line = mood == 2 ? pick({"Sure you are.", "Save it."}) : pick({"It's okay.", "No worries.", "That's alright."});
+    else if (has({"calm", "relax", "easy", "breathe"}))
+      line = mood == 2 ? pick({"I am calm!", "Don't tell me to relax!", "I'm relaxed, man."})
+           : mood == 1 ? pick({"Okay, okay. I'm calm.", "Sorry, I'm just nervous.", "Alright... I'm trying."})
+                       : pick({"I'm calm, officer.", "No problem here.", "Sure, I'm good."});
+    else if (has({"understand", "got", "clear", "hear"}))
+      line = mood == 2 ? pick({"Yeah, I heard you.", "Loud and clear.", "I'm not deaf."})
+                       : pick({"Yes, I understand.", "Yes, officer.", "Got it."});
+    else if (has({"bye", "goodbye", "care", "safe", "luck"}))
+      line = mood == 2 ? pick({"Yeah, yeah.", "Finally."}) : pick({"You too, officer.", "Thanks, you too.", "Take care."});
+    else if (t.find('?') != std::string::npos || has({"what", "why", "where", "who", "when", "how", "do", "did", "are", "is"}))
+      line = mood == 2 ? pick({"I don't have to answer that.", "Am I being detained?", "Talk to my lawyer.", "Why does it matter?"})
+           : mood == 1 ? pick({"I... I don't know.", "Um, I'm not sure what you mean.", "Is that important?", "I'd rather not say."})
+                       : pick({"I'm not sure, officer.", "Hmm, I don't really know.", "Can you say that another way?", "I don't think so."});
+    else
+      line = mood == 2 ? pick({"Uh huh.", "Whatever you say.", "Can I go now?", "Is this going to take long?"})
+           : mood == 1 ? pick({"O-okay.", "Alright, officer.", "Sure, sure.", "Okay... yeah."})
+                       : pick({"Okay.", "Sure, officer.", "Alright.", "Understood."});
+    radio::pedSay(g_talkingTo, line, true);
+    ui::toast(persona::name(g_talkingTo), {line}, 4.0);
+    core::log("voice: roleplay to %s, answered \"%s\"", persona::name(g_talkingTo).c_str(), line.c_str());
+    return true;
+  }
+  // Nobody in front of you: it went out on the radio.
+  radio::chirp();
+  const std::string cs = radio::callsignSpoken();
+  std::string line;
+  if (has({"thank", "thanks", "appreciate"}))
+    line = pick({"Copy, anytime.", "Anytime.", "Copy that."});
+  else if (has({"status", "check", "okay", "ok", "good", "fine"}))
+    line = core::fmt("%s, copy. Show you code four.", cs.c_str());
+  else
+    line = pick({"Copy.", "Ten four.", "Copy that, standing by.", "Dispatch copies."});
+  if (line.find(cs) == std::string::npos && core::chance(0.5f))
+    line = cs + ", " + line;
+  radio::say(line);
+  core::log("voice: roleplay on the radio, dispatch \"%s\"", line.c_str());
+  return true;
+}
+
+void carryOut(Heard h)
+{
+  if (h.id == -3)
+  {
+    core::log("voice: heard something, but no command");
+    ui::toast("Radio", {"(Didn't catch that. Say it again.)"}, 2.5);
+    return;
+  }
+  if (h.id == -2)
+  {
+    // Free speech: matched to the nearest command on the list.
+    std::string phrase;
+    float score = 0.f;
+    const int id = nearest(h.text, &phrase, &score);
+    core::log("voice: free speech \"%s\" -> %s (match %.2f)", h.text.c_str(), id >= 0 ? phrase.c_str() : "nothing", score);
+    if (id < 0)
+    {
+      // Not a command: roleplay. The person in front of you (or dispatch) answers in kind.
+      if (!rpReply(h.text))
+        ui::toast("Radio", {"(Didn't catch that. Say it again.)"}, 2.5);
+      return;
+    }
+    h.id = id;
+    h.level = 0;
+  }
+  else
+    core::log("voice: heard \"%s\" (command %d, confidence %.2f, level %d)", h.text.c_str(), h.id, h.confidence,
+              h.level);
   if (h.id < 0 || (h.level < 0 && h.confidence < g_minConfidence))
   {
     ui::toast("Radio", {"(Didn't catch that. Say it again.)"}, 2.5);
@@ -934,6 +1194,18 @@ void tick(double now)
     loadSettings();
   if (!g_enabled)
     return;
+  // A new microphone: the old recogniser thread finishes, then a new one starts with it.
+  if (g_restart && !g_running)
+  {
+    if (g_thread)
+      CloseHandle(g_thread);
+    g_thread = nullptr;
+    g_quit = false;
+    g_restart = false;
+    g_state = 0;
+    g_reportedState = false;
+    g_built = false;
+  }
   if (!g_thread && !g_quit)
   {
     // The thread holds a reference to this module and lets go of it as its very last step, so a reload never
@@ -963,7 +1235,11 @@ void tick(double now)
   {
     g_reportedState = true;
     if (g_state == 1)
-      core::log("voice: ready (hold %c or the pad's push-to-talk button and speak)", g_key);
+    {
+      std::lock_guard<std::mutex> lock(g_mx);
+      core::log("voice: ready, microphone: %s, free speech %s (hold %c or the pad's push-to-talk button and speak)",
+                g_micName.c_str(), g_freeSpeech ? "on" : "off", g_key);
+    }
     else
     {
       std::lock_guard<std::mutex> lock(g_mx);
@@ -974,9 +1250,19 @@ void tick(double now)
     return;
 
   const bool held = duty::on() && pttHeld();
+  // The phrase list is kept ready while you're on duty (rebuilt when the person in front of you changes), so
+  // listening starts the moment you press: building it on the press lost your first words.
+  if (duty::on() && !held && !g_held && now >= g_nextBuild)
+  {
+    g_nextBuild = now + 0.5;
+    const Ped t = contacts::voiceTarget();
+    if (!g_built || !(t == g_builtFor))
+      buildGrammar(false);
+  }
   if (held && !g_held)
   {
-    buildGrammar();
+    if (!g_built || !(contacts::voiceTarget() == g_builtFor))
+      buildGrammar(true);
     g_listen = true;
     radio::chirp();
   }
@@ -1017,5 +1303,66 @@ void shutdown(bool wait)
 void reload()
 {
   g_loaded = false;
+}
+
+std::vector<std::string> micNames()
+{
+  std::vector<std::string> out = {"Windows default"};
+  std::lock_guard<std::mutex> lock(g_mx);
+  for (const Mic& m : g_mics)
+    out.push_back(m.name);
+  return out;
+}
+
+int micIndex()
+{
+  std::lock_guard<std::mutex> lock(g_mx);
+  for (size_t i = 0; i < g_mics.size(); ++i)
+    if (!g_micId.empty() && g_mics[i].id == g_micId)
+      return int(i) + 1;
+  return 0;
+}
+
+void setMic(int index)
+{
+  std::string id;
+  {
+    std::lock_guard<std::mutex> lock(g_mx);
+    if (index > 0 && size_t(index) <= g_mics.size())
+      g_micId = g_mics[size_t(index) - 1].id;
+    else
+      g_micId.clear();
+    id = narrow(g_micId.c_str());
+  }
+  core::Ini ini;
+  ini.load(core::iniPath());
+  ini.set("voice_mic", id);
+  ini.save(core::iniPath());
+  if (g_thread)
+  {
+    g_restart = true;
+    g_quit = true;
+    g_listen = false;
+  }
+}
+
+bool freeSpeech()
+{
+  return g_freeSpeech;
+}
+
+void setFreeSpeech(bool on)
+{
+  g_freeSpeech = on;
+  core::Ini ini;
+  ini.load(core::iniPath());
+  ini.seti("voice_free_speech", on ? 1 : 0);
+  ini.save(core::iniPath());
+  if (g_thread)
+  {
+    g_restart = true;
+    g_quit = true;
+    g_listen = false;
+  }
 }
 } // namespace voice

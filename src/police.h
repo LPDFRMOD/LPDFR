@@ -312,6 +312,13 @@ void tick(double now);
 // wait: outside the loader lock, before a reload (lets the recogniser thread finish).
 void shutdown(bool wait);
 void reload();
+// Microphones for speech ("Windows default" first), the one in use, and a new choice (saved, takes effect at once).
+std::vector<std::string> micNames();
+int micIndex();
+void setMic(int index);
+// Free speech: anything you say is matched to the nearest command (Windows dictation), not only the listed wordings.
+bool freeSpeech();
+void setFreeSpeech(bool on);
 } // namespace voice
 
 // The scene around you on duty: calm bystanders, the shots-fired 10-99 call, traffic control (scene.cpp).
