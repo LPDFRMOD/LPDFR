@@ -4,6 +4,8 @@
 //    lpdfr.ini: calm_bystanders = 0 turns it off.
 //  - Shots fired: when you fire a gun (not the taser) dispatch is told at once, "shots fired, 10-99", and two
 //    Code 3 units are sent. lpdfr.ini: shots_fired_backup = 0 turns it off.
+//  - Under fire: anyone in a fight with you or your backup, or who just hurt you, is an attacker. Backup units
+//    on scene take them on, and being shot at calls the 10-99 like firing yourself.
 //  - Traffic control: from the radio page, stop all traffic within a radius of where you stand (shown on the
 //    map); drivers wait until you open the road again or walk well away.
 #include "police.h"
@@ -25,6 +27,19 @@ constexpr double kShotsCooldown = 150.0;
 
 bool g_loaded = false, g_calm = true, g_shotsBackup = true;
 double g_nextRemove = 0, g_lastShotsCall = -1e9, g_nextShotCheck = 0;
+
+// Attackers
+constexpr uint64_t kInCombatWith = 0x9959D871B7A60E03ull;  // IS_PED_IN_COMBAT(ped, target)
+constexpr uint64_t kDamagedBy = 0xEEBC537984918413ull;     // HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY
+constexpr double kRememberAttacker = 60.0;
+struct Attacker
+{
+  Ped ped;
+  double seen;
+};
+std::vector<Attacker> g_attackers;
+double g_nextAttackScan = 0;
+int g_lastHealth = -1;
 
 // Traffic control
 bool g_trafficStopped = false;
@@ -74,7 +89,69 @@ void shotsTick(double now)
   core::log("shots fired: weapon %08X", w);
   shotsFired();
 }
+bool yesB(uint64_t v)
+{
+  return (v & 0xFF) != 0;
+}
+
+void attackersTick(double now)
+{
+  if (now < g_nextAttackScan || !game::has(kInCombatWith))
+    return;
+  g_nextAttackScan = now + 0.5;
+  g_attackers.erase(std::remove_if(g_attackers.begin(), g_attackers.end(),
+                                   [now](const Attacker& a) {
+                                     return !game::exists(a.ped) || game::dead(a.ped) || contacts::inCustody(a.ped) ||
+                                            now - a.seen > kRememberAttacker;
+                                   }),
+                    g_attackers.end());
+  const Ped me = game::me();
+  const int health = ENTITY::GET_ENTITY_HEALTH(me);
+  const bool hurt = g_lastHealth >= 0 && health < g_lastHealth;
+  g_lastHealth = health;
+  const std::vector<Ped> officers = backup::officers();
+  bool newOne = false;
+  for (const Ped& p : game::nearbyPeds(150.f, 64))
+  {
+    if (!game::exists(p) || game::dead(p) || p == me || game::isPlayer(p) || !game::isHuman(p) || game::isCop(p) ||
+        contacts::inCustody(p) || std::find(officers.begin(), officers.end(), p) != officers.end())
+      continue;
+    bool attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, me));
+    if (!attacking && hurt && game::has(kDamagedBy))
+      attacking = yesB(vh::invoke<uint64_t>(kDamagedBy, me, p, TRUE, FALSE));
+    for (size_t i = 0; !attacking && i < officers.size(); ++i)
+      attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, officers[i]));
+    if (!attacking)
+      continue;
+    auto it = std::find_if(g_attackers.begin(), g_attackers.end(), [&](const Attacker& a) { return a.ped == p; });
+    if (it != g_attackers.end())
+      it->seen = now;
+    else
+    {
+      g_attackers.push_back({p, now});
+      newOne = true;
+      core::log("under fire: %s is attacking (%.0f m away)", game::ref(p).c_str(), game::dist(game::pos(p), game::pos(me)));
+    }
+  }
+  // Shot at with a gun: the same 10-99 as firing yourself.
+  if (newOne && g_shotsBackup && now - g_lastShotsCall >= kShotsCooldown && game::has(kIsShooting))
+    for (const Attacker& a : g_attackers)
+      if (yesB(vh::invoke<uint64_t>(kIsShooting, a.ped)) || game::armed(a.ped))
+      {
+        shotsFired();
+        break;
+      }
+}
 } // namespace
+
+std::vector<Ped> attackers()
+{
+  std::vector<Ped> out;
+  for (const Attacker& a : g_attackers)
+    if (game::exists(a.ped) && !game::dead(a.ped))
+      out.push_back(a.ped);
+  return out;
+}
 
 void shotsFired()
 {
@@ -204,12 +281,15 @@ void tick(double now)
     g_nextShotCheck = now; // every tick: a single shot is short
     shotsTick(now);
   }
+  attackersTick(now);
   trafficTick(now);
 }
 
 void clear()
 {
   stopTraffic(false);
+  g_attackers.clear();
+  g_lastHealth = -1;
 }
 
 void reload()

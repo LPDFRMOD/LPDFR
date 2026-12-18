@@ -585,9 +585,21 @@ void tick(double now)
     {
       r.nextSurrender = now + 1.5;
       bool caught = !game::inVehicle(self) && d < 2.6f;
+      // An officer on their heels: they grab the suspect, who mostly gives up there and then.
+      Ped catcher;
       for (const Ped& o : backup::officers())
-        caught = caught || (!game::inVehicle(o) && game::dist(game::pos(o), at) < 2.2f);
+        if (!game::inVehicle(o) && game::dist(game::pos(o), at) < 2.4f)
+          catcher = o;
       const bool aimed = game::aimedAt() == r.ped && d < 20.f;
+      if (catcher.valid() && core::chance(r.fighting ? 0.35f : 0.8f))
+      {
+        if (r.fighting)
+          game::clearTasks(r.ped, true);
+        r.fighting = false;
+        surrender(r);
+        backup::takeIntoCustody(catcher, r.ped);
+        continue;
+      }
       if ((caught && core::chance(r.fighting ? 0.2f : 0.55f)) || (aimed && core::chance(r.fighting ? 0.1f : 0.3f)))
       {
         if (r.fighting)
@@ -596,6 +608,7 @@ void tick(double now)
         surrender(r);
         continue;
       }
+      caught = caught || catcher.valid();
       // An armed, hostile runner who is caught may turn and fight.
       if (caught && !r.fighting && persona::of(r.ped).armed && core::chance(0.15f))
       {

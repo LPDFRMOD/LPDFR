@@ -204,7 +204,9 @@ Their behaviour varies too:
    shows their last known position when you can't. Two Code 3 units join automatically (`pursuit_auto_backup = 0` turns that off), and **T** calls more. If they get out of sight, an air unit searches for up to 90 seconds and sets your waypoint when it spots them (`pursuit_air_search = 0` turns that off). Runners keep
    running until caught, and cornered drivers bail out, give up or fight.
    - **Shots fired:** when you fire a gun (not the taser), dispatch hears "shots fired, 10-99" and two
-     Code 3 units are sent at once (`shots_fired_backup = 0` turns that off).
+     Code 3 units are sent at once (`shots_fired_backup = 0` turns that off). Being shot at does the same,
+     and backup on scene fights anyone attacking you or them. In a foot chase, backup officers run the suspect
+     down and cuff them, and the suspect is then in your custody.
    - **Calm streets:** on duty, passers-by don't panic at sirens, drawn guns or crashes
      (`calm_bystanders = 0` turns that off). Most people you stop comply; few run or fight.
    - **Traffic control** (radio page): stop all traffic within 25-150 m of you, shown in red on the

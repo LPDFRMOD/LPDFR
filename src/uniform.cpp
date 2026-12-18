@@ -99,6 +99,14 @@ bool put(int index)
   return false;
 }
 
+// The officer you now play was made as a street ped: whatever it was given to do as one (wander, its own
+// reactions) is cleared, so only your stick moves it (left on, it can pull you off your line as you run).
+void settle(const Ped& officer)
+{
+  game::clearTasks(officer, true);
+  game::ignoreWorld(officer, false);
+}
+
 bool wear(const char* model, bool quiet)
 {
   const Ped self = game::me();
@@ -151,6 +159,7 @@ bool wear(const char* model, bool quiet)
   game::teleport(original, game::vec(at.x, at.y, at.z - 25.f));
   game::teleport(officer, at);
   game::setHeading(officer, h);
+  settle(officer);
   g_original = original;
   g_officer = officer;
   game::show(officer);
@@ -184,6 +193,7 @@ bool respawnAt(Vector3 at, float heading)
   }
   game::teleport(officer, at);
   game::setHeading(officer, heading);
+  settle(officer);
   game::show(officer);
   g_officer = officer;
   g_deadSince = 0;

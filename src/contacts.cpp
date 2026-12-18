@@ -1011,7 +1011,7 @@ void release(const Ped& p, bool cited)
   callouts::released(p);
 }
 
-void arrest(const Ped& p)
+void arrest(const Ped& p, bool byOfficer)
 {
   if (!game::exists(p) || game::dead(p))
     return;
@@ -1027,7 +1027,7 @@ void arrest(const Ped& p)
   else
     game::clearTasks(p, true);
   const Ped self = game::me();
-  if (!game::inVehicle(p) && !game::inVehicle(self) && game::distTo(p) < 6.f)
+  if (!byOfficer && !game::inVehicle(p) && !game::inVehicle(self) && game::distTo(p) < 6.f)
   {
     // The game's arrest: you step behind the suspect and put the cuffs on.
     game::arrestAnim(self, p);
@@ -1043,7 +1043,10 @@ void arrest(const Ped& p)
     core::log("arrest %s: cuffed %d", game::ref(p).c_str(), c.cuffed ? 1 : 0);
     c.nextTask = core::now() + (game::inVehicle(p) ? 3.0 : 1.0);
   }
-  core::notify("%s is under arrest.", persona::name(p).c_str());
+  if (byOfficer)
+    core::notify("A backup officer has %s in cuffs: they're in your custody.", persona::name(p).c_str());
+  else
+    core::notify("%s is under arrest.", persona::name(p).c_str());
   radio::react(p, radio::Line::Arrested);
   radio::say(core::fmt("Copy %s, one in custody.", radio::callsignSpoken().c_str()));
 }

@@ -189,7 +189,8 @@ void letGo(const Ped& p);
 // Stops a person on foot or pulls over a driver. A driver with something to hide may run instead.
 void stop(const Ped& p, bool mayFlee = true);
 void release(const Ped& p, bool cited);
-void arrest(const Ped& p);
+// byOfficer: a backup officer made the arrest (no arrest move for you, the officer has done it).
+void arrest(const Ped& p, bool byOfficer = false);
 // Hands someone over without booking them at the station (transport unit took them).
 void handOver(const Ped& p);
 // Leave this person's current task alone for a while (hands up after a surrender).
@@ -316,6 +317,8 @@ void stopTraffic(bool on, float radius = 40.f);
 void shotsFired();
 bool trafficStopped();
 float trafficRadius();
+// People attacking you or your backup (in combat with you or them, or who just hurt you): backup fights them.
+std::vector<Ped> attackers();
 } // namespace scene
 
 // Light bar stages on the siren button: lights only, then siren, then off (lightbar.cpp, from Lightbar).
@@ -424,6 +427,8 @@ void dismiss();
 int count();
 // Officers of your units on the ground (for catching runners).
 std::vector<Ped> officers();
+// A backup officer who caught a runner cuffs them (the game's arrest move): they're then in your custody.
+void takeIntoCustody(const Ped& officer, const Ped& suspect);
 void tick(double now);
 void clear();
 }

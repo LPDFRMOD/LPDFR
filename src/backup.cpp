@@ -19,6 +19,9 @@ struct Member
   Ped ped;
   Ped target;
   Ped patient;          // EMS: the one this medic is treating
+  Ped arresting;        // police: a caught runner this officer is cuffing
+  double arrestAt = 0;  // the arrest move started (0: still walking up)
+  double arrestSince = 0;
   double workUntil = 0; // EMS: treatment done at
   double walkSince = 0; // EMS: walking to the patient since
   bool working = false;
@@ -321,9 +324,61 @@ void startLeaving(Unit& u, double now)
     TASK::TASK_HELI_CHASE(driverOf(u), game::me(), game::vec(500.f, 500.f, 150.f));
 }
 
+// The officer cuffs a runner they caught: up to them, the game's arrest move, and then the suspect is in your
+// custody (cuffed, ready for your car or the transport unit). TRUE while busy with it.
+bool arrestStep(Member& m, double now)
+{
+  const Ped s = m.arresting;
+  if (!s.valid())
+    return false;
+  if (!game::exists(s) || game::dead(s) || contacts::inCustody(s))
+  {
+    m.arresting = Ped{};
+    return false;
+  }
+  if (game::inVehicle(m.ped))
+  {
+    game::leaveVehicle(m.ped);
+    return true;
+  }
+  const float d = game::dist(game::pos(m.ped), game::pos(s));
+  if (m.arrestAt == 0)
+  {
+    if (d < 1.8f || now - m.arrestSince > 20.0)
+    {
+      if (d >= 1.8f)
+        game::teleport(m.ped, game::offset(s, 0.f, -0.9f, 0.f)); // couldn't reach them: only ever a step away
+      game::clearTasks(m.ped, false);
+      game::arrestAnim(m.ped, s);
+      m.arrestAt = now;
+      core::log("backup: officer cuffing %s", game::ref(s).c_str());
+    }
+    else if (now >= m.nextTask)
+    {
+      game::goTo(m.ped, s, 1.0f, d > 8.f ? 3.f : 1.f);
+      m.nextTask = now + 2.0;
+    }
+    return true;
+  }
+  // The move done (or not taken): the cuffs go on and they're yours.
+  if (game::cuffed(s) || now - m.arrestAt > 7.0)
+  {
+    contacts::arrest(s, true);
+    radio::say("Suspect in custody.");
+    m.arresting = Ped{};
+    m.arrestAt = 0;
+    m.target = Ped{};
+    m.nextTask = now + 2.0;
+    return false;
+  }
+  return true;
+}
+
 void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threats, const std::vector<Ped>& runners)
 {
   const Ped self = game::me();
+  if (arrestStep(m, now))
+    return;
   // A fight: take on the nearest hostile suspect.
   Ped best;
   float bestD = 150.f;
@@ -345,9 +400,10 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
     }
     return;
   }
-  // A runner on foot nearby: run them down (no shooting).
+  // A runner on foot nearby: run them down flat out (no shooting); the pursuit has them give up when an
+  // officer reaches them, and the officer then cuffs them.
   Ped runner;
-  float runnerD = 80.f;
+  float runnerD = 250.f;
   for (const Ped& r : runners)
   {
     const float d = game::dist(game::pos(r), game::pos(m.ped));
@@ -361,9 +417,9 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
       if (game::inVehicle(m.ped))
         game::leaveVehicle(m.ped);
       else
-        game::goTo(m.ped, runner, 1.0f, 3.f);
+        game::goTo(m.ped, runner, 0.5f, 3.f);
       m.target = runner;
-      m.nextTask = now + 3.0;
+      m.nextTask = now + 1.5;
     }
     return;
   }
@@ -683,7 +739,10 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
   // Police: back in the car and after you when you drive off; out again when you stop near them.
   const bool youDrive = game::inVehicle(self);
   const float carD = game::exists(u.car) ? game::distTo(u.car) : 1e9f;
-  if (!u.mounted && youDrive && carD > 20.f && threats.empty())
+  bool busy = false; // an officer chasing or cuffing someone doesn't go back to the car
+  for (const Member& m : u.crew)
+    busy = busy || m.arresting.valid();
+  if (!u.mounted && youDrive && carD > 20.f && threats.empty() && runners.empty() && !busy)
   {
     u.mounted = true;
     for (Member& m : u.crew)
@@ -717,6 +776,21 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
   for (Member& m : u.crew)
     onSceneMember(u, m, now, threats, runners);
 }
+}
+
+void takeIntoCustody(const Ped& officer, const Ped& suspect)
+{
+  for (Unit& u : g_units)
+    for (Member& m : u.crew)
+      if (m.ped == officer)
+      {
+        m.arresting = suspect;
+        m.arrestAt = 0;
+        m.arrestSince = core::now();
+        m.nextTask = 0;
+        core::notify("A backup officer caught %s.", persona::name(suspect).c_str());
+        return;
+      }
 }
 
 const char* typeName(Type t)
@@ -838,6 +912,10 @@ void tick(double now)
   std::vector<Ped> threats = callouts::hostiles();
   for (const Ped& p : pursuit::fighters())
     threats.push_back(p);
+  // Anyone shooting at you or your backup: the officers fight them.
+  for (const Ped& p : scene::attackers())
+    if (std::find(threats.begin(), threats.end(), p) == threats.end())
+      threats.push_back(p);
   const std::vector<Ped> runners = pursuit::runnersOnFoot();
   for (size_t i = 0; i < g_units.size();)
   {
