@@ -2142,6 +2142,30 @@ bool demandSurrender(const Ped& p)
   return false;
 }
 
+std::vector<Person> people()
+{
+  std::vector<Person> out;
+  if (!(g.state == State::OnScene || (g.state == State::EnRoute && g.spawned)))
+    return out;
+  const bool officerCall = def().kind == Kind::Officer;
+  for (const Suspect& s : g.suspects)
+  {
+    if (s.resolved || !game::exists(s.ped) || game::dead(s.ped) || contacts::inCustody(s.ped))
+      continue;
+    Person p{s.ped, "SUSPECT", contacts::known(s.ped) ? contacts::status(s.ped) : "Talk to them", ui::kAmber};
+    if (s.act == Act::Fight)
+      p.tag = "HOSTILE", p.sub = "Fighting", p.accent = ui::kRed;
+    else if (s.act == Act::Flee || pursuit::involves(s.ped))
+      p.tag = "FLEEING", p.sub = "Stop them", p.accent = ui::kRed;
+    out.push_back(p);
+  }
+  if (game::exists(g.victim) && !game::dead(g.victim) && !contacts::inCustody(g.victim))
+    out.push_back({g.victim, officerCall ? "OFFICER" : "VICTIM",
+                   contacts::known(g.victim) ? contacts::status(g.victim) : (officerCall ? "Needs help" : "Talk to them"),
+                   officerCall ? ui::kBlue : ui::kGreen});
+  return out;
+}
+
 std::vector<Ped> hostiles()
 {
   std::vector<Ped> out;

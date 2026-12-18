@@ -686,16 +686,73 @@ void handleContext()
 }
 
 // The person you'd talk to gets a marker over their head (on foot, on duty).
+// Name plates: over the person you'd talk to, and over everyone on the call you're on (on the edge of the
+// screen when they're out of view), so you can find who you're meant to deal with.
 void drawTargetMarker()
 {
-  if (!duty::on() || game::inVehicle(game::me()))
+  if (!duty::on() || ui::isOpen())
     return;
-  const Ped t = contacts::interactionTarget();
-  if (!t.valid() || game::distTo(t) > 25.f)
-    return;
-  float x = 0, y = 0;
-  if (game::screenPos(game::offset(t, 0.f, 0.f, 1.15f), &x, &y))
-    ui::worldMarker(x, y, persona::name(t));
+  const Ped self = game::me();
+  const bool driving = game::inVehicle(self);
+  const Ped t = driving ? Ped{} : contacts::interactionTarget();
+  const std::vector<callouts::Person> people = callouts::people();
+
+  auto plateFor = [&](const Ped& p, const callouts::Person* cp) {
+    ui::Plate pl;
+    pl.name = persona::name(p);
+    pl.distance = game::distTo(p);
+    pl.focus = p == t;
+    if (cp)
+    {
+      pl.tag = cp->tag;
+      pl.sub = cp->sub;
+      pl.accent = cp->accent;
+    }
+    else if (contacts::inCustody(p))
+      pl.tag = "CUSTODY", pl.sub = contacts::status(p), pl.accent = ui::kGrey;
+    else if (pursuit::involves(p))
+      pl.tag = "FLEEING", pl.sub = "Stop them", pl.accent = ui::kRed;
+    else if (contacts::known(p))
+      pl.sub = contacts::status(p), pl.accent = ui::kAmber;
+    else
+      pl.sub = "Talk: " + input::prompt(input::Action::Interact);
+    if (pl.focus && cp)
+      pl.sub = "Talk: " + input::prompt(input::Action::Interact) + "  \xC2\xB7  " + pl.sub;
+    return pl;
+  };
+
+  // Above the head, a little higher than the hair.
+  auto draw = [&](const Ped& p, const ui::Plate& pl) {
+    float x = 0, y = 0;
+    if (game::screenPos(game::offset(p, 0.f, 0.f, 1.05f), &x, &y))
+    {
+      ui::nameplate(x, y, pl);
+      return true;
+    }
+    return false;
+  };
+
+  bool targetDrawn = false;
+  const Vector3 cam = game::camPos(), fwd = game::camForward();
+  for (const callouts::Person& cp : people)
+  {
+    const float d = game::distTo(cp.ped);
+    if (d > 250.f)
+      continue;
+    const ui::Plate pl = plateFor(cp.ped, &cp);
+    if (cp.ped == t)
+      targetDrawn = true;
+    if (d < 120.f && draw(cp.ped, pl))
+      continue;
+    // Out of view (or far): a chip on the screen's edge in their direction.
+    const Vector3 at = game::pos(cp.ped);
+    const float dx = at.x - cam.x, dy = at.y - cam.y;
+    const float fx = fwd.x, fy = fwd.y;
+    const float angle = std::atan2(fx * dy - fy * dx, fx * dx + fy * dy); // anticlockwise from ahead
+    ui::edgeMarker(-angle, pl);
+  }
+  if (!targetDrawn && t.valid() && game::distTo(t) <= 25.f)
+    draw(t, plateFor(t, nullptr));
 }
 
 // Your light bar stays on when you get out. The game switches it off as you start getting out, so the

@@ -437,6 +437,103 @@ void worldMarker(float x, float y, const std::string& label)
   }
 }
 
+namespace
+{
+// Text width from the overlay itself when it can tell, else the estimate.
+float measure(const std::string& s, float size)
+{
+  const float w = getTextWidth(s.c_str(), size);
+  return w > 0.f ? w : textWidth(s, size);
+}
+
+// The colour with its alpha scaled (0..1).
+uint32_t fade(uint32_t c, float a)
+{
+  const uint32_t al = uint32_t(std::clamp(float(c & 0xFF) * a, 0.f, 255.f));
+  return al == 0 ? 0 : (c & 0xFFFFFF00u) | std::max(1u, al);
+}
+
+// Dark text for a light pill.
+constexpr uint32_t kInk = 0x0A1220FF;
+}
+
+void nameplate(float x, float y, const Plate& p)
+{
+  // Near: full size and colour; far: down to 80% and 55% opacity.
+  const float d = std::max(0.f, p.distance);
+  const float scale = std::clamp(1.1f - d / 70.f, 0.8f, 1.1f);
+  const float a = p.focus ? 1.f : std::clamp(1.15f - d / 60.f, 0.55f, 1.f);
+
+  const float nameSize = 0.0175f * scale, subSize = 0.0135f * scale, tagSize = 0.0118f * scale;
+  const float pad = 0.007f * scale, edge = 0.0032f * scale, gap = 0.006f * scale;
+  const std::string name = fit(p.name, nameSize, 0.20f);
+  const std::string sub = fit(p.sub, subSize, 0.24f);
+  const float nameW = measure(name, nameSize);
+  const float tagW = p.tag.empty() ? 0.f : measure(p.tag, tagSize) + 0.008f * scale;
+  const float subW = sub.empty() ? 0.f : measure(sub, subSize);
+  const float lineW = nameW + (tagW > 0.f ? gap + tagW : 0.f);
+  const float w = edge + pad * 2.f + std::max(lineW, subW);
+  const float h = pad * 1.6f + nameSize * 1.05f + (sub.empty() ? 0.f : subSize * 1.15f);
+  const float pointerH = 0.011f * scale;
+  const float left = x - w * 0.5f, top = y - pointerH - h;
+
+  // Card: shadow, a dark gradient, a faint top highlight, the coloured edge on the left.
+  drawRect(left + 0.002f, top + 0.003f, w, h, fade(0x00000060, a));
+  gradient(left, top, w, h, fade(0x111B30EC, a), fade(0x070B16EC, a), 6);
+  drawRect(left, top, w, 0.0012f, fade(0xFFFFFF22, a));
+  drawRect(left, top, edge, h, fade(p.accent, a));
+  if (p.focus)
+  {
+    // A thin outline in the accent colour round the one you're facing.
+    const float t = 0.0011f;
+    drawRect(left, top - t, w, t, fade(p.accent, a));
+    drawRect(left, top + h, w, t, fade(p.accent, a));
+    drawRect(left + w, top - t, t, h + t * 2.f, fade(p.accent, a));
+  }
+
+  // Name, then the tag as a pill in the accent colour.
+  const float tx = left + edge + pad;
+  const float ny = top + pad * 0.8f;
+  drawText(name.c_str(), tx, ny, nameSize, fade(kWhite, a), 0);
+  if (tagW > 0.f)
+  {
+    const float px = tx + nameW + gap, ph = tagSize * 1.35f, py = ny + (nameSize - ph) * 0.5f + 0.001f;
+    drawRect(px, py, tagW, ph, fade(p.accent, a));
+    drawText(p.tag.c_str(), px + tagW * 0.5f, py + (ph - tagSize) * 0.5f, tagSize, fade(kInk, a), 1);
+  }
+  if (!sub.empty())
+    drawText(sub.c_str(), tx, ny + nameSize * 1.05f, subSize, fade(kGrey, a), 0);
+
+  // Pointer: a small downward chevron under the card's middle.
+  const uint32_t pc = fade(p.focus ? kWhite : p.accent, a);
+  const int rows = 4;
+  for (int i = 0; i < rows; ++i)
+  {
+    const float rw = (0.011f - float(i) * 0.0026f) * scale, rh = pointerH / float(rows);
+    drawRect(x - rw * 0.5f, top + h + float(i) * rh, rw, rh + 0.0003f, pc);
+  }
+}
+
+void edgeMarker(float angle, const Plate& p)
+{
+  // Round the screen's middle on an oval, kept inside the edges; behind you it sits at the bottom.
+  const float sx = std::sin(angle), cy = std::cos(angle);
+  const float x = std::clamp(0.5f + sx * 0.44f, 0.06f, 0.94f);
+  const float y = std::clamp(0.5f - cy * 0.40f, 0.10f, 0.88f);
+  const float size = 0.0135f;
+  const std::string text = (p.tag.empty() ? p.name : p.tag) + core::fmt("  %.0f m", p.distance);
+  const float tw = measure(text, size), arrow = 0.016f, pad = 0.006f;
+  const float w = arrow + tw + pad * 2.f, h = 0.026f;
+  const float left = std::clamp(x - w * 0.5f, 0.01f, 0.99f - w), top = y - h * 0.5f;
+  drawRect(left + 0.002f, top + 0.003f, w, h, 0x00000060);
+  drawRect(left, top, w, h, 0x0B1220E6);
+  drawRect(left, top, arrow, h, p.accent);
+  // The arrow: which way to turn (left, right, or ahead / behind).
+  const char* glyph = std::fabs(sx) < 0.35f ? (cy > 0.f ? "^" : "v") : (sx > 0.f ? ">" : "<");
+  drawText(glyph, left + arrow * 0.5f, top + (h - 0.017f) * 0.5f, 0.017f, kInk, 1);
+  drawText(text.c_str(), left + arrow + pad, top + (h - size) * 0.5f, size, kWhite, 0);
+}
+
 void toast(const std::string& title, const std::vector<std::string>& lines, double seconds)
 {
   g_toastTitle = title;

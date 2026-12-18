@@ -31,7 +31,7 @@ double g_nextRemove = 0, g_lastShotsCall = -1e9, g_nextShotCheck = 0;
 // Attackers
 constexpr uint64_t kInCombatWith = 0x9959D871B7A60E03ull;  // IS_PED_IN_COMBAT(ped, target)
 constexpr uint64_t kDamagedBy = 0xEEBC537984918413ull;     // HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY
-constexpr double kRememberAttacker = 60.0;
+constexpr double kRememberAttacker = 180.0;
 struct Attacker
 {
   Ped ped;
@@ -117,6 +117,9 @@ void attackersTick(double now)
         contacts::inCustody(p) || std::find(officers.begin(), officers.end(), p) != officers.end())
       continue;
     bool attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, me));
+    // Firing a gun close to you counts too (a shootout you're caught in).
+    if (!attacking && game::has(kIsShooting) && game::dist(game::pos(p), game::pos(me)) < 60.f)
+      attacking = yesB(vh::invoke<uint64_t>(kIsShooting, p));
     if (!attacking && hurt && game::has(kDamagedBy))
       attacking = yesB(vh::invoke<uint64_t>(kDamagedBy, me, p, TRUE, FALSE));
     for (size_t i = 0; !attacking && i < officers.size(); ++i)

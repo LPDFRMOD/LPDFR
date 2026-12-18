@@ -19,6 +19,8 @@ struct Member
   Ped ped;
   Ped target;
   Ped patient;          // EMS: the one this medic is treating
+  double blindSince = 0; // police: fighting someone they can't see since (0: they can)
+  double pushUntil = 0;   // police: running in on a shooter they can't see, until
   Ped arresting;        // police: a caught runner this officer is cuffing
   double arrestAt = 0;  // the arrest move started (0: still walking up)
   double arrestSince = 0;
@@ -256,8 +258,10 @@ bool spawn(Type t, bool forPursuit)
     at = game::vec(here.x + std::cos(a) * 260.f, here.y + std::sin(a) * 260.f, here.z + 75.f);
     heading = std::atan2(-(here.x - at.x), here.y - at.y) * 57.29578f;
   }
-  else if (!fleet::roadNear(here, forPursuit ? 260.f : 220.f, &at, &heading) &&
-           !fleet::roadNear(here, 110.f, &at, &heading))
+  // Close enough to be there in well under a minute, far enough to come in out of sight. (Further out, the road
+  // home can loop a long way round: a unit 220 m off can have a 1 km drive.)
+  else if (!fleet::roadNear(here, forPursuit ? 200.f : 130.f, &at, &heading) &&
+           !fleet::roadNear(here, 90.f, &at, &heading))
   {
     core::log("backup: no road found to bring a unit in on");
     return false;
@@ -374,6 +378,21 @@ bool arrestStep(Member& m, double now)
   return true;
 }
 
+// An officer about to fight: goes after the shooter (advances from cover to cover, chases on foot, never
+// flees), with a gun in hand.
+void readyToFight(const Ped& p)
+{
+  constexpr int kCanUseCover = 0, kCanFightArmedWhenUnarmed = 5, kAggressive = 13, kChaseOnFoot = 21,
+                kAlwaysFight = 46, kCanCharge = 50, kNoFlee = 58;
+  for (int a : {kAlwaysFight, kCanFightArmedWhenUnarmed, kCanUseCover, kAggressive, kChaseOnFoot, kCanCharge, kNoFlee})
+    PED::SET_PED_COMBAT_ATTRIBUTES(p, a, TRUE);
+  PED::SET_PED_COMBAT_ABILITY(p, 2);
+  PED::SET_PED_COMBAT_MOVEMENT(p, 2); // will advance
+  PED::SET_PED_COMBAT_RANGE(p, 0);    // close
+  if (!game::armed(p))
+    game::armBasic(p);
+}
+
 void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threats, const std::vector<Ped>& runners)
 {
   const Ped self = game::me();
@@ -390,13 +409,38 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
   }
   if (best.valid())
   {
-    if (best != m.target || now >= m.nextTask)
+    // Can't see the shooter for a few seconds (behind cover, round a corner): run in towards them, then fight
+    // again from there. Officers find the fight rather than wait behind their car.
+    const bool sees = (ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(m.ped, best, 17, FALSE) & 0xFF) != 0;
+    if (sees || bestD < 12.f)
+      m.blindSince = 0;
+    else if (m.blindSince == 0)
+      m.blindSince = now;
+    if (m.pushUntil > now)
     {
-      if (game::inVehicle(m.ped))
-        game::leaveVehicle(m.ped);
+      if (sees || bestD < 12.f)
+        m.pushUntil = 0, m.nextTask = 0; // in sight: back to fighting
+      else
+        return;
+    }
+    if (m.blindSince != 0 && now - m.blindSince > 5.0 && !game::inVehicle(m.ped))
+    {
+      game::goTo(m.ped, best, 8.f, 2.f);
+      m.pushUntil = now + 6.0;
+      m.blindSince = now;
+      m.target = best;
+      return;
+    }
+    // Re-tasked when the target changes, or every few seconds while they aren't actually fighting it.
+    const bool inCombat = (PED::IS_PED_IN_COMBAT(m.ped, best) & 0xFF) != 0;
+    if (best != m.target || (now >= m.nextTask && !inCombat))
+    {
+      if (best != m.target)
+        core::log("backup: officer %s engaging %s (%.0f m)", game::ref(m.ped).c_str(), game::ref(best).c_str(), bestD);
+      readyToFight(m.ped);
       game::fight(m.ped, best);
       m.target = best;
-      m.nextTask = now + 8.0;
+      m.nextTask = now + 4.0;
     }
     return;
   }
@@ -494,7 +538,9 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
       u.best = d, u.progressAt = now;
     // Brought in close once already and still not there: the crew get out and walk the rest.
     const bool giveUpDriving = (u.broughtClose > 0 && now - u.progressAt > 20.0 && d < 120.f) || (now - u.progressAt > 45.0 && d < 80.f);
-    const bool arrived = !chasingCar && (d < 28.f || (d < 45.f && game::stopped(u.car)) || giveUpDriving);
+    // Under fire: they stop where they are once close and fight on foot.
+    const bool fight = police(u.type) && !threats.empty() && d < 80.f;
+    const bool arrived = !chasingCar && (d < 28.f || (d < 45.f && game::stopped(u.car)) || giveUpDriving || fight);
     if (arrived)
     {
       game::haltVehicle(u.car, driver);
@@ -522,12 +568,12 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
         u.nextTask = now;
       }
     }
-    else if (now - u.progressAt > 25.0 || now >= u.deadline)
+    else if (now - u.progressAt > 15.0 || now >= u.deadline)
     {
       // Stuck, lost or just too slow: never dropped on the scene. Moved to a road out of your sight and it
       // drives in from there; each time it still doesn't get through, the road it's put on is closer
       // (120-200 m, then 70-120 m, then 45-75 m), so it always gets there in the end.
-      static const float kLo[] = {120.f, 70.f, 45.f}, kHi[] = {200.f, 120.f, 75.f}, kFromMe[] = {110.f, 60.f, 40.f};
+      static const float kLo[] = {80.f, 55.f, 40.f}, kHi[] = {130.f, 85.f, 60.f}, kFromMe[] = {70.f, 50.f, 35.f};
       const int step = std::min(u.broughtClose, 2);
       if (game::dist(game::pos(u.car), goal) > kHi[step] + 20.f &&
           relocateOutOfView(u.car, goal, kLo[step], kHi[step], kFromMe[step]))
@@ -558,7 +604,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
           u.roadFor = goal;
         }
         // Not getting closer: try the other driving style (and say so once in the log).
-        const bool stalled = now - u.progressAt > 10.0;
+        const bool stalled = now - u.progressAt > 7.0;
         if (stalled)
           ++u.stalls;
         const bool alt = (u.stalls % 2) == 1;

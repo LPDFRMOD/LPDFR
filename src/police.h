@@ -250,6 +250,15 @@ void finish(const char* how);
 void released(const Ped& p);
 void clear();
 std::vector<Ped> hostiles();
+// The people of the call you're on (suspects, the victim or the officer who called it), for their name plates:
+// a tag (SUSPECT, VICTIM...), what to do (talk to them...) and a colour.
+struct Person
+{
+  Ped ped;
+  std::string tag, sub;
+  uint32_t accent;
+};
+std::vector<Person> people();
 // You order a fighting suspect to give up at gunpoint. TRUE when they do.
 bool demandSurrender(const Ped& p);
 void addRows(ui::Items& items);

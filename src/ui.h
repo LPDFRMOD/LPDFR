@@ -58,6 +58,20 @@ void drawHints();
 // A marker over a person in the world: a diamond and a name chip (screen position from the game).
 void worldMarker(float x, float y, const std::string& label);
 
+// A name plate over a person: a dark card with a coloured edge, the name, a tag (SUSPECT, CALLER...) and a
+// line under it (status, distance), with a pointer down at them. Smaller and fainter the further they are.
+struct Plate
+{
+  std::string name, sub, tag;
+  uint32_t accent = 0x3D7BFFFF;
+  float distance = 0.f;
+  bool focus = false; // the person you'd talk to (LT): brighter, a white pointer
+};
+void nameplate(float x, float y, const Plate& p);
+// The same person off screen: a small chip at the edge of the screen in their direction (angle in radians from
+// straight ahead, clockwise), with an arrow, the tag and the distance.
+void edgeMarker(float angle, const Plate& p);
+
 // The commands you can give the person you hold LT on, on the right of the screen like the game's own
 // prompts: a title, a status line, and rows of [button] command.
 void commandPanel(const std::string& title, const std::string& status,
