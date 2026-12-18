@@ -410,6 +410,9 @@ Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
 - **Kerosene** ([ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene), MIT, see
   `licenses/Kerosene-LICENSE.txt`): research into vehicle part slots and paints, and the weapon-part fitting
   that puts the light on the duty K17 (`src/weaponparts.cpp`).
+- **ViceNativeELS** by paulohenriquekavasouza ([paulohenriquekavasouza/vicenativeels](https://github.com/paulohenriquekavasouza/vicenativeels),
+  MIT, see `licenses/ViceNativeELS-LICENSE.txt`): reading a car's light set and unlocking the light flags the AI
+  locks, so backup cars' light bars show (`src/elights.cpp`).
 - **Lightbar** by keiranross ([keiranross/lightbar](https://github.com/keiranross/lightbar), GPL-3.0): the
   light bar stages, ported from its Luau script to C++ (`src/lightbar.cpp`). If you also run
   `lightbar.luau` under VISE, set `lightbar = 0` so only one of them handles the siren button.

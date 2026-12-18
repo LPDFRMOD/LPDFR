@@ -308,6 +308,19 @@ std::string hudLine();
 
 // A tow truck for a vehicle: the one you look at, or a stopped driver's.
 // Voice commands: hold push-to-talk (K / R3) and speak to dispatch or the person in front of you (voice.cpp).
+// Emergency lights on AI-driven cars (elights.cpp, from ViceNativeELS): the AI's locked light flags are
+// unlocked so the light bar shows.
+namespace elights
+{
+// Keep this car's lights on (Code 3 units) or stop.
+void keep(const Vehicle& v, bool on);
+void tick(double now);
+void clear();
+// Lights the car if it's dark. TRUE when its light bar is lit.
+bool ensureLit(const Vehicle& v);
+bool lit(const Vehicle& v);
+} // namespace elights
+
 namespace voice
 {
 void tick(double now);

@@ -41,6 +41,7 @@ void shutdownWorld()
   tow::clear();
   holster::clear();
   weaponparts::clear();
+  elights::clear();
   scene::clear();
   callouts::clear();
   backup::clear();
@@ -1083,6 +1084,7 @@ void scriptMain()
       PERF("scene", scene::tick(now));
       PERF("voice", voice::tick(now));
       PERF("fleet", fleet::upkeep(now));
+      PERF("elights", elights::tick(now));
       PERF("backup", backup::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());

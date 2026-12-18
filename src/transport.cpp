@@ -297,6 +297,7 @@ void request()
   game::blipColour(g_blip, {"color_white"}); // prisoner transport: white
   game::blipScale(g_blip, 1.3f);
   game::siren(g_car, true);
+  elights::keep(g_car, true);
   game::driveTo(g_driver, g_car, parkTarget(), kCode3Speed, game::drive::kRushed, 4.f);
   g_next = 0;
   g_bestDistance = 1e9f;
@@ -388,6 +389,7 @@ void tick(double now)
     {
       game::haltVehicle(g_car, officer);
       game::siren(g_car, false);
+      elights::keep(g_car, false);
       game::indicators(g_car, true, true); // hazards while parked
       game::leaveVehicle(officer);
       setStage(Stage::Exiting, now, 8.0);

@@ -302,7 +302,10 @@ bool spawn(Type t, bool forPursuit)
   }
   game::engine(u.car, true);
   if (u.code3)
+  {
     game::siren(u.car, true);
+    elights::keep(u.car, true);
+  }
   u.blip = game::blipAdd(game::pos(u.car), t == Type::Ems ? "blip_style_friendly" : "blip_style_cop_persistent", nullptr);
   colourBlip(u.blip, t);
   const double now = core::now();
@@ -322,7 +325,10 @@ void startLeaving(Unit& u, double now)
   u.leaveAt = now;
   u.leaveFrom = game::exists(u.car) ? game::pos(u.car) : game::pos(game::me());
   if (game::exists(u.car))
+  {
     game::siren(u.car, false);
+    elights::keep(u.car, false);
+  }
   for (Member& m : u.crew)
     if (game::exists(m.ped) && !(game::inVehicle(m.ped) && game::vehicleOf(m.ped) == u.car))
       game::enterVehicle(m.ped, u.car, m.seat, 2.f);

@@ -739,12 +739,22 @@ void upkeep(double now)
       ++i;
       continue;
     }
-    std::vector<std::pair<uint32_t, uint32_t>> preset;
+    // Only the saved look's parts go on: a slot that was empty on the car you drove doesn't empty the preset's
+    // (the preset's light bar and siren parts sit in slots the saved car may not have used).
+    std::vector<std::pair<uint32_t, uint32_t>> preset, fit;
+    int kept = 0;
     for (size_t k = 0; k < pl.parts.size(); ++k)
+    {
       preset.push_back({pl.parts[k].first, cur[k]});
-    fitLook(pl.v, pl.parts);
-    g_verify.push_back({pl.v, pl.parts, now + 1.0, 6, preset});
-    core::log("fleet: preset on after %.1f s; the saved look fitted", now - (pl.giveUpAt - 6.0));
+      if (pl.parts[k].second != 0)
+        fit.push_back(pl.parts[k]);
+      else if (cur[k] != 0)
+        ++kept;
+    }
+    fitLook(pl.v, fit);
+    g_verify.push_back({pl.v, fit, now + 1.0, 6, preset});
+    core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",
+              now - (pl.giveUpAt - 6.0), kept);
     g_pending.erase(g_pending.begin() + long(i));
   }
 
