@@ -152,6 +152,7 @@ struct Verify
   std::vector<std::pair<uint32_t, uint32_t>> parts;
   double at;
   int tries;
+  std::vector<std::pair<uint32_t, uint32_t>> preset; // what the preset had in those slots (0: nothing)
 };
 std::vector<Verify> g_verify;
 
@@ -725,6 +726,21 @@ void upkeep(double now)
       g_verify.erase(g_verify.begin() + long(i));
       continue;
     }
+    // A part the game won't take on this car (the slot is left empty): the preset's own part goes back in that
+    // slot instead (a police light bar is better than none), and that slot isn't fitted again.
+    for (size_t k = 0; k < c.parts.size();)
+    {
+      const uint32_t slot = c.parts[k].first;
+      auto ps = std::find_if(c.preset.begin(), c.preset.end(), [&](const auto& p) { return p.first == slot; });
+      if (c.tries <= 4 && partIn(c.v, slot) == 0 && ps != c.preset.end() && ps->second != 0 && ps->second != c.parts[k].second)
+      {
+        core::log("fleet: slot %08X won't take %08X: the preset's %08X put back", slot, c.parts[k].second, ps->second);
+        fitOnce(c.v, {{slot, ps->second}});
+        c.parts.erase(c.parts.begin() + long(k));
+        continue;
+      }
+      ++k;
+    }
     core::log("fleet: %d part(s) of a rebuilt car changed after the fit, fitted again: %s", off, which.c_str());
     fitOnce(c.v, c.parts);
     c.at = now + 1.0;
@@ -1029,6 +1045,20 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     for (const Look& l : g_saved)
       if (!presetKey.empty() && l.code == presetKey && l.model == m.key)
         mine.push_back(&l);
+    const Look* pick = mine.empty() ? nullptr : mine[size_t(std::rand()) % mine.size()];
+    std::vector<std::pair<uint32_t, uint32_t>> presetParts;
+    if (!mine.empty() && !m.presets.empty())
+    {
+      // A saved car still gets one of the model's police presets first, and the game is given a moment to put
+      // all of its parts on: some police parts (the light bar) only take on a car that has one. The saved
+      // parts then go on over it, so nothing of the preset mixes in afterwards.
+      const uint32_t preset = m.presets[std::hash<std::string>{}(presetKey) % m.presets.size()];
+      if (game::applyPreset(car, preset))
+        for (int f = 0; f < 45 && game::exists(car); ++f)
+          WAIT(0);
+      for (const auto& sp : pick->parts)
+        presetParts.push_back({sp.first, partIn(car, sp.first)});
+    }
     if (mine.empty() && !m.presets.empty())
     {
       const uint32_t preset = m.presets[std::hash<std::string>{}(presetKey) % m.presets.size()];
@@ -1046,9 +1076,8 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     // Else the department's look as seen on its officers' cars.
     if (!mine.empty())
     {
-      const Look* pick = mine[size_t(std::rand()) % mine.size()];
       fitLook(car, pick->parts);
-      g_verify.push_back({car, pick->parts, core::now() + 1.0, 6});
+      g_verify.push_back({car, pick->parts, core::now() + 1.0, 6, presetParts});
       core::log("fleet: %s rebuilt as a car saved for %s", m.name, presetKey.c_str());
     }
     else if (const Look* look = lookFor("uniform_" + uniform, m.key))

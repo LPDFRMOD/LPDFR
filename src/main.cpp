@@ -317,7 +317,7 @@ void openSettings()
                                            duty::save();
                                          }));
               items.push_back(ui::choice("Callout distance", {"Near", "Medium", "Far"}, &callouts::distance,
-                                         "How far away calls happen: near 150-350 m, medium 350-800 m, far 700-1400 m."));
+                                         "How far away calls happen: near 300-550 m, medium 550-1100 m, far 1000-1800 m."));
               items.back().adjust = [](int dir) {
                 callouts::distance = (callouts::distance + dir + 3) % 3;
                 duty::save();

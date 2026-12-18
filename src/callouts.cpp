@@ -1015,9 +1015,9 @@ void distanceBand(float* lo, float* hi)
 {
   switch (distance)
   {
-  case 0: *lo = 150.f, *hi = 350.f; break;
-  case 2: *lo = 700.f, *hi = 1400.f; break;
-  default: *lo = 350.f, *hi = 800.f; break;
+  case 0: *lo = 300.f, *hi = 550.f; break;
+  case 2: *lo = 1000.f, *hi = 1800.f; break;
+  default: *lo = 550.f, *hi = 1100.f; break;
   }
 }
 
@@ -1031,13 +1031,13 @@ bool buildScene(int index)
   distanceBand(&lo, &hi);
   bool found = false;
   int highways = 0;
-  for (int tries = 0; tries < 16 && !found; ++tries)
+  for (int tries = 0; tries < 32 && !found; ++tries)
   {
     const float a = core::randFloat(0.f, 6.2832f), d = core::randFloat(lo, hi);
     const Vector3 probe = game::vec(here.x + std::cos(a) * d, here.y + std::sin(a) * d, here.z);
     Vector3 node;
     float h = 0.f;
-    if (fleet::roadAt(probe, &node, &h) && game::dist2d(node, here) > lo * 0.7f && game::dist2d(node, probe) < 300.f)
+    if (fleet::roadAt(probe, &node, &h) && game::dist2d(node, here) > lo * 0.9f && game::dist2d(node, probe) < 300.f)
     {
       // Not on a highway: calls happen on streets, where people walk.
       if (fleet::onHighway(node))
@@ -1082,7 +1082,16 @@ bool buildScene(int index)
 
 bool build(int index)
 {
-  return buildScene(index) || buildNear(index);
+  // Calls are given away from you; one made of people already around you only on the Near setting (and only
+  // when no spot in the band could be found).
+  if (buildScene(index))
+    return true;
+  if (distance != 0)
+  {
+    core::log("callout: no spot %s away found for this call; dispatch will try again", distance == 2 ? "far" : "medium");
+    return false;
+  }
+  return buildNear(index);
 }
 
 Ped spawnKey(uint64_t key, Vector3 at, float heading)

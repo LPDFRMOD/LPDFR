@@ -137,6 +137,8 @@ void setGender(int g);
 bool atStation();
 // Close enough to the nearest station to book suspects (booking_range in lpdfr.ini, default 80 m).
 bool canBook();
+// Where you book suspects at the nearest station that takes them (FALSE: none).
+bool bookingPoint(Vector3* at, std::string* name);
 std::string stationName();
 std::string stationDistance();
 std::string shiftTime();

@@ -530,6 +530,17 @@ bool atStation()
   return false;
 }
 
+bool bookingPoint(Vector3* at, std::string* name)
+{
+  const Station* s = nearest(nullptr);
+  if (!s)
+    return false;
+  *at = contactPoint(*s);
+  if (name)
+    *name = s->name;
+  return true;
+}
+
 bool canBook()
 {
   float d = 0;

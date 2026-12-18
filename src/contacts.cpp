@@ -1420,8 +1420,49 @@ bool voiceAction(const Ped& p, const std::vector<std::string>& labels)
   return false;
 }
 
+namespace
+{
+bool g_bookingWaypoint = false; // LPDFR set the map waypoint to the station for booking
+double g_nextBookingCheck = 0;
+
+// Someone in custody sitting in your car: the waypoint goes to the nearest station for booking (once), and
+// it's taken off again when nobody's left to book.
+void bookingWaypointTick(double now)
+{
+  if (now < g_nextBookingCheck)
+    return;
+  g_nextBookingCheck = now + 1.0;
+  bool seated = false, anyone = false;
+  for (const Contact& c : g_list)
+    if (c.role == Role::Custody && game::exists(c.ped))
+    {
+      anyone = true;
+      seated = seated || (game::exists(g_lastVehicle) && seatedIn(c.ped, g_lastVehicle)) ||
+               (game::exists(c.placedIn) && seatedIn(c.ped, c.placedIn));
+    }
+  if (seated && !g_bookingWaypoint && !duty::canBook())
+  {
+    Vector3 at;
+    std::string name;
+    if (duty::bookingPoint(&at, &name))
+    {
+      game::setWaypoint(at);
+      g_bookingWaypoint = true;
+      core::notify("Waypoint set to %s for booking (%s).", name.c_str(), duty::stationDistance().c_str());
+      core::log("custody: booking waypoint set to %s", name.c_str());
+    }
+  }
+  else if (g_bookingWaypoint && (!anyone || duty::canBook()))
+  {
+    game::clearWaypoint();
+    g_bookingWaypoint = false;
+  }
+}
+}
+
 void tick(double now)
 {
+  bookingWaypointTick(now);
   if (g_notebookUntil != 0 && now >= g_notebookUntil)
   {
     g_notebookUntil = 0;
