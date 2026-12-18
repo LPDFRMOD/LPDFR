@@ -802,7 +802,8 @@ void keepLightBar(double now)
         VEHICLE::SET_VEHICLE_KEEP_ENGINE_ON_WHEN_ABANDONED(v, TRUE);
       if (game::has(kSirenNoDriver))
         AUDIO::SET_SIREN_WITH_NO_DRIVER(v, TRUE);
-      if (game::has(kMutedSirens))
+      // With the light bar stages on, the mute is theirs (muted while off, so the next tap is lights only).
+      if (game::has(kMutedSirens) && !lightbar::active())
         vh::invoke<void>(kMutedSirens, v, FALSE);
       s_lastOn = -100;
     }
@@ -1075,6 +1076,7 @@ void scriptMain()
     Perf::frameStart();
     if (game::exists(game::me()))
     {
+      PERF("lightbar", lightbar::tick(now));
       PERF("uniform", uniform::tick(now));
       PERF("duty", duty::tick(now));
       PERF("motorpool", motorpool::tick(now));
@@ -1089,7 +1091,7 @@ void scriptMain()
       PERF("context", handleContext());
       PERF("keys", handleKeys());
       PERF("hints", addHints());
-      PERF("lightbar", keepLightBar(now));
+      PERF("keeplights", keepLightBar(now));
     }
     PERF("radio", radio::tick(now));
     if (game::exists(game::me()) && !ui::isOpen())

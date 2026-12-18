@@ -151,6 +151,13 @@ Their behaviour varies too:
    - While on duty, people see you as police and don't pick fights, and your wanted level stays at zero.
    - Drawing and holstering your pistol uses the police right-hip holster animations, not the civilian
      waistband draw. You can keep walking or running while you draw (`duty_holster = 0` turns it off).
+   - **Lights and siren in stages.** In any emergency vehicle you drive, the game's siren button goes:
+     1st tap lights only, 2nd tap lights and siren, 3rd tap off. From lights only, tap twice quickly
+     to switch the lights off without the siren, or press **O** on the keyboard to switch everything off.
+     Pushing the left stick up no longer blips the siren. Settings in `lpdfr.ini`: `lightbar = 0` turns the
+     stages off, `lightbar_stick_blip = 1` brings the blip back, `lightbar_police_only = 1` limits it to
+     police vehicles, `lightbar_quick_off` (seconds, `0` = no double tap) and `lightbar_off_key` (a letter,
+     digit or F1-F12, `none` for no key).
 2. **Callouts.** Dispatch sends calls every few minutes, a drive away from you (**Settings → Callout
    distance**). Respond with **T**. A waypoint takes you there, and the people involved appear as you
    arrive. No calls come while someone is in your custody, or while you're **10-6** (radio page; **10-8** puts you back in service). They comply, run or fight, depending on the call, and calls can turn mid-way: a suspect
@@ -363,6 +370,9 @@ Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
 - **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, see `licenses/VISE-LICENSE.txt`):
   native hashes and research on sirens, vehicle presets, speech and peds.
 - **Kerosene**: research into vehicle part slots and paints.
+- **Lightbar** by keiranross ([keiranross/lightbar](https://github.com/keiranross/lightbar), GPL-3.0): the
+  light bar stages, ported from its Luau script to C++ (`src/lightbar.cpp`). If you also run
+  `lightbar.luau` under VISE, set `lightbar = 0` so only one of them handles the siren button.
 - **CopHolster** by DutchxArms ([dutchxarms/GTA6-Copholster](https://github.com/dutchxarms/GTA6-Copholster)):
   the idea for the duty holster, and which of the game's animations it uses. LPDFR's version is its own code.
   If you also run CopHolster, set `duty_holster = 0` so the two don't both react to the same button.

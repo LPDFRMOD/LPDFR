@@ -288,6 +288,15 @@ std::string hudLine();
 }
 
 // A tow truck for a vehicle: the one you look at, or a stopped driver's.
+// Light bar stages on the siren button: lights only, then siren, then off (lightbar.cpp, from Lightbar).
+namespace lightbar
+{
+void tick(double now);
+// TRUE when the stages are on: the car's siren mute is this module's to set.
+bool active();
+void reload();
+} // namespace lightbar
+
 // Police holster animations for your sidearm while on duty (holster.cpp).
 namespace holster
 {
