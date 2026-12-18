@@ -23,7 +23,45 @@ struct Look
   std::string code;
   uint64_t model = 0;
   std::vector<std::pair<uint32_t, uint32_t>> parts; // (slot, item)
+  // Every other part on the car, from the game's own list (its light bar and sirens among them: they sit in
+  // slots outside the known list).
+  std::vector<uint32_t> extra;
 };
+
+// The game's list of the parts on a car (_GET_MOD_ITEMS_ON_VEHICLE, as Kerosene reads it: a pointer to the
+// game's managed array lands in the first cell; the count at +0x10, 4-byte hashes from +0x28).
+constexpr uint64_t kItemsOn = 0xA94B764BC661FD57ull;
+constexpr uint64_t kModInstalled = 0x2A3EF9B7C56C783Aull; // _IS_MOD_INSTALLED_ON_VEHICLE
+bool readableMem(uint64_t p, size_t n)
+{
+  if (p < 0x10000 || p + n < p)
+    return false;
+  MEMORY_BASIC_INFORMATION mi;
+  for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
+    if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
+        (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
+      return false;
+  return true;
+}
+std::vector<uint32_t> itemsOn(const Vehicle& v)
+{
+  std::vector<uint32_t> out;
+  if (!game::exists(v) || !game::has(kItemsOn))
+    return out;
+  alignas(16) uint64_t buf[8] = {};
+  vh::invoke<void>(kItemsOn, v, reinterpret_cast<Any>(buf));
+  const uint64_t arr = buf[0];
+  if (!readableMem(arr, 0x28))
+    return out;
+  const uint64_t count = reinterpret_cast<const uint64_t*>(arr)[2];
+  if (count == 0 || count > 1024 || !readableMem(arr + 0x28, size_t(count) * 4))
+    return out;
+  const uint32_t* d = reinterpret_cast<const uint32_t*>(arr + 0x28);
+  for (uint64_t i = 0; i < count; ++i)
+    if (d[i])
+      out.push_back(d[i]);
+  return out;
+}
 std::vector<Look> g_looks;
 // Whole cars you saved in the livery lab for a department (code = department key): every part slot,
 // paint and livery layers included, so the car is rebuilt exactly.
@@ -35,14 +73,21 @@ Look parseLook(const std::string& code, const std::string& v)
   Look l;
   l.code = code;
   l.model = std::strtoull(v.c_str(), nullptr, 16);
-  size_t at = v.find(':');
-  while (at != std::string::npos && at + 1 < v.size())
+  // model:slot=item,slot=item...|extra,extra...
+  const size_t bar = v.find('|');
+  const std::string partsText = v.substr(0, bar);
+  size_t at = partsText.find(':');
+  while (at != std::string::npos && at + 1 < partsText.size())
   {
     unsigned int slot = 0, item = 0;
-    if (sscanf(v.c_str() + at + 1, "%x=%x", &slot, &item) == 2)
+    if (sscanf(partsText.c_str() + at + 1, "%x=%x", &slot, &item) == 2)
       l.parts.push_back({slot, item});
-    at = v.find(',', at + 1);
+    at = partsText.find(',', at + 1);
   }
+  if (bar != std::string::npos)
+    for (size_t i = bar + 1; i + 8 <= v.size(); i += 9)
+      if (const uint32_t x = uint32_t(std::strtoul(v.substr(i, 8).c_str(), nullptr, 16)))
+        l.extra.push_back(x);
   return l;
 }
 
@@ -51,6 +96,12 @@ std::string lookText(const Look& l)
   std::string s = core::fmt("%016llX:", (unsigned long long)l.model);
   for (size_t i = 0; i < l.parts.size(); ++i)
     s += core::fmt("%s%08X=%08X", i ? "," : "", l.parts[i].first, l.parts[i].second);
+  if (!l.extra.empty())
+  {
+    s += "|";
+    for (size_t i = 0; i < l.extra.size(); ++i)
+      s += core::fmt("%s%08X", i ? "," : "", l.extra[i]);
+  }
   return s;
 }
 // Slots from Kerosene's part list.
@@ -163,6 +214,7 @@ struct PendingLook
 {
   Vehicle v;
   std::vector<std::pair<uint32_t, uint32_t>> parts; // the saved look (none: the preset only)
+  std::vector<uint32_t> extra;                      // its other parts
   std::vector<uint32_t> last;                       // the parts in those slots at the last look
   double stableSince, giveUpAt, next;
   uint64_t model = 0;
@@ -612,6 +664,9 @@ Look snapshot(const Vehicle& v, const std::string& code)
   for (uint32_t slot : kAllSlots)
     if (const uint32_t item = partIn(v, slot))
       l.parts.push_back({slot, item});
+  for (uint32_t item : itemsOn(v))
+    if (std::none_of(l.parts.begin(), l.parts.end(), [&](const auto& p) { return p.second == item; }))
+      l.extra.push_back(item);
   return l;
 }
 
@@ -820,6 +875,17 @@ void upkeep(double now)
         ++kept;
     }
     fitLook(pl.v, fit);
+    // The real car's other parts (its light bar and sirens): each one it hasn't got yet goes on.
+    int added = 0;
+    for (uint32_t x : pl.extra)
+      if (!game::has(kModInstalled) || !(vh::invoke<uint64_t>(kModInstalled, pl.v, x) & 0xFF))
+      {
+        vh::invoke<void>(kAddModItem, pl.v, x);
+        ++added;
+      }
+    if (!pl.extra.empty())
+      core::log("fleet: %d of the real car's %d other part(s) added; light bar now %d", added, int(pl.extra.size()),
+                elights::lightBar(pl.v));
     g_verify.push_back({pl.v, fit, now + 1.0, 6, preset, bar == 1 ? current : 0u, pl.model});
     core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",
               now - (pl.giveUpAt - 6.0), kept);
@@ -917,9 +983,21 @@ bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
     return p;
   };
   const auto mine = sorted(l.parts);
-  for (const Look& s : g_saved)
+  core::log("fleet: the real %s has %s light bar; %d part(s) beyond the known slots", modelName(m),
+            elights::lightBar(v) == 1 ? "a" : elights::lightBar(v) == 0 ? "no" : "an unknown", int(l.extra.size()));
+  for (Look& s : g_saved)
     if (s.code == dept && s.model == m && sorted(s.parts) == mine)
+    {
+      // The same car learned before the full part list was kept: it gets its other parts now.
+      if (s.extra.empty() && !l.extra.empty())
+      {
+        s.extra = l.extra;
+        core::log("fleet: a saved %s for %s got its other %d part(s) (light bar, sirens)", modelName(m), dept.c_str(),
+                  int(l.extra.size()));
+        return true;
+      }
       return false;
+    }
   g_savedCleared.erase(std::remove(g_savedCleared.begin(), g_savedCleared.end(), dept), g_savedCleared.end());
   g_saved.push_back(l);
   core::log("fleet: learned a real %s for %s: %s", modelName(m), dept.c_str(), lookText(l).c_str());
@@ -1216,9 +1294,11 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     if (waitForPreset && (pick || presetKey != "EMS"))
     {
       // Checked once the preset is on: a light bar, or the next preset; then the saved look (if any).
-      PendingLook pl{car, pick ? pick->parts : std::vector<std::pair<uint32_t, uint32_t>>{}, {}, core::now(),
+      PendingLook pl{car, pick ? pick->parts : std::vector<std::pair<uint32_t, uint32_t>>{}, {}, {}, core::now(),
                      core::now() + 6.0, core::now() + 0.3};
       pl.model = m.key;
+      if (pick)
+        pl.extra = pick->extra;
       pl.presets = m.presets;
       pl.first = firstPreset;
       pl.tried = 1;
