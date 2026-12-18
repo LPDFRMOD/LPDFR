@@ -2,6 +2,7 @@
 
 namespace uniform
 {
+void settle(const Ped& officer, const Ped& own);
 namespace
 {
 struct Option
@@ -68,6 +69,8 @@ void adopt()
   g_showUntil = core::now() + 5.0;
   core::log("uniform: picked up from an earlier copy (character %s, uniform %s)", game::ref(g_original).c_str(),
             game::ref(g_officer).c_str());
+  if (game::exists(g_officer) && game::me() == g_officer)
+    settle(g_officer, g_original);
 }
 
 void forget()
@@ -101,10 +104,26 @@ bool put(int index)
 
 // The officer you now play was made as a street ped: whatever it was given to do as one (wander, its own
 // reactions) is cleared, so only your stick moves it (left on, it can pull you off your line as you run).
-void settle(const Ped& officer)
+// Its walk and run are a street ped's too: the ped's walk style is cleared and it takes your own character's
+// personality (in GTA VI the personality picks the walk and run animations; a street model's can weave as it runs).
+void settle(const Ped& officer, const Ped& own)
 {
+  constexpr uint64_t kClearWalkStyle = 0xBA5FD42BD0178906ull; // PED::_CLEAR_PED_WALK_STYLE (VISE)
+  constexpr uint64_t kGetPersonality = 0xD7A983AE08CAD2D6ull; // PED::_GET_PED_PERSONALITY (VISE)
+  constexpr uint64_t kSetPersonality = 0x52D2DBC84749BCF1ull; // PED::_SET_PED_PERSONALITY
   game::clearTasks(officer, true);
   game::ignoreWorld(officer, false);
+  if (game::has(kClearWalkStyle))
+    vh::invoke<void>(kClearWalkStyle, officer);
+  if (game::exists(own) && game::has(kGetPersonality) && game::has(kSetPersonality))
+  {
+    const uint32_t mine = uint32_t(vh::invoke<uint64_t>(kGetPersonality, own));
+    const uint32_t theirs = uint32_t(vh::invoke<uint64_t>(kGetPersonality, officer));
+    if (mine != 0 && mine != theirs)
+      vh::invoke<void>(kSetPersonality, officer, mine);
+    const uint32_t now = uint32_t(vh::invoke<uint64_t>(kGetPersonality, officer));
+    core::log("uniform: walk style cleared; personality %08X -> %08X (yours %08X)", theirs, now, mine);
+  }
 }
 
 bool wear(const char* model, bool quiet)
@@ -159,7 +178,7 @@ bool wear(const char* model, bool quiet)
   game::teleport(original, game::vec(at.x, at.y, at.z - 25.f));
   game::teleport(officer, at);
   game::setHeading(officer, h);
-  settle(officer);
+  settle(officer, original);
   g_original = original;
   g_officer = officer;
   game::show(officer);
@@ -193,7 +212,7 @@ bool respawnAt(Vector3 at, float heading)
   }
   game::teleport(officer, at);
   game::setHeading(officer, heading);
-  settle(officer);
+  settle(officer, g_original);
   game::show(officer);
   g_officer = officer;
   g_deadSince = 0;
