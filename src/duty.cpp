@@ -9,6 +9,8 @@ int calloutMinutes = 3;
 bool showPrompts = true;
 bool neverWantedOnDuty = true;
 bool autoStart = true;
+// A patrol car parked for you when the shift starts (once LPDFR knows what your department's cars look like).
+bool givePatrolCar = true;
 
 namespace
 {
@@ -127,8 +129,77 @@ void spawnPatrolCar()
   VEHICLE::SET_VEHICLE_DOORS_LOCKED(g_patrolCar, 1);
   g_patrolBlip = game::blipAdd(game::pos(g_patrolCar), "blip_style_personal_vehicle", "blip_car");
   core::notify("Your patrol car is parked %.0f m away (marked on the map).", game::distTo(g_patrolCar));
-  if (fleet::chosenLivery(code) == 0)
+  if (fleet::savedCount(code) == 0 && fleet::chosenLivery(code) == 0)
     core::notify("Not your department's livery? Settings > World > Department vehicles: pick it once, it's remembered.");
+}
+
+} // namespace
+Station* homeStation();
+namespace
+{
+
+// At the start of a shift: your car is parked for you once LPDFR has your department's real cars on file
+// (learned from the station lot, or saved in the livery lab). Until then a made-up car could have any
+// livery and paint, so you take one from the lot, and LPDFR learns from it.
+// TRUE once a real car of the department was learned (lab rolls alone don't count: they can be off).
+bool knowsRealCars(const std::string& code)
+{
+  core::Ini ini;
+  ini.load(core::iniPath());
+  return ini.geti("real_cars_" + code, 0) != 0 && fleet::savedCount(code) > 0;
+}
+
+void offerPatrolCar()
+{
+  const std::string code = departmentKey();
+  if (!givePatrolCar)
+  {
+    core::notify("Take a patrol car from the station lot.");
+    return;
+  }
+  if (knowsRealCars(code))
+  {
+    spawnPatrolCar();
+    if (game::exists(g_patrolCar))
+      return;
+  }
+  core::notify("Take a patrol car from the station lot. LPDFR copies its look, and from your next shift a car "
+               "like it is parked for you.");
+}
+
+// Getting into one of the game's own police cars near your station: its exact look (livery, paint, light
+// bar) is saved for your department. Your patrol car, backup and transport are then built like it.
+void learnTick(double now)
+{
+  static Vehicle s_tried;
+  static double s_next = 0;
+  if (!g_on || now < s_next)
+    return;
+  s_next = now + 1.0;
+  const Vehicle v = game::myVehicle();
+  if (!game::exists(v) || v == s_tried || v == g_patrolCar)
+    return;
+  const Station* home = homeStation();
+  if (!home || game::dist(game::pos(v), game::vec(home->x, home->y, home->z)) > 300.f)
+    return;
+  s_tried = v;
+  const std::string code = departmentKey();
+  // The first real car replaces cars saved before from lab rolls (they could have the wrong paint).
+  core::Ini ini;
+  ini.load(core::iniPath());
+  const bool first = ini.geti("real_cars_" + code, 0) == 0;
+  if (!fleet::learnRealCar(v, code, first))
+    return;
+  save();
+  ini.load(core::iniPath());
+  ini.seti("real_cars_" + code, 1);
+  ini.save(core::iniPath());
+  if (first)
+    core::notify("Got it: %s cars are built like this one now. Your patrol car (from the next shift), backup "
+                 "and transport will match it.", shortName(department()).c_str());
+  else
+    core::notify("This look is saved too: %s units now use %d looks.", shortName(department()).c_str(),
+                 fleet::savedCount(code));
 }
 
 // How group a feels about group b, one way only: they respect you, but you stay neutral toward them
@@ -346,6 +417,7 @@ void load()
   showPrompts = ini.geti("show_prompts", 1) != 0;
   neverWantedOnDuty = ini.geti("never_wanted_on_duty", 1) != 0;
   autoStart = ini.geti("auto_start", 1) != 0;
+  givePatrolCar = ini.geti("patrol_car", 1) != 0;
   const std::string gender = ini.get("officer_gender", "male");
   g_gender = gender == "female" ? 1 : gender == "random" ? 2 : 0;
   g_career.arrests = ini.geti("career_arrests", 0);
@@ -367,6 +439,7 @@ void save()
   fleet::save(ini);
   ini.seti("callout_distance", callouts::distance);
   ini.seti("auto_start", autoStart ? 1 : 0);
+  ini.seti("patrol_car", givePatrolCar ? 1 : 0);
   ini.set("officer_gender", g_gender == 1 ? "female" : g_gender == 2 ? "random" : "male");
   ini.seti("auto_callouts", autoCallouts ? 1 : 0);
   ini.seti("callout_minutes", calloutMinutes);
@@ -409,7 +482,7 @@ void set(bool want)
     const int n = armory::equip(game::me());
     if (n == 0)
       core::notify("No duty weapons could be issued (see lpdfr.log).");
-    core::notify("Take a patrol car from the station lot.");
+    offerPatrolCar();
     core::notify("%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.",
                  input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Interact).c_str(),
                  input::prompt(input::Action::Traffic).c_str(), input::prompt(input::Action::Radio).c_str());
@@ -618,6 +691,7 @@ void tick(double now)
     if (st.locker)
       keepSergeant(st, now);
 
+  learnTick(now);
   if (g_on && game::exists(g_patrolCar))
   {
     const bool in = game::myVehicle() == g_patrolCar;
@@ -1026,11 +1100,17 @@ void openClockIn()
               items.push_back(ui::toggle("Stay here", &s_stayHere,
                                          "On: change into uniform and start right where you are. Off: you're taken "
                                          "to the VCPD station first."));
+              const bool known = knowsRealCars(keyOf(kOnlyDepartment));
+              items.push_back(ui::toggle("Park a patrol car for me", &givePatrolCar,
+                                         known ? "On: a VCPD car is parked near you when the shift starts, built like "
+                                                 "the real VCPD cars LPDFR has on file. Off: take one from the lot."
+                                               : "LPDFR doesn't know what VCPD cars look like yet: take one from the "
+                                                 "station lot this shift and it learns from it.",
+                                         [] { save(); }));
               items.push_back(ui::section(""));
               items.push_back(ui::colored(ui::action("Start shift",
                                                      s_stayHere ? "You change into uniform here and start your shift."
-                                                                : "You're taken to the VCPD station in uniform; take a "
-                                                                  "patrol car from the lot.",
+                                                                : "You're taken to the VCPD station in uniform.",
                                                      [unis] {
                                                        const int i = std::max(0, std::min(int(unis.size()) - 1, s_uniform));
                                                        clockInHere(unis[size_t(i)].model, s_stayHere);

@@ -667,6 +667,44 @@ bool labCopyNearest(const std::string& dept)
   return true;
 }
 
+bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
+{
+  if (!game::exists(v) || dept.empty() || isOurs(v) || v == g_preview)
+    return false;
+  const uint64_t m = game::model(v);
+  const std::vector<Model> all = choices();
+  if (std::none_of(all.begin(), all.end(), [&](const Model& c) { return c.key == m; }))
+  {
+    core::log("fleet: %016llX isn't a police model LPDFR knows: not learned", (unsigned long long)m);
+    return false;
+  }
+  Look l = snapshot(v, dept);
+  if (l.parts.empty())
+    return false;
+  if (replaceSaved)
+  {
+    const int before = savedCount(dept);
+    g_saved.erase(std::remove_if(g_saved.begin(), g_saved.end(), [&](const Look& s) { return s.code == dept; }),
+                  g_saved.end());
+    if (before)
+      core::log("fleet: %d car(s) saved for %s before replaced by a real one", before, dept.c_str());
+  }
+  if (savedCount(dept) >= kMaxLearned)
+    return false;
+  auto sorted = [](std::vector<std::pair<uint32_t, uint32_t>> p) {
+    std::sort(p.begin(), p.end());
+    return p;
+  };
+  const auto mine = sorted(l.parts);
+  for (const Look& s : g_saved)
+    if (s.code == dept && s.model == m && sorted(s.parts) == mine)
+      return false;
+  g_savedCleared.erase(std::remove(g_savedCleared.begin(), g_savedCleared.end(), dept), g_savedCleared.end());
+  g_saved.push_back(l);
+  core::log("fleet: learned a real %s for %s: %s", modelName(m), dept.c_str(), lookText(l).c_str());
+  return true;
+}
+
 int savedCount(const std::string& dept)
 {
   int n = 0;

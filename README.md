@@ -147,7 +147,12 @@ Their behaviour varies too:
 1. **Go on duty.** Open the menu and choose **Go on duty (Vice City PD)**.
    - Pick a uniform: officer, motorcycle, tactical or air unit, male or female.
    - **Start shift** takes you to the VCPD station in uniform, with a Klose K17 (the game's Glock), a
-     taser, a baton and a flashlight. Take a patrol car from the station lot.
+     taser, a baton and a flashlight.
+   - **Your patrol car:** on your first shift, take a patrol car from the station lot. LPDFR copies that
+     real VCPD car's exact look (livery, paint, light bar). From then on a car built like it is parked for you
+     when your shift starts, and VCPD backup and transport use it too. Each different lot car you drive is
+     added (up to 6 looks). **Park a patrol car for me** on the go-on-duty page (`patrol_car = 0`) turns
+     the parked car off.
    - While on duty, people see you as police and don't pick fights, and your wanted level stays at zero.
    - Drawing and holstering your pistol uses the police right-hip holster animations, not the civilian
      waistband draw. You can keep walking or running while you draw (`duty_holster = 0` turns it off).

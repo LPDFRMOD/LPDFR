@@ -75,6 +75,13 @@ void labRandom(int model);
 bool labSave(const std::string& dept);
 bool labCopyNearest(const std::string& dept);
 int savedCount(const std::string& dept);
+// A real police car of the game's (not one LPDFR made) saved whole for a department, as the lab's "copy"
+// does: the game's own cars carry the right livery and paint. FALSE when it isn't a known police model, it
+// was made by LPDFR, the same look is already saved, or the department has kMaxLearned saved cars.
+constexpr int kMaxLearned = 6;
+// replaceSaved: the department's cars saved before (lab rolls) are dropped first: a real car is the
+// authority on how the department's cars look.
+bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved = false);
 std::string savedName(const std::string& dept, int i);
 void labShowSaved(const std::string& dept, int i);
 void labDeleteSaved(const std::string& dept, int i);
