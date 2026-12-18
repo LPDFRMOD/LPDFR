@@ -416,7 +416,7 @@ void openSettings()
                                            callouts::load();
                                            core::notify("%d callouts loaded.", callouts::definitionCount());
                                          }));
-              items.push_back(ui::action("Blip style test", "Debug: shows every known blip style east of the station.",
+              items.push_back(ui::action("Blip style test", "Debug: shows every known blip style on the map around you.",
                                          [] {
                                            duty::blipTest();
                                          }));

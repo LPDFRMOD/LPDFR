@@ -1155,17 +1155,20 @@ void blipTest()
     core::notify("Blip test removed.");
     return;
   }
-  const Station& s = g_stations[0];
+  // Around you (the first station in the list is Hamlet, far from where you'd look): a grid starting 40 m
+  // north-west of you, 6 per row from west to east, rows going south, 30 m apart.
+  const Vector3 me = game::pos(game::me());
   int i = 0;
   for (const char* st : kTestStyles)
   {
-    const Vector3 at = game::vec(s.x + 60.f + float(i % 6) * 45.f, s.y - float(i / 6) * 45.f, s.z);
+    const Vector3 at = game::vec(me.x - 75.f + float(i % 6) * 30.f, me.y + 40.f - float(i / 6) * 30.f, me.z);
     const int b = game::blipAdd(at, st, "blip_wanted_star");
     core::log("blip test %d: %s -> id %d", i + 1, st, b);
     g_testBlips.push_back(b);
     ++i;
   }
-  core::notify("Blip test: %d stars east of the station, 6 per row from west to east, rows going south.", i);
+  core::notify("Blip test: %d stars around you, 6 per row from west to east, rows going south (number %d is "
+               "the top left). Run it again to remove them.", i, 1);
 }
 
 void shutdown()
