@@ -1,4 +1,5 @@
 #include "game.h"
+#include <cstdlib>
 
 namespace game
 {
@@ -173,6 +174,9 @@ std::string ref(const Entity& e)
 // Model keys are the first half of MurmurHash3 x64-128 (seed 0) over the lower-case name.
 uint64_t modelKey(const char* name)
 {
+  // A model the game has no name for, given by its key: "0xCA1803977EEBCB17".
+  if (name[0] == '0' && (name[1] == 'x' || name[1] == 'X'))
+    return std::strtoull(name + 2, nullptr, 16);
   std::string str(name);
   for (char& c : str)
     if (c >= 'A' && c <= 'Z')

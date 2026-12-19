@@ -62,8 +62,9 @@ std::vector<Station> g_stations = {
 // book at the nearest station). code: their officers' model code (s_m_x_<code>_...). Officer codes and agencies,
 // one to one: vc Vice City, vb Vice Beach, vd Vice-Dale, bv Belville, ca Capri, ws Waning Sands, ab Ambrosia, wb Watson
 // Bay, kl Key Lento, pg Port Gellhorn, ha Hamlet, lc Leonard, lx Lummox, mc Mariana, kc Kelly (the 15 codes of the
-// game's police officers and the 15 departments its police liveries name). The Highway Patrol has no officers of its
-// own in the game: its troopers wear the Vice City uniform.
+// game's police officers and the 15 departments its police liveries name). The Highway Patrol's troopers ("hp" here)
+// are two models the game has no name for: the man CA1803977EEBCB17 (police badge, duty pants and the trooper's
+// campaign hat, Kerosene's wardrobe research) and the woman B647837703BBC0BB (the same hat).
 struct Agency
 {
   const char* name;
@@ -72,7 +73,7 @@ struct Agency
 const Agency kExtraAgencies[] = {
     {"Vice-Dale Police Department", "vd"},
     {"Key Lento Police Department", "kl"},
-    {"Leonida Highway Patrol", "vc"},
+    {"Leonida Highway Patrol", "hp"},
 };
 const char* const kDefaultDepartment = "Vice City Police Department";
 const std::pair<const char*, const char*> kShortNames[] = {
@@ -103,6 +104,8 @@ constexpr int kRespect = 1, kNeutral = 3;
 std::vector<std::pair<Hash, Hash>> g_respected; // (their group, your group)
 double g_nextRespect = 0;
 
+// The patrol car model picked on the go-on-duty page (0: any of the agency's).
+uint64_t g_startCar = 0;
 // Your patrol car for the shift, parked at the curb where you went on duty.
 Vehicle g_patrolCar;
 int g_patrolBlip = 0;
@@ -135,9 +138,18 @@ void spawnPatrolCar()
   const float a = heading * 0.0174533f;
   at = game::vec(at.x + std::cos(a) * 3.2f, at.y + std::sin(a) * 3.2f, at.z);
   const std::string code = departmentKey();
-  g_patrolCar = fleet::spawnVehicle(
-      fleet::forDepartment(code, departmentCode(), department().find("Sheriff") != std::string::npos), at, heading, code,
-      departmentCode());
+  std::vector<fleet::Model> models =
+      fleet::forDepartment(code, departmentCode(), department().find("Sheriff") != std::string::npos);
+  // The car picked on the go-on-duty page first.
+  if (g_startCar)
+  {
+    std::stable_partition(models.begin(), models.end(), [](const fleet::Model& m) { return m.key == g_startCar; });
+    if (models.empty() || models.front().key != g_startCar)
+      for (const fleet::Model& m : fleet::agencyModels(code))
+        if (m.key == g_startCar)
+          models.insert(models.begin(), m);
+  }
+  g_patrolCar = fleet::spawnVehicle(models, at, heading, code, departmentCode());
   if (!game::exists(g_patrolCar))
   {
     core::log("patrol car: none could be made");
@@ -567,6 +579,7 @@ void set(bool want)
       core::notify("Sergeant: Good work today. Get some rest.");
     g_department.clear();
     g_pendingDept.clear();
+    g_startCar = 0;
     core::notify("Off duty. Shift: %d arrests, %d citations, %d calls, %d pursuits.", g_shift.arrests,
                  g_shift.citations, g_shift.callouts, g_shift.pursuits);
     radio::say(core::fmt("%s, ten seven, end of watch. Good work today.", radio::callsignSpoken().c_str()));
@@ -1068,6 +1081,8 @@ const std::vector<std::string>& policeModels()
   return all;
 }
 
+const char* const kTrooperMale = "0xCA1803977EEBCB17", *const kTrooperFemale = "0xB647837703BBC0BB";
+
 std::vector<std::pair<std::string, std::string>> uniformsOf(const std::string& code)
 {
   struct Role
@@ -1087,6 +1102,8 @@ std::vector<std::pair<std::string, std::string>> uniformsOf(const std::string& c
                                {"policehelicopter", "Air unit"},
                                {"policeboat", "Marine unit"}};
   std::vector<std::pair<std::string, std::string>> out;
+  if (code == "hp")
+    return {{"State trooper (male)", kTrooperMale}, {"State trooper (female)", kTrooperFemale}};
   for (const Role& r : roles)
     for (const char* sex : {"m", "f"})
     {
@@ -1099,6 +1116,13 @@ std::vector<std::pair<std::string, std::string>> uniformsOf(const std::string& c
 
 std::vector<std::string> streetOfficers(const std::string& code, bool female)
 {
+  if (code == "hp")
+  {
+    std::vector<std::string> out = female ? std::vector<std::string>{kTrooperFemale, kTrooperMale}
+                                          : std::vector<std::string>{kTrooperMale, kTrooperFemale};
+    out.push_back("s_m_x_vc_policedispatch_00"); // if neither loads
+    return out;
+  }
   const char* a = female ? "f" : "m";
   const char* b = female ? "m" : "f";
   std::vector<std::string> want = {
@@ -1268,6 +1292,23 @@ void openClockIn()
                                          "as the game builds their cars (their livery, lights and siren). Off: take "
                                          "one yourself.",
                                          [] { save(); }));
+              if (givePatrolCar)
+              {
+                // Which of their cars: any (a different one each shift), or one you pick.
+                const std::vector<fleet::Model> cars = fleet::agencyModels(keyOf(dept));
+                std::vector<std::string> carNames = {"Any of theirs"};
+                for (const fleet::Model& m : cars)
+                  carNames.push_back(m.name);
+                static int s_car = 0;
+                static std::string s_carDept;
+                if (s_carDept != dept)
+                  s_carDept = dept, s_car = 0;
+                s_car = std::max(0, std::min(int(carNames.size()) - 1, s_car));
+                g_startCar = s_car > 0 ? cars[size_t(s_car - 1)].key : 0;
+                items.push_back(ui::choice("Patrol car", carNames, &s_car,
+                                           "The car you start with: one of " + sname + "'s, in their livery.",
+                                           [cars](int i) { g_startCar = i > 0 ? cars[size_t(i - 1)].key : 0; }));
+              }
               items.push_back(ui::section(""));
               items.push_back(ui::colored(ui::action("Start shift: " + sname,
                                                      s_stayHere ? "You change into uniform here and start your shift."

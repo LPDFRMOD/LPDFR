@@ -20,7 +20,7 @@ with the agency's livery and light set in place of its own.
 | Belville PD | Buffalo, Gauntlet, Landstalker |
 | Waning Sands PD | Buffalo |
 | Ambrosia PD | Bison 1800, Lowline |
-| Watson Bay PD | Blast |
+| Watson Bay PD | Bison 900 (their livery on it, with the roof light bar and police modules) |
 | Key Lento PD | Lowline, Montagne |
 | Port Gellhorn PD | Stanier, Bison 1800 |
 | Leonard Co. Sheriff | Stanier, Bison 1800, Lowline, Montagne |

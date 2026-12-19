@@ -33,4 +33,10 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
   stickers, and the game's police configurations with their full part lists), are what `src/agencies.inc` is
   generated from (`tools/gen_agencies.py`, converted for LPDFR). Based on Save Garage by NotHGM
   (https://github.com/NotHGM/save-garage). LPDFR is not Save Garage, and NotHGM doesn't make, check or support it.
+- **Leonida Patrol** by Zockernext ([Zockernext/leonida-patrol](https://github.com/Zockernext/leonida-patrol),
+  GPL-3.0): the police modules every patrol car carries (siren speaker, scanner, radio, light set), as found in
+  game, used with the roof light bar to build a police car of a model the game has no police build for (Watson
+  Bay's Bison 900).
+- Kerosene's wardrobe research and Viper's NPC list: the Highway Patrol's state troopers, two models the game has
+  no name for (CA1803977EEBCB17, B647837703BBC0BB).
 - Station positions: the community map at [map.gtadb.org](https://map.gtadb.org) (CC BY 4.0).

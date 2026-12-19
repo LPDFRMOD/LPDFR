@@ -5,8 +5,9 @@ Open the menu (**M** / **LT + D-pad →**) and choose **Go on duty...**.
 - **Agency:** any of Leonida's 16: the Vice City, Vice Beach, Vice-Dale, Hamlet, Capri, Belville, Waning Sands,
   Ambrosia, Watson Bay, Key Lento and Port Gellhorn police, the Leonard, Lummox, Mariana and Kelly County sheriffs,
   and the Leonida Highway Patrol. It starts on the one whose area you're in.
-- **Uniform:** that agency's officer, motorcycle, tactical or air unit, male or female. (The Highway Patrol has no
-  uniform of its own in the game: its troopers wear Vice City's.)
+- **Uniform:** that agency's officer, motorcycle, tactical or air unit, male or female. Highway Patrol troopers
+  wear the state trooper uniform with the campaign hat.
+- **Patrol car:** any of the agency's cars (a different one each shift), or the one you pick.
 - **Start shift** takes you to their station (or the nearest one for an agency with no station building),
   dressed and armed: a Klose K17 (the game's Glock) with its weapon light fitted, a taser, a baton and a
   flashlight. The K17's light comes on by itself while you aim.

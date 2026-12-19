@@ -30,6 +30,8 @@ bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* o
 // TRUE when the game's own police builds of this agency's cars are known (agencies.inc): its patrol car can be made
 // from the first shift, with its livery, lights and siren.
 bool agencyKnown(const std::string& dept);
+// The models an agency drives (its own builds first), for the patrol car choice.
+std::vector<Model> agencyModels(const std::string& key);
 // A road point roughly `distance` from `around`, preferring the side behind you.
 bool roadNear(Vector3 around, float distance, Vector3* out, float* heading);
 // The road node nearest `probe` (with its heading). FALSE when the game has none loaded there.

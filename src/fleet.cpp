@@ -719,15 +719,17 @@ std::vector<Model> forDepartment(const std::string& code, const std::string& uni
   }
   for (const Model& m : saved)
     out.push_back(m);
-  // A car of theirs whose look was learned (from officers in their uniform), then what they drive, then
-  // any cruiser.
-  for (const Look& l : g_looks)
-    if (l.code == "uniform_" + uniform)
-      for (const Model& m : all)
-        if (m.key == l.model)
-          out.push_back(withLivery(m));
+  // What the agency drives (the game's own builds of its cars), then a car whose look was learned from officers
+  // in their uniform, then any cruiser. (An agency whose builds are known never gets a learned car first: the
+  // Highway Patrol once got a Vice City Lowline that way.)
   for (const Model& m : agencyModels(code))
     out.push_back(withLivery(m));
+  if (!agencyKnown(code))
+    for (const Look& l : g_looks)
+      if (l.code == "uniform_" + uniform)
+        for (const Model& m : all)
+          if (m.key == l.model)
+            out.push_back(withLivery(m));
   for (const Model& m : cruisers(sheriff))
     out.push_back(withLivery(m));
   return out;
