@@ -44,7 +44,7 @@ If a car has no lights of its own, LPDFR flashes red and blue light on it instea
 ## Transport
 Call it when you have someone in custody. **If a backup unit is already on scene**, it takes the job: the
 officers walk your prisoners to their car, seat them and drive them to jail, with no extra car needed.
-Otherwise a transport car comes: It drives in Code 3, parks at the curb beside you, opens the rear
+Otherwise a transport car comes: it drives in Code 3, parks at the curb beside you, opens the rear
 door, walks each suspect over and seats them, then signals and pulls away to jail.
 
 ## Tow truck
