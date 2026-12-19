@@ -137,8 +137,24 @@ void bring()
     sendHome(); // the last one fell: their body goes
   const std::string code = duty::departmentCode();
   const Ped self = game::me();
-  g_p = fleet::spawnPed(duty::streetOfficers(code, core::chance(0.4f)), game::offset(self, 1.6f, -1.2f, 0.f),
-                        game::heading(self));
+  // Made out of sight (behind you or round a corner, 15-30 m off) and walks up, rather than appearing at your side.
+  Vector3 at = game::offset(self, 1.6f, -12.f, 0.f);
+  for (int k = 0; k < 10; ++k)
+  {
+    const float side = core::randFloat(-1.f, 1.f) * 14.f, back = -core::randFloat(15.f, 30.f);
+    Vector3 spot;
+    if (!fleet::footSpot(game::offset(self, side, back, 0.f), &spot))
+      continue;
+    float sx = 0, sy = 0;
+    const bool seen = game::screenPos(game::vec(spot.x, spot.y, spot.z + 1.f), &sx, &sy) && sx > 0.f && sx < 1.f &&
+                      sy > 0.f && sy < 1.f;
+    if (!seen && game::dist2d(spot, game::pos(self)) > 10.f)
+    {
+      at = spot;
+      break;
+    }
+  }
+  g_p = fleet::spawnPed(duty::streetOfficers(code, core::chance(0.4f)), at, game::heading(self));
   if (!game::exists(g_p))
     return core::notify("No partner available right now.");
   game::keep(g_p);

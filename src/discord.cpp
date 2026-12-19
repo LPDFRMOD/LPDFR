@@ -11,6 +11,7 @@
 #include <windows.h>
 
 #include <atomic>
+#include <cctype>
 #include <ctime>
 #include <mutex>
 
@@ -383,6 +384,16 @@ void tick(double now)
       a.state = "At " + duty::stationName();
       a.small = art("custody"), a.smallText = "At the station";
     }
+    else if (std::string crime; ambient::status(&crime) && crime.find("nearby") != std::string::npos)
+    {
+      // A crime on patrol you're dealing with: "A fight nearby: break it up" -> "Patrol: a fight nearby".
+      std::string what = crime.substr(0, crime.find(':'));
+      if (!what.empty())
+        what[0] = char(std::tolower(static_cast<unsigned char>(what[0])));
+      a.details = "On patrol: " + what;
+      a.state = "In " + area;
+      a.small = art("stop"), a.smallText = "Saw it happen";
+    }
     else if (contacts::stoppedDriverNear(40.f).valid())
     {
       a.details = custody > 0 ? "Traffic stop: making an arrest" : "Traffic stop";
@@ -425,6 +436,10 @@ void tick(double now)
     }
     const duty::Stats& s = duty::shift();
     std::string who = sign.empty() ? unit : sign + " \xC2\xB7 " + unit;
+    if (partner::present())
+      who += " \xC2\xB7 with Officer " + persona::realName(partner::ped());
+    if (k9::onScene())
+      who += " \xC2\xB7 K9 unit";
     a.smallText = core::fmt("%s \xC2\xB7 %s \xC2\xB7 this shift: %s, %s, %s", a.smallText.c_str(), who.c_str(),
                             plural(s.arrests, "arrest").c_str(), plural(s.stops, "stop").c_str(),
                             plural(s.callouts, "call").c_str());

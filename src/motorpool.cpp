@@ -83,8 +83,7 @@ void keepClerk(double now)
       return;
     }
     g_facing = false;
-    if (!game::inScenario(g_clerk))
-      game::scenario(g_clerk, game::scene::kClipboard);
+    game::standStill(g_clerk, 6000); // stands by (no game scenario: some look like gym moves)
     g_nextTask = now + 5.0;
     return;
   }

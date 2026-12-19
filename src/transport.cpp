@@ -170,7 +170,8 @@ bool spawnUnit(Vector3 around)
 {
   Vector3 at;
   float heading = 0.f;
-  if (!roadNear(around, 110.f, &at, &heading) && !roadNear(around, 60.f, &at, &heading))
+  if (!fleet::awaySpot(around, 110.f, 170.f, 70.f, &at, &heading) && !roadNear(around, 110.f, &at, &heading) &&
+      !roadNear(around, 60.f, &at, &heading))
   {
     core::log("transport: no road found to bring a car in on");
     return false;

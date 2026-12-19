@@ -344,6 +344,16 @@ void tick(double now)
   g_next = now + 30.0; // nobody suitable around: look again soon
 }
 
+bool status(std::string* what)
+{
+  static const char* const names[] = {"", "A speeding car nearby: pull it over", "A possible drunk driver nearby",
+                                      "A fight nearby: break it up", "A bag snatcher running", "A carjacking nearby"};
+  if (g_ev.kind == Kind::None)
+    return false;
+  *what = names[int(g_ev.kind)];
+  return true;
+}
+
 void clear()
 {
   end("cleared");

@@ -131,6 +131,9 @@ void tick(double now)
   if (now < next)
     return;
   next = now + 2.0;
+  // Not in the middle of a chase or with the menu open: the verdict waits until you can read it.
+  if (pursuit::active() || ui::isOpen())
+    return;
   for (Case& c : g_cases)
     if (!c.decided && now >= c.hearingAt)
     {

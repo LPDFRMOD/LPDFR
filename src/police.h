@@ -578,6 +578,8 @@ extern int minutes;
 void tick(double now);
 void clear();
 void saveSettings();
+// A crime on patrol going on now ("A fight nearby: break it up"): FALSE when none.
+bool status(std::string* what);
 } // namespace ambient
 
 namespace court

@@ -273,7 +273,9 @@ bool spawn(Type t, bool forPursuit)
   }
   // Close enough to be there in well under a minute, far enough to come in out of sight. (Further out, the road
   // home can loop a long way round: a unit 220 m off can have a 1 km drive.)
-  else if (!fleet::roadNear(here, forPursuit ? 200.f : 110.f, &at, &heading) &&
+  // (Not on top of you: 70 m+ away and out of sight when it can be. Pursuit units come in on the chase's road.)
+  else if (!(!forPursuit && fleet::awaySpot(here, 110.f, 170.f, 70.f, &at, &heading)) &&
+           !fleet::roadNear(here, forPursuit ? 200.f : 110.f, &at, &heading) &&
            !fleet::roadNear(here, 90.f, &at, &heading))
   {
     core::log("backup: no road found to bring a unit in on");
@@ -1309,6 +1311,35 @@ void tick(double now)
     if (std::find(threats.begin(), threats.end(), p) == threats.end())
       threats.push_back(p);
   const std::vector<Ped> runners = pursuit::runnersOnFoot();
+  // The job they came for is over (no call, chase, stop or prisoner for 20 s): back to patrol, the K9 too.
+  // Units called while nothing was going on stay until you release them.
+  {
+    static bool s_job = false;
+    static double s_clearSince = 0;
+    std::string t, w;
+    float dd = 0;
+    bool c3 = false;
+    const bool busyNow = callouts::status(&t, &dd, &w, &c3) >= 2 || pursuit::active() || contacts::stoppedCount() > 0 ||
+                         contacts::custodyCount() > 0 || transport::busy();
+    if (count() == 0 && !k9::onScene())
+      s_job = false, s_clearSince = 0;
+    else if (busyNow)
+      s_job = true, s_clearSince = 0;
+    else if (s_job)
+    {
+      if (s_clearSince == 0)
+        s_clearSince = now;
+      else if (now - s_clearSince > 20.0)
+      {
+        s_job = false;
+        s_clearSince = 0;
+        if (count() > 0)
+          dismiss();
+        if (k9::onScene())
+          k9::dismiss();
+      }
+    }
+  }
   for (size_t i = 0; i < g_units.size();)
   {
     Unit& u = g_units[i];

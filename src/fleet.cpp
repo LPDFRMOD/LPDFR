@@ -1441,6 +1441,43 @@ Model helicopter()
   return {game::modelKey("polmav"), {}, "Police Maverick"};
 }
 
+bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* out, float* heading)
+{
+  const Vector3 me = game::pos(game::me());
+  const std::vector<Vehicle> cars = game::nearbyVehicles(farD + 60.f, 48);
+  const float start = core::randFloat(0.f, 360.f);
+  const float dists[] = {(nearD + farD) * 0.5f, nearD, farD, nearD + (farD - nearD) * 0.25f};
+  for (int pass = 0; pass < 3; ++pass)
+  {
+    const float minD = pass < 2 ? minAway : minAway * 0.66f;
+    for (float dist : dists)
+      for (int k = 0; k < 12; ++k)
+      {
+        const float a = (start + 30.f * float(k)) * 0.0174533f;
+        const Vector3 probe = game::vec(around.x - std::sin(a) * dist, around.y + std::cos(a) * dist, around.z);
+        Vector3 at;
+        float h = 0.f;
+        if (!roadAt(probe, &at, &h) || (at.x == 0.f && at.y == 0.f))
+          continue;
+        if (game::dist2d(at, around) < minD || game::dist2d(at, me) < minD)
+          continue;
+        float sx = 0, sy = 0;
+        if (pass == 0 && game::screenPos(game::vec(at.x, at.y, at.z + 1.f), &sx, &sy) && sx > 0.f && sx < 1.f &&
+            sy > 0.f && sy < 1.f)
+          continue; // in view: try for one out of sight first
+        if (std::any_of(cars.begin(), cars.end(), [&](const Vehicle& v) { return game::dist(game::pos(v), at) < 7.f; }))
+          continue;
+        const float r = h * 0.0174533f;
+        if (-std::sin(r) * (around.x - at.x) + std::cos(r) * (around.y - at.y) < 0.f)
+          h = std::fmod(h + 180.f, 360.f);
+        *out = at;
+        *heading = h;
+        return true;
+      }
+  }
+  return false;
+}
+
 bool roadNear(Vector3 around, float distance, Vector3* out, float* heading)
 {
   if (!game::has(kClosestNodeWithHeading))

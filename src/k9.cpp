@@ -124,7 +124,8 @@ void request()
   Vector3 at;
   float h = 0.f;
   const Vector3 here = game::pos(game::me());
-  if (!fleet::roadNear(here, 160.f, &at, &h) && !fleet::roadNear(here, 90.f, &at, &h))
+  if (!fleet::awaySpot(here, 120.f, 180.f, 80.f, &at, &h) && !fleet::roadNear(here, 160.f, &at, &h) &&
+      !fleet::roadNear(here, 90.f, &at, &h))
     return core::notify("Dispatch: no K9 unit can get to you right now.");
   const std::string code = duty::departmentCode();
   const bool sheriff = duty::department().find("Sheriff") != std::string::npos;

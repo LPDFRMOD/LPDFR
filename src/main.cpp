@@ -1020,6 +1020,8 @@ void drawStatusBar()
     s.hint = trans, s.hintColor = ui::kGrey;
   else if (!towing.empty())
     s.hint = towing, s.hintColor = ui::kGrey;
+  else if (std::string crime; ambient::status(&crime))
+    s.hint = crime, s.hintColor = ui::kAmber;
   hud::statusBar(s);
 }
 

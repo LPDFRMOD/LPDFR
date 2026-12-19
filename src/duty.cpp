@@ -366,8 +366,8 @@ void keepSergeant(Station& s, double now)
       return;
     }
     s.facing = false;
-    if (!game::inScenario(s.sergeant))
-      game::scenario(s.sergeant, game::scene::kClipboard);
+    // Stands at the desk (no game scenario: some of them look like gym moves on an officer).
+    game::standStill(s.sergeant, 6000);
     s.nextTask = now + 5.0;
     return;
   }
