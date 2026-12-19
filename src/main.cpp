@@ -40,6 +40,7 @@ void shutdownWorld()
   ambient::clear();
   tactics::clear();
   k9::clear();
+  partner::clear();
   pursuit::clear();
   transport::clear();
   tow::clear();
@@ -348,6 +349,16 @@ void openSettings()
                                          "Roughly how long dispatch waits between calls.", [] {
                                            duty::save();
                                          }));
+              items.push_back(ui::toggle("Partner", &partner::enabled,
+                                         "An officer of your department rides with you every shift: covers the "
+                                         "passenger side on stops, takes on anyone who fights, runs suspects down.",
+                                         [] {
+                                           partner::saveSettings();
+                                           if (partner::enabled && duty::on() && !partner::present())
+                                             partner::bring();
+                                           else if (!partner::enabled && partner::present())
+                                             partner::sendHome();
+                                         }));
               items.push_back(ui::toggle("Crimes on patrol", &ambient::enabled,
                                          "Between calls, things happen near you that nobody called in: a speeder, a "
                                          "drunk driver, a fight, a bag snatch, a carjacking. You decide what to do.",
@@ -509,6 +520,13 @@ void openRadio()
                 items.push_back(ui::action(backup::typeName(backup::Type(t)), desc[t], [t] {
                   backup::request(backup::Type(t));
                 }));
+              if (!partner::present())
+                items.push_back(ui::action("Partner", "An officer rides with you for the rest of the shift (or turn "
+                                                      "on Partner in Settings for every shift).",
+                                           [] { partner::bring(); }));
+              else
+                items.push_back(ui::action("Send your partner home", "They head back to the station.",
+                                           [] { partner::sendHome(); }));
               if (!k9::busy())
                 items.push_back(ui::action("K9 unit", "A handler and a police dog: sniffs cars you stopped for drugs, "
                                                       "runs down suspects on foot.",
@@ -1166,6 +1184,7 @@ void scriptMain()
       running = true;
       game::removeLeftoverBlips();
       duty::load();
+      partner::load();
       motorpool::load();
       callouts::load();
       ui::open({"Main", buildRoot});
@@ -1211,6 +1230,7 @@ void scriptMain()
       PERF("ambient", ambient::tick(now));
       PERF("tactics", tactics::tick(now));
       PERF("k9", k9::tick(now));
+      PERF("partner", partner::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());

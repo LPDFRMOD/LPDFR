@@ -533,6 +533,20 @@ void tick(double now);
 void clear();
 }
 
+namespace partner
+{
+// Your partner for the shift (partner.cpp): rides with you, covers stops, fights, chases runners.
+extern bool enabled; // one joins you at the start of every shift
+void load();
+void saveSettings();
+bool present();
+Ped ped();
+void bring();
+void sendHome();
+void tick(double now);
+void clear();
+} // namespace partner
+
 namespace k9
 {
 // The K9 unit (k9.cpp): a handler and a dog that sniffs stopped cars and runs down suspects on foot.

@@ -1,0 +1,283 @@
+// A partner: an officer of your department who rides with you all shift. In the car they take the passenger
+// seat; on foot they stay at your shoulder. On a traffic stop they cover the passenger side of the car you pulled
+// over; when someone fights or shoots they take them on; in a foot chase they run the suspect down. Settings
+// (Partner) or the radio page brings one; they go home when your shift ends. lpdfr.ini: partner=1.
+#include "police.h"
+#include "radio.h"
+#include "fleet.h"
+
+#include <algorithm>
+
+namespace partner
+{
+bool enabled = false;
+
+namespace
+{
+Ped g_p;
+int g_blip = 0;
+double g_next = 0, g_nextLine = 0;
+bool g_wasOnDuty = false, g_toldDown = false;
+enum class Doing
+{
+  Follow,
+  Ride,
+  Cover,
+  Fight,
+  Chase
+};
+Doing g_doing = Doing::Follow;
+Ped g_target;
+double g_retaskAt = 0;
+
+void line(const char* const* lines, int n, double now)
+{
+  if (now < g_nextLine || !game::exists(g_p))
+    return;
+  g_nextLine = now + 12.0;
+  radio::pedSay(g_p, lines[core::randInt(0, n - 1)], true);
+}
+
+Ped nearestThreat(float within)
+{
+  Ped best;
+  float bestD = within;
+  std::vector<Ped> all = callouts::hostiles();
+  for (const Ped& p : pursuit::fighters())
+    all.push_back(p);
+  for (const Ped& p : all)
+    if (game::exists(p) && !game::dead(p) && !contacts::inCustody(p))
+    {
+      const float d = game::dist(game::pos(p), game::pos(g_p));
+      if (d < bestD)
+        bestD = d, best = p;
+    }
+  return best;
+}
+
+Ped nearestRunner(float within)
+{
+  Ped best;
+  float bestD = within;
+  for (const Ped& p : pursuit::runnersOnFoot())
+    if (game::exists(p) && !game::dead(p))
+    {
+      const float d = game::dist(game::pos(p), game::pos(g_p));
+      if (d < bestD)
+        bestD = d, best = p;
+    }
+  return best;
+}
+} // namespace
+
+bool present()
+{
+  return game::exists(g_p) && !game::dead(g_p);
+}
+
+Ped ped()
+{
+  return g_p;
+}
+
+void bring()
+{
+  if (!duty::on())
+    return core::notify("Go on duty first.");
+  if (present())
+    return core::notify("Your partner is already with you.");
+  const std::string code = duty::departmentCode();
+  const Ped self = game::me();
+  g_p = fleet::spawnPed(duty::streetOfficers(code, core::chance(0.4f)), game::offset(self, 1.6f, -1.2f, 0.f),
+                        game::heading(self));
+  if (!game::exists(g_p))
+    return core::notify("No partner available right now.");
+  game::keep(g_p);
+  game::claim(g_p);
+  game::ignoreWorld(g_p, true);
+  game::armBasic(g_p);
+  game::setAccuracy(g_p, 55);
+  g_blip = game::blipAdd(game::pos(g_p), "blip_style_friendly", "blip_npc_target");
+  game::blipColour(g_blip, {"color_blue"});
+  game::blipScale(g_blip, 0.7f);
+  g_doing = Doing::Follow;
+  g_toldDown = false;
+  persona::identify(g_p);
+  core::notify("Your partner tonight: Officer %s.", persona::realName(g_p).c_str());
+  core::log("partner: %s joins you", persona::realName(g_p).c_str());
+  static const char* const hello[] = {"Ready when you are.", "Let's have a quiet one for once.", "I'll ride shotgun.",
+                                      "Morning. Coffee's on you."};
+  line(hello, 4, core::now());
+}
+
+void sendHome()
+{
+  game::blipRemove(g_blip);
+  if (game::exists(g_p))
+  {
+    game::unclaim(g_p);
+    game::removePed(g_p);
+  }
+  g_p = Ped{};
+}
+
+void tick(double now)
+{
+  const bool on = duty::on();
+  if (on && !g_wasOnDuty && enabled && !present())
+    bring();
+  if (!on && g_wasOnDuty)
+    sendHome();
+  g_wasOnDuty = on;
+  if (!game::exists(g_p))
+    return;
+  if (game::dead(g_p))
+  {
+    if (!g_toldDown)
+    {
+      g_toldDown = true;
+      game::blipRemove(g_blip);
+      core::notify("Officer down! Your partner has been hit.");
+      radio::say(core::fmt("%s, officer down, officer down! Requesting EMS.", radio::callsignSpoken().c_str()));
+    }
+    return;
+  }
+  game::blipMove(g_blip, game::pos(g_p));
+  if (now < g_next)
+    return;
+  g_next = now + 0.6;
+
+  const Ped self = game::me();
+  const Vehicle mine = game::myVehicle();
+  const bool inCar = game::inVehicle(g_p);
+
+  // 1. Someone fighting or shooting near: take them on (out of the car first).
+  const Ped threat = nearestThreat(45.f);
+  if (threat.valid())
+  {
+    if (g_doing != Doing::Fight || g_target != threat || now >= g_retaskAt)
+    {
+      if (inCar)
+        game::leaveVehicle(g_p);
+      game::fight(g_p, threat);
+      g_doing = Doing::Fight, g_target = threat, g_retaskAt = now + 5.0;
+      static const char* const l[] = {"Drop it! Drop it now!", "Get on the ground!", "I've got him!"};
+      line(l, 3, now);
+    }
+    return;
+  }
+  // 2. A suspect running on foot: after them; caught, they give up.
+  const Ped runner = game::inVehicle(self) ? Ped{} : nearestRunner(120.f);
+  if (runner.valid())
+  {
+    if (inCar)
+    {
+      game::leaveVehicle(g_p);
+      return;
+    }
+    if (game::dist(game::pos(g_p), game::pos(runner)) < 2.2f)
+    {
+      pursuit::forceSurrender(runner);
+      core::notify("Your partner caught %s!", persona::name(runner).c_str());
+      g_doing = Doing::Follow;
+      return;
+    }
+    if (g_doing != Doing::Chase || g_target != runner || now >= g_retaskAt)
+    {
+      game::goTo(g_p, runner, 1.f, 3.f);
+      game::sprint(g_p);
+      g_doing = Doing::Chase, g_target = runner, g_retaskAt = now + 2.0;
+      static const char* const l[] = {"Stop! Police!", "He's running!", "I'm on him!"};
+      line(l, 3, now);
+    }
+    return;
+  }
+  // 3. You're in a car: ride with you (passenger seat).
+  if (game::exists(mine))
+  {
+    if (inCar && game::vehicleOf(g_p) == mine)
+    {
+      g_doing = Doing::Ride;
+      return;
+    }
+    const float d = game::distTo(g_p);
+    if (d > 40.f || (game::speed(mine) > 6.f && d > 8.f))
+    {
+      // Left behind: they catch up off screen (sat in the seat).
+      if (game::seatFree(mine, 0))
+        game::seatIn(g_p, mine, 0);
+      g_doing = Doing::Ride;
+      return;
+    }
+    if (g_doing != Doing::Ride || now >= g_retaskAt)
+    {
+      if (game::seatFree(mine, 0))
+        game::enterVehicle(g_p, mine, 0, d > 8.f ? 2.f : 1.f);
+      g_doing = Doing::Ride, g_retaskAt = now + 4.0;
+    }
+    return;
+  }
+  // 4. A car you pulled over: cover its passenger side.
+  const Ped driver = contacts::stoppedDriverNear(35.f);
+  if (driver.valid() && game::inVehicle(driver))
+  {
+    if (inCar)
+    {
+      game::leaveVehicle(g_p);
+      return;
+    }
+    const Vehicle car = game::vehicleOf(driver);
+    if (g_doing != Doing::Cover || now >= g_retaskAt)
+    {
+      // The passenger side (right) by the B-pillar, a step back from the door.
+      if (game::dist(game::pos(g_p), game::offset(car, 1.9f, -0.3f, 0.f)) > 1.5f)
+        game::goTo(g_p, car, 2.2f, 1.f);
+      else
+      {
+        game::turnToFace(g_p, driver);
+        game::standStill(g_p, 4000);
+      }
+      g_doing = Doing::Cover, g_retaskAt = now + 3.0;
+      static const char* const l[] = {"Passenger side's clear.", "I've got the passenger side.",
+                                      "Hands where I can see them."};
+      line(l, 3, now);
+    }
+    return;
+  }
+  // 5. On foot: out of the car and at your shoulder.
+  if (inCar)
+  {
+    game::leaveVehicle(g_p);
+    return;
+  }
+  if (g_doing != Doing::Follow || now >= g_retaskAt)
+  {
+    const float d = game::distTo(g_p);
+    if (d > 80.f)
+      game::teleport(g_p, game::offset(self, 1.6f, -2.f, 0.f));
+    else if (d > 3.f)
+      game::follow(g_p, self, game::vec(1.5f, -1.5f, 0.f), d > 15.f ? 3.f : d > 6.f ? 2.f : 1.f);
+    g_doing = Doing::Follow, g_retaskAt = now + 2.5;
+  }
+}
+
+void saveSettings()
+{
+  core::Ini ini;
+  ini.load(core::iniPath());
+  ini.seti("partner", enabled ? 1 : 0);
+  ini.save(core::iniPath());
+}
+
+void load()
+{
+  core::Ini ini;
+  ini.load(core::iniPath());
+  enabled = ini.geti("partner", 0) != 0;
+}
+
+void clear()
+{
+  sendHome();
+}
+} // namespace partner
