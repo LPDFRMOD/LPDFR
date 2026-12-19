@@ -41,6 +41,12 @@ void radio(const std::string& from, const std::string& text);
 void dialogue(const std::string& speaker, int mood, const std::string& line, const std::string& you = "",
               const std::vector<std::string>& notes = {});
 
+// Push to talk: call each frame while it's held. to: the person you're talking to ("" the radio); level: the
+// microphone's level, 0..100.
+void listening(const std::string& to, int level);
+// What push to talk heard (understood false: it couldn't make it out).
+void heard(const std::string& text, bool understood);
+
 // A notification. Dispatch's go out as radio transmissions, the rest as cards on the right.
 void notify(const std::string& text);
 

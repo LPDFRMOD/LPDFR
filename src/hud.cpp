@@ -227,6 +227,19 @@ struct Line
 Line g_line;
 constexpr float kTalkCps = 48.f;
 
+// ---- Push to talk ----
+struct Ptt
+{
+  std::string to;
+  int level = 0;
+  double seen = -100.0, since = -100.0; // last frame it was held, when it started
+  std::string heard;
+  bool understood = false;
+  double heardAt = -100.0;
+  float levels[16] = {};
+};
+Ptt g_ptt;
+
 // ---- Notifications ----
 struct Note
 {
@@ -286,7 +299,7 @@ void drawRadio(double now)
       circle(x + w - 0.046f, y + 0.013f, 0.0032f, fade(0xFF4B4BFF, a));
     // body: the words, typed as they come in; a waveform while they do
     vgrad(x, y + headH, w, bodyH, fade(0x08130DE8, a), fade(0x050B08E8, a), 5);
-    drawRect(x, y + headH, 0.0028f, bodyH, fade(0x2FBF71FF, a));
+    drawRect(x, y + headH, 0.0028f, bodyH, fade(t.from == "DISPATCH" ? 0x2FBF71FF : 0x3D7BFFFF, a));
     const size_t shown = size_t(std::max(0.f, age) * kRadioCps);
     size_t used = 0;
     float ly = y + headH + 0.006f;
@@ -364,6 +377,92 @@ void drawDialogue(double now)
       text(n, x + 0.020f, ty, 0.0145f, fade(0xFFC43DFF, a));
       ty += 0.018f;
     }
+}
+
+void drawPtt(double now)
+{
+  const bool held = now - g_ptt.seen < 0.15;
+  const bool processing = !held && now - g_ptt.seen < 1.2 && g_ptt.heardAt < g_ptt.seen;
+  const bool result = !held && now - g_ptt.heardAt < 2.6 && g_ptt.heardAt >= g_ptt.seen - 0.2;
+  if (!held && !processing && !result)
+    return;
+  const float in = held ? ease(float(now - g_ptt.since) / 0.18f) : 1.f;
+  const float a = result ? std::min(1.f, float(2.6 - (now - g_ptt.heardAt)) / 0.4f) : in;
+  const bool radioMode = g_ptt.to.empty();
+  const uint32_t accent = radioMode ? 0xFF4B4BFF : 0x3D7BFFFF;
+  const float w = 0.26f, h = 0.050f, x = 0.5f - w * 0.5f, y = 0.098f - (1.f - in) * 0.01f;
+  rounded(x + 0.003f, y + 0.005f, w, h, h * 0.5f, fade(0x00000070, a));
+  rounded(x, y, w, h, h * 0.5f, fade(0x0A1224F0, a));
+  rounded(x + 0.002f, y + 0.002f, w - 0.004f, h * 0.45f, h * 0.45f, fade(0xFFFFFF0C, a));
+  // The mic in a disc: it pulses with your voice while you hold the button.
+  const float cx = x + h * 0.5f * aspect() + 0.006f, cy = y + h * 0.5f;
+  const float lvl = float(g_ptt.level) / 100.f;
+  if (held)
+    circle(cx, cy, h * 0.42f + 0.010f * lvl, fade((accent & 0xFFFFFF00u) | 0x40u, a));
+  circle(cx, cy, h * 0.36f, fade(result ? (g_ptt.understood ? 0x2FBF71FF : 0xFF4B4BFF) : accent, a));
+  const uint32_t ink = fade(0x0A1224FF, a);
+  if (result)
+  {
+    if (g_ptt.understood)
+    {
+      drawLine(cx - 0.006f * aspect() * 1.8f, cy, cx - 0.0015f, cy + 0.006f, 0.0035f, ink);
+      drawLine(cx - 0.0015f, cy + 0.006f, cx + 0.008f * aspect() * 1.8f, cy - 0.007f, 0.0035f, ink);
+    }
+    else
+    {
+      drawLine(cx - 0.0045f, cy - 0.007f, cx + 0.0045f, cy + 0.007f, 0.0035f, ink);
+      drawLine(cx + 0.0045f, cy - 0.007f, cx - 0.0045f, cy + 0.007f, 0.0035f, ink);
+    }
+  }
+  else
+  {
+    rounded(cx - 0.0042f * aspect() * 1.7f, cy - 0.011f, 0.0084f * aspect() * 1.7f, 0.014f, 0.006f, ink);
+    drawLine(cx - 0.006f * aspect() * 1.7f, cy + 0.003f, cx - 0.006f * aspect() * 1.7f, cy + 0.006f, 0.0018f, ink);
+    drawLine(cx + 0.006f * aspect() * 1.7f, cy + 0.003f, cx + 0.006f * aspect() * 1.7f, cy + 0.006f, 0.0018f, ink);
+    drawLine(cx - 0.006f * aspect() * 1.7f, cy + 0.006f, cx + 0.006f * aspect() * 1.7f, cy + 0.006f, 0.0018f, ink);
+    drawLine(cx, cy + 0.006f, cx, cy + 0.011f, 0.0018f, ink);
+  }
+  // What's happening.
+  const float tx = cx + h * 0.42f * aspect() + 0.010f;
+  std::string top, bottom;
+  uint32_t topColor = 0xFFFFFFFF;
+  if (result)
+  {
+    top = g_ptt.understood ? "HEARD" : "DIDN'T CATCH THAT";
+    topColor = g_ptt.understood ? 0x4BE38AFF : 0xFF6A5AFF;
+    bottom = g_ptt.understood ? "\xE2\x80\x9C" + g_ptt.heard + "\xE2\x80\x9D" : "Hold the button and say it again";
+  }
+  else if (processing)
+  {
+    const int dots = int(now * 4.0) % 4;
+    top = "PROCESSING" + std::string(size_t(dots), '.');
+    bottom = radioMode ? "CH 1  \xC2\xB7  DISPATCH" : "Talking to " + g_ptt.to;
+  }
+  else
+  {
+    top = radioMode ? "TRANSMITTING" : "TALKING TO " + g_ptt.to;
+    for (char& c : top)
+      c = char(std::toupper(static_cast<unsigned char>(c)));
+    topColor = radioMode ? 0xFF8A80FF : 0xA9C8FFFF;
+    bottom = radioMode ? "CH 1  \xC2\xB7  DISPATCH  \xC2\xB7  speak now" : "Speak now: ask, order or just talk";
+  }
+  const float barsW = 0.050f;
+  std::string b2 = bottom;
+  while (b2.size() > 6 && tw(b2, 0.0128f) > w - (tx - x) - barsW - 0.018f)
+    b2 = b2.substr(0, b2.size() - 4) + "...";
+  text(top, tx, y + 0.008f, 0.0155f, fade(topColor, a), 0, 2);
+  text(b2, tx, y + 0.027f, 0.0128f, fade(0xB8C4D6FF, a), 0, 3);
+  // The level meter: your microphone, live.
+  const float bx = x + w - barsW - 0.016f, by = y + h * 0.5f;
+  for (int i = 0; i < 12; ++i)
+  {
+    float target = 0.f;
+    if (held)
+      target = lvl * (0.55f + 0.45f * std::sin(float(now) * 17.f + float(i) * 1.3f)) + 0.05f;
+    g_ptt.levels[i] += (target - g_ptt.levels[i]) * 0.35f;
+    const float bh = 0.002f + 0.022f * std::max(0.f, g_ptt.levels[i]);
+    drawRect(bx + float(i) * 0.0042f, by - bh * 0.5f, 0.0026f, bh, fade(held ? accent : 0x5B6478FF, a));
+  }
 }
 
 void drawNotes(double now)
@@ -602,6 +701,23 @@ void statusBar(const Status& s)
   }
 }
 
+void listening(const std::string& to, int level)
+{
+  const double now = core::now();
+  if (now - g_ptt.seen > 0.3)
+    g_ptt.since = now;
+  g_ptt.seen = now;
+  g_ptt.to = to;
+  g_ptt.level = std::max(0, std::min(100, level));
+}
+
+void heard(const std::string& text, bool understood)
+{
+  g_ptt.heard = text;
+  g_ptt.understood = understood;
+  g_ptt.heardAt = core::now();
+}
+
 void radio(const std::string& from, const std::string& text)
 {
   if (text.empty())
@@ -661,5 +777,6 @@ void draw(double now)
   drawNotes(now);
   drawDialogue(now);
   drawCard(now);
+  drawPtt(now);
 }
 } // namespace hud

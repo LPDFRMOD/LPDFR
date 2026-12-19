@@ -10,6 +10,7 @@
 // lpdfr.ini: voice = 0 turns it off; voice_min_confidence (0-1, default 0.3).
 #include "police.h"
 #include "radio.h"
+#include "hud.h"
 
 #include <sapi.h>
 
@@ -548,7 +549,8 @@ void fail(const char* why, HRESULT hr)
 }
 
 constexpr ULONGLONG kInterest = (1ULL << SPEI_RECOGNITION) | (1ULL << SPEI_FALSE_RECOGNITION) |
-                                (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2);
+                                (1ULL << SPEI_SR_AUDIO_LEVEL) | (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2);
+std::atomic<int> g_level{0}; // the microphone's level (0..100) while listening
 
 void recogniser()
 {
@@ -768,6 +770,8 @@ void recogniser()
           g_heard.push_back(h);
         }
       }
+      else if (e.eEventId == SPEI_SR_AUDIO_LEVEL)
+        g_level = int(e.wParam);
       else if (e.eEventId == SPEI_FALSE_RECOGNITION)
       {
         std::lock_guard<std::mutex> lock(g_mx);
@@ -796,7 +800,7 @@ int g_key = 'K';
 WORD g_padButton = 0x0080; // right stick click (R3)
 float g_minConfidence = 0.3f;
 bool g_held = false;
-double g_stopAt = 0, g_nextToast = 0;
+double g_stopAt = 0;
 bool g_reportedState = false;
 Ped g_talkingTo;
 std::vector<std::string> g_questions;
@@ -1090,7 +1094,9 @@ bool rpReply(const std::string& said)
     return false;
   };
   auto pick = [](std::initializer_list<const char*> l) { return std::string(*(l.begin() + core::randInt(0, int(l.size()) - 1))); };
-  ui::toast("You", {"\"" + said + "\""}, 3.0);
+  hud::heard(said, true);
+  if (!(game::exists(g_talkingTo) && !game::dead(g_talkingTo)))
+    hud::radio(radio::callsign(), said); // your transmission, on the radio card
   if (game::exists(g_talkingTo) && !game::dead(g_talkingTo))
   {
     const int mood = persona::of(g_talkingTo).attitude; // 0 calm, 1 nervous, 2 hostile
@@ -1126,7 +1132,7 @@ bool rpReply(const std::string& said)
            : mood == 1 ? pick({"O-okay.", "Alright, officer.", "Sure, sure.", "Okay... yeah."})
                        : pick({"Okay.", "Sure, officer.", "Alright.", "Understood."});
     radio::pedSay(g_talkingTo, line, true);
-    ui::toast(persona::name(g_talkingTo), {line}, 4.0);
+    hud::dialogue(persona::name(g_talkingTo), mood, line, said);
     core::log("voice: roleplay to %s, answered \"%s\"", persona::name(g_talkingTo).c_str(), line.c_str());
     return true;
   }
@@ -1152,7 +1158,7 @@ void carryOut(Heard h)
   if (h.id == -3)
   {
     core::log("voice: heard something, but no command");
-    ui::toast("Radio", {"(Didn't catch that. Say it again.)"}, 2.5);
+    hud::heard("", false);
     return;
   }
   if (h.id == -2)
@@ -1166,7 +1172,7 @@ void carryOut(Heard h)
     {
       // Not a command: roleplay. The person in front of you (or dispatch) answers in kind.
       if (!rpReply(h.text))
-        ui::toast("Radio", {"(Didn't catch that. Say it again.)"}, 2.5);
+        hud::heard("", false);
       return;
     }
     h.id = id;
@@ -1177,10 +1183,12 @@ void carryOut(Heard h)
               h.level);
   if (h.id < 0 || (h.level < 0 && h.confidence < g_minConfidence))
   {
-    ui::toast("Radio", {"(Didn't catch that. Say it again.)"}, 2.5);
+    hud::heard("", false);
     return;
   }
-  ui::toast("You", {"\"" + h.text + "\""}, 3.5);
+  hud::heard(h.text, true);
+  if (h.id < kRadioCount)
+    hud::radio(radio::callsign(), h.text); // your transmission, on the radio card
   if (h.id < kRadioCount)
   {
     radio::chirp();
@@ -1283,11 +1291,10 @@ void tick(double now)
   if (!held && g_held)
     g_stopAt = now + 0.8; // the end of what you said
   g_held = held;
-  if (held && now >= g_nextToast)
-  {
-    g_nextToast = now + 0.5;
-    ui::toast(game::exists(g_talkingTo) ? "Talking" : "Radio", {"Listening..."}, 0.7);
-  }
+  if (held)
+    hud::listening(game::exists(g_talkingTo) ? persona::name(g_talkingTo) : std::string(), g_level.load());
+  else
+    g_level = 0;
   if (!held && g_listen && now >= g_stopAt)
     g_listen = false;
 

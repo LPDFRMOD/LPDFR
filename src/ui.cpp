@@ -798,63 +798,61 @@ void nameplate(float x, float y, const Plate& p)
   const float scale = std::clamp(1.1f - d / 70.f, 0.8f, 1.1f);
   const float a = p.focus ? 1.f : std::clamp(1.15f - d / 60.f, 0.55f, 1.f);
 
-  const float nameSize = 0.0175f * scale, subSize = 0.0135f * scale, tagSize = 0.0118f * scale;
-  const float pad = 0.007f * scale, edge = 0.0032f * scale, gap = 0.006f * scale;
+  const float nameSize = 0.019f * scale, subSize = 0.0138f * scale, tagSize = 0.0112f * scale;
+  const float pad = 0.008f * scale, gap = 0.006f * scale;
   const std::string name = fit(p.name, nameSize, 0.20f);
   const std::string sub = fit(p.sub, subSize, 0.24f);
-  const float nameW = measure(name, nameSize);
-  const float tagW = p.tag.empty() ? 0.f : measure(p.tag, tagSize) + 0.008f * scale;
-  const float subW = (sub.empty() ? 0.f : measure(sub, subSize)) +
-                     (p.key.empty() ? 0.f : buttonIcons(p.key, 0.f, 0.f, subSize * 1.25f, false) + 0.004f);
+  const float nameW = measure(name, nameSize) * 0.92f;
+  const float tagW = p.tag.empty() ? 0.f : measure(p.tag, tagSize) * 0.92f + 0.011f * scale;
+  const float keyH = subSize * 1.3f;
+  const float keyW = p.key.empty() ? 0.f : buttonIcons(p.key, 0.f, 0.f, keyH, false) + 0.005f;
+  const float subW = (sub.empty() ? 0.f : measure(sub, subSize) * 0.94f) + keyW;
   const float lineW = nameW + (tagW > 0.f ? gap + tagW : 0.f);
-  const float w = edge + pad * 2.f + std::max(lineW, subW);
-  const float h = pad * 1.6f + nameSize * 1.05f + (sub.empty() && p.key.empty() ? 0.f : subSize * 1.3f);
-  const float pointerH = 0.011f * scale;
+  const float w = pad * 2.f + 0.003f + std::max(lineW, subW);
+  const bool twoLines = !sub.empty() || !p.key.empty();
+  const float h = pad * 1.5f + nameSize * 1.08f + (twoLines ? subSize * 1.35f : 0.f);
+  const float pointerH = 0.010f * scale;
   const float left = x - w * 0.5f, top = y - pointerH - h;
+  const float r = 0.007f * scale;
 
-  // Card: shadow, a dark gradient, a faint top highlight, the coloured edge on the left.
-  drawRect(left + 0.002f, top + 0.003f, w, h, fade(0x00000060, a));
-  gradient(left, top, w, h, fade(0x111B30EC, a), fade(0x070B16EC, a), 6);
-  drawRect(left, top, w, 0.0012f, fade(0xFFFFFF22, a));
-  drawRect(left, top, edge, h, fade(p.accent, a));
+  // The one you're facing: a soft glow round the card that breathes.
   if (p.focus)
   {
-    // A thin outline in the accent colour round the one you're facing.
-    const float t = 0.0011f;
-    drawRect(left, top - t, w, t, fade(p.accent, a));
-    drawRect(left, top + h, w, t, fade(p.accent, a));
-    drawRect(left + w, top - t, t, h + t * 2.f, fade(p.accent, a));
+    const float breathe = 0.5f + 0.5f * float(std::sin(core::now() * 4.0));
+    const float g = 0.004f + 0.002f * breathe;
+    rounded(left - g * aspect() * 1.6f, top - g, w + 2.f * g * aspect() * 1.6f, h + 2.f * g, r + g,
+            fade((p.accent & 0xFFFFFF00u) | 0x50u, a * (0.6f + 0.4f * breathe)));
   }
+  // Card: shadow, body, a glass highlight on the top half, the accent on the left.
+  rounded(left + 0.002f, top + 0.004f, w, h, r, fade(0x00000070, a));
+  rounded(left, top, w, h, r, fade(0x0A1224EC, a));
+  rounded(left + 0.0015f, top + 0.0015f, w - 0.003f, h * 0.46f, r, fade(0xFFFFFF0C, a));
+  drawRect(left, top + r * 0.6f, 0.0028f * scale, h - r * 1.2f, fade(p.accent, a));
 
-  // Name, then the tag as a pill in the accent colour.
-  const float tx = left + edge + pad;
-  const float ny = top + pad * 0.8f;
-  drawText(name.c_str(), tx, ny, nameSize, fade(kWhite, a), 0);
+  // Name, then the tag as a rounded pill.
+  const float tx = left + pad + 0.003f;
+  const float ny = top + pad * 0.7f;
+  drawTextFont(name.c_str(), tx, ny, nameSize, fade(kWhite, a), 0, 2);
   if (tagW > 0.f)
   {
-    const float px = tx + nameW + gap, ph = tagSize * 1.35f, py = ny + (nameSize - ph) * 0.5f + 0.001f;
-    drawRect(px, py, tagW, ph, fade(p.accent, a));
-    drawText(p.tag.c_str(), px + tagW * 0.5f, py + (ph - tagSize) * 0.5f, tagSize, fade(kInk, a), 1);
+    const float px = tx + nameW + gap, ph = tagSize * 1.45f, py = ny + (nameSize - ph) * 0.5f + 0.0012f;
+    rounded(px, py, tagW, ph, ph * 0.5f, fade(p.accent, a));
+    drawTextFont(p.tag.c_str(), px + tagW * 0.5f, py + (ph - tagSize) * 0.5f - 0.0004f, tagSize, fade(kInk, a), 1, 2);
   }
-  if (!p.key.empty())
+  // The line under: the button (its icon) and what's going on.
+  if (twoLines)
   {
-    // The talk button as its icon, then the line.
-    const float ih = subSize * 1.25f, iy = ny + nameSize * 1.05f - subSize * 0.12f;
-    const float iw = buttonIcons(p.key, tx, iy, ih, true);
+    const float ly = ny + nameSize * 1.08f;
+    float lx = tx;
+    if (!p.key.empty())
+      lx += buttonIcons(p.key, lx, ly - subSize * 0.12f, keyH, a > 0.5f) + 0.005f;
     if (!sub.empty())
-      drawText(sub.c_str(), tx + iw + 0.004f, ny + nameSize * 1.05f, subSize, fade(kGrey, a), 0);
+      drawTextFont(sub.c_str(), lx, ly, subSize, fade(0xB8C4D6FF, a), 0, 3);
   }
-  else if (!sub.empty())
-    drawText(sub.c_str(), tx, ny + nameSize * 1.05f, subSize, fade(kGrey, a), 0);
-
-  // Pointer: a small downward chevron under the card's middle.
-  const uint32_t pc = fade(p.focus ? kWhite : p.accent, a);
-  const int rows = 4;
-  for (int i = 0; i < rows; ++i)
-  {
-    const float rw = (0.011f - float(i) * 0.0026f) * scale, rh = pointerH / float(rows);
-    drawRect(x - rw * 0.5f, top + h + float(i) * rh, rw, rh + 0.0003f, pc);
-  }
+  // Pointer: a small triangle down at them.
+  const float pw = 0.011f * scale;
+  const float pts[6] = {x - pw * 0.5f, top + h - 0.0005f, x + pw * 0.5f, top + h - 0.0005f, x, top + h + pointerH};
+  drawPoly(pts, 3, fade(p.focus ? kWhite : p.accent, a));
 }
 
 void edgeMarker(float angle, const Plate& p)
@@ -863,18 +861,39 @@ void edgeMarker(float angle, const Plate& p)
   const float sx = std::sin(angle), cy = std::cos(angle);
   const float x = std::clamp(0.5f + sx * 0.44f, 0.06f, 0.94f);
   const float y = std::clamp(0.5f - cy * 0.40f, 0.10f, 0.88f);
-  const float size = 0.0135f;
-  const std::string text = (p.tag.empty() ? p.name : p.tag) + core::fmt("  %.0f m", p.distance);
-  const float tw = measure(text, size), arrow = 0.016f, pad = 0.006f;
-  const float w = arrow + tw + pad * 2.f, h = 0.026f;
+  const float size = 0.0138f;
+  const std::string label = p.tag.empty() ? p.name : p.tag;
+  const std::string dist = core::fmt("%.0f m", p.distance);
+  const float h = 0.030f, disc = h * 0.5f;
+  const float discW = disc * aspect() * 2.f;
+  const float w = discW + 0.010f + measure(label, size) * 0.92f + 0.008f + measure(dist, size) * 0.92f + 0.012f;
   const float left = std::clamp(x - w * 0.5f, 0.01f, 0.99f - w), top = y - h * 0.5f;
-  drawRect(left + 0.002f, top + 0.003f, w, h, 0x00000060);
-  drawRect(left, top, w, h, 0x0B1220E6);
-  drawRect(left, top, arrow, h, p.accent);
-  // The arrow: which way to turn (left, right, or ahead / behind).
-  const char* glyph = std::fabs(sx) < 0.35f ? (cy > 0.f ? "^" : "v") : (sx > 0.f ? ">" : "<");
-  drawText(glyph, left + arrow * 0.5f, top + (h - 0.017f) * 0.5f, 0.017f, kInk, 1);
-  drawText(text.c_str(), left + arrow + pad, top + (h - size) * 0.5f, size, kWhite, 0);
+  rounded(left + 0.002f, top + 0.004f, w, h, h * 0.5f, 0x00000070);
+  rounded(left, top, w, h, h * 0.5f, 0x0A1224EC);
+  // A disc in the marker's colour with an arrow pointing the way to them.
+  const float cxd = left + discW * 0.5f + 0.002f, cyd = top + h * 0.5f;
+  {
+    float pts[40];
+    for (int i = 0; i < 20; ++i)
+    {
+      const float t = 6.2831853f * float(i) / 20.f;
+      pts[i * 2] = cxd + std::cos(t) * (disc - 0.002f) * aspect();
+      pts[i * 2 + 1] = cyd + std::sin(t) * (disc - 0.002f);
+    }
+    drawPoly(pts, 20, p.accent);
+  }
+  const float ax = sx, ay = -cy; // the screen direction to them
+  const float len = disc * 0.62f;
+  const float tipX = cxd + ax * len * aspect(), tipY = cyd + ay * len;
+  const float bx = cxd - ax * len * 0.55f * aspect(), by = cyd - ay * len * 0.55f;
+  const float px = -ay, py = ax; // across the arrow
+  const float tri[6] = {tipX, tipY, bx + px * len * 0.6f * aspect(), by + py * len * 0.6f, bx - px * len * 0.6f * aspect(),
+                        by - py * len * 0.6f};
+  drawPoly(tri, 3, kInk);
+  const float tx = left + discW + 0.010f;
+  drawTextFont(label.c_str(), tx, top + (h - size) * 0.5f - 0.0006f, size, kWhite, 0, 2);
+  drawTextFont(dist.c_str(), tx + measure(label, size) * 0.92f + 0.008f, top + (h - size) * 0.5f - 0.0006f, size,
+               0xB8C4D6FF, 0, 3);
 }
 
 void toast(const std::string& title, const std::vector<std::string>& lines, double seconds)
