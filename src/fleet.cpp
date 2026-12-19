@@ -1,6 +1,7 @@
 #include "fleet.h"
 #include "slots.inc"
 #include "paints.inc"
+#include "paint_candidates.inc"
 #include "police.h"
 
 namespace fleet
@@ -373,7 +374,8 @@ uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr)
     return 0;
   uint32_t best = 0;
   long bestD = 1L << 30;
-  for (const PaintItem& p : kPaints)
+  // Every paint the model can wear (all its kits), not only its police versions' (those have no tan at all).
+  for (const PaintItem& p : kPaintCandidates)
   {
     if (p.model != model)
       continue;
@@ -432,9 +434,9 @@ std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
           {
             l.extra.erase(std::remove_if(l.extra.begin(), l.extra.end(),
                                          [&](uint32_t x) {
-                                           return std::any_of(std::begin(kPaints), std::end(kPaints), [&](const PaintItem& pi) {
-                                             return pi.model == a.model && pi.item == x;
-                                           });
+                                           auto isPaint = [&](const PaintItem& pi) { return pi.model == a.model && pi.item == x; };
+                                           return std::any_of(std::begin(kPaints), std::end(kPaints), isPaint) ||
+                                                  std::any_of(std::begin(kPaintCandidates), std::end(kPaintCandidates), isPaint);
                                          }),
                           l.extra.end());
             if (p1)
