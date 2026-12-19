@@ -166,6 +166,8 @@ std::vector<Slot> g_slots;
 LARGE_INTEGER g_freq{}, g_frameStart{};
 double g_frameTotal = 0, g_frameWorst = 0, g_nextReport = 0;
 int g_frames = 0;
+const char* g_heavyName = nullptr; // the costliest section of this frame, and its time
+double g_heavyMs = 0;
 
 double ms(LARGE_INTEGER a, LARGE_INTEGER b)
 {
@@ -174,6 +176,8 @@ double ms(LARGE_INTEGER a, LARGE_INTEGER b)
 
 void add(const char* name, double v)
 {
+  if (v > g_heavyMs)
+    g_heavyMs = v, g_heavyName = name;
   for (Slot& s : g_slots)
     if (s.name == name)
     {
@@ -184,11 +188,30 @@ void add(const char* name, double v)
   g_slots.push_back({name, v, v});
 }
 
+// Long frames: the time from one script frame to the next (the game's whole frame, LPDFR's work and the game's).
+// One over 120 ms is logged with what LPDFR did in the frame before it, to tell its spikes from the game's.
+LARGE_INTEGER g_lastStart{};
+std::string g_lastHeavy; // the costliest section of the previous frame and its time
+double g_lastHeavyMs = 0, g_nextSlowLog = 0;
+
 void frameStart()
 {
   if (!g_freq.QuadPart)
     QueryPerformanceFrequency(&g_freq);
   QueryPerformanceCounter(&g_frameStart);
+  if (g_lastStart.QuadPart)
+  {
+    const double gap = ms(g_lastStart, g_frameStart);
+    const double now = core::now();
+    if (gap > 120.0 && now >= g_nextSlowLog)
+    {
+      g_nextSlowLog = now + 0.5;
+      core::log("slow frame: %.0f ms (LPDFR before it: %s %.1f ms)", gap, g_heavyName ? g_heavyName : "-", g_heavyMs);
+    }
+  }
+  g_lastStart = g_frameStart;
+  g_heavyName = nullptr;
+  g_heavyMs = 0;
 }
 
 void frameEnd(double now)

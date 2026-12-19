@@ -303,6 +303,10 @@ int partsOff(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
 uint32_t occupantOf(const Vehicle& v, uint32_t slot, uint32_t except)
 {
   constexpr uint64_t kItemSlot = 0xAC7E989CA0303B7Aull;
+  // Only the paint slots read empty while holding something: any other slot that reads empty is empty (asking the
+  // slot of every part on the car for each one was a lot of work for nothing).
+  if (slot != 0xFDB508CBu && slot != 0x96853611u && slot != 0x5A3D8325u && slot != 0x32A87BF6u)
+    return 0;
   if (!game::has(kItemSlot))
     return 0;
   for (uint32_t item : vparts::list(v))
@@ -913,11 +917,14 @@ void prewarm(double now)
 void upkeep(double now)
 {
   prewarm(now);
-  // Saved looks going on: two part changes a frame in all (each one costs the game a rebuild of the car).
-  if (!g_jobs.empty())
+  // Saved looks going on: one part change every 60 ms at most (each one costs the game a rebuild of the car in its
+  // next frame; two a frame still slowed it down for seconds).
+  static double s_nextChange = 0;
+  if (!g_jobs.empty() && now >= s_nextChange)
   {
+    s_nextChange = now + 0.06;
     FitJob& j = g_jobs.front();
-    int budget = 2;
+    int budget = 1;
     if (!game::exists(j.v))
       g_jobs.erase(g_jobs.begin());
     else
@@ -949,7 +956,7 @@ void upkeep(double now)
       {
         core::log("fleet: the saved look is on (%d slots, %d other parts); the game's add next", int(j.slots.size()),
                   int(j.extra.size()));
-        g_recheck.push_back({j.v, j.wanted, now + 0.1, 80});
+        g_recheck.push_back({j.v, j.wanted, now + 0.1, 160});
         j.verify.at = now + 1.0;
         g_verify.push_back(j.verify);
         g_jobs.erase(g_jobs.begin());
@@ -978,7 +985,7 @@ void upkeep(double now)
     }
     std::string missing;
     int added = 0;
-    const int n = vparts::complete(r.v, r.wanted, true, 2, &missing, &r.tried, &added);
+    const int n = vparts::complete(r.v, r.wanted, true, 1, &missing, &r.tried, &added);
     r.idle = added ? 0 : r.idle + 1;
     if (n <= 0 || --r.left <= 0 || r.idle >= 3)
     {
@@ -987,7 +994,7 @@ void upkeep(double now)
       g_recheck.erase(g_recheck.begin() + long(i));
       continue;
     }
-    r.at = now + 0.1;
+    r.at = now + 0.08;
     ++i;
   }
 
