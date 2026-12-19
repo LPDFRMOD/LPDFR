@@ -916,7 +916,16 @@ void prewarm(double now)
 
 void upkeep(double now)
 {
+  double t = core::now();
+  // Each step timed: over 50 ms, it's named in the log (a hitch hunt).
+  auto lap = [&](const char* what) {
+    const double n = core::now(), ms = (n - t) * 1000.0;
+    if (ms > 50.0)
+      core::log("fleet: %s took %.0f ms", what, ms);
+    t = n;
+  };
   prewarm(now);
+  lap("prewarm");
   // Saved looks going on: one part change every 60 ms at most (each one costs the game a rebuild of the car in its
   // next frame; two a frame still slowed it down for seconds).
   static double s_nextChange = 0;
@@ -929,10 +938,12 @@ void upkeep(double now)
       g_jobs.erase(g_jobs.begin());
     else
     {
-      while (budget > 0 && j.at < j.slots.size())
+      int slotsLooked = 0;
+      while (budget > 0 && slotsLooked < 8 && j.at < j.slots.size())
       {
         const uint32_t slot = j.slots[j.at].first, want = j.slots[j.at].second;
         ++j.at;
+        ++slotsLooked;
         uint32_t have = partIn(j.v, slot);
         if (have == want)
           continue;
@@ -950,10 +961,17 @@ void upkeep(double now)
           core::log("fleet: slot %08X part %08X took %.0f ms", slot, want, took);
         --budget;
       }
-      while (budget > 0 && j.at >= j.slots.size() && j.extraAt < j.extra.size())
+      // What's on the car: read once a frame from its own part list (asking the game "is this one installed?" for each
+      // of 122 parts walked its list every time and froze the game for seconds), and 40 looked at a frame at most.
+      std::vector<uint32_t> onCar;
+      if (j.at >= j.slots.size() && j.extraAt < j.extra.size())
+        onCar = vparts::list(j.v);
+      int looked = 0;
+      while (budget > 0 && looked < 40 && j.at >= j.slots.size() && j.extraAt < j.extra.size())
       {
         const uint32_t x = j.extra[j.extraAt++];
-        if (game::has(kModInstalled) && (vh::invoke<uint64_t>(kModInstalled, j.v, x) & 0xFF))
+        ++looked;
+        if (std::find(onCar.begin(), onCar.end(), x) != onCar.end())
           continue;
         const double t0 = core::now();
         if (!vparts::add(j.v, x))
@@ -974,6 +992,7 @@ void upkeep(double now)
       }
     }
   }
+  lap("the saved look's step");
   for (size_t i = 0; i < g_recheck.size();)
   {
     Recheck& r = g_recheck[i];
@@ -1009,6 +1028,7 @@ void upkeep(double now)
     ++i;
   }
 
+  lap("the game's add step");
   // Presets finishing: when the parts haven't changed for 3/4 s (or after 6 s), the saved look goes on.
   for (size_t i = 0; i < g_pending.size();)
   {
@@ -1103,6 +1123,7 @@ void upkeep(double now)
     g_pending.erase(g_pending.begin() + long(i));
   }
 
+  lap("the pending looks");
   for (size_t i = 0; i < g_verify.size();)
   {
     Verify& c = g_verify[i];
@@ -1163,6 +1184,7 @@ void upkeep(double now)
     c.at = now + 1.0;
     ++i;
   }
+  lap("the verify step");
 }
 
 bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
