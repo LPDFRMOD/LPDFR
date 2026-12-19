@@ -515,3 +515,10 @@ void takeIntoCustody(const Ped& officer, const Ped& suspect);
 void tick(double now);
 void clear();
 }
+
+namespace discord
+{
+// Discord Rich Presence (discord.cpp): what you are doing on shift, for your friends list.
+void tick(double now);
+void shutdown(bool wait);
+} // namespace discord

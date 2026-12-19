@@ -1157,6 +1157,7 @@ void scriptMain()
       PERF("elights", elights::tick(now));
       PERF("vparts", vparts::tick());
       PERF("backup", backup::tick(now));
+      PERF("discord", discord::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());
@@ -1225,6 +1226,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
       reg(module, [] {
         radio::drain();
         voice::shutdown(true);
+        discord::shutdown(true);
       });
     keyboardHandlerRegister(input::onKeyboard);
     loaderNote(module, "loaded");
@@ -1233,6 +1235,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
     loaderNote(module, "unloading");
     radio::shutdown(reserved != nullptr);
     voice::shutdown(false);
+    discord::shutdown(false);
     if (g_shared)
     {
       InterlockedCompareExchange64(&g_shared->owner, 0, g_token);

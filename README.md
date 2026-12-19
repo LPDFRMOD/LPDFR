@@ -84,6 +84,12 @@ Hold **K** (or **R3**) and say "I need backup", "license and registration" or "s
 panel at the top shows your microphone level and what was heard. Talk freely and people answer back, and
 anything said on the radio goes to dispatch.
 
+### 💬 Discord status
+Your friends see your shift on Discord: *On patrol · Vice Beach PD*, *Responding: Armed robbery (Code 3)*,
+*On scene*, *Traffic stop*, *In pursuit · 3 units* or *Transporting a suspect*, with the area, the time on
+shift and your arrests, stops and calls. Built into the plugin: no extra program to run. Turn it off with
+`discord_presence=0` in `lpdfr.ini`.
+
 Plus: lights and siren in stages, a duty holster animation, traffic control, calm bystanders, a
 police computer, shift reports, career stats and a radio that sounds like the real thing.
 
@@ -137,6 +143,6 @@ A full walkthrough is in [Playing a shift](docs/wiki/Playing-a-Shift.md).
 
 LPDFR is a fork of **VCPDFR** and builds on the work of the GTA VI modding community: **ViceHook**,
 **VISE**, **Kerosene**, **ViceNativeELS**, **Lightbar**, **CopHolster**, **TenEight**, **MenyooVI** and
-**ScriptHook VI**'s native database. Thank you! Details and licences: [Credits](docs/wiki/Credits.md).
+**ScriptHook VI**'s native database, and **GTA VI Rich Presence** gave the idea for the Discord status. Thank you! Details and licences: [Credits](docs/wiki/Credits.md).
 
 Licensed under **GPL-3.0-or-later** (see `LICENSE`).

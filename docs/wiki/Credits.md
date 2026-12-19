@@ -23,4 +23,8 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
   light bar stages, ported from Luau to C++ (`src/lightbar.cpp`).
 - **CopHolster** by DutchxArms ([dutchxarms/GTA6-Copholster](https://github.com/dutchxarms/GTA6-Copholster)):
   the idea for the duty holster and which animations it uses. LPDFR's version is its own code.
+- **GTA VI Rich Presence** by michaelpopi1
+  ([michaelpopi1/GTA-VI-Rich-Presence](https://github.com/michaelpopi1/GTA-VI-Rich-Presence), GPL-3.0): the
+  idea of a Discord status for GTA VI and how it talks to Discord. LPDFR's version (`src/discord.cpp`) is its
+  own code, built into the plugin and about your shift.
 - Station positions: the community map at [map.gtadb.org](https://map.gtadb.org) (CC BY 4.0).

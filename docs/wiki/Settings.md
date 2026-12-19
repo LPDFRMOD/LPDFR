@@ -93,6 +93,16 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `tow_flatbed_preset` | | Which version of the Yankee is the flatbed. Found by LPDFR, one tow at a time; delete it to look again. |
 | `tow_not_flatbed` | | Versions LPDFR found aren't the flatbed. |
 
+## Discord status
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `discord_presence` | `1` | Show what you're doing on shift as your Discord status. `0` turns it off. |
+| `discord_off_duty` | `1` | Show "Off duty" while you're not on shift. `0`: no status at all off duty. |
+| `discord_app_id` | LPDFR's | The Discord application whose name shows ("Playing LPDFR"). Only change it to use your own. |
+
+Discord has to be running on the same PC (the desktop app; Vesktop or Equibop with arRPC on). The status
+clears when you close the game.
+
 ## Written by LPDFR
 These hold what LPDFR learned and your progress. Leave them alone unless you want to reset something:
 - `saved_cars_<department>`: the real police cars it copied (one long line each);
