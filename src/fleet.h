@@ -50,6 +50,8 @@ void upkeep(double now);
 // A car being built near you (your patrol car): hidden and held in place until its parts are all on (20 s at most),
 // so it appears finished.
 void buildHidden(const Vehicle& v);
+// TRUE while the car is still taking its parts (don't move it then).
+bool building(const Vehicle& v);
 
 // Lights on with the siren quiet (a unit on scene).
 void lightsOnly(const Vehicle& v);

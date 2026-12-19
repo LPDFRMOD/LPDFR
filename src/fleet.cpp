@@ -938,6 +938,11 @@ bool stillBuilding(const Vehicle& v)
 }
 } // namespace
 
+bool building(const Vehicle& v)
+{
+  return stillBuilding(v);
+}
+
 void buildHidden(const Vehicle& v)
 {
   if (!game::exists(v))
@@ -1045,7 +1050,8 @@ void upkeep(double now)
     }
   }
   lap("the saved look's step");
-  for (size_t i = 0; i < g_recheck.size();)
+  // One car at a time (two cars taking parts at once crashed the game, in its own code): only the first.
+  for (size_t i = 0; i < g_recheck.size() && i < 1;)
   {
     Recheck& r = g_recheck[i];
     if (!game::exists(r.v))
@@ -1110,6 +1116,13 @@ void upkeep(double now)
       ++i;
       continue;
     }
+    // Another car still taking its parts: this one waits its turn (one at a time).
+    if (!g_jobs.empty() || !g_recheck.empty())
+    {
+      pl.giveUpAt = std::max(pl.giveUpAt, now + 1.0);
+      ++i;
+      continue;
+    }
     // A light bar? The light set is built as the preset's parts go on: give it 3 s, then try the next preset.
     const int bar = elights::lightBar(pl.v);
     const uint32_t current = pl.presets.empty() ? 0 : pl.presets[(pl.first + pl.tried - 1) % pl.presets.size()];
@@ -1167,7 +1180,7 @@ void upkeep(double now)
           job.wanted.push_back(sp.second);
       for (uint32_t x : pl.extra)
         job.wanted.push_back(x);
-      job.verify = {pl.v, fit, 0.0, 6, preset, bar == 1 ? current : 0u, pl.model};
+      job.verify = {pl.v, fit, 0.0, 2, preset, bar == 1 ? current : 0u, pl.model};
       g_jobs.push_back(job);
     }
     core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",
@@ -1176,7 +1189,7 @@ void upkeep(double now)
   }
 
   lap("the pending looks");
-  for (size_t i = 0; i < g_verify.size();)
+  for (size_t i = 0; i < g_verify.size() && g_jobs.empty() && g_recheck.empty();)
   {
     Verify& c = g_verify[i];
     if (!game::exists(c.v))

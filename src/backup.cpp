@@ -185,6 +185,8 @@ void sirenUpkeep(Unit& u, double now)
 // found (the unit just keeps driving).
 bool relocateOutOfView(const Vehicle& car, Vector3 target, float lo, float hi, float fromMe, bool anyView = false)
 {
+  if (fleet::building(car))
+    return false; // still taking its parts: moved once it's whole
   const Vector3 me = game::pos(game::me()), cam = game::camPos(), fwd = game::camForward();
   for (float dist : {(lo + hi) / 2.f, hi, lo + 10.f, hi - 20.f})
   {
