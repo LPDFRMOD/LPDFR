@@ -983,8 +983,11 @@ bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
     return p;
   };
   const auto mine = sorted(l.parts);
-  core::log("fleet: the real %s has %s light bar; %d part(s) beyond the known slots", modelName(m),
-            elights::lightBar(v) == 1 ? "a" : elights::lightBar(v) == 0 ? "no" : "an unknown", int(l.extra.size()));
+  constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull, kVehicleClass = 0xB9A1D69F41F0839Eull;
+  core::log("fleet: the real %s: law enforcement %d, class %d, siren on %d, %d part(s) beyond the known slots",
+            modelName(m), game::has(kLawVehicle) ? int(vh::invoke<uint64_t>(kLawVehicle, v) & 0xFF) : -1,
+            game::has(kVehicleClass) ? int(vh::invoke<uint64_t>(kVehicleClass, v) & 0xFF) : -1, game::sirenOn(v) ? 1 : 0,
+            int(l.extra.size()));
   for (Look& s : g_saved)
     if (s.code == dept && s.model == m && sorted(s.parts) == mine)
     {
@@ -1264,7 +1267,11 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
       if (!presetKey.empty() && l.code == presetKey && l.model == m.key)
         mine.push_back(&l);
     const bool skipSaved = std::find(g_skipSaved.begin(), g_skipSaved.end(), m.key) != g_skipSaved.end();
-    const Look* pick = mine.empty() || skipSaved ? nullptr : mine[size_t(std::rand()) % mine.size()];
+    const size_t pickIndex = mine.empty() ? 0 : size_t(std::rand()) % mine.size();
+    const Look* pick = mine.empty() || skipSaved ? nullptr : mine[pickIndex];
+    if (pick)
+      core::log("fleet: built from saved car %d of %d for %s (%d parts, %d others)", int(pickIndex) + 1,
+                int(mine.size()), presetKey.c_str(), int(pick->parts.size()), int(pick->extra.size()));
     bool waitForPreset = false;
     size_t firstPreset = 0;
     if (!m.presets.empty())
