@@ -1161,6 +1161,12 @@ void handOver(const Ped& p)
   persona::forget(p);
 }
 
+bool plateRun(const Ped& p)
+{
+  const Contact* c = find(p);
+  return c && c->vehicleChecked;
+}
+
 Ped ownerOf(const Vehicle& v)
 {
   for (const Contact& c : g_list)

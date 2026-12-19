@@ -202,6 +202,8 @@ void handOver(const Ped& p);
 // Leave this person's current task alone for a while (hands up after a surrender).
 void hold(const Ped& p, double seconds);
 int custodyCount();
+// TRUE once the plate of the car this person was stopped in has been run.
+bool plateRun(const Ped& p);
 // The person you stopped in this car (none: an empty handle).
 Ped ownerOf(const Vehicle& v);
 // People you stopped (on foot or in a car) and haven't released, close by; *traffic: one of them is a traffic stop.

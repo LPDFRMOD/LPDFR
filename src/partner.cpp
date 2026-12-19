@@ -7,6 +7,8 @@
 #include "fleet.h"
 
 #include <algorithm>
+#include <cctype>
+#include <cmath>
 
 namespace partner
 {
@@ -115,6 +117,257 @@ Ped nearestRunner(float within)
     }
   return best;
 }
+// ---- What they tell you ----
+// Each thing is said once about each person or event (topic + who), with a few seconds between any two lines.
+enum Topic
+{
+  kPlate,
+  kArmed,
+  kDrunk,
+  kNervous,
+  kHostile,
+  kStash,
+  kWarrant,
+  kCall,
+  kArrived,
+  kBailed,
+  kMedic,
+  kBackup,
+  kStation,
+  kCrime,
+  kChat
+};
+std::vector<std::pair<int, Entity>> g_told;
+double g_nextTell = 0, g_nextChat = 0, g_stopSeen = 0, g_nextMedic = 0, g_nextBackupCall = 0, g_nextStation = 0;
+Ped g_stopDriver;
+std::string g_lastCall, g_lastCrime;
+int g_maxHealth = 0;
+
+bool told(int topic, const Entity& who)
+{
+  return std::find(g_told.begin(), g_told.end(), std::make_pair(topic, who)) != g_told.end();
+}
+
+// Says it (subtitle and voice) unless already said, or another line went out a moment ago. urgent: no wait.
+bool tell(int topic, const Entity& who, const std::string& text, double now, bool urgent = false)
+{
+  if (!game::exists(g_p) || told(topic, who) || (!urgent && now < g_nextTell))
+    return false;
+  g_told.push_back({topic, who});
+  if (g_told.size() > 120)
+    g_told.erase(g_told.begin());
+  g_nextTell = now + 7.0;
+  g_nextLine = std::max(g_nextLine, now + 6.0); // the action lines wait too
+  radio::pedSay(g_p, text, true);
+  core::log("partner: %s", text.c_str());
+  return true;
+}
+
+template <size_t N> std::string pick(const char* const (&lines)[N])
+{
+  return lines[size_t(core::randInt(0, int(N) - 1))];
+}
+
+const char* compassWord(Vector3 from, Vector3 to)
+{
+  static const char* const k[] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+  const float a = std::atan2(to.x - from.x, to.y - from.y) * 57.2958f; // 0 north, 90 east
+  return k[int(std::fmod(a + 360.f + 22.5f, 360.f) / 45.f) % 8];
+}
+
+void informTick(double now)
+{
+  const Ped self = game::me();
+  const int health = game::health(self);
+  g_maxHealth = std::max(g_maxHealth, health);
+
+  // Hurt badly: a medic, without being asked (once every three minutes at most).
+  if (g_maxHealth > 0 && health > 0 && health < g_maxHealth * 45 / 100 && now >= g_nextMedic && !game::dead(self))
+  {
+    g_nextMedic = now + 180.0;
+    g_told.erase(std::remove_if(g_told.begin(), g_told.end(), [](const std::pair<int, Entity>& t) { return t.first == kMedic; }),
+                 g_told.end());
+    tell(kMedic, Entity{}, pick({"You're hit! Hang on, I'm getting you a medic.", "You're bleeding, partner. EMS is on the way.",
+                                 "Stay with me, I called for a medic."}),
+         now, true);
+    backup::request(backup::Type::Ems);
+    return;
+  }
+  // Outnumbered with nobody coming: they call for backup.
+  {
+    int armed = int(scene::attackers().size());
+    for (const Ped& h : callouts::hostiles())
+      armed += game::exists(h) && !game::dead(h) && game::armed(h) ? 1 : 0;
+    if (armed >= 2 && backup::count() == 0 && now >= g_nextBackupCall)
+    {
+      g_nextBackupCall = now + 180.0;
+      g_told.erase(std::remove_if(g_told.begin(), g_told.end(), [](const std::pair<int, Entity>& t) { return t.first == kBackup; }),
+                   g_told.end());
+      tell(kBackup, Entity{}, pick({"We're outgunned! I'm calling for backup.", "Shots fired, I'm getting units rolling!",
+                                    "There's too many of them. Backup's on the way."}),
+           now, true);
+      backup::request();
+      return;
+    }
+  }
+
+  // A call: where it is, then when you're there.
+  std::string title, where;
+  float dist = 0.f;
+  bool code3 = false;
+  const int call = callouts::status(&title, &dist, &where, &code3);
+  if (call >= 2 && title != g_lastCall)
+  {
+    g_lastCall = title;
+    g_told.erase(std::remove_if(g_told.begin(), g_told.end(),
+                                [](const std::pair<int, Entity>& t) { return t.first == kCall || t.first == kArrived; }),
+                 g_told.end());
+  }
+  if (call == 0)
+    g_lastCall.clear();
+  if (call == 2 && dist > 150.f)
+  {
+    const std::string place = where.empty() ? std::string() : " in " + where;
+    if (tell(kCall, Entity{}, core::fmt("%s%s, about %.0f metres out. %s", title.c_str(), place.c_str(),
+                                         std::round(dist / 50.f) * 50.f,
+                                         code3 ? "Lights and siren, let's go." : "No rush, but let's not dawdle."),
+             now))
+      return;
+  }
+  if (call == 3 &&
+      tell(kArrived, Entity{}, pick({"This is the place. Eyes open.", "We're here. Suspect should be close.",
+                                     "Here we go. I'll watch your back."}),
+           now))
+    return;
+
+  // A crime you both just saw.
+  std::string crime;
+  if (ambient::status(&crime))
+  {
+    if (crime != g_lastCrime)
+    {
+      g_lastCrime = crime;
+      std::string what = crime.substr(0, crime.find(':'));
+      if (!what.empty())
+        what[0] = char(std::tolower(static_cast<unsigned char>(what[0])));
+      if (tell(kCrime, Entity{}, pick({"Did you see that? ", "Whoa, look at that! ", "Hey, over there! "}) + what + ".", now, true))
+        return;
+    }
+  }
+  else
+    g_lastCrime.clear();
+
+  // A runner who just bailed out of the car.
+  for (const Ped& r : pursuit::runnersOnFoot())
+    if (game::exists(r) &&
+        tell(kBailed, r, pick({"They're out of the car, they're running!", "Bailout! We've got a runner!", "Driver's on foot!"}), now,
+             true))
+      return;
+
+  // The person you're dealing with: the driver you pulled over, or whoever you're talking to.
+  Ped who = contacts::stoppedDriverNear(30.f);
+  if (!who.valid())
+  {
+    const Ped t = contacts::voiceTarget();
+    if (t.valid() && contacts::isStopped(t))
+      who = t;
+  }
+  if (who.valid() && game::exists(who) && game::dist(game::pos(g_p), game::pos(who)) < 14.f)
+  {
+    if (!(who == g_stopDriver))
+      g_stopDriver = who, g_stopSeen = now;
+    const persona::Record r = persona::of(who);
+    const bool inCar = game::inVehicle(who);
+    // Runs the plate for you a few seconds into a traffic stop.
+    if (inCar && now - g_stopSeen > 5.0 && !contacts::plateRun(who) && !told(kPlate, who))
+    {
+      if (tell(kPlate, who, pick({"I'll run the plate.", "Running the plate now.", "Let me check the registration."}), now,
+               true))
+      {
+        contacts::voiceAction(who, {"Run the plate", "Run the registration"});
+        return;
+      }
+    }
+    if (now - g_stopSeen < 3.0)
+      return; // a moment to look before saying anything
+    if (r.armed && !persona::conduct(who).weaponFound &&
+        tell(kArmed, who, pick({"Heads up, I think they're carrying. Watch the waistband.",
+                                "Careful, there's a bulge under that shirt. Could be a gun.",
+                                "Don't let them reach for anything. I think they're armed."}),
+             now, true))
+      return;
+    if (r.bac >= 0.08f &&
+        tell(kDrunk, who, pick({"Smell that? They've been drinking.", "Bloodshot eyes, slurring. Might be worth a breathalyzer.",
+                                "There's an open container smell coming off them."}),
+             now))
+      return;
+    if (r.warrant.size() && persona::identified(who) &&
+        tell(kWarrant, who, core::fmt("They've got a warrant for %s. They're coming with us.", r.warrant.c_str()), now))
+      return;
+    if (inCar && persona::vehicle(game::vehicleOf(who), who).contraband && core::chance(0.6f) &&
+        tell(kStash, who, pick({"I can see something stuffed under the passenger seat. Might be worth a search.",
+                                "There's a baggie by the gear stick. Just saying.",
+                                "Back seat's got a bag they keep looking at."}),
+             now))
+      return;
+    if (r.attitude == 2 &&
+        tell(kHostile, who, pick({"This one's got an attitude. Watch yourself.", "They're itching for a fight. Stay sharp.",
+                                  "I don't like how they're looking at you."}),
+             now))
+      return;
+    if (r.attitude == 1 &&
+        tell(kNervous, who, pick({"They're nervous. Keep an eye on their hands.", "Sweating a lot for a simple stop.",
+                                  "They keep looking around. Might run."}),
+             now))
+      return;
+    return;
+  }
+
+  // A prisoner aboard: where to take them.
+  if (contacts::custodyCount() > 0 && !duty::canBook() && !transport::busy() && now >= g_nextStation)
+  {
+    g_nextStation = now + 240.0;
+    g_told.erase(std::remove_if(g_told.begin(), g_told.end(), [](const std::pair<int, Entity>& t) { return t.first == kStation; }),
+                 g_told.end());
+    if (tell(kStation, Entity{}, core::fmt("%s is the closest station for booking, %s from here.", duty::shortName(duty::stationName()).c_str(),
+                                           duty::stationDistance().c_str()),
+             now))
+      return;
+  }
+
+  // Nothing going on: a word now and then (every 6-10 minutes, never the same twice in a row).
+  if (call == 0 && !pursuit::active() && contacts::custodyCount() == 0 && now >= g_nextChat)
+  {
+    if (g_nextChat == 0)
+    {
+      g_nextChat = now + core::randFloat(240.f, 420.f);
+      return;
+    }
+    g_nextChat = now + core::randFloat(360.f, 600.f);
+    static const char* const chat[] = {
+        "Quiet so far. Don't say it out loud.",
+        "Sarge says car break-ins are up around the marinas this month.",
+        "If you see a white van with no plates, the detectives want to know.",
+        "Heat's going to bring the crazies out tonight.",
+        "Third gator call this week. Leonida, man.",
+        "Watch the intersections around here, people run the reds.",
+        "There's a cruise ship in. Downtown will be packed.",
+        "Keep an eye out for street racers on the causeway after midnight.",
+        "Radio's been busy on the north side. Might get pulled up there.",
+        "My cousin got his catalytic converter stolen last week. Right out of his driveway.",
+        "You want coffee after this? There's a Cuban place two blocks down.",
+        "Remember to check your mirrors on stops. Traffic here doesn't move over.",
+    };
+    static int last = -1;
+    int i = core::randInt(0, int(sizeof(chat) / sizeof(chat[0])) - 1);
+    if (i == last)
+      i = (i + 1) % int(sizeof(chat) / sizeof(chat[0]));
+    last = i;
+    g_told.erase(std::remove_if(g_told.begin(), g_told.end(), [](const std::pair<int, Entity>& t) { return t.first == kChat; }),
+                 g_told.end());
+    tell(kChat, Entity{}, chat[i], now);
+  }
+}
 } // namespace
 
 bool present()
@@ -212,6 +465,7 @@ void tick(double now)
   if (now < g_next)
     return;
   g_next = now + 0.6;
+  informTick(now);
 
   const Ped self = game::me();
   const Vehicle mine = game::myVehicle();
@@ -241,7 +495,7 @@ void tick(double now)
       if (game::has(0xB23102F044E65382ull))
         ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(self);
       core::notify("Your partner grabbed %s and pinned them. Cuff them.", persona::name(fists).c_str());
-      static const char* const l[] = {"Got him! Hands behind your back!", "That's assault on an officer, pal.",
+      static const char* const l[] = {"Got you! Hands behind your back!", "That's assault on an officer, pal.",
                                       "Stay down! Stay down!"};
       g_nextLine = 0;
       line(Doing::Cover, fists, l, 3, now);
@@ -253,7 +507,7 @@ void tick(double now)
       game::goTo(g_p, fists, 0.8f, 3.f);
       game::sprint(g_p);
       g_doing = Doing::Fight, g_target = fists, g_retaskAt = now + 1.5;
-      static const char* const l[] = {"Hey! Back off!", "Get off him!", "Police! Hands off!"};
+      static const char* const l[] = {"Hey! Back off!", "Get off my partner!", "Police! Hands off!"};
       g_nextLine = 0;
       line(Doing::Fight, fists, l, 3, now);
     }
@@ -297,7 +551,7 @@ void tick(double now)
       game::goTo(g_p, runner, 1.f, 3.f);
       game::sprint(g_p);
       g_doing = Doing::Chase, g_target = runner, g_retaskAt = now + 2.0;
-      static const char* const l[] = {"Stop! Police!", "We've got a runner!", "I'm on him!", "Don't make me chase you!",
+      static const char* const l[] = {"Stop! Police!", "We've got a runner!", "I'm on them!", "Don't make me chase you!",
                                       "Foot pursuit!"};
       line(Doing::Chase, runner, l, 5, now);
     }

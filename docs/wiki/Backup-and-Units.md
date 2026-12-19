@@ -65,6 +65,14 @@ choose **Partner** on the radio page for this shift). They ride in the passenger
 on foot, cover the passenger side of a car you pulled over, take on anyone fighting or shooting, and run down
 suspects on foot (caught, they give up). **Send your partner home** on the radio page.
 
+They also keep you informed, once per person or event:
+- on a traffic stop they **run the plate** for you, then tell you what they notice: a bulge that could be a gun,
+  the smell of alcohol, something under a seat, nerves or attitude, and a warrant once the ID comes back;
+- on a call: what and where it is, and when you're there;
+- in trouble: they **call EMS** when you're badly hurt and **call for backup** when you're outgunned and alone;
+- with a prisoner aboard: which station is closest for booking and how far;
+- a crime you both saw, a driver bailing out, and a word now and then on a quiet shift.
+
 ## K9 unit
 **K9 unit** on the radio page: a handler and a Belgian Malinois drive in and stay with you. In the police menu:
 - **K9: sniff the car**: the dog works round the car of someone you stopped. A positive alert means drugs or
