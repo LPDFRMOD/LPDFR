@@ -29,37 +29,60 @@ sideways. Play it with a controller or keyboard and mouse, and even talk to disp
 
 ## What you can do
 
+### 🚓 Go on duty
+Put on the uniform of the Vice City Police Department, get your gear (K17 with a weapon light, taser,
+baton, flashlight) and a patrol car that looks exactly like the real VCPD ones. Everything is in one
+police menu: **M** on keyboard, **LT + D-pad →** on a controller.
+
 <p align="center">
   <img src="docs/menu.svg" alt="LPDFR's police menu in game: the main page, the radio, settings and the shift report" width="100%">
 </p>
 
-🚓 **Go on duty** with the Vice City Police Department: pick a uniform, get your gear (K17 with a weapon
-light, taser, baton, flashlight) and a patrol car that looks exactly like the real VCPD ones.
+### 📻 Answer calls
+35 kinds of call, from DUIs and bar fights to carjackings and street takeovers. Dispatch sends them over
+the radio, the status bar along the top follows you from **dispatch** to **en route** to **on scene**, and
+calls come round fairly, so you won't get the same one over and over. A call can change while you're on
+it: what you ask the suspect can make them confess, run or fight.
 
-📻 **Answer calls**: 35 kinds, from DUIs and bar fights to carjackings and street takeovers, and they can
-change mid-call: what you ask the suspect can make them confess, run or fight. Calls come round fairly, so you
-won't get the same one over and over.
+<p align="center">
+  <img src="docs/ui/hud.svg" alt="The status bar going from on patrol to dispatch, en route and on scene, with radio traffic typed in on a handheld-radio card" width="100%">
+</p>
 
-🛑 **Traffic stops and radar**: clock speeders with the front and rear radar, lock them, and they signal and
-pull over somewhere safe. Check ID (they hand you a Leonida licence), run the plate (you see the
-plate), ask questions,
-breathalyze, search the car, then write a ticket, give a warning or make an arrest.
+### 🛑 Traffic stops
+Pull a car over and they signal and stop somewhere safe. Talk to the people in it (the one you face glows),
+ask questions out loud or from the menu, breathalyze, search the car, then write a ticket, give a warning
+or make an arrest. Conversations play as subtitles, coloured by mood, with anything you notice underneath.
 
-🏃 **Pursuits** on foot and by car. Backup joins in, runs suspects down and cuffs them, and an air unit
-searches when you lose sight of them.
+<p align="center">
+  <img src="docs/ui/traffic-stop.svg" alt="A traffic stop: name plates over the driver and passenger, a marker for a witness off screen, push to talk, the driver's answer as a subtitle and the prompts" width="100%">
+</p>
 
-🚨 **Backup that actually helps**: patrol units (Code 2 or 3), SWAT, air support, EMS that can revive the
-wounded, a transport van for your prisoners and a tow truck. Units arrive within about 30 seconds and
-fight anyone shooting at you. On a traffic stop they pull up behind you and cover the car; with nothing
-to do they work the scene (notes, photos, guarding your prisoners), and they can tase runners and take
-your prisoners in.
+Ask for ID and they hand you a **Leonida licence**; run the plate and you see the **plate**, while dispatch
+reads you the result over the radio.
 
-🎙️ **Voice commands**: hold a button and say "I need backup", "license and registration" or "step out of
-the car". Talk freely and people answer back.
+<p align="center">
+  <img src="docs/ui/papers.svg" alt="A Leonida driver licence and a Leonida licence plate" width="100%">
+</p>
 
-🖥️ **A clean in-game UI**: a status bar along the top, radio traffic on a handheld-radio card, conversations
-as subtitles, name plates over the people you deal with, markers for everyone on your call, and button
-prompts drawn as your controller's real buttons (or your keys on keyboard and mouse).
+### 📡 Traffic radar
+Front and rear antennas clock the cars ahead and behind, next to your road's speed limit. A speeder
+flashes red with how far over they are, an alert sounds, and a marker shows you which car it is. Lock
+it, light them up and pull them over. **J** turns the radar on, **L** locks.
+
+<p align="center">
+  <img src="docs/ui/radar.svg" alt="The radar panel reading a car at 72 mph in a 45, with the speed limit sign and a blinking SPEEDING marker over the car" width="100%">
+</p>
+
+### 🚨 Backup that actually helps
+Patrol units (Code 2 or 3), SWAT, air support, EMS that can revive the wounded, a transport van for your
+prisoners and a tow truck. Units arrive within about 30 seconds and fight anyone shooting at you. On a
+traffic stop they pull up behind you and cover the car; in a foot chase they run suspects down, tase
+them and cuff them; with nothing to do they work the scene (notes, photos, guarding your prisoners).
+
+### 🎙️ Voice commands
+Hold **K** (or **R3**) and say "I need backup", "license and registration" or "step out of the car". A
+panel at the top shows your microphone level and what was heard. Talk freely and people answer back, and
+anything said on the radio goes to dispatch.
 
 Plus: lights and siren in stages, a duty holster animation, traffic control, calm bystanders, a
 police computer, shift reports, career stats and a radio that sounds like the real thing.

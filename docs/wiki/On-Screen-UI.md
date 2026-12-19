@@ -6,6 +6,9 @@ cleaner and to show you what matters at a glance.
 <p align="center"><img src="../menu.svg" alt="The police menu: main page, radio, settings and shift report" width="100%"></p>
 
 ## The status bar
+
+<img src="../ui/hud.svg" alt="The status bar through a call, with radio traffic" width="100%">
+
 A strip along the top of the screen while you're on duty:
 - your badge, department and callsign;
 - a status pill: **ON PATROL** (green), **DISPATCH** (amber, pulsing: a call is waiting), **EN ROUTE** (blue),
@@ -20,6 +23,9 @@ Dispatch talks on a handheld-radio card at the top left: CH 1 · DISPATCH, signa
 waveform while the message comes in, typed out in green. Up to three stack, newest on top, and fade away.
 
 ## Talking to people
+
+<img src="../ui/traffic-stop.svg" alt="Name plates, push to talk, subtitles and prompts on a traffic stop" width="100%">
+
 What people say shows as a subtitle above the prompt bar: your question in small type, their name in the colour
 of their mood (green calm, amber nervous, red hostile, blue for officers) and what they say, typed out. Notes such
 as "(They confess.)" follow underneath.
@@ -28,6 +34,9 @@ as "(They confess.)" follow underneath.
 Other messages slide in as small cards on the right.
 
 ## The Leonida driver license
+
+<img src="../ui/papers.svg" alt="The Leonida licence and plate" width="100%">
+
 When someone shows you their ID, their license slides in: LEONIDA over a sunset and a palm, DRIVER LICENSE (or
 IDENTIFICATION CARD if they have no license), portrait and ghost photo, the number, name, a Vice City address,
 date of birth, issue and expiry dates, sex, height, eyes, class, organ donor and a signature, with a hologram
@@ -71,6 +80,9 @@ Hold **LT** (right mouse) near someone: a panel on the right with their name, st
 the likeliest first. See [Controls](Controls.md#the-command-panel).
 
 ## The police menu
+
+<img src="../menu.svg" alt="The police menu" width="100%">
+
 Tabs for duty, the radio, the police computer, settings and controls. Rows show their value on the right
 (change it with ← →), and a description of the selected row shows underneath.
 

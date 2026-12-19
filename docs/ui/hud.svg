@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 330" font-family="'Segoe UI', Arial, sans-serif">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1437"/><stop offset="0.55" stop-color="#6b2f63"/><stop offset="0.85" stop-color="#d8607a"/><stop offset="1" stop-color="#f2a65e"/></linearGradient><linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2e3b"/><stop offset="1" stop-color="#0f1118"/></linearGradient><clipPath id="frame"><rect width="1600" height="330" rx="18"/></clipPath></defs><g clip-path="url(#frame)">
+<rect width="1600" height="330" fill="url(#sky)"/>
+<rect x="404.8" y="13.5" width="800.0" height="45.0" fill="#000000" fill-opacity="0.376" />
+<linearGradient id="bar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#163266" stop-opacity="0.933"/><stop offset="1" stop-color="#081530" stop-opacity="0.933"/></linearGradient><rect x="400.0" y="9.0" width="800.0" height="45.0" fill="url(#bar)"/>
+<rect x="400.0" y="9.0" width="800.0" height="1.4" fill="#ffffff" fill-opacity="0.180" />
+<rect x="400.0" y="9.0" width="179.2" height="45.0" fill="#0a1630" fill-opacity="0.941" />
+<polygon points="414.4,17.1 436.7,17.1 436.7,34.4 425.6,45.0 414.4,34.4" fill="#e8c25a" fill-opacity="1.000"/><rect x="419.4" y="22.1" width="12.3" height="10.6" fill="#0b1a38" fill-opacity="1.000" />
+<text x="449.6" y="29.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="18.5" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >VCPD</text>
+<text x="449.6" y="44.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.0" text-anchor="start" fill="#a9c1e6" fill-opacity="1.000" >1-ROBERT-27</text>
+<ellipse cx="1097.6" cy="31.5" rx="6.8" ry="6.8" fill="#a9c1e6" fill-opacity="1.000" /><ellipse cx="1097.6" cy="31.5" rx="5.2" ry="5.2" fill="#0d1b36" fill-opacity="1.000" />
+<text x="1110.4" y="34.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="12.8" text-anchor="start" fill="#e8eef8" fill-opacity="1.000" >1:24:07</text>
+<g opacity="0"><animate attributeName="opacity" dur="15s" repeatCount="indefinite" keyTimes="0.0000;0.1667;0.1833;1.0000" values="1.000;1.000;0.000;0.000"/>
+<rect x="595.2" y="19.8" width="154.4" height="23.4" rx="5.4" fill="#2fbf71" fill-opacity="1.000" />
+<text x="672.4" y="34.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >ON PATROL</text>
+<text x="768.8" y="27.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Available for calls</text>
+<text x="768.8" y="44.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Vice-Dale  ·  Little Havana</text>
+<rect x="400.0" y="52.2" width="800.0" height="1.8" fill="#2fbf71" fill-opacity="0.800" />
+<rect x="567.7" y="57.6" width="464.6" height="21.6" fill="#0b1220" fill-opacity="0.902" /><rect x="567.7" y="57.6" width="4.5" height="21.6" fill="#a9b6c8" fill-opacity="1.000" />
+<text x="593.3" y="71.6" font-family="'Segoe UI', Arial, sans-serif" font-size="11.9" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Drive around: dispatch will send you calls</text>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="15s" repeatCount="indefinite" keyTimes="0.0000;0.1500;0.1667;0.4333;0.4500;1.0000" values="0.000;0.000;1.000;1.000;0.000;0.000"/>
+<g><rect x="595.2" y="19.8" width="140.8" height="23.4" rx="5.4" fill="#ffb020" fill-opacity="1.000" /><animate attributeName="opacity" values="1;0.65;1" dur="1.05s" repeatCount="indefinite"/></g>
+<text x="665.6" y="34.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >DISPATCH</text>
+<text x="755.2" y="27.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Possible DUI</text>
+<rect x="755.2" y="35.1" width="13.5" height="13.5" rx="3.6" fill="#e6ecf5" fill-opacity="1.000" /><rect x="755.2" y="46.2" width="13.5" height="2.4" rx="1.8" fill="#a9b6c8" fill-opacity="1.000" /><text x="762.0" y="44.1" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="8.2" font-weight="700" text-anchor="middle" fill="#0a1224" fill-opacity="1.000" >T</text>
+<text x="775.1" y="44.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >respond  ·  Peacock Bay  ·  0.8 mi</text>
+<rect x="400.0" y="52.2" width="800.0" height="1.8" fill="#ffb020" fill-opacity="0.800" />
+<rect x="627.2" y="57.6" width="345.6" height="21.6" fill="#0b1220" fill-opacity="0.902" /><rect x="627.2" y="57.6" width="4.5" height="21.6" fill="#ffc43d" fill-opacity="1.000" />
+<text x="652.8" y="71.6" font-family="'Segoe UI', Arial, sans-serif" font-size="11.9" text-anchor="start" fill="#ffc43d" fill-opacity="1.000" >Press T to respond to the call</text>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="15s" repeatCount="indefinite" keyTimes="0.0000;0.4167;0.4333;0.7000;0.7167;1.0000" values="0.000;0.000;1.000;1.000;0.000;0.000"/>
+<rect x="595.2" y="19.8" width="140.8" height="23.4" rx="5.4" fill="#3d7bff" fill-opacity="1.000" />
+<text x="665.6" y="34.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >EN ROUTE</text>
+<text x="755.2" y="27.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >CODE 3  ·  Possible DUI</text>
+<text x="755.2" y="44.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Peacock Bay  ·  0.6 mi</text>
+<g><rect x="400.0" y="50.4" width="400.0" height="3.6" fill="#ff3b3b"><animate attributeName="fill" values="#ff3b3b;#7a1c1c" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect><rect x="800.0" y="50.4" width="400.0" height="3.6" fill="#24408c"><animate attributeName="fill" values="#24408c;#3d7bff" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect></g>
+<rect x="567.7" y="57.6" width="464.6" height="21.6" fill="#0b1220" fill-opacity="0.902" /><rect x="567.7" y="57.6" width="4.5" height="21.6" fill="#6fa8ff" fill-opacity="1.000" />
+<text x="593.3" y="71.6" font-family="'Segoe UI', Arial, sans-serif" font-size="11.9" text-anchor="start" fill="#6fa8ff" fill-opacity="1.000" >Follow the waypoint to the call  ·  0.6 mi</text>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="15s" repeatCount="indefinite" keyTimes="0.0000;0.6833;0.7000;1.0000" values="0.000;0.000;1.000;1.000"/>
+<rect x="595.2" y="19.8" width="140.8" height="23.4" rx="5.4" fill="#ff4b4b" fill-opacity="1.000" />
+<text x="665.6" y="34.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >ON SCENE</text>
+<text x="755.2" y="27.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >CODE 3  ·  Possible DUI</text>
+<text x="755.2" y="44.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Peacock Bay  ·  Ocean Dr</text>
+<g><rect x="400.0" y="50.4" width="400.0" height="3.6" fill="#ff3b3b"><animate attributeName="fill" values="#ff3b3b;#7a1c1c" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect><rect x="800.0" y="50.4" width="400.0" height="3.6" fill="#24408c"><animate attributeName="fill" values="#24408c;#3d7bff" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect></g>
+<rect x="988.8" y="23.4" width="83.2" height="16.2" rx="3.6" fill="#6fa8ff" fill-opacity="0.220" />
+<text x="1030.4" y="34.0" font-family="'Segoe UI', Arial, sans-serif" font-size="9.3" text-anchor="middle" fill="#6fa8ff" fill-opacity="1.000" >UNITS 2</text>
+<rect x="498.2" y="57.6" width="603.5" height="21.6" fill="#0b1220" fill-opacity="0.902" /><rect x="498.2" y="57.6" width="4.5" height="21.6" fill="#4be38a" fill-opacity="1.000" />
+<text x="523.8" y="71.6" font-family="'Segoe UI', Arial, sans-serif" font-size="11.9" text-anchor="start" fill="#4be38a" fill-opacity="1.000" >Find the driver: the marker shows who you're looking for</text>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="15s" repeatCount="indefinite" keyTimes="0.0000;0.1567;0.1733;0.5333;0.5500;1.0000" values="0.000;0.000;1.000;1.000;0.000;0.000"/>
+<rect x="24.0" y="81.0" width="408.0" height="104.8" fill="#000000" fill-opacity="0.439" />
+<rect x="19.2" y="76.5" width="408.0" height="23.4" fill="#0d1a14" fill-opacity="0.933" /><rect x="19.2" y="76.5" width="408.0" height="1.1" fill="#9cf0b0" fill-opacity="0.251" />
+<rect x="33.6" y="84.6" width="14.4" height="13.5" fill="#9cf0b0" fill-opacity="1.000" /><rect x="36.0" y="86.4" width="9.6" height="4.5" fill="#0d1a14" fill-opacity="1.000" /><rect x="43.2" y="79.2" width="1.9" height="6.3" fill="#9cf0b0" fill-opacity="1.000" />
+<text x="59.2" y="90.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.3" text-anchor="start" fill="#9cf0b0" fill-opacity="1.000" >CH 1  ·  DISPATCH</text>
+<rect x="366.4" y="90.0" width="4.8" height="3.6" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="373.6" y="87.8" width="4.8" height="5.9" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="380.8" y="85.5" width="4.8" height="8.1" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="388.0" y="83.3" width="4.8" height="10.3" fill="#9cf0b0" fill-opacity="1.000" />
+<g><ellipse cx="353.6" cy="88.2" rx="2.9" ry="2.9" fill="#ff4b4b" fill-opacity="1.000" /><animate attributeName="opacity" values="1;0" keyTimes="0;0.600" dur="0.5s" repeatCount="indefinite" calcMode="discrete"/></g>
+<linearGradient id="r1g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#08130d" stop-opacity="0.910"/><stop offset="1" stop-color="#050b08" stop-opacity="0.910"/></linearGradient><rect x="19.2" y="99.9" width="408.0" height="81.5" fill="url(#r1g)"/>
+<rect x="19.2" y="99.9" width="4.5" height="81.5" fill="#2fbf71" fill-opacity="1.000" />
+<clipPath id="r10"><rect x="38.4" y="105.3" width="0" height="19.3"><animate attributeName="width" dur="15s" repeatCount="indefinite" keyTimes="0;0.1733;0.2206;1" values="0;0;376.0;376.0"/></rect></clipPath>
+<g clip-path="url(#r10)"><text x="38.4" y="116.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.9" text-anchor="start" fill="#c4f7d2" fill-opacity="1.000" >1-Robert-27, possible DUI, Peacock Bay.</text></g>
+<clipPath id="r11"><rect x="38.4" y="124.7" width="0" height="19.3"><animate attributeName="width" dur="15s" repeatCount="indefinite" keyTimes="0;0.2206;0.2630;1" values="0;0;376.0;376.0"/></rect></clipPath>
+<g clip-path="url(#r11)"><text x="38.4" y="135.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.9" text-anchor="start" fill="#c4f7d2" fill-opacity="1.000" >Silver sedan swerving across lanes,</text></g>
+<clipPath id="r12"><rect x="38.4" y="144.0" width="0" height="19.3"><animate attributeName="width" dur="15s" repeatCount="indefinite" keyTimes="0;0.2630;0.2945;1" values="0;0;376.0;376.0"/></rect></clipPath>
+<g clip-path="url(#r12)"><text x="38.4" y="155.1" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.9" text-anchor="start" fill="#c4f7d2" fill-opacity="1.000" >northbound on Ocean Drive.</text></g>
+<rect x="38.4" y="171.4" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="52.5" y="169.6" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="66.6" y="170.6" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="80.6" y="168.8" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="94.7" y="169.8" width="6.7" height="5.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.0;1.5;5.0" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="108.8" y="170.9" width="6.7" height="2.9" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.9;0.9;2.9" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="122.9" y="169.0" width="6.7" height="6.7" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.7;2.0;6.7" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="137.0" y="170.1" width="6.7" height="4.5" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.5;1.4;4.5" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="151.0" y="171.2" width="6.7" height="2.3" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.3;0.7;2.3" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="165.1" y="169.3" width="6.7" height="6.1" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.1;1.8;6.1" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="179.2" y="170.4" width="6.7" height="4.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.0;1.2;4.0" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="193.3" y="171.4" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="207.4" y="169.6" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="221.4" y="170.6" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="235.5" y="168.8" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="249.6" y="169.8" width="6.7" height="5.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.0;1.5;5.0" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="263.7" y="170.9" width="6.7" height="2.9" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.9;0.9;2.9" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="277.8" y="169.0" width="6.7" height="6.7" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.7;2.0;6.7" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="291.8" y="170.1" width="6.7" height="4.5" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.5;1.4;4.5" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="305.9" y="171.2" width="6.7" height="2.3" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.3;0.7;2.3" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="320.0" y="169.3" width="6.7" height="6.1" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.1;1.8;6.1" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="334.1" y="170.4" width="6.7" height="4.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.0;1.2;4.0" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="348.2" y="171.4" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="362.2" y="169.6" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="376.3" y="170.6" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="390.4" y="168.8" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.30s" repeatCount="indefinite"/></rect>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="15s" repeatCount="indefinite" keyTimes="0.0000;0.4433;0.4600;1.0000" values="0.000;0.000;1.000;1.000"/>
+<rect x="24.0" y="81.0" width="408.0" height="66.1" fill="#000000" fill-opacity="0.439" />
+<rect x="19.2" y="76.5" width="408.0" height="23.4" fill="#0d1a14" fill-opacity="0.933" /><rect x="19.2" y="76.5" width="408.0" height="1.1" fill="#9cf0b0" fill-opacity="0.251" />
+<rect x="33.6" y="84.6" width="14.4" height="13.5" fill="#9cf0b0" fill-opacity="1.000" /><rect x="36.0" y="86.4" width="9.6" height="4.5" fill="#0d1a14" fill-opacity="1.000" /><rect x="43.2" y="79.2" width="1.9" height="6.3" fill="#9cf0b0" fill-opacity="1.000" />
+<text x="59.2" y="90.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.3" text-anchor="start" fill="#9cf0b0" fill-opacity="1.000" >CH 1  ·  1-ROBERT-27</text>
+<rect x="366.4" y="90.0" width="4.8" height="3.6" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="373.6" y="87.8" width="4.8" height="5.9" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="380.8" y="85.5" width="4.8" height="8.1" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="388.0" y="83.3" width="4.8" height="10.3" fill="#9cf0b0" fill-opacity="1.000" />
+<g><ellipse cx="353.6" cy="88.2" rx="2.9" ry="2.9" fill="#ff4b4b" fill-opacity="1.000" /><animate attributeName="opacity" values="1;0" keyTimes="0;0.600" dur="0.5s" repeatCount="indefinite" calcMode="discrete"/></g>
+<linearGradient id="r2g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#08130d" stop-opacity="0.910"/><stop offset="1" stop-color="#050b08" stop-opacity="0.910"/></linearGradient><rect x="19.2" y="99.9" width="408.0" height="42.8" fill="url(#r2g)"/>
+<rect x="19.2" y="99.9" width="4.5" height="42.8" fill="#3d7bff" fill-opacity="1.000" />
+<clipPath id="r20"><rect x="38.4" y="105.3" width="0" height="19.3"><animate attributeName="width" dur="15s" repeatCount="indefinite" keyTimes="0;0.4600;0.4964;1" values="0;0;376.0;376.0"/></rect></clipPath>
+<g clip-path="url(#r20)"><text x="38.4" y="116.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.9" text-anchor="start" fill="#c4f7d2" fill-opacity="1.000" >1-Robert-27, en route, code 3.</text></g>
+<rect x="38.4" y="132.8" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="52.5" y="130.9" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="66.6" y="131.9" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="80.6" y="130.0" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="94.7" y="131.1" width="6.7" height="5.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.0;1.5;5.0" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="108.8" y="132.2" width="6.7" height="2.9" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.9;0.9;2.9" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="122.9" y="130.3" width="6.7" height="6.7" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.7;2.0;6.7" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="137.0" y="131.4" width="6.7" height="4.5" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.5;1.4;4.5" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="151.0" y="132.5" width="6.7" height="2.3" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.3;0.7;2.3" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="165.1" y="130.6" width="6.7" height="6.1" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.1;1.8;6.1" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="179.2" y="131.7" width="6.7" height="4.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.0;1.2;4.0" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="193.3" y="132.8" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="207.4" y="130.9" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="221.4" y="131.9" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="235.5" y="130.0" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="249.6" y="131.1" width="6.7" height="5.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.0;1.5;5.0" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="263.7" y="132.2" width="6.7" height="2.9" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.9;0.9;2.9" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="277.8" y="130.3" width="6.7" height="6.7" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.7;2.0;6.7" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="291.8" y="131.4" width="6.7" height="4.5" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.5;1.4;4.5" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="305.9" y="132.5" width="6.7" height="2.3" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.3;0.7;2.3" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="320.0" y="130.6" width="6.7" height="6.1" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.1;1.8;6.1" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="334.1" y="131.7" width="6.7" height="4.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.0;1.2;4.0" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="348.2" y="132.8" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="362.2" y="130.9" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="376.3" y="131.9" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="390.4" y="130.0" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.30s" repeatCount="indefinite"/></rect>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="15s" repeatCount="indefinite" keyTimes="0.0000;0.6967;0.7133;1.0000" values="0.000;0.000;1.000;1.000"/>
+<rect x="24.0" y="171.0" width="408.0" height="66.1" fill="#000000" fill-opacity="0.439" />
+<rect x="19.2" y="166.5" width="408.0" height="23.4" fill="#0d1a14" fill-opacity="0.933" /><rect x="19.2" y="166.5" width="408.0" height="1.1" fill="#9cf0b0" fill-opacity="0.251" />
+<rect x="33.6" y="174.6" width="14.4" height="13.5" fill="#9cf0b0" fill-opacity="1.000" /><rect x="36.0" y="176.4" width="9.6" height="4.5" fill="#0d1a14" fill-opacity="1.000" /><rect x="43.2" y="169.2" width="1.9" height="6.3" fill="#9cf0b0" fill-opacity="1.000" />
+<text x="59.2" y="180.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.3" text-anchor="start" fill="#9cf0b0" fill-opacity="1.000" >CH 1  ·  DISPATCH</text>
+<rect x="366.4" y="180.0" width="4.8" height="3.6" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="373.6" y="177.7" width="4.8" height="5.9" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="380.8" y="175.5" width="4.8" height="8.1" fill="#9cf0b0" fill-opacity="1.000" />
+<rect x="388.0" y="173.2" width="4.8" height="10.3" fill="#9cf0b0" fill-opacity="1.000" />
+<g><ellipse cx="353.6" cy="178.2" rx="2.9" ry="2.9" fill="#ff4b4b" fill-opacity="1.000" /><animate attributeName="opacity" values="1;0" keyTimes="0;0.600" dur="0.5s" repeatCount="indefinite" calcMode="discrete"/></g>
+<linearGradient id="r3g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#08130d" stop-opacity="0.910"/><stop offset="1" stop-color="#050b08" stop-opacity="0.910"/></linearGradient><rect x="19.2" y="189.9" width="408.0" height="42.8" fill="url(#r3g)"/>
+<rect x="19.2" y="189.9" width="4.5" height="42.8" fill="#2fbf71" fill-opacity="1.000" />
+<clipPath id="r30"><rect x="38.4" y="195.3" width="0" height="19.3"><animate attributeName="width" dur="15s" repeatCount="indefinite" keyTimes="0;0.7133;0.7679;1" values="0;0;376.0;376.0"/></rect></clipPath>
+<g clip-path="url(#r30)"><text x="38.4" y="206.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.9" text-anchor="start" fill="#c4f7d2" fill-opacity="1.000" >Copy 1-Robert-27. Backup en route, two units.</text></g>
+<rect x="38.4" y="222.8" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="52.5" y="220.9" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="66.6" y="221.9" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="80.6" y="220.0" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="94.7" y="221.1" width="6.7" height="5.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.0;1.5;5.0" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="108.8" y="222.2" width="6.7" height="2.9" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.9;0.9;2.9" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="122.9" y="220.3" width="6.7" height="6.7" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.7;2.0;6.7" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="137.0" y="221.4" width="6.7" height="4.5" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.5;1.4;4.5" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="151.0" y="222.5" width="6.7" height="2.3" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.3;0.7;2.3" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="165.1" y="220.6" width="6.7" height="6.1" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.1;1.8;6.1" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="179.2" y="221.7" width="6.7" height="4.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.0;1.2;4.0" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="193.3" y="222.8" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="207.4" y="220.9" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="221.4" y="221.9" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="235.5" y="220.0" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="249.6" y="221.1" width="6.7" height="5.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.0;1.5;5.0" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="263.7" y="222.2" width="6.7" height="2.9" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.9;0.9;2.9" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="277.8" y="220.3" width="6.7" height="6.7" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.7;2.0;6.7" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="291.8" y="221.4" width="6.7" height="4.5" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.5;1.4;4.5" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="305.9" y="222.5" width="6.7" height="2.3" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="2.3;0.7;2.3" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="320.0" y="220.6" width="6.7" height="6.1" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="6.1;1.8;6.1" dur="0.30s" repeatCount="indefinite"/></rect>
+<rect x="334.1" y="221.7" width="6.7" height="4.0" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="4.0;1.2;4.0" dur="0.37s" repeatCount="indefinite"/></rect>
+<rect x="348.2" y="222.8" width="6.7" height="1.8" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="1.8;0.5;1.8" dur="0.44s" repeatCount="indefinite"/></rect>
+<rect x="362.2" y="220.9" width="6.7" height="5.6" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="5.6;1.7;5.6" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="376.3" y="221.9" width="6.7" height="3.4" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="3.4;1.0;3.4" dur="0.58s" repeatCount="indefinite"/></rect>
+<rect x="390.4" y="220.0" width="6.7" height="7.2" fill="#2fbf71" fill-opacity="0.75"><animate attributeName="height" values="7.2;2.2;7.2" dur="0.30s" repeatCount="indefinite"/></rect>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="15s" repeatCount="indefinite" keyTimes="0.0000;0.7433;0.7600;0.9867;1.0000" values="0.000;0.000;1.000;1.000;0.200"/>
+<rect x="1209.6" y="80.1" width="376.0" height="30.2" fill="#000000" fill-opacity="0.376" /><rect x="1204.8" y="76.5" width="376.0" height="30.2" fill="#0b1220" fill-opacity="0.918" /><rect x="1204.8" y="76.5" width="4.5" height="30.2" fill="#3d7bff" fill-opacity="1.000" />
+<ellipse cx="1222.4" cy="91.6" rx="2.5" ry="2.5" fill="#3d7bff" fill-opacity="1.000" />
+<text x="1235.2" y="93.2" font-family="'Segoe UI', Arial, sans-serif" font-size="13.1" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Backup is on scene: 2 units.</text>
+</g>
+</g></svg>

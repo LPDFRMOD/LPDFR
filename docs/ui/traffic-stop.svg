@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" font-family="'Segoe UI', Arial, sans-serif">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1437"/><stop offset="0.55" stop-color="#6b2f63"/><stop offset="0.85" stop-color="#d8607a"/><stop offset="1" stop-color="#f2a65e"/></linearGradient><linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2e3b"/><stop offset="1" stop-color="#0f1118"/></linearGradient><clipPath id="frame"><rect width="1600" height="900" rx="18"/></clipPath></defs><g clip-path="url(#frame)">
+<rect width="1600" height="900" fill="url(#sky)"/>
+<circle cx="1248" cy="528" r="108" fill="#ffd27a" opacity="0.45"/>
+<rect x="0" y="498" width="60" height="60" fill="#1b1430" opacity="0.9"/>
+<rect x="66" y="445" width="97" height="113" fill="#1b1430" opacity="0.9"/>
+<rect x="169" y="392" width="64" height="166" fill="#1b1430" opacity="0.9"/>
+<rect x="239" y="489" width="101" height="69" fill="#1b1430" opacity="0.9"/>
+<rect x="346" y="436" width="68" height="122" fill="#1b1430" opacity="0.9"/>
+<rect x="420" y="383" width="105" height="175" fill="#1b1430" opacity="0.9"/>
+<rect x="531" y="480" width="72" height="78" fill="#1b1430" opacity="0.9"/>
+<rect x="609" y="427" width="109" height="131" fill="#1b1430" opacity="0.9"/>
+<rect x="724" y="374" width="76" height="184" fill="#1b1430" opacity="0.9"/>
+<rect x="806" y="471" width="113" height="87" fill="#1b1430" opacity="0.9"/>
+<rect x="925" y="418" width="80" height="140" fill="#1b1430" opacity="0.9"/>
+<rect x="1011" y="365" width="117" height="193" fill="#1b1430" opacity="0.9"/>
+<rect x="1134" y="462" width="84" height="96" fill="#1b1430" opacity="0.9"/>
+<rect x="1224" y="409" width="121" height="149" fill="#1b1430" opacity="0.9"/>
+<rect x="1351" y="356" width="88" height="202" fill="#1b1430" opacity="0.9"/>
+<rect x="1445" y="453" width="125" height="105" fill="#1b1430" opacity="0.9"/>
+<rect x="1576" y="400" width="92" height="158" fill="#1b1430" opacity="0.9"/>
+<rect x="0" y="558" width="1600" height="342" fill="url(#road)"/>
+<g transform="translate(0,-75)">
+<g transform="translate(380,560)"><rect x="0" y="40" width="330" height="80" rx="20" fill="#7d8796"/><path d="M60 42 L110 0 L240 0 L290 42 Z" fill="#6d7686"/><path d="M118 8 L232 8 L262 38 L92 38 Z" fill="#9bb6cc" opacity="0.7"/><rect x="300" y="64" width="26" height="12" rx="3" fill="#ff5a4b"/><circle cx="74" cy="122" r="27" fill="#0c0e13"/><circle cx="260" cy="122" r="27" fill="#0c0e13"/></g>
+<g transform="translate(1080,600)"><ellipse cx="160" cy="10" rx="220" ry="90" fill="#3d7bff" opacity="0.25"><animate attributeName="opacity" values="0.3;0.06" keyTimes="0;0.5" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></ellipse><rect x="0" y="30" width="330" height="80" rx="20" fill="#eef1f5"/><path d="M50 32 L100 -8 L230 -8 L280 32 Z" fill="#e2e6ec"/><rect x="0" y="60" width="330" height="13" fill="#1a3a78"/><rect x="120" y="-20" width="44" height="11" rx="3" fill="#ff3b3b"><animate attributeName="fill" values="#ff3b3b;#5a1414" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect><rect x="166" y="-20" width="44" height="11" rx="3" fill="#24408c"><animate attributeName="fill" values="#24408c;#3d7bff" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect><circle cx="66" cy="112" r="27" fill="#0c0e13"/><circle cx="262" cy="112" r="27" fill="#0c0e13"/></g>
+<g fill="#151018"><ellipse cx="800.0" cy="519.9" rx="23.9" ry="29.9"/><path d="M763.2 552.8 q36.8 -11.5 73.6 0 l4.6 174.8 h-23.0 l-9.2 -96.6 h-9.2 l-9.2 96.6 h-23.0 Z"/></g>
+<g fill="#1a1420"><ellipse cx="1000.0" cy="542.1" rx="17.7" ry="22.1"/><path d="M972.8 566.4 q27.2 -8.5 54.4 0 l3.4 129.2 h-17.0 l-6.8 -71.4 h-6.8 l-6.8 71.4 h-17.0 Z"/></g>
+<g><rect x="680.7" y="419.6" width="238.6" height="56.8" rx="11.7" fill="#ff4b4b" fill-opacity="0.314" /><animate attributeName="opacity" values="0.55;1;0.55" dur="1.6s" repeatCount="indefinite"/></g>
+<rect x="692.5" y="428.6" width="221.3" height="46.0" rx="6.3" fill="#000000" fill-opacity="0.439" /><rect x="689.3" y="425.0" width="221.3" height="46.0" rx="6.3" fill="#0a1224" fill-opacity="0.925" /><rect x="691.7" y="426.3" width="216.5" height="21.2" rx="6.3" fill="#ffffff" fill-opacity="0.047" /><rect x="689.3" y="428.7" width="4.5" height="38.5" fill="#ff4b4b" fill-opacity="1.000" />
+<text x="706.9" y="443.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="16.8" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Marco Delgado</text>
+<rect x="835.1" y="432.3" width="62.8" height="14.6" rx="7.3" fill="#ff4b4b" fill-opacity="1.000" /><text x="866.5" y="442.1" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="9.9" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >SUSPECT</text>
+<rect x="706.9" y="447.0" width="16.1" height="16.1" rx="3.6" fill="#e6ecf5" fill-opacity="1.000" /><rect x="706.9" y="460.2" width="16.1" height="2.9" rx="1.8" fill="#a9b6c8" fill-opacity="1.000" /><text x="715.0" y="457.7" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="9.8" font-weight="700" text-anchor="middle" fill="#0a1224" fill-opacity="1.000" >Y</text>
+<text x="731.1" y="458.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="12.2" text-anchor="start" fill="#b8c4d6" fill-opacity="1.000" >Driver  ·  nervous</text>
+<polygon points="791.2,470.6 808.8,470.6 800.0,480.0" fill="#ffffff" fill-opacity="1.000"/>
+<rect x="918.1" y="464.1" width="170.2" height="41.4" rx="5.7" fill="#000000" fill-opacity="0.439" /><rect x="914.9" y="460.5" width="170.2" height="41.4" rx="5.7" fill="#0a1224" fill-opacity="0.925" /><rect x="917.3" y="461.8" width="165.4" height="19.1" rx="5.7" fill="#ffffff" fill-opacity="0.047" /><rect x="914.9" y="463.9" width="4.0" height="34.6" fill="#6fa8ff" fill-opacity="1.000" />
+<text x="931.2" y="477.1" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="15.1" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Ana Ruiz</text>
+<rect x="1005.5" y="467.2" width="68.1" height="13.2" rx="6.6" fill="#6fa8ff" fill-opacity="1.000" /><text x="1039.6" y="476.0" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="8.9" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >PASSENGER</text>
+<text x="931.2" y="490.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.0" text-anchor="start" fill="#b8c4d6" fill-opacity="1.000" >Calm</text>
+<polygon points="992.1,501.5 1007.9,501.5 1000.0,510.0" fill="#6fa8ff" fill-opacity="1.000"/>
+</g>
+<g transform="translate(70,430)"><rect x="0" y="0" width="190" height="27" rx="13.5" fill="#0a1224" fill-opacity="0.92"/><circle cx="13.5" cy="13.5" r="13.5" fill="#ffc43d"/><path d="M8 13.5 L18 7 L18 20 Z" fill="#0a1224"><animateTransform attributeName="transform" type="rotate" values="0 13.5 13.5;-12 13.5 13.5;0 13.5 13.5" dur="2s" repeatCount="indefinite"/></path><text x="34" y="18.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13" font-weight="700" fill="#fff">WITNESS</text><text x="178" y="18.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13" fill="#b8c4d6" text-anchor="end">48 m</text></g>
+<g opacity="0"><animate attributeName="opacity" dur="14s" repeatCount="indefinite" keyTimes="0.0000;0.0179;0.0357;0.3000;0.3179;1.0000" values="0.000;0.000;1.000;1.000;0.000;0.000"/>
+<rect x="596.8" y="92.7" width="416.0" height="45.0" rx="22.5" fill="#000000" fill-opacity="0.439" /><rect x="592.0" y="88.2" width="416.0" height="45.0" rx="22.5" fill="#0a1224" fill-opacity="0.941" />
+<g><ellipse cx="624.1" cy="110.7" rx="20.7" ry="20.7" fill="#3d7bff" fill-opacity="0.251" /><animate attributeName="opacity" values="0.4;1;0.6;0.9;0.4" dur="0.8s" repeatCount="indefinite"/></g>
+<ellipse cx="624.1" cy="110.7" rx="16.2" ry="16.2" fill="#3d7bff" fill-opacity="1.000" />
+<rect x="619.6" y="100.7" width="9" height="14" rx="4.5" fill="#0a1224"/>
+<path d="M618.1 111.7 v3 a6 6 0 0 0 12 0 v-3 M624.1 120.7 v5" stroke="#0a1224" stroke-width="2" fill="none"/>
+<text x="659.0" y="106.3" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="start" fill="#a9c8ff" fill-opacity="1.000" >TALKING TO MARCO DELGADO</text>
+<text x="659.0" y="121.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.3" text-anchor="start" fill="#b8c4d6" fill-opacity="1.000" >Speak now: ask, order or just talk</text>
+<rect x="902.4" y="108.0" width="4.2" height="5.4" fill="#3d7bff"><animate attributeName="height" values="5.4;1.4;5.4" dur="0.35s" repeatCount="indefinite"/><animate attributeName="y" values="108.0;110.0;108.0" dur="0.35s" repeatCount="indefinite"/></rect>
+<rect x="909.1" y="103.5" width="4.2" height="14.4" fill="#3d7bff"><animate attributeName="height" values="14.4;3.6;14.4" dur="0.43s" repeatCount="indefinite"/><animate attributeName="y" values="103.5;108.9;103.5" dur="0.43s" repeatCount="indefinite"/></rect>
+<rect x="915.8" y="107.1" width="4.2" height="7.2" fill="#3d7bff"><animate attributeName="height" values="7.2;1.8;7.2" dur="0.51s" repeatCount="indefinite"/><animate attributeName="y" values="107.1;109.8;107.1" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="922.6" y="102.6" width="4.2" height="16.2" fill="#3d7bff"><animate attributeName="height" values="16.2;4.1;16.2" dur="0.59s" repeatCount="indefinite"/><animate attributeName="y" values="102.6;108.7;102.6" dur="0.59s" repeatCount="indefinite"/></rect>
+<rect x="929.3" y="106.2" width="4.2" height="9.0" fill="#3d7bff"><animate attributeName="height" values="9.0;2.2;9.0" dur="0.35s" repeatCount="indefinite"/><animate attributeName="y" values="106.2;109.6;106.2" dur="0.35s" repeatCount="indefinite"/></rect>
+<rect x="936.0" y="101.7" width="4.2" height="18.0" fill="#3d7bff"><animate attributeName="height" values="18.0;4.5;18.0" dur="0.43s" repeatCount="indefinite"/><animate attributeName="y" values="101.7;108.5;101.7" dur="0.43s" repeatCount="indefinite"/></rect>
+<rect x="942.7" y="105.3" width="4.2" height="10.8" fill="#3d7bff"><animate attributeName="height" values="10.8;2.7;10.8" dur="0.51s" repeatCount="indefinite"/><animate attributeName="y" values="105.3;109.3;105.3" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="949.4" y="100.8" width="4.2" height="19.8" fill="#3d7bff"><animate attributeName="height" values="19.8;4.9;19.8" dur="0.59s" repeatCount="indefinite"/><animate attributeName="y" values="100.8;108.2;100.8" dur="0.59s" repeatCount="indefinite"/></rect>
+<rect x="956.2" y="104.4" width="4.2" height="12.6" fill="#3d7bff"><animate attributeName="height" values="12.6;3.1;12.6" dur="0.35s" repeatCount="indefinite"/><animate attributeName="y" values="104.4;109.1;104.4" dur="0.35s" repeatCount="indefinite"/></rect>
+<rect x="962.9" y="108.0" width="4.2" height="5.4" fill="#3d7bff"><animate attributeName="height" values="5.4;1.4;5.4" dur="0.43s" repeatCount="indefinite"/><animate attributeName="y" values="108.0;110.0;108.0" dur="0.43s" repeatCount="indefinite"/></rect>
+<rect x="969.6" y="103.5" width="4.2" height="14.4" fill="#3d7bff"><animate attributeName="height" values="14.4;3.6;14.4" dur="0.51s" repeatCount="indefinite"/><animate attributeName="y" values="103.5;108.9;103.5" dur="0.51s" repeatCount="indefinite"/></rect>
+<rect x="976.3" y="107.1" width="4.2" height="7.2" fill="#3d7bff"><animate attributeName="height" values="7.2;1.8;7.2" dur="0.59s" repeatCount="indefinite"/><animate attributeName="y" values="107.1;109.8;107.1" dur="0.59s" repeatCount="indefinite"/></rect>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="14s" repeatCount="indefinite" keyTimes="0.0000;0.2821;0.3000;0.4429;0.4607;1.0000" values="0.000;0.000;1.000;1.000;0.000;0.000"/>
+<rect x="596.8" y="92.7" width="416.0" height="45.0" rx="22.5" fill="#000000" fill-opacity="0.439" /><rect x="592.0" y="88.2" width="416.0" height="45.0" rx="22.5" fill="#0a1224" fill-opacity="0.941" />
+<ellipse cx="624.1" cy="110.7" rx="16.2" ry="16.2" fill="#2fbf71" fill-opacity="1.000" />
+<path d="M617.1 110.7 l5 6 l10 -12" stroke="#0a1224" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+<text x="659.0" y="106.3" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="start" fill="#4be38a" fill-opacity="1.000" >HEARD</text>
+<text x="659.0" y="121.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.3" text-anchor="start" fill="#b8c4d6" fill-opacity="1.000" >“Have you had anything to drink tonight?”</text>
+</g>
+<g opacity="0"><animate attributeName="opacity" dur="14s" repeatCount="indefinite" keyTimes="0.0000;0.3393;0.3571;0.9714;0.9893;1.0000" values="0.000;0.000;1.000;1.000;0.000;0.000"/>
+<rect x="436.8" y="678.6" width="736.0" height="104.4" fill="#000000" fill-opacity="0.376" /><linearGradient id="dlg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0e1628" stop-opacity="0.910"/><stop offset="1" stop-color="#060a14" stop-opacity="0.910"/></linearGradient><rect x="432.0" y="674.1" width="736.0" height="104.4" fill="url(#dlg)"/><rect x="432.0" y="674.1" width="5.6" height="104.4" fill="#ffc43d" fill-opacity="1.000" /><rect x="432.0" y="674.1" width="736.0" height="1.1" fill="#ffffff" fill-opacity="0.110" />
+<text x="457.6" y="691.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="10.1" font-weight="700" text-anchor="start" fill="#6fa8ff" fill-opacity="1.000" >YOU</text>
+<text x="496.0" y="691.7" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.1" font-weight="300" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >“Have you had anything to drink tonight?”</text>
+<ellipse cx="464.0" cy="711.9" rx="4.0" ry="4.0" fill="#ffc43d" fill-opacity="1.000" />
+<text x="480.0" y="716.7" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="17.2" font-weight="700" text-anchor="start" fill="#ffc43d" fill-opacity="1.000" >Marco Delgado</text>
+<rect x="611.3" y="705.6" width="80.0" height="14.4" rx="3.6" fill="#ffc43d" fill-opacity="0.251" /><text x="651.3" y="714.4" font-family="'Segoe UI', Arial, sans-serif" font-size="9.3" text-anchor="middle" fill="#ffc43d" fill-opacity="1.000" >NERVOUS</text>
+<clipPath id="dl"><rect x="464.0" y="726.3" width="0" height="23.4"><animate attributeName="width" dur="14s" repeatCount="indefinite" keyTimes="0;0.3857;0.4616;1" values="0;0;688.0;688.0"/></rect></clipPath>
+<g clip-path="url(#dl)"><text x="464.0" y="740.1" font-family="'Segoe UI', Arial, sans-serif" font-size="17.2" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Just one beer, officer, I swear. I'm fine to drive.</text></g>
+<g opacity="0"><animate attributeName="opacity" dur="14s" repeatCount="indefinite" keyTimes="0.0000;0.4438;0.4616;0.9714;0.9893;1.0000" values="0.000;0.000;1.000;1.000;0.000;0.000"/><text x="464.0" y="759.9" font-family="'Segoe UI', Arial, sans-serif" font-size="12.8" text-anchor="start" fill="#ffc43d" fill-opacity="1.000" >Smells of alcohol  ·  eyes are glassy</text></g>
+</g>
+<rect x="542.8" y="816.3" width="523.9" height="37.8" rx="10.8" fill="#000000" fill-opacity="0.439" /><rect x="538.0" y="811.8" width="523.9" height="37.8" rx="10.8" fill="#0a1122" fill-opacity="0.910" /><rect x="541.2" y="813.6" width="517.5" height="18.1" rx="9.0" fill="#ffffff" fill-opacity="0.039" />
+<rect x="557.2" y="819.4" width="15.3" height="22.5" rx="7.7" fill="#e6ecf5"/><path d="M564.9 819.4 h0.0 a7.7 7.7 0 0 1 7.7 7.7 v1.8 h-7.7 Z" fill="#3d7bff"/><line x1="564.9" y1="819.4" x2="564.9" y2="828.9" stroke="#0a1224" stroke-width="1.2"/><text x="578.9" y="832.0" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="12.2" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Hold right mouse</text>
+<text x="706.2" y="834.1" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.8" text-anchor="start" fill="#e6ecf5" fill-opacity="1.000" >Commands: Marco Delgado</text>
+<rect x="917.0" y="820.9" width="1.8" height="19.7" fill="#ffffff" fill-opacity="0.149" />
+<rect x="936.2" y="819.4" width="22.5" height="22.5" rx="3.6" fill="#e6ecf5" fill-opacity="1.000" /><rect x="936.2" y="837.9" width="22.5" height="4.0" rx="1.8" fill="#a9b6c8" fill-opacity="1.000" /><text x="947.4" y="834.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#0a1224" fill-opacity="1.000" >M</text>
+<text x="969.9" y="834.1" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.8" text-anchor="start" fill="#e6ecf5" fill-opacity="1.000" >Police menu</text>
+</g></svg>

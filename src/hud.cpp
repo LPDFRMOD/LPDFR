@@ -525,13 +525,13 @@ void drawPlate(double now)
   // top: LEONIDA; bottom: the county and the motto
   text("LEONIDA", x + w * 0.5f, y + H * 0.06f, H * 0.20f, fade(0x0B6B45FF, a), 1, 2);
   text(g_plate.county, x + w * 0.5f, y + H * 0.79f, H * 0.11f, fade(0x0B6B45FF, a), 1, 2);
-  text("THE VICE STATE", x + w - 0.016f, y + H * 0.81f, H * 0.075f, fade(0xD9692AFF, a), 2, 3);
+  text("THE VICE STATE", x + 0.016f, y + H * 0.205f, H * 0.068f, fade(0xD9692AFF, a), 0, 3);
   // the characters, split by the orange sun
   const std::string t = g_plate.text;
   const size_t space = t.find(' ');
   const std::string left = space == std::string::npos ? t : t.substr(0, space);
   const std::string right = space == std::string::npos ? std::string() : t.substr(space + 1);
-  const float cs = H * 0.50f, cy = y + H * 0.27f;
+  const float cs = H * 0.44f, cy = y + H * 0.30f;
   text(left, x + w * 0.5f - 0.016f, cy, cs, fade(0x0B4F33FF, a), 2, 1);
   circle(x + w * 0.5f, cy + cs * 0.52f, H * 0.075f, fade(0xF08A24FF, a));
   poly({x + w * 0.5f - 0.0015f, cy + cs * 0.52f - H * 0.075f, x + w * 0.5f + 0.004f, cy + cs * 0.52f - H * 0.13f,

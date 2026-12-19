@@ -35,6 +35,8 @@ Walk up and talk to them (**Y** / **LT + D-pad ↑**, or hold LT for the command
   hotel keycards to fake IDs, card skimmers and ghost guns; trunks hold surfboards or pill presses);
 - then write a ticket with the actual violations, give a warning, arrest them or let them go.
 
+<img src="../ui/radar.svg" alt="The traffic radar" width="100%">
+
 **Traffic radar.** While you drive on duty, turn on the radar (**J**, the radio page, or say "radar on"). A
 panel shows the front antenna (the nearest car ahead in the beam, and the fastest one), your patrol speed and
 the rear antenna. A marker over the car it's reading shows its speed. Lock the front target (**L** or "lock
