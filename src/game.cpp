@@ -470,6 +470,15 @@ void fleeFrom(const Ped& p, Vector3 from)
     flee(p, me());
 }
 
+bool runTo(const Ped& p, Vector3 at)
+{
+  constexpr uint64_t kGoToAnyMeans = 0x8705C177A43BB734ull;
+  if (!exists(p) || !has(kGoToAnyMeans))
+    return false;
+  TASK::TASK_GO_TO_COORD_ANY_MEANS(p, at, 3.0f, Entity{}, FALSE, 0, -1.0f);
+  return true;
+}
+
 void sprint(const Ped& p)
 {
   constexpr uint64_t kMoveBlend = 0x8E96ED3AE167D537ull;
@@ -1069,7 +1078,14 @@ bool driveFlee(const Ped& driver, const Vehicle& v, const Ped& from, float speed
     return false;
   if (has(kTaskVehicleMissionPed))
   {
-    TASK::TASK_VEHICLE_MISSION_PED_TARGET(driver, v, from, 8, speed, Hash(drive::kRushed), 300.f, -1.f, TRUE);
+    // A flee with no end: given a "far enough" of 300 m the driver stopped there, got out and went back to being
+    // a normal driver. Driving as well and as hard as the game lets them.
+    constexpr uint64_t kAbility = 0xFBD03A3C4E6A0057ull, kAggression = 0x35EFB1C358CE09F7ull;
+    if (has(kAbility))
+      PED::SET_DRIVER_ABILITY(driver, 1.0f);
+    if (has(kAggression))
+      PED::SET_DRIVER_AGGRESSIVENESS(driver, 1.0f);
+    TASK::TASK_VEHICLE_MISSION_PED_TARGET(driver, v, from, 8, speed, Hash(drive::kRushed), 100000.f, -1.f, TRUE);
     return true;
   }
   return driveWander(driver, v, speed, drive::kRushed);

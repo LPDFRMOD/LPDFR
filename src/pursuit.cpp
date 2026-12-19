@@ -5,6 +5,9 @@
 // watched: a suspect who doesn't move gets a simpler task, and the log says which one worked.
 #include "police.h"
 #include "radio.h"
+#include "fleet.h"
+
+#include <cmath>
 
 namespace pursuit
 {
@@ -20,6 +23,10 @@ struct Runner
   double startedAt = 0, nextTask = 0, slowSince = 0, farSince = 0, nextBlip = 0, nextSurrender = 0;
   int taskTries = 0;
   Vector3 lastSeen{};
+  // On foot: where they're running to (a spot well away from you, then the next one further on).
+  Vector3 escapeTo{};
+  bool hasEscape = false;
+  double stallSince = 0;
   // Out of sight too long: an air unit searches before they count as escaped.
   bool searching = false, spotted = false;
   double searchUntil = 0, nextSpot = 0;
@@ -70,32 +77,67 @@ bool isUnit(const Ped& p)
   return false;
 }
 
+// A place to run to: a pavement spot 150-250 m off, away from you (straight away, else up to 90 degrees to either
+// side), and further from you than they are now by a good margin.
+bool pickEscape(Runner& r)
+{
+  const Vector3 me = game::pos(game::me()), at = game::pos(r.ped);
+  float dx = at.x - me.x, dy = at.y - me.y;
+  const float len = std::sqrt(dx * dx + dy * dy);
+  if (len < 0.5f)
+  {
+    const float a = core::randFloat(0.f, 6.2832f);
+    dx = std::cos(a), dy = std::sin(a);
+  }
+  else
+    dx /= len, dy /= len;
+  const float side = core::chance(0.5f) ? 1.f : -1.f;
+  for (float turn : {0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f})
+  {
+    const float a = turn * side * 0.0174533f, dist = core::randFloat(150.f, 250.f);
+    const float ux = dx * std::cos(a) - dy * std::sin(a), uy = dx * std::sin(a) + dy * std::cos(a);
+    Vector3 spot;
+    if (!fleet::footSpot(game::vec(at.x + ux * dist, at.y + uy * dist, at.z), &spot))
+      continue;
+    if (game::dist2d(spot, me) < game::dist2d(at, me) + 60.f)
+      continue;
+    r.escapeTo = spot;
+    r.hasEscape = true;
+    return true;
+  }
+  r.hasEscape = false;
+  return false;
+}
+
 void fleeTask(Runner& r, double now)
 {
   const Ped self = game::me();
   ++r.taskTries;
   if (!r.onFoot && game::exists(r.vehicle) && game::inVehicle(r.ped))
   {
-    // First the flee mission, then (if the car sits still) a fast wander.
-    bool ok = false;
-    if (r.taskTries % 2 == 1)
-      ok = game::driveFlee(r.ped, r.vehicle, self, 42.f);
+    // Always the flee mission (a "fast wander" fallback drove like any other car): only if it's missing.
+    bool ok = game::driveFlee(r.ped, r.vehicle, self, 45.f);
     if (!ok)
-      ok = game::driveWander(r.ped, r.vehicle, 40.f, game::drive::kRushed);
-    core::log("pursuit %s: vehicle task %s (try %d)", game::ref(r.ped).c_str(), ok ? "given" : "missing",
-              r.taskTries);
+      ok = game::driveWander(r.ped, r.vehicle, 40.f, game::drive::kReckless);
+    core::log("pursuit %s: vehicle flee %s (try %d)", game::ref(r.ped).c_str(), ok ? "given" : "missing", r.taskTries);
+    r.nextTask = now + 8.0;
+    return;
   }
-  else
+  // On foot: run for a spot well away from you, by the game's route (they used to be told to flee every couple of
+  // seconds, alternating from you and from your spot, and ran round the same block); else flee from you.
+  if (!(pickEscape(r) && game::runTo(r.ped, r.escapeTo)))
   {
-    // Alternate between fleeing from you and from where you stand, and run flat out.
-    if (r.taskTries % 2 == 1)
-      game::flee(r.ped, self);
-    else
-      game::fleeFrom(r.ped, game::pos(self));
-    game::sprint(r.ped);
-    core::log("pursuit %s: foot flee (try %d)", game::ref(r.ped).c_str(), r.taskTries);
+    r.hasEscape = false;
+    game::flee(r.ped, self);
   }
-  r.nextTask = now + (r.onFoot ? 2.5 : 9.0);
+  game::sprint(r.ped);
+  r.stallSince = 0;
+  if (r.hasEscape)
+    core::log("pursuit %s: on foot, runs for a spot %.0f m off (try %d)", game::ref(r.ped).c_str(),
+              game::dist(game::pos(r.ped), r.escapeTo), r.taskTries);
+  else
+    core::log("pursuit %s: on foot, flees from you (try %d)", game::ref(r.ped).c_str(), r.taskTries);
+  r.nextTask = now + 3.0;
 }
 
 void resolve(Runner& r, const char* outcome)
@@ -532,6 +574,18 @@ void tick(double now)
       }
     }
 
+    // Ran and got back into a car (theirs or another): fleeing by car again, not driving off like anyone else.
+    if (r.onFoot && !r.fighting && game::inVehicle(r.ped))
+    {
+      r.onFoot = false;
+      r.vehicle = game::vehicleOf(r.ped);
+      game::keep(r.vehicle);
+      r.slowSince = 0;
+      game::blipRemove(r.blip);
+      r.blip = game::blipAdd(at, "blip_style_enemy", "blip_car");
+      core::notify("The suspect is back in a vehicle!");
+      fleeTask(r, now);
+    }
     // Was in a car and is now out of it: keep running on foot.
     if (!r.onFoot && !game::inVehicle(r.ped))
     {
@@ -580,20 +634,27 @@ void tick(double now)
         }
         r.slowSince = 0;
       }
-      else if (stuck && now >= r.nextTask && d >= 45.f)
-        fleeTask(r, now); // stopped far from you: the task was dropped
+      else if (now >= r.nextTask && d >= 45.f && (stuck || sp < 8.f))
+        fleeTask(r, now); // slowed or stopped well ahead of you: the flee is given again
     }
 
-    // Keep a runner running: the flee task lets them drop to a walk.
-    if (r.onFoot && !r.fighting && game::speed(r.ped) > 0.5f)
-      game::sprint(r.ped);
-    if (r.onFoot && !r.fighting && now >= r.nextTask)
+    // Keep a runner running flat out; a new spot only when they reach theirs or stall (not every few seconds:
+    // re-routing them that often ran them round in circles).
+    if (r.onFoot && !r.fighting && !game::inVehicle(r.ped))
     {
-      // Slowed to a walk (the flee ended) or stopped: run again.
-      if (!game::fleeing(r.ped) || game::speed(r.ped) < 2.2f)
-        fleeTask(r, now);
+      if (game::speed(r.ped) > 0.5f)
+        game::sprint(r.ped);
+      const bool arrived = r.hasEscape && game::dist(game::pos(r.ped), r.escapeTo) < 12.f;
+      if (game::speed(r.ped) < 1.5f)
+      {
+        if (r.stallSince == 0)
+          r.stallSince = now;
+      }
       else
-        r.nextTask = now + 2.5;
+        r.stallSince = 0;
+      const bool stalled = r.stallSince != 0 && now - r.stallSince > 1.5;
+      if (now >= r.nextTask && (arrived || stalled))
+        fleeTask(r, now);
     }
 
     // Giving up: caught up with on foot, or held at gunpoint.

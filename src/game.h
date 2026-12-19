@@ -79,6 +79,8 @@ void flee(const Ped& p, const Ped& from);
 void fleeFrom(const Ped& p, Vector3 from);
 // Run flat out (re-applied while running: tasks reset it).
 void sprint(const Ped& p);
+// Run (flat out) to a point, by the game's route (TASK_GO_TO_COORD_ANY_MEANS). FALSE when the task is missing.
+bool runTo(const Ped& p, Vector3 at);
 void handsUp(const Ped& p, const Ped& facing, int ms);
 void cuff(const Ped& p);
 // You walk up and cuff the suspect with the game's own arrest animation.
