@@ -18,7 +18,7 @@ namespace discord
 {
 namespace
 {
-const char* kDefaultAppId = "";
+const char* kDefaultAppId = "1583932418304512012";
 const char* kArt = "https://raw.githubusercontent.com/LPDFRMOD/LPDFR/master/docs/discord/";
 const char* kRepo = "https://github.com/LPDFRMOD/LPDFR";
 
