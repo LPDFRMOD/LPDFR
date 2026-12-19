@@ -167,7 +167,7 @@ struct Slot
 std::vector<Slot> g_slots;
 LARGE_INTEGER g_freq{}, g_frameStart{};
 double g_frameTotal = 0, g_frameWorst = 0, g_nextReport = 0;
-int g_frames = 0;
+int g_frames = 0, g_menuFrames = 0;
 const char* g_heavyName = nullptr; // the costliest section of this frame, and its time
 double g_heavyMs = 0;
 
@@ -223,6 +223,7 @@ void frameEnd(double now)
   g_frameTotal += f;
   g_frameWorst = std::max(g_frameWorst, f);
   ++g_frames;
+  g_menuFrames += ui::isOpen() ? 1 : 0;
   if (g_nextReport == 0)
     g_nextReport = now + 30.0;
   if (now < g_nextReport || g_frames == 0)
@@ -231,11 +232,13 @@ void frameEnd(double now)
   std::string top;
   for (size_t i = 0; i < g_slots.size() && i < 5; ++i)
     top += core::fmt(" %s %.2f (worst %.1f)", g_slots[i].name, g_slots[i].total / g_frames, g_slots[i].worst);
-  core::log("perf: %.2f ms a frame on average, worst %.1f ms, over %d frames; most:%s", g_frameTotal / g_frames,
-            g_frameWorst, g_frames, top.c_str());
+  // The game's frame rate too (script frames a second), and how many of them had the menu open, to tell a slow
+  // game from a slow menu.
+  core::log("perf: %.2f ms a frame on average, worst %.1f ms, over %d frames (%.0f fps, menu open in %d); most:%s",
+            g_frameTotal / g_frames, g_frameWorst, g_frames, double(g_frames) / 30.0, g_menuFrames, top.c_str());
   g_slots.clear();
   g_frameTotal = g_frameWorst = 0;
-  g_frames = 0;
+  g_frames = g_menuFrames = 0;
   g_nextReport = now + 30.0;
 }
 
@@ -1196,10 +1199,10 @@ void scriptMain()
       PERF("marker", drawTargetMarker());
     PERF("ui", ui::tick(now));
     PERF("hud", drawHud());
+    PERF("hudDraw", hud::draw(now));
+    PERF("toast", ui::drawToast(now));
+    PERF("hintsDraw", ui::drawHints());
     Perf::frameEnd(now);
-    hud::draw(now);
-    ui::drawToast(now);
-    ui::drawHints();
     WAIT(0);
   }
 }

@@ -929,10 +929,11 @@ void tick(double)
   Level& lv = g_stack.back();
   Items items = current(lv);
   fixSelection(lv, items, 1);
-  if (in.up)
+  for (int i = 0; i < std::min(in.upN, 8); ++i)
     move(lv, items, -1);
-  if (in.down)
+  for (int i = 0; i < std::min(in.downN, 8); ++i)
     move(lv, items, 1);
+  bool changed = false; // a value changed or an action ran: the page is built again to show it
   if (in.up || in.down)
     radio::sfx(radio::Sfx::Move);
   if (!items.empty())
@@ -942,6 +943,7 @@ void tick(double)
     {
       it.adjust(in.left ? -1 : 1);
       radio::sfx(radio::Sfx::Move);
+      changed = true;
     }
     if (in.ok && it.select)
     {
@@ -949,6 +951,7 @@ void tick(double)
       const size_t depth = g_stack.size();
       const Level* before = &g_stack.back();
       it.select();
+      changed = true;
       if (g_stack.size() != depth || !g_open || before != &g_stack.back())
         return;
     }
@@ -961,8 +964,11 @@ void tick(double)
   }
 
   Level& top = g_stack.back();
-  items = current(top);
-  fixSelection(top, items, 1);
+  if (changed)
+  {
+    items = current(top);
+    fixSelection(top, items, 1);
+  }
   const int n = int(items.size());
   if (top.sel < top.scroll)
     top.scroll = top.sel;

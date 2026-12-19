@@ -2,6 +2,8 @@
 
 #include "game.h"
 
+#include <algorithm>
+
 namespace input
 {
 namespace
@@ -86,6 +88,12 @@ bool g_captureDone = false;
 
 Buttons g_padPrev = 0;
 double g_padRepeatAt = 0;
+// Pad presses as ViceHook reports them (VK_GAMEPAD_A ... as key events, the moment they happen), counted between
+// frames, so a quick tap is never missed at a low frame rate. Used once any have come in.
+volatile LONG g_padTaps[0xDA - 0xC3 + 1] = {};
+volatile LONG g_padEvents = 0;
+constexpr DWORD kVkPadA = 0xC3, kVkPadB = 0xC4, kVkDpadUp = 0xCB, kVkDpadDown = 0xCC, kVkDpadLeft = 0xCD,
+                kVkDpadRight = 0xCE;
 int g_stickPrevY = 0, g_stickPrevX = 0;
 double g_stickRepeatAt = 0;
 
@@ -99,6 +107,26 @@ PadFn padFn()
 bool isGamepadVk(DWORD k)
 {
   return k >= 0xC3 && k <= 0xDA; // VK_GAMEPAD_A ... VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT
+}
+
+// Presses of a key since the last frame (each one counts), or 1 for a held key's repeat.
+int kbCount(int vk, double now, bool repeat)
+{
+  vk &= 0xFF;
+  if (vk == 0)
+    return 0;
+  const LONG n = InterlockedExchange(&g_presses[vk], 0);
+  if (n > 0)
+  {
+    g_repeatAt[vk] = now + 0.35;
+    return int(std::min<LONG>(n, 8));
+  }
+  if (repeat && g_down[vk] && now >= g_repeatAt[vk])
+  {
+    g_repeatAt[vk] = now + 0.07;
+    return 1;
+  }
+  return 0;
 }
 
 bool kbPressed(int vk, double now, bool repeat)
@@ -210,7 +238,16 @@ void save(core::Ini& ini)
 
 void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp)
 {
-  if (key >= 256 || isGamepadVk(key))
+  if (isGamepadVk(key))
+  {
+    if (!isUp && !wasDown)
+    {
+      InterlockedIncrement(&g_padTaps[key - kVkPadA]);
+      InterlockedExchange(&g_padEvents, 1);
+    }
+    return;
+  }
+  if (key >= 256)
     return;
   if (g_capture >= 0 && !g_capturePad && !isUp && !wasDown)
   {
@@ -308,8 +345,10 @@ void tick(double now, bool menuOpen)
       g_fired[i] = kbAny = true;
   if (menuOpen)
   {
-    g_nav.up = kbPressed(VK_UP, now, true) | kbPressed(VK_NUMPAD8, now, true);
-    g_nav.down = kbPressed(VK_DOWN, now, true) | kbPressed(VK_NUMPAD2, now, true);
+    g_nav.upN = kbCount(VK_UP, now, true) + kbCount(VK_NUMPAD8, now, true);
+    g_nav.downN = kbCount(VK_DOWN, now, true) + kbCount(VK_NUMPAD2, now, true);
+    g_nav.up = g_nav.upN > 0;
+    g_nav.down = g_nav.downN > 0;
     g_nav.left = kbPressed(VK_LEFT, now, true) | kbPressed(VK_NUMPAD4, now, true);
     g_nav.right = kbPressed(VK_RIGHT, now, true) | kbPressed(VK_NUMPAD6, now, true);
     g_nav.ok = kbPressed(VK_RETURN, now, false) | kbPressed(VK_NUMPAD5, now, false);
@@ -339,6 +378,12 @@ void tick(double now, bool menuOpen)
 
   // Pad. VODKA turns keys into pad buttons too (arrows are the d-pad, Enter is A, ...): pad input that
   // shows up while a key is down, or just after one, is the keyboard's echo and is left alone.
+  // The pad taps since the last frame (taken every frame, so none is left to fire later).
+  LONG taps[0xDA - 0xC3 + 1];
+  for (int k = 0; k <= 0xDA - 0xC3; ++k)
+    taps[k] = InterlockedExchange(&g_padTaps[k], 0);
+  auto tapsOf = [&](DWORD vk) { return int(std::min<LONG>(taps[vk - kVkPadA], 8)); };
+  const bool padEvents = g_padEvents != 0;
   VhPad pad{};
   PadFn fn = padFn();
   if (!fn || !fn(&pad))
@@ -408,12 +453,42 @@ void tick(double now, bool menuOpen)
     return;
 
   Nav p;
-  p.up = held(kDpadUp);
-  p.down = held(kDpadDown);
-  p.left = edge(kDpadLeft);
-  p.right = edge(kDpadRight);
-  p.ok = edge(kA);
-  p.back = edge(kB);
+  if (padEvents)
+  {
+    // From the button events: every tap counts; a held d-pad repeats after a moment.
+    auto steps = [&](DWORD vk, Buttons bit) {
+      const int n = tapsOf(vk);
+      if (n > 0)
+      {
+        g_padRepeatAt = now + 0.35;
+        return n;
+      }
+      if ((b & bit) && (was & bit) && now >= g_padRepeatAt)
+      {
+        g_padRepeatAt = now + 0.08;
+        return 1;
+      }
+      return 0;
+    };
+    p.upN = steps(kVkDpadUp, kDpadUp);
+    p.downN = steps(kVkDpadDown, kDpadDown);
+    p.up = p.upN > 0;
+    p.down = p.downN > 0;
+    p.left = tapsOf(kVkDpadLeft) > 0;
+    p.right = tapsOf(kVkDpadRight) > 0;
+    p.ok = tapsOf(kVkPadA) > 0;
+    p.back = tapsOf(kVkPadB) > 0;
+  }
+  else
+  {
+    p.up = held(kDpadUp);
+    p.down = held(kDpadDown);
+    p.upN = p.up, p.downN = p.down;
+    p.left = edge(kDpadLeft);
+    p.right = edge(kDpadRight);
+    p.ok = edge(kA);
+    p.back = edge(kB);
+  }
 
   // Left stick: up / down repeat like the d-pad, left / right change a value once per push.
   const int sy = pad.thumbLY > 20000 ? 1 : pad.thumbLY < -20000 ? -1 : 0;
@@ -424,11 +499,13 @@ void tick(double now, bool menuOpen)
     {
       g_stickRepeatAt = now + 0.35;
       (sy > 0 ? p.up : p.down) = true;
+      ++(sy > 0 ? p.upN : p.downN);
     }
     else if (now >= g_stickRepeatAt)
     {
       g_stickRepeatAt = now + 0.09;
       (sy > 0 ? p.up : p.down) = true;
+      ++(sy > 0 ? p.upN : p.downN);
     }
   }
   if (sx != 0 && sx != g_stickPrevX)
@@ -440,6 +517,8 @@ void tick(double now, bool menuOpen)
     g_device = Device::Pad;
   g_nav.up |= p.up;
   g_nav.down |= p.down;
+  g_nav.upN += p.upN;
+  g_nav.downN += p.downN;
   g_nav.left |= p.left;
   g_nav.right |= p.right;
   g_nav.ok |= p.ok;

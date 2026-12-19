@@ -30,6 +30,9 @@ enum class Device
 struct Nav
 {
   bool up = false, down = false, left = false, right = false, ok = false, back = false;
+  // How many steps up / down this frame: every press counts, even several between two frames (the game can run
+  // at 15-20 frames a second, and taps between frames used to be merged into one or lost).
+  int upN = 0, downN = 0;
 };
 
 void load(const core::Ini& ini);
