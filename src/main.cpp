@@ -39,6 +39,7 @@ void shutdownWorld()
 {
   ambient::clear();
   tactics::clear();
+  k9::clear();
   pursuit::clear();
   transport::clear();
   tow::clear();
@@ -496,6 +497,7 @@ void openRadio()
               }
               callouts::addRows(items);
               pursuit::addRows(items);
+              k9::addRows(items);
               items.push_back(ui::section("Request backup"));
               const char* const desc[] = {
                   "A patrol car with two officers, urgent but no siren.",
@@ -507,6 +509,10 @@ void openRadio()
                 items.push_back(ui::action(backup::typeName(backup::Type(t)), desc[t], [t] {
                   backup::request(backup::Type(t));
                 }));
+              if (!k9::busy())
+                items.push_back(ui::action("K9 unit", "A handler and a police dog: sniffs cars you stopped for drugs, "
+                                                      "runs down suspects on foot.",
+                                           [] { k9::request(); }));
               if (backup::count() > 0)
                 items.push_back(ui::action(core::fmt("Release units (%d)", backup::count()),
                                            "Send every unit with you back to patrol.", [] {
@@ -1204,6 +1210,7 @@ void scriptMain()
       PERF("court", court::tick(now));
       PERF("ambient", ambient::tick(now));
       PERF("tactics", tactics::tick(now));
+      PERF("k9", k9::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());

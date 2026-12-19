@@ -130,6 +130,22 @@ void surrender(Runner& r)
   resolve(r, "Suspect surrendered");
 }
 
+} // namespace
+
+bool forceSurrender(const Ped& p)
+{
+  Runner* r = find(p);
+  if (!r || r->resolved)
+    return false;
+  if (r->fighting)
+    game::clearTasks(p, true);
+  r->fighting = false;
+  surrender(*r);
+  return true;
+}
+
+namespace
+{
 void bailOut(Runner& r, double now)
 {
   r.onFoot = true;

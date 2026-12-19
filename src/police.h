@@ -301,6 +301,8 @@ bool lost(const Ped& p);
 void requestUnits();
 // You order a runner to give up at gunpoint. TRUE when they do.
 bool demandSurrender(const Ped& p);
+// Brought down (a K9 caught them): they give up now.
+bool forceSurrender(const Ped& p);
 int unitCount();
 std::vector<Ped> runnersOnFoot();
 // Every suspect still running, in a car or on foot.
@@ -530,6 +532,20 @@ void takeIntoCustody(const Ped& officer, const Ped& suspect);
 void tick(double now);
 void clear();
 }
+
+namespace k9
+{
+// The K9 unit (k9.cpp): a handler and a dog that sniffs stopped cars and runs down suspects on foot.
+void request();
+void sniff();
+void track();
+void dismiss();
+bool onScene();
+bool busy();
+void addRows(ui::Items& items);
+void tick(double now);
+void clear();
+} // namespace k9
 
 namespace tactics
 {
