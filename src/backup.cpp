@@ -636,11 +636,9 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     if (late && age > 30.0 && d > 60.f && !relocateOutOfView(u.car, goal, 25.f, 60.f, 25.f) &&
         !relocateOutOfView(u.car, goal, 25.f, 60.f, 25.f, true))
       relocateOutOfView(u.car, goal, 25.f, 100.f, 25.f, true);
-    const bool arrived =
-        !chasingCar &&
-        (behindStop ? (d < 4.5f || (d < 12.f && game::stopped(u.car) && age > 6.0))
-                    : (d < 28.f || (d < 45.f && game::stopped(u.car)))) ||
-        (!chasingCar && (giveUpDriving || fight || late));
+    const bool closeEnough = behindStop ? (d < 4.5f || (d < 12.f && game::stopped(u.car) && age > 6.0))
+                                        : (d < 28.f || (d < 45.f && game::stopped(u.car)));
+    const bool arrived = !chasingCar && (closeEnough || giveUpDriving || fight || late);
     if (arrived)
     {
       game::haltVehicle(u.car, driver);
