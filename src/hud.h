@@ -70,6 +70,11 @@ struct PlateCard
 };
 void plateCard(const PlateCard& p, double seconds = 9.0);
 
+// A report: the result of something you did (a search, a breathalyzer, a booking, a K9 sniff, a court case),
+// on a card in the HUD's style: a header with a coloured tag and the title, then the lines. accent 0: picked from
+// the title. One at a time; a new one replaces the last.
+void report(const std::string& title, const std::vector<std::string>& lines, double seconds = 8.0, uint32_t accent = 0);
+
 // Draws everything above that's showing (each frame).
 void draw(double now);
 } // namespace hud

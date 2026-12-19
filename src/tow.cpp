@@ -214,24 +214,80 @@ std::string whereFromMe(const Vehicle& v)
   return right >= 0 ? "on your right" : "on your left";
 }
 
+// The screen box around a car (its model's corners projected). FALSE when it's behind you.
+bool screenBox(const Vehicle& v, float* x0, float* y0, float* x1, float* y1)
+{
+  Vector3 mn, mx;
+  if (!game::modelBox(v, &mn, &mx))
+    mn = game::vec(-1.f, -2.4f, -0.5f), mx = game::vec(1.f, 2.4f, 1.f);
+  *x0 = *y0 = 2.f, *x1 = *y1 = -1.f;
+  int seen = 0;
+  for (int i = 0; i < 8; ++i)
+  {
+    const Vector3 c = game::offset(v, (i & 1) ? mx.x : mn.x, (i & 2) ? mx.y : mn.y, (i & 4) ? mx.z : mn.z);
+    float x = 0, y = 0;
+    if (!game::screenPos(c, &x, &y))
+      continue;
+    ++seen;
+    *x0 = std::min(*x0, x), *y0 = std::min(*y0, y), *x1 = std::max(*x1, x), *y1 = std::max(*y1, y);
+  }
+  return seen >= 4;
+}
+
+const char* const kPickTitle = "Tow which vehicle?";
+
 void drawPicker()
 {
   if (g_pick.empty())
     return;
-  if (!ui::isOpen())
+  if (!ui::isOpen() || ui::pageTitle() != kPickTitle)
   {
-    g_pick.clear();
+    if (!ui::isOpen())
+      g_pick.clear();
     return;
   }
+  const int sel = ui::selectedRow();
+  const float t = float(std::fmod(core::now(), 1.2) / 1.2);
+  const float pulse = 0.5f + 0.5f * std::sin(t * 6.2832f);
   for (size_t i = 0; i < g_pick.size(); ++i)
   {
-    if (!game::exists(g_pick[i]))
+    const Vehicle v = g_pick[i];
+    if (!game::exists(v))
       continue;
-    Vector3 at = game::pos(g_pick[i]);
-    at.z += 1.4f;
-    float x = 0, y = 0;
-    if (game::screenPos(at, &x, &y))
-      ui::worldMarker(x, y, core::fmt("%d", int(i) + 1));
+    if (int(i) != sel)
+    {
+      // The others: a small dim dot with the number, so you can see what else is on the list.
+      Vector3 top = game::pos(v);
+      top.z += 1.3f;
+      float x = 0, y = 0;
+      if (game::screenPos(top, &x, &y))
+      {
+        drawRect(x - 0.009f, y - 0.016f, 0.018f, 0.026f, 0x0B1220C0);
+        drawText(core::fmt("%d", int(i) + 1).c_str(), x, y - 0.0145f, 0.018f, 0xC8D2E0FF, 1);
+      }
+      continue;
+    }
+    // The highlighted one: corner brackets round it that breathe, and a chip above it.
+    float x0, y0, x1, y1;
+    if (!screenBox(v, &x0, &y0, &x1, &y1))
+      continue;
+    const float pad = 0.006f + 0.003f * pulse;
+    x0 -= pad, y0 -= pad, x1 += pad, y1 += pad;
+    const float lx = std::min(0.035f, (x1 - x0) * 0.3f), ly = std::min(0.05f, (y1 - y0) * 0.3f);
+    const uint32_t c = 0xFFB23D00u | uint32_t(170 + 85 * pulse);
+    const float th = 0.0035f;
+    drawLine(x0, y0, x0 + lx, y0, th, c), drawLine(x0, y0, x0, y0 + ly, th, c);
+    drawLine(x1, y0, x1 - lx, y0, th, c), drawLine(x1, y0, x1, y0 + ly, th, c);
+    drawLine(x0, y1, x0 + lx, y1, th, c), drawLine(x0, y1, x0, y1 - ly, th, c);
+    drawLine(x1, y1, x1 - lx, y1, th, c), drawLine(x1, y1, x1, y1 - ly, th, c);
+    const Ped owner = contacts::ownerOf(v);
+    const std::string label = "TOW  \xC2\xB7  " + (owner.valid() ? persona::name(owner) + "'s car" : std::string("This vehicle")) +
+                              core::fmt("  \xC2\xB7  %.0f m", game::distTo(v));
+    const float cw = getTextWidth(label.c_str(), 0.016f) + 0.018f, cx = (x0 + x1) * 0.5f, cy = y0 - 0.036f;
+    drawRect(cx - cw * 0.5f + 0.002f, cy + 0.003f, cw, 0.026f, 0x00000070);
+    drawRect(cx - cw * 0.5f, cy, cw, 0.026f, 0x0B1220EE);
+    drawRect(cx - cw * 0.5f, cy, 0.003f, 0.026f, 0xFFB23DFF);
+    drawText(label.c_str(), cx, cy + 0.004f, 0.016f, 0xFFFFFFFF, 1);
   }
 }
 
@@ -625,20 +681,24 @@ void openPicker()
   g_pick.clear();
   for (const auto& f : found)
     g_pick.push_back(f.second);
-  ui::push({"Tow which vehicle?", [](ui::Items& items) {
-              items.push_back(ui::section("Numbered on screen"));
+  ui::push({kPickTitle, [](ui::Items& items) {
+              // One row per car (no headers, so the highlighted row is the car marked on screen), its distance and
+              // where it is on the right.
               for (size_t i = 0; i < g_pick.size(); ++i)
               {
                 const Vehicle v = g_pick[i];
                 const Ped owner = contacts::ownerOf(v);
-                std::string label = core::fmt("%d.  ", int(i) + 1);
-                label += owner.valid() ? persona::name(owner) + "'s car" : std::string("Vehicle");
-                label += core::fmt(", %.0f m %s", game::distTo(v), whereFromMe(v).c_str());
-                items.push_back(ui::action(label, "A tow truck comes and takes this vehicle away.", [v] {
-                  g_pick.clear();
-                  ui::close();
-                  request(v);
-                }));
+                const std::string label = core::fmt("%d   ", int(i) + 1) +
+                                          (owner.valid() ? persona::name(owner) + "'s car" : std::string("Vehicle"));
+                ui::Item it = ui::action(label, "The highlighted car is marked on screen. Select it and a tow truck "
+                                                "comes and takes it away.",
+                                         [v] {
+                                           g_pick.clear();
+                                           ui::close();
+                                           request(v);
+                                         });
+                it.value = [v] { return core::fmt("%.0f m  %s", game::distTo(v), whereFromMe(v).c_str()); };
+                items.push_back(it);
               }
             }});
 }

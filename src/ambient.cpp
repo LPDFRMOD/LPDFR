@@ -79,8 +79,8 @@ std::vector<Ped> drivers(float lo, float hi)
 void say(const char* title, const std::string& line)
 {
   radio::chirp();
-  ui::toast(title, {line}, 8.0);
-  core::notify("%s", line.c_str());
+  ui::toast(title, {line}, 9.0);
+  core::log("patrol event: %s", line.c_str());
 }
 
 void end(const char* why)
@@ -122,13 +122,13 @@ bool startSpeeder(bool drunk)
     if (drunk)
     {
       game::driveWander(d, v, 14.f, game::drive::kReckless); // slow, through red lights
-      say("On patrol", "A car ahead is weaving between lanes and just ran a red light. Possible drunk driver: pull "
+      say("On patrol: Possible drunk driver", "A car ahead is weaving between lanes and just ran a red light. Possible drunk driver: pull "
                        "it over.");
     }
     else
     {
       game::driveWander(d, v, 36.f, game::drive::kRushed);
-      say("On patrol", "A car just flew past well over the limit, passing on the wrong side. Pull it over.");
+      say("On patrol: Speeding car", "A car just flew past well over the limit, passing on the wrong side. Pull it over.");
     }
     return true;
   }
@@ -152,7 +152,7 @@ bool startFight()
         game::ignoreWorld(pool[i], true);
         game::fight(pool[i], pool[j]);
         game::fight(pool[j], pool[i]);
-        say("On patrol", "A fight just broke out on the sidewalk nearby. One of them threw the first punch: break it "
+        say("On patrol: Fight", "A fight just broke out on the sidewalk nearby. One of them threw the first punch: break it "
                          "up.");
         return true;
       }
@@ -173,7 +173,7 @@ bool startSnatch()
         markSuspect(pool[i], "Theft (snatched a bag)");
         game::handsUp(pool[j], pool[i], 3000);
         pursuit::start(pool[i], "Bag snatcher");
-        say("On patrol", "Someone just snatched a bag and ran! Chase them down.");
+        say("On patrol: Bag snatch", "Someone just snatched a bag and ran! Chase them down.");
         return true;
       }
   return false;
@@ -203,7 +203,7 @@ bool startCarjack()
         game::enterVehicle(t, v, -1, 2.f);
         g_ev.phase = 0;
         g_ev.phaseUntil = core::now() + 15.0;
-        say("On patrol", "A man just pulled a driver out of their car and is taking it! Stop him.");
+        say("On patrol: Carjacking", "A man just pulled a driver out of their car and is taking it! Stop him.");
         return true;
       }
   }

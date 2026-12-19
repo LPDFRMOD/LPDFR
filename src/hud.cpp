@@ -852,9 +852,95 @@ void idCard(const IdCard& c, double seconds)
   g_cardFor = seconds;
 }
 
+// ---- Reports ----
+struct Report
+{
+  std::string tag, title;
+  std::vector<std::string> lines;
+  uint32_t accent = 0x3D7BFFFF;
+  double at = -100, life = 0;
+};
+Report g_report;
+
+void drawReport(double now)
+{
+  const Report& r = g_report;
+  const float age = float(now - r.at);
+  if (age < 0.f || age > float(r.life))
+    return;
+  const float in = ease(age / 0.3f), a = std::min(in * 1.3f, std::min(1.f, (float(r.life) - age) / 0.45f));
+  const float w = 0.30f, size = 0.0152f, lineH = 0.0205f, headH = 0.034f;
+  std::vector<std::string> lines;
+  for (const std::string& l : r.lines)
+    for (const std::string& part : wrap(l, size, w - 0.034f))
+      lines.push_back(part);
+  if (lines.size() > 9)
+    lines.resize(9);
+  const float bodyH = lineH * float(lines.size()) + 0.020f, h = headH + bodyH;
+  const float x = 0.5f - w * 0.5f, y = 0.585f + (1.f - in) * 0.03f;
+  rounded(x + 0.003f, y + 0.006f, w, h, 0.008f, fade(0x00000070, a));
+  rounded(x, y, w, h, 0.008f, fade(0x0B1220F0, a));
+  // header: a dark band, a tag in the accent colour, the title
+  vgrad(x, y, w, headH, fade(0x16294FF0, a), fade(0x0C1A36F0, a), 4);
+  drawRect(x, y, w, 0.0012f, fade(0xFFFFFF22, a));
+  const float tagW = tw(r.tag, 0.0118f, 2) + 0.014f;
+  rounded(x + 0.010f, y + 0.0085f, tagW, 0.018f, 0.004f, fade(r.accent, a));
+  text(r.tag, x + 0.010f + tagW * 0.5f, y + 0.0095f, 0.0118f, fade(0x0B1220FF, a), 1, 2);
+  text(r.title, x + 0.010f + tagW + 0.008f, y + 0.0085f, 0.0158f, fade(0xFFFFFFFF, a), 0, 2);
+  // body: the accent down the left, the lines
+  drawRect(x, y + headH, 0.0028f, bodyH, fade(r.accent, a));
+  float ly = y + headH + 0.010f;
+  for (const std::string& l : lines)
+  {
+    const bool bullet = l.rfind("- ", 0) == 0;
+    if (bullet)
+      circle(x + 0.016f, ly + lineH * 0.42f, 0.0024f, fade(r.accent, a));
+    text(bullet ? l.substr(2) : l, x + (bullet ? 0.024f : 0.014f), ly, size, fade(0xE8EEF7FF, a));
+    ly += lineH;
+  }
+  // how long it stays: a thin line along the bottom that runs out
+  const float left = std::max(0.f, 1.f - age / float(r.life));
+  drawRect(x + 0.0028f, y + h - 0.0022f, (w - 0.0028f) * left, 0.0022f, fade((r.accent & 0xFFFFFF00u) | 0x90u, a));
+}
+
+void report(const std::string& title, const std::vector<std::string>& lines, double seconds, uint32_t accent)
+{
+  // "Court: Ana Ruiz" -> tag COURT, title Ana Ruiz; "Vehicle search" -> tag REPORT, title Vehicle search.
+  Report r;
+  const size_t colon = title.find(": ");
+  if (colon != std::string::npos && colon < 20)
+    r.tag = title.substr(0, colon), r.title = title.substr(colon + 2);
+  else
+    r.tag = "REPORT", r.title = title;
+  for (char& c : r.tag)
+    c = char(std::toupper(static_cast<unsigned char>(c)));
+  std::string all = title;
+  for (const std::string& l : lines)
+    all += " " + l;
+  for (char& c : all)
+    c = char(std::tolower(static_cast<unsigned char>(c)));
+  if (accent)
+    r.accent = accent;
+  else if (all.find("positive") != std::string::npos || all.find("contraband") != std::string::npos ||
+           all.find("found") != std::string::npos || all.find("over the legal") != std::string::npos ||
+           all.find("weapon") != std::string::npos)
+    r.accent = 0xFF5A4AFF; // something found: red
+  else if (r.tag == "COURT" || r.tag == "BOOKED" || r.tag == "END OF WATCH")
+    r.accent = 0xE8C25AFF; // gold
+  else if (r.tag == "ON PATROL")
+    r.accent = 0xFFB23DFF; // amber
+  else
+    r.accent = 0x2FBF71FF; // green: nothing found, all clear
+  r.lines = lines;
+  r.at = core::now();
+  r.life = seconds;
+  g_report = r;
+}
+
 void draw(double now)
 {
   drawRadio(now);
+  drawReport(now);
   drawNotes(now);
   drawDialogue(now);
   drawCard(now);

@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include "radio.h"
+#include "hud.h"
 
 namespace ui
 {
@@ -301,6 +302,16 @@ void close()
 bool isOpen()
 {
   return g_open;
+}
+
+std::string pageTitle()
+{
+  return g_open && !g_stack.empty() ? g_stack.back().page.title : std::string();
+}
+
+int selectedRow()
+{
+  return g_open && !g_stack.empty() ? g_stack.back().sel : -1;
 }
 
 void toggle()
@@ -898,9 +909,8 @@ void edgeMarker(float angle, const Plate& p)
 
 void toast(const std::string& title, const std::vector<std::string>& lines, double seconds)
 {
-  g_toastTitle = title;
-  g_toastLines = lines;
-  g_toastUntil = core::now() + seconds;
+  // Drawn by the HUD as a report card (the old centred box is gone).
+  hud::report(title, lines, seconds);
 }
 
 void drawToast(double now)

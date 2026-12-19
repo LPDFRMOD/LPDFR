@@ -133,7 +133,6 @@ void tick(double now)
       decide(c);
       core::log("court: %s: %s. %s", c.name.c_str(), c.outcome.c_str(), c.detail.c_str());
       ui::toast("Court: " + c.name, {c.outcome + ".", c.detail}, 9.0);
-      core::notify("Court: %s, %s.", c.name.c_str(), c.outcome.c_str());
       break; // one at a time
     }
 }

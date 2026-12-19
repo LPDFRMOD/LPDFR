@@ -30,12 +30,31 @@ Doing g_doing = Doing::Follow;
 Ped g_target;
 double g_retaskAt = 0;
 
-void line(const char* const* lines, int n, double now)
+// Something to say about what they just started doing: once each time it starts (not while it goes on), at most
+// one line every 25 seconds, never one of the last few lines again.
+Doing g_saidFor = Doing::Follow;
+Ped g_saidAbout;
+std::vector<const char*> g_lastLines;
+
+void line(Doing about, const Ped& who, const char* const* lines, int n, double now)
 {
-  if (now < g_nextLine || !game::exists(g_p))
+  if (!game::exists(g_p) || (about == g_saidFor && who == g_saidAbout))
+    return; // already said something about this
+  g_saidFor = about, g_saidAbout = who;
+  if (now < g_nextLine)
     return;
-  g_nextLine = now + 12.0;
-  radio::pedSay(g_p, lines[core::randInt(0, n - 1)], true);
+  std::vector<const char*> fresh;
+  for (int i = 0; i < n; ++i)
+    if (std::find(g_lastLines.begin(), g_lastLines.end(), lines[i]) == g_lastLines.end())
+      fresh.push_back(lines[i]);
+  if (fresh.empty())
+    return;
+  const char* l = fresh[size_t(core::randInt(0, int(fresh.size()) - 1))];
+  g_lastLines.push_back(l);
+  if (g_lastLines.size() > 8)
+    g_lastLines.erase(g_lastLines.begin());
+  g_nextLine = now + 25.0;
+  radio::pedSay(g_p, l, true);
 }
 
 Ped nearestThreat(float within)
@@ -106,8 +125,9 @@ void bring()
   core::notify("Your partner tonight: Officer %s.", persona::realName(g_p).c_str());
   core::log("partner: %s joins you", persona::realName(g_p).c_str());
   static const char* const hello[] = {"Ready when you are.", "Let's have a quiet one for once.", "I'll ride shotgun.",
-                                      "Morning. Coffee's on you."};
-  line(hello, 4, core::now());
+                                      "Coffee's on you this time.", "Try not to crash the car tonight."};
+  g_nextLine = 0;
+  line(Doing::Ride, Ped{}, hello, 5, core::now());
 }
 
 void sendHome()
@@ -161,8 +181,9 @@ void tick(double now)
         game::leaveVehicle(g_p);
       game::fight(g_p, threat);
       g_doing = Doing::Fight, g_target = threat, g_retaskAt = now + 5.0;
-      static const char* const l[] = {"Drop it! Drop it now!", "Get on the ground!", "I've got him!"};
-      line(l, 3, now);
+      static const char* const l[] = {"Drop it! Drop it now!", "Get on the ground!", "Police! Don't move!",
+                                      "I've got this one!", "Stop resisting!"};
+      line(Doing::Fight, threat, l, 5, now);
     }
     return;
   }
@@ -187,8 +208,9 @@ void tick(double now)
       game::goTo(g_p, runner, 1.f, 3.f);
       game::sprint(g_p);
       g_doing = Doing::Chase, g_target = runner, g_retaskAt = now + 2.0;
-      static const char* const l[] = {"Stop! Police!", "He's running!", "I'm on him!"};
-      line(l, 3, now);
+      static const char* const l[] = {"Stop! Police!", "We've got a runner!", "I'm on him!", "Don't make me chase you!",
+                                      "Foot pursuit!"};
+      line(Doing::Chase, runner, l, 5, now);
     }
     return;
   }
@@ -227,20 +249,27 @@ void tick(double now)
       return;
     }
     const Vehicle car = game::vehicleOf(driver);
+    // The passenger side (right) by the rear door, a step out from the car: they walk there keeping that place
+    // beside the driver (the follow task holds an offset from a person; the driver sits still in the car).
+    const Vector3 spot = game::offset(car, 2.1f, -0.6f, 0.f);
+    const float d = game::dist(game::pos(g_p), spot);
     if (g_doing != Doing::Cover || now >= g_retaskAt)
     {
-      // The passenger side (right) by the B-pillar, a step back from the door.
-      if (game::dist(game::pos(g_p), game::offset(car, 1.9f, -0.3f, 0.f)) > 1.5f)
-        game::goTo(g_p, car, 2.2f, 1.f);
+      if (d > 1.2f)
+        game::follow(g_p, driver, game::vec(2.6f, -0.6f, 0.f), d > 8.f ? 2.f : 1.f);
       else
       {
         game::turnToFace(g_p, driver);
-        game::standStill(g_p, 4000);
+        game::standStill(g_p, 6000);
       }
-      g_doing = Doing::Cover, g_retaskAt = now + 3.0;
+      g_doing = Doing::Cover, g_retaskAt = now + (d > 1.2f ? 2.0 : 6.0);
+    }
+    // Said once they're actually there.
+    if (d <= 2.f)
+    {
       static const char* const l[] = {"Passenger side's clear.", "I've got the passenger side.",
-                                      "Hands where I can see them."};
-      line(l, 3, now);
+                                      "Nothing in the back seat.", "Keep your hands on the wheel, sir."};
+      line(Doing::Cover, driver, l, 4, now);
     }
     return;
   }

@@ -42,6 +42,9 @@ void push(const Page& page);
 void pop();
 void close();
 bool isOpen();
+// The page showing ("" with the menu closed) and its highlighted row (-1 closed).
+std::string pageTitle();
+int selectedRow();
 void toggle();
 
 void tick(double now);
