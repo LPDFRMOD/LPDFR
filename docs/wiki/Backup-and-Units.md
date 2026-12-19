@@ -59,6 +59,19 @@ which is which. Or use **Tow the vehicle** on a stopped driver's menu once they'
 towed. The driver hooks it up and tows it away. `tow_gap`, `tow_lift`
 and `tow_pitch` in [Settings](Settings.md) adjust how the car hangs behind the truck.
 
+## Partner
+Turn on **Partner** in Settings and an officer of your department joins you at the start of every shift (or
+choose **Partner** on the radio page for this shift). They ride in the passenger seat, stay at your shoulder
+on foot, cover the passenger side of a car you pulled over, take on anyone fighting or shooting, and run down
+suspects on foot (caught, they give up). **Send your partner home** on the radio page.
+
+## K9 unit
+**K9 unit** on the radio page: a handler and a Belgian Malinois drive in and stay with you. In the police menu:
+- **K9: sniff the car**: the dog works round the car of someone you stopped. A positive alert means drugs or
+  contraband: probable cause to search it;
+- **K9: send the dog after the suspect**: in a foot chase the dog runs them down and holds them;
+- **Release the K9 unit** when you're done.
+
 ## Traffic control
 On the radio page: stop all traffic within 25, 50, 100 or 150 m of you. The area shows in red on the map,
 and traffic waits until you open the road again or go 100 m past the edge of the area.

@@ -79,6 +79,25 @@ prisoners and a tow truck. Units arrive within about 30 seconds and fight anyone
 traffic stop they pull up behind you and cover the car; in a foot chase they run suspects down, tase
 them and cuff them; with nothing to do they work the scene (notes, photos, guarding your prisoners).
 
+### 👀 Crimes on patrol
+Between calls, things happen near you that nobody called in: a car flies past well over the limit, a drunk
+driver weaves through a red light, a fight breaks out on the sidewalk, someone snatches a bag and runs, a
+driver gets pulled out of their car. You see it, you decide what to do.
+
+### 🛞 Pursuit tactics
+Have a unit lay a **spike strip** ahead of the suspect (or lay one yourself), ask dispatch for **PIT
+authorization** and spin them out, or get a **roadblock** set up ahead. Air One (or dispatch) calls out
+where the suspect is heading and how fast.
+
+### 👮 Partner and K9
+Turn on **Partner** and an officer rides with you every shift: covers the passenger side on stops, takes on
+anyone who fights and runs suspects down. Call a **K9 unit** to sniff a stopped car for drugs (an alert is
+probable cause to search) or send the dog after a runner.
+
+### ⚖️ Court
+Everyone you book goes before a judge a few minutes later: charges dropped, a plea, a fine, probation, jail or
+prison, by the charges and their record. Every case is on the radio page under **Court cases**.
+
 ### 🎙️ Voice commands
 Hold **K** (or **R3**) and say "I need backup", "license and registration" or "step out of the car". A
 panel at the top shows your microphone level and what was heard. Talk freely and people answer back, and

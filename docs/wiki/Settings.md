@@ -93,6 +93,13 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `tow_flatbed_preset` | | Which version of the Yankee is the flatbed. Found by LPDFR, one tow at a time; delete it to look again. |
 | `tow_not_flatbed` | | Versions LPDFR found aren't the flatbed. |
 
+## Partner and patrol crimes
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `partner` | `0` | `1`: an officer rides with you every shift (Settings: Partner). |
+| `patrol_events` | `1` | Crimes on patrol: things happen near you between calls. `0` turns them off. |
+| `patrol_event_minutes` | `4` | Roughly how often something happens on patrol. |
+
 ## Discord status
 | Setting | Default | What it does |
 | --- | --- | --- |

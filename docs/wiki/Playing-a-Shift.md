@@ -29,6 +29,12 @@ near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad �
   dispatch sends it to you. **Request a callout** gets you a random one now.
 - 35 calls ship with LPDFR, and dispatch won't give you the same few over and over. Add your own: [Customising](Customising.md).
 
+## Crimes on patrol
+Between calls (when you have no call, stop or prisoner), now and then something happens near you that nobody
+called in, made from the people and cars already around: a **speeder**, a **drunk driver** running a light, a
+**street fight**, a **bag snatch** or a **carjacking**. A notice and a red blip show it; pull them over, break
+it up or chase them as you would anyone. Settings: **Crimes on patrol** and how often.
+
 ## 3. Traffic stops
 Drive behind a car and press **B** (**LT + D-pad ←**). The driver signals and pulls over somewhere safe.
 Walk up and talk to them (**Y** / **LT + D-pad ↑**, or hold LT for the command panel). You can:
@@ -62,6 +68,12 @@ position when you can't.
 - On foot, backup officers run the suspect down and cuff them. The suspect is then in **your** custody.
 - Cornered drivers bail out, give up or fight.
 - Aim at a runner and order them to give up: some will.
+- **Tactics** (police menu, Pursuit section): **Spike strip ahead** (a unit lays one across the road ahead of the
+  suspect, drawn in yellow; a car crossing it loses its tyres), **Lay a spike strip here** (on foot, at the road),
+  **Request PIT authorization** (once given, nudge a rear corner of their car to spin it out; denied over
+  140 km/h) and **Roadblock ahead** (two units across the road). Air One or dispatch calls out the suspect's
+  direction and speed every half minute.
+- A **K9 unit** on scene can be sent after a runner on foot: the dog brings them down and holds them.
 
 ## 5. When it turns violent
 - **Shots fired:** fire your gun (not the taser) or get shot at, and dispatch hears "shots fired, 10-99":
@@ -77,6 +89,10 @@ Cuff the suspect, then:
   and drives off to jail.
 
 Charges come from what happened: warrants, DUI, contraband, evading, assaulting an officer.
+
+**Court.** A few minutes after booking (or a transport taking them), the case is heard: charges dropped, a plea
+deal, a fine, probation, jail or prison, depending on the charges and their prior arrests. You get a notice, and
+every case of the game is under **Court cases** on the radio page. Convictions are in the shift report.
 
 ## 7. Help on the radio
 **T** (**LT + D-pad ↓**) for patrol units (Code 2 or 3), SWAT, air support, EMS, transport, a tow truck, and
