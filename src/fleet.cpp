@@ -224,6 +224,17 @@ struct PendingLook
 };
 std::vector<PendingLook> g_pending;
 
+// Cars whose parts went on with the game's add: checked again a little later (the add takes effect a few frames on),
+// and what's still missing added again.
+struct Recheck
+{
+  Vehicle v;
+  std::vector<uint32_t> wanted;
+  double at;
+  int left;
+};
+std::vector<Recheck> g_recheck;
+
 // Per model: the police preset known to bring a light bar, and models whose saved look takes it off again.
 std::vector<std::pair<uint64_t, uint32_t>> g_barPreset;
 std::vector<uint64_t> g_skipSaved;
@@ -259,12 +270,9 @@ void rememberBarPreset(uint64_t model, uint32_t preset)
 int partsOff(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts, std::string* which)
 {
   int off = 0;
-  for (uint32_t slot : kAllSlots)
+  for (const auto& pr : parts)
   {
-    uint32_t want = 0;
-    for (const auto& pr : parts)
-      if (pr.first == slot)
-        want = pr.second;
+    const uint32_t slot = pr.first, want = pr.second;
     const uint32_t have = partIn(v, slot);
     if (have != want)
     {
@@ -280,12 +288,11 @@ void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
 {
   if (!game::has(kAddModItem) || !game::exists(v))
     return;
-  for (uint32_t slot : kAllSlots)
+  // Only the slots the look lists: every other slot keeps what it has (the preset's parts, and the light bar,
+  // sirens and other parts the game's own add put on; emptying them took the police parts off again).
+  for (const auto& pr : parts)
   {
-    uint32_t want = 0;
-    for (const auto& pr : parts)
-      if (pr.first == slot)
-        want = pr.second;
+    const uint32_t slot = pr.first, want = pr.second;
     const uint32_t have = partIn(v, slot);
     if (have == want)
       continue;
@@ -808,6 +815,30 @@ bool labCopyNearest(const std::string& dept)
 
 void upkeep(double now)
 {
+  for (size_t i = 0; i < g_recheck.size();)
+  {
+    Recheck& r = g_recheck[i];
+    if (!game::exists(r.v))
+    {
+      g_recheck.erase(g_recheck.begin() + long(i));
+      continue;
+    }
+    if (now < r.at)
+    {
+      ++i;
+      continue;
+    }
+    const int on = vparts::complete(r.v, r.wanted, true); // logs; 0: nothing was missing any more
+    core::log("fleet: parts re-checked (%d added again); light bar %d", on, elights::lightBar(r.v));
+    if (--r.left <= 0)
+    {
+      g_recheck.erase(g_recheck.begin() + long(i));
+      continue;
+    }
+    r.at = now + 1.5;
+    ++i;
+  }
+
   // Presets finishing: when the parts haven't changed for 3/4 s (or after 6 s), the saved look goes on.
   for (size_t i = 0; i < g_pending.size();)
   {
@@ -866,6 +897,7 @@ void upkeep(double now)
     {
       // A police car on its preset only: the siren parts (lights and sound) all the same.
       vparts::complete(pl.v, {}, true);
+      g_recheck.push_back({pl.v, {}, now + 1.0, 2});
       g_pending.erase(g_pending.begin() + long(i));
       continue;
     }
@@ -900,6 +932,7 @@ void upkeep(double now)
         if (sp.second)
           wanted.push_back(sp.second);
       vparts::complete(pl.v, wanted, true);
+      g_recheck.push_back({pl.v, wanted, now + 1.0, 2});
     }
     g_verify.push_back({pl.v, fit, now + 1.0, 6, preset, bar == 1 ? current : 0u, pl.model});
     core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",
@@ -1017,6 +1050,17 @@ bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
       return false;
     }
   g_savedCleared.erase(std::remove(g_savedCleared.begin(), g_savedCleared.end(), dept), g_savedCleared.end());
+  if (!l.extra.empty())
+  {
+    // Saved before the full part list was kept: they can't build a working police car, this one can.
+    const size_t before = g_saved.size();
+    g_saved.erase(std::remove_if(g_saved.begin(), g_saved.end(),
+                                 [&](const Look& s) { return s.code == dept && s.model == m && s.extra.empty(); }),
+                  g_saved.end());
+    if (g_saved.size() != before)
+      core::log("fleet: %d older saved %s(s) for %s without the full part list dropped", int(before - g_saved.size()),
+                modelName(m), dept.c_str());
+  }
   g_saved.push_back(l);
   core::log("fleet: learned a real %s for %s: %s", modelName(m), dept.c_str(), lookText(l).c_str());
   return true;
@@ -1282,7 +1326,19 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
       if (!presetKey.empty() && l.code == presetKey && l.model == m.key)
         mine.push_back(&l);
     const bool skipSaved = std::find(g_skipSaved.begin(), g_skipSaved.end(), m.key) != g_skipSaved.end();
-    const size_t pickIndex = mine.empty() ? 0 : size_t(std::rand()) % mine.size();
+    // Cars learned with the real car's full part list (light bar and sirens) first: a look without it can't
+    // build a working police car.
+    {
+      std::vector<const Look*> full;
+      for (const Look* l : mine)
+        if (!l->extra.empty())
+          full.push_back(l);
+      if (!full.empty())
+        mine.swap(full);
+    }
+    static uint32_t s_roll = uint32_t(GetTickCount());
+    s_roll = s_roll * 1664525u + 1013904223u;
+    const size_t pickIndex = mine.empty() ? 0 : size_t(s_roll >> 8) % mine.size();
     const Look* pick = mine.empty() || skipSaved ? nullptr : mine[pickIndex];
     if (pick)
       core::log("fleet: built from saved car %d of %d for %s (%d parts, %d others)", int(pickIndex) + 1,
