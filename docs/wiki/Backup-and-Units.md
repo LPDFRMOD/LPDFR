@@ -32,9 +32,11 @@ Units are never dropped right on top of you.
 - In a foot chase they keep after the suspect. When they catch up, the suspect mostly gives up, and the
   officer cuffs them with the game's arrest move. The suspect is then in your custody.
 - When you drive off, they get back in their car and follow you (unless they're busy with a suspect).
-- With nothing to chase or fight, they **work the scene**: one kneels by or photographs a body, one keeps an eye
+- With nothing to chase or fight, they **work the scene**: one photographs a body or takes notes by it, one keeps an eye
   on your prisoners, and the others write in their notebooks, check a clipboard or tablet, take photos, make a
   call, look the area over or stand guard, changing every half minute or so. Walk off and they follow.
+  Only animations that read as police work are used; if one looks wrong, its hash is in `lpdfr.log`
+  (`backup: officer on scene plays scenario ...`) and `backup_idle_skip=HASH,HASH` in `lpdfr.ini` turns it off.
 - **EMS** treats you and anyone hurt or dead nearby, and can revive someone who died recently (good odds
   in the first minute, none after about five). Medics walk to patients; they're only placed beside one when
   they can't get there and you can't see it.

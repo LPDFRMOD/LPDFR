@@ -426,7 +426,37 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
   const Ped self = game::me();
   constexpr uint32_t kGuard = 0x797321EBu, kNotebook = 0x34609DACu, kClipboard = 0xD5BA327Du, kTablet = 0x671519D0u,
                      kPhone1 = 0x924F0761u, kPhone2 = 0x8EC5546Eu, kPhonePhoto = 0xF7356024u, kCamera = 0x7A36875Au,
-                     kInspect = 0xA1784D18u, kArms = 0x03F4C5C7u, kBinoculars = 0x9DFF1839u, kKneel = 0x0A7E6674u;
+                     kInspect = 0xA1784D18u, kArms = 0x03F4C5C7u;
+  // Only scenarios whose names say what they are (no unnamed "kneel"/"squat" ones: some are gym moves). Any that
+  // still looks silly can be listed in lpdfr.ini backup_idle_skip=HASH,HASH (the log names each one played).
+  static std::vector<uint32_t> s_skip;
+  static bool s_loaded = false;
+  if (!s_loaded)
+  {
+    s_loaded = true;
+    core::Ini ini;
+    ini.load(core::iniPath());
+    std::string list = ini.get("backup_idle_skip");
+    for (char& ch : list)
+      if (ch == ',' || ch == ';')
+        ch = ' ';
+    for (const char* c = list.c_str(); *c;)
+    {
+      char* end = nullptr;
+      const unsigned long h = std::strtoul(c, &end, 16);
+      if (end == c)
+        break;
+      if (h)
+        s_skip.push_back(uint32_t(h));
+      c = end;
+    }
+  }
+  auto play = [&](uint32_t h, uint32_t fallback) {
+    if (std::find(s_skip.begin(), s_skip.end(), h) != s_skip.end())
+      h = fallback;
+    game::scenario(m.ped, h);
+    core::log("backup: officer on scene plays scenario %08X", h);
+  };
   // Walked off (or never close): stop what they're doing and come along.
   if (d > 14.f)
   {
@@ -451,7 +481,7 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
     }
     game::turnToFace(m.ped, m.busyWith);
     const bool dead = game::dead(m.busyWith);
-    game::scenario(m.ped, dead ? (core::chance(0.6f) ? kKneel : kCamera) : kGuard);
+    play(dead ? (core::chance(0.5f) ? kCamera : (core::chance(0.5f) ? kNotebook : kInspect)) : kGuard, kGuard);
     m.busyPlaying = true;
     m.busyUntil = now + core::randFloat(18.f, 30.f);
     m.nextTask = now + 3.0;
@@ -498,12 +528,12 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
     m.nextTask = now + 2.0;
     return;
   }
-  std::vector<uint32_t> jobs = {kGuard, kNotebook, kPhone1, kPhone2, kPhonePhoto, kInspect, kArms, kBinoculars};
+  std::vector<uint32_t> jobs = {kGuard, kGuard, kNotebook, kNotebook, kPhone1, kPhone2, kPhonePhoto, kInspect, kArms};
   if (male)
     for (uint32_t j : {kClipboard, kTablet, kCamera})
       jobs.push_back(j);
   const uint32_t job = jobs[size_t(core::randInt(0, int(jobs.size()) - 1))];
-  game::scenario(m.ped, job);
+  play(job, kGuard);
   m.busyPlaying = true;
   m.busyUntil = now + core::randFloat(18.f, 35.f);
   m.nextTask = now + 3.0;
