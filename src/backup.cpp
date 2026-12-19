@@ -336,6 +336,14 @@ bool spawn(Type t, bool forPursuit)
 
 void startLeaving(Unit& u, double now)
 {
+  // A runner an officer was still cuffing: the cuffs go on now (they're yours), not left half done.
+  for (Member& m : u.crew)
+    if (m.arresting.valid())
+    {
+      if (game::exists(m.arresting) && !game::dead(m.arresting) && !contacts::inCustody(m.arresting))
+        contacts::arrest(m.arresting, true);
+      m.arresting = Ped{};
+    }
   u.stage = Stage::Leaving;
   u.leaveAt = now;
   u.leaveFrom = game::exists(u.car) ? game::pos(u.car) : game::pos(game::me());
@@ -728,6 +736,13 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
   // ---- Air unit: overhead, on the suspect in a pursuit ----
   if (u.type == Type::Air)
   {
+    // Shot down (or its pilot is): it's out of the fight, and its slot is freed.
+    if (!game::exists(u.car) || game::dead(u.car) || !game::exists(driver) || game::dead(driver))
+    {
+      core::notify("Air One is down!");
+      startLeaving(u, now);
+      return;
+    }
     if (now >= u.nextTask && game::exists(driver) && game::has(kHeliChase))
     {
       // The runner nearest the helicopter, however far from you: it goes looking for them.
@@ -740,6 +755,12 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
   }
 
   // ---- Driving in ----
+  // Lost its car or its driver on the way: it can't come, its slot is freed.
+  if (u.stage == Stage::Responding && (!game::exists(u.car) || !game::exists(driver) || game::dead(driver)))
+  {
+    startLeaving(u, now);
+    return;
+  }
   if (u.stage == Stage::Responding)
   {
     sirenUpkeep(u, now);
@@ -1012,12 +1033,13 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
         game::forgetCasualty(patient);
         if (core::chance(odds) && game::reviveOnFeet(patient))
         {
-          game::keep(patient);
           game::wander(patient);
+          if (!contacts::known(patient) && !game::claimed(patient))
+            game::release(patient); // back to the game's people (not kept for good)
           core::notify("EMS brought %s back! They're on their feet.", who.c_str());
           radio::say("Medic unit: patient resuscitated, stable.");
         }
-        else
+        else if (!contacts::known(patient) && !game::claimed(patient))
         {
           Ped body = patient;
           game::removePed(body);
@@ -1128,6 +1150,11 @@ void takeIntoCustody(const Ped& officer, const Ped& suspect)
     for (Member& m : u.crew)
       if (m.ped == officer)
       {
+        if (u.stage == Stage::Leaving)
+        {
+          contacts::arrest(suspect, true); // the unit is going: the suspect is yours, cuffed
+          return;
+        }
         m.arresting = suspect;
         m.arrestAt = 0;
         m.arrestSince = core::now();

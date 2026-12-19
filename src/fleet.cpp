@@ -584,7 +584,10 @@ void learnTick(double now, const std::string&)
         for (uint32_t slot : kAllSlots)
           if (const uint32_t item = partIn(v, slot))
             l.parts.push_back({slot, item});
-        if (!l.parts.empty())
+        // Only when it's new or has more parts than the one kept (a car with few parts in those slots would
+        // otherwise be "learned" again every few seconds, with a notice each time).
+        const Look* had = lookFor(code, m);
+        if (!l.parts.empty() && (!had || l.parts.size() > had->parts.size()))
         {
           g_looks.erase(std::remove_if(g_looks.begin(), g_looks.end(),
                                        [&](const Look& o) { return o.code == code && o.model == m; }),

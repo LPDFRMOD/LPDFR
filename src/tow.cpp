@@ -502,6 +502,7 @@ bool truckSpot(Vector3 scene, Vector3* out, float* heading, bool close = false)
 bool spawnTruck(const Vehicle& target)
 {
   g_flatbed = false;
+  g_trailer = Vehicle{};
   Vector3 at;
   float heading = 0.f;
   const Vector3 around = game::pos(target);
@@ -573,6 +574,9 @@ bool spawnTruck(const Vehicle& target)
   if (!game::exists(driver))
   {
     core::log("tow: no driver model could be made");
+    if (game::exists(g_trailer))
+      game::removeVehicle(g_trailer);
+    g_trailer = Vehicle{};
     game::removeVehicle(truck);
     return false;
   }
@@ -722,6 +726,13 @@ void tick(double now)
   {
     core::notify(game::exists(g_target) ? "Tow cancelled: you took the vehicle." : "Tow cancelled: the vehicle is gone.");
     game::resumeDriving(g_driver, g_truck);
+    // Already hooked up (the truck was pulling away): let it go first, or you'd ride off on the truck.
+    if (game::exists(g_target))
+    {
+      if (game::attached(g_target))
+        game::detach(g_target);
+      game::release(g_target);
+    }
     g_target = Vehicle{};
     setStage(Stage::Leaving, now, 40.0);
     g_leaveFrom = game::pos(g_truck);
@@ -786,7 +797,8 @@ void tick(double now)
     if (now >= g_deadline)
     {
       // The vehicle's people (none at the wheel by now) get out before it goes up.
-      for (const Ped& p : game::nearbyPeds(6.f, 8))
+      // (Looked for round the car, not you: you may be 40 m off.)
+      for (const Ped& p : game::nearbyPeds(game::distTo(g_target) + 8.f, 48))
         if (game::inVehicle(p) && game::vehicleOf(p) == g_target && !game::isPlayer(p))
           game::leaveVehicle(p);
       hookUp();

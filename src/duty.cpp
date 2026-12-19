@@ -683,15 +683,28 @@ bool respawnSpot(Vector3* at, float* heading)
   return true;
 }
 
-void onRespawned()
+// After dying on duty: the scene you left is cleared (chases, units, calls, prisoners, crimes, K9).
+void clearAfterDeath()
 {
+  ambient::clear();
+  tactics::clear();
+  k9::clear();
   pursuit::clear();
   transport::clear();
   tow::clear();
   callouts::clear();
   backup::clear();
   contacts::clearAll();
-  game::neverWanted(true);
+}
+
+void onRespawned()
+{
+  clearAfterDeath();
+  if (neverWantedOnDuty)
+  {
+    game::neverWanted(true);
+    g_wantedSuppressed = true;
+  }
   // Weapons once the new officer is ready to take them.
   radio::later(1.5, [] {
     if (g_on && game::exists(game::me()) && !game::dead(game::me()))
@@ -757,6 +770,8 @@ void tick(double now)
     else if (g_patrolBlip)
       game::blipMove(g_patrolBlip, game::pos(g_patrolCar));
   }
+  else if (g_patrolBlip)
+    game::blipRemove(g_patrolBlip); // the car is gone (or you're off duty)
   // Which police officer models are about (to find the departments' real officers): each kind of officer
   // near you is logged once, by name when it's a known one.
   {
@@ -862,7 +877,8 @@ void tick(double now)
       else if (now - s_aliveAt > 2.0)
       {
         s_wasDead = false;
-        core::log("on duty again after dying: duty weapons re-issued");
+        core::log("on duty again after dying: scene cleared, duty weapons re-issued");
+        clearAfterDeath();
         armory::equip(game::me(), true);
       }
     }
