@@ -341,6 +341,9 @@ int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren, 
 void tick();
 // The catalog index is built (or can't be): parts can be looked up.
 bool ready();
+// One part on with the game's own add (as a preset puts its parts on: no freeze waiting for the part's model, as the
+// fit native has). FALSE: not possible here (use the fit native).
+bool add(const Vehicle& v, uint32_t hash);
 } // namespace vparts
 
 namespace voice

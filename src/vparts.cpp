@@ -331,6 +331,25 @@ bool ready()
   return g_indexDone || g_indexFailed;
 }
 
+bool add(const Vehicle& v, uint32_t hash)
+{
+  if (!ready())
+    return false;
+  const uint64_t comp = compOf(v);
+  if (!comp)
+    return false;
+  uint64_t def = defFor(hash);
+  if (!def)
+  {
+    lookUp({hash});
+    def = defFor(hash);
+  }
+  if (!def || !readable(def + 0x20, 4) || *reinterpret_cast<const uint32_t*>(def + 0x20) != hash)
+    return false;
+  reinterpret_cast<AddPartFn>(g_base + kAddPartRva)(comp, def, 0, 1);
+  return true;
+}
+
 int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren, int maxAdds, std::string* left,
              std::vector<uint32_t>* tried, int* addedOut)
 {

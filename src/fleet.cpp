@@ -938,10 +938,16 @@ void upkeep(double now)
           continue;
         if (!have && want)
           have = occupantOf(j.v, slot, want);
+        const double t0 = core::now();
         if (have && game::has(kRemoveModItem))
           vh::invoke<void>(kRemoveModItem, j.v, uint64_t(have));
-        if (want)
+        // The game's own add first (a preset's way, no wait on the part's model); the fit native only if it can't.
+        const bool paint = slot == 0xFDB508CBu || slot == 0x96853611u || slot == 0x5A3D8325u || slot == 0x32A87BF6u;
+        if (want && (paint || !vparts::add(j.v, want)))
           vh::invoke<void>(kAddModItem, j.v, uint64_t(want), uint64_t(0)); // (vehicle, item, FALSE): four cells
+        const double took = (core::now() - t0) * 1000.0;
+        if (took > 80.0)
+          core::log("fleet: slot %08X part %08X took %.0f ms", slot, want, took);
         --budget;
       }
       while (budget > 0 && j.at >= j.slots.size() && j.extraAt < j.extra.size())
@@ -949,7 +955,12 @@ void upkeep(double now)
         const uint32_t x = j.extra[j.extraAt++];
         if (game::has(kModInstalled) && (vh::invoke<uint64_t>(kModInstalled, j.v, x) & 0xFF))
           continue;
-        vh::invoke<void>(kAddModItem, j.v, uint64_t(x), uint64_t(0));
+        const double t0 = core::now();
+        if (!vparts::add(j.v, x))
+          vh::invoke<void>(kAddModItem, j.v, uint64_t(x), uint64_t(0));
+        const double took = (core::now() - t0) * 1000.0;
+        if (took > 80.0)
+          core::log("fleet: part %08X took %.0f ms", x, took);
         --budget;
       }
       if (j.at >= j.slots.size() && j.extraAt >= j.extra.size())

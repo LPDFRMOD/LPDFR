@@ -271,7 +271,9 @@ bool spawn(Type t, bool forPursuit)
     core::log("backup: no road found to bring a unit in on");
     return false;
   }
+  const double tCar = core::now();
   u.car = fleet::spawnVehicle(models, at, heading, t == Type::Ems ? "EMS" : duty::jurisdictionKey(), code);
+  const double carMs = (core::now() - tCar) * 1000.0;
   if (!game::exists(u.car))
   {
     core::log("backup: no vehicle could be made for %s", kNames[int(t)]);
@@ -304,6 +306,7 @@ bool spawn(Type t, bool forPursuit)
     game::removeVehicle(u.car);
     return false;
   }
+  core::log("backup: made in %.0f ms (car %.0f ms, crew of %d)", (core::now() - tCar) * 1000.0, carMs, int(u.crew.size()));
   game::engine(u.car, true);
   if (u.code3)
   {
