@@ -1,0 +1,657 @@
+// LPDFR's on-screen pieces outside the menu: the status bar along the top, radio transmissions on a handheld-radio
+// card, conversations as subtitles, notification cards and the Leonida driver license a person hands you.
+// Everything slides and fades in and out, and text types itself out as it's said.
+#include "hud.h"
+
+#include "police.h"
+#include "ui.h"
+
+#include <cmath>
+#include <deque>
+
+namespace hud
+{
+namespace
+{
+// ---- Helpers ----
+float aspect() // window height over width
+{
+  static float s_aspect = 9.f / 16.f;
+  static double s_next = 0;
+  const double now = core::now();
+  if (now >= s_next)
+  {
+    s_next = now + 2.0;
+    const HWND fg = GetForegroundWindow();
+    DWORD pid = 0;
+    if (fg)
+      GetWindowThreadProcessId(fg, &pid);
+    RECT r{};
+    if (fg && pid == GetCurrentProcessId() && GetClientRect(fg, &r) && r.right > 0 && r.bottom > 0)
+      s_aspect = float(r.bottom) / float(r.right);
+  }
+  return s_aspect;
+}
+
+float tw(const std::string& s, float size, int font = 0)
+{
+  const float w = font == 0 ? getTextWidth(s.c_str(), size) : 0.f;
+  return w > 0.f ? w : float(s.size()) * size * (font == 2 ? 0.27f : 0.31f);
+}
+
+uint32_t fade(uint32_t c, float a)
+{
+  a = std::max(0.f, std::min(1.f, a));
+  const uint32_t al = uint32_t(float(c & 0xFF) * a);
+  return al == 0 ? 0 : (c & 0xFFFFFF00u) | al;
+}
+
+float ease(float t) // ease-out cubic, 0..1
+{
+  t = std::max(0.f, std::min(1.f, t));
+  return 1.f - (1.f - t) * (1.f - t) * (1.f - t);
+}
+
+void text(const std::string& s, float x, float y, float size, uint32_t c, int align = 0, int font = 0)
+{
+  if (!(c & 0xFF) || s.empty())
+    return;
+  if (font)
+    drawTextFont(s.c_str(), x, y, size, c, align, font);
+  else
+    drawText(s.c_str(), x, y, size, c, align);
+}
+
+// The first `n` characters of a text (whole UTF-8 characters).
+std::string firstChars(const std::string& s, size_t n)
+{
+  size_t i = 0, count = 0;
+  while (i < s.size() && count < n)
+  {
+    const unsigned char c = static_cast<unsigned char>(s[i]);
+    i += c < 0x80 ? 1 : c < 0xE0 ? 2 : c < 0xF0 ? 3 : 4;
+    ++count;
+  }
+  return s.substr(0, std::min(i, s.size()));
+}
+
+// Words into lines no wider than `width` at `size`.
+std::vector<std::string> wrap(const std::string& s, float size, float width, int font = 0)
+{
+  std::vector<std::string> out;
+  std::string line, word;
+  auto flush = [&] {
+    if (word.empty())
+      return;
+    const std::string trial = line.empty() ? word : line + " " + word;
+    if (!line.empty() && tw(trial, size, font) > width)
+    {
+      out.push_back(line);
+      line = word;
+    }
+    else
+      line = trial;
+    word.clear();
+  };
+  for (char c : s)
+  {
+    if (c == ' ')
+      flush();
+    else
+      word += c;
+  }
+  flush();
+  if (!line.empty())
+    out.push_back(line);
+  return out;
+}
+
+void poly(std::initializer_list<float> xy, uint32_t c)
+{
+  if (!(c & 0xFF))
+    return;
+  std::vector<float> v(xy);
+  drawPoly(v.data(), int(v.size() / 2), c);
+}
+
+void circle(float cx, float cy, float rh, uint32_t c, int n = 20)
+{
+  if (!(c & 0xFF))
+    return;
+  float pts[64 * 2];
+  const float rw = rh * aspect();
+  for (int i = 0; i < n; ++i)
+  {
+    const float a = 6.2831853f * float(i) / float(n);
+    pts[i * 2] = cx + std::cos(a) * rw;
+    pts[i * 2 + 1] = cy + std::sin(a) * rh;
+  }
+  drawPoly(pts, n, c);
+}
+
+// A rectangle with rounded corners (r as a fraction of the window's height).
+void rounded(float x, float y, float w, float h, float r, uint32_t c)
+{
+  if (!(c & 0xFF))
+    return;
+  const float rw = std::min(r * aspect(), w * 0.5f), rh = std::min(r, h * 0.5f);
+  float pts[20 * 2];
+  const float cx[4] = {x + w - rw, x + rw, x + rw, x + w - rw}, cy[4] = {y + rh, y + rh, y + h - rh, y + h - rh};
+  for (int i = 0; i < 20; ++i)
+  {
+    const int k = i / 5;
+    const float a = 1.5707963f * float(k) + 1.5707963f * float(i % 5) / 4.f;
+    pts[i * 2] = cx[k] + std::cos(a) * rw;
+    pts[i * 2 + 1] = cy[k] - std::sin(a) * rh;
+  }
+  drawPoly(pts, 20, c);
+}
+
+void vgrad(float x, float y, float w, float h, uint32_t top, uint32_t bottom, int steps = 8)
+{
+  auto ch = [](uint32_t c, int s) { return int((c >> s) & 0xFF); };
+  for (int i = 0; i < steps; ++i)
+  {
+    const float t = float(i) / float(std::max(1, steps - 1));
+    uint32_t c = 0;
+    for (int s : {24, 16, 8, 0})
+      c |= uint32_t(int(float(ch(top, s)) + (float(ch(bottom, s)) - float(ch(top, s))) * t) & 0xFF) << s;
+    drawRect(x, y + h * float(i) / float(steps), w, h / float(steps) + 0.0006f, c);
+  }
+}
+
+void shield(float x, float y, float h, uint32_t c, uint32_t inner)
+{
+  const float w = h * 0.8f * aspect();
+  poly({x, y, x + w, y, x + w, y + h * 0.62f, x + w * 0.5f, y + h, x, y + h * 0.62f}, c);
+  const float m = h * 0.18f;
+  drawRect(x + m * aspect(), y + m, w - 2.f * m * aspect(), h * 0.38f, inner);
+}
+
+// ---- Status bar ----
+struct BarState
+{
+  State last = State::Patrol;
+  double changedAt = -10.0;
+  std::string lastHint;
+  double hintAt = -10.0;
+};
+BarState g_bar;
+
+const char* stateName(State s)
+{
+  switch (s)
+  {
+  case State::Patrol: return "ON PATROL";
+  case State::Dispatch: return "DISPATCH";
+  case State::EnRoute: return "EN ROUTE";
+  case State::OnScene: return "ON SCENE";
+  case State::Pursuit: return "PURSUIT";
+  case State::Busy: return "10-6";
+  }
+  return "";
+}
+
+uint32_t stateColor(State s)
+{
+  switch (s)
+  {
+  case State::Patrol: return 0x2FBF71FF;
+  case State::Dispatch: return 0xFFB020FF;
+  case State::EnRoute: return 0x3D7BFFFF;
+  case State::OnScene: return 0xFF4B4BFF;
+  case State::Pursuit: return 0xFF2D2DFF;
+  case State::Busy: return 0x8A96A8FF;
+  }
+  return 0xFFFFFFFF;
+}
+
+// ---- Radio transmissions ----
+struct Transmission
+{
+  std::string from, text;
+  double at;
+};
+std::deque<Transmission> g_radio;
+constexpr float kRadioCps = 55.f;
+
+// ---- Conversation ----
+struct Line
+{
+  std::string speaker, line, you;
+  std::vector<std::string> notes;
+  int mood = 0;
+  double at = -100.0;
+};
+Line g_line;
+constexpr float kTalkCps = 48.f;
+
+// ---- Notifications ----
+struct Note
+{
+  std::string text;
+  double at;
+};
+std::deque<Note> g_notes;
+
+// ---- ID card ----
+IdCard g_card;
+double g_cardAt = -100.0, g_cardFor = 0.0;
+
+// ===================================================================================================================
+void drawRadio(double now)
+{
+  while (!g_radio.empty())
+  {
+    const Transmission& t = g_radio.front();
+    const double life = double(t.text.size()) / kRadioCps + 5.5;
+    if (now - t.at > life)
+      g_radio.pop_front();
+    else
+      break;
+  }
+  const float x0 = 0.012f, w = 0.255f, size = 0.0158f, lineH = 0.0215f, headH = 0.026f;
+  float y = 0.085f;
+  // Newest on top.
+  for (auto it = g_radio.rbegin(); it != g_radio.rend(); ++it)
+  {
+    const Transmission& t = *it;
+    const float age = float(now - t.at);
+    const float typeTime = float(t.text.size()) / kRadioCps;
+    const float life = typeTime + 5.5f;
+    const float in = ease(age / 0.25f), out = std::min(1.f, (life - age) / 0.5f);
+    const float a = std::min(in, out);
+    const float x = x0 - (1.f - in) * 0.08f;
+    const std::vector<std::string> lines = wrap(t.text, size, w - 0.028f, 3);
+    const float bodyH = lineH * float(lines.size()) + 0.026f;
+    const float h = headH + bodyH;
+    drawRect(x + 0.003f, y + 0.005f, w, h, fade(0x00000070, a));
+    // header: the radio, the channel, signal
+    drawRect(x, y, w, headH, fade(0x0D1A14EE, a));
+    drawRect(x, y, w, 0.0012f, fade(0x9CF0B040, a));
+    const float ix = x + 0.009f, iy = y + 0.005f;
+    drawRect(ix, iy + 0.004f, 0.009f, 0.015f, fade(0x9CF0B0FF, a));        // the radio
+    drawRect(ix + 0.0015f, iy + 0.006f, 0.006f, 0.005f, fade(0x0D1A14FF, a)); // its screen
+    drawRect(ix + 0.006f, iy - 0.002f, 0.0012f, 0.007f, fade(0x9CF0B0FF, a)); // antenna
+    const bool typing = age < typeTime;
+    text(core::fmt("CH 1  \xC2\xB7  %s", t.from.c_str()), ix + 0.016f, y + 0.0055f, 0.0128f, fade(0x9CF0B0FF, a), 0, 3);
+    // signal bars, and TX blinking while it's coming in
+    for (int b = 0; b < 4; ++b)
+    {
+      const float bh = 0.004f + 0.0025f * float(b);
+      drawRect(x + w - 0.038f + float(b) * 0.0045f, y + 0.019f - bh, 0.003f, bh, fade(b < 3 || typing ? 0x9CF0B0FF : 0x2C5A3CFF, a));
+    }
+    if (typing && std::fmod(now, 0.5) < 0.3)
+      circle(x + w - 0.046f, y + 0.013f, 0.0032f, fade(0xFF4B4BFF, a));
+    // body: the words, typed as they come in; a waveform while they do
+    vgrad(x, y + headH, w, bodyH, fade(0x08130DE8, a), fade(0x050B08E8, a), 5);
+    drawRect(x, y + headH, 0.0028f, bodyH, fade(0x2FBF71FF, a));
+    const size_t shown = size_t(std::max(0.f, age) * kRadioCps);
+    size_t used = 0;
+    float ly = y + headH + 0.006f;
+    for (const std::string& l : lines)
+    {
+      if (used >= shown)
+        break;
+      const std::string part = firstChars(l, shown - used);
+      text(part, x + 0.012f, ly, size, fade(0xC4F7D2FF, a), 0, 3);
+      used += l.size() + 1;
+      ly += lineH;
+    }
+    const float wy = y + headH + bodyH - 0.010f;
+    for (int b = 0; b < 26; ++b)
+    {
+      const float k = typing ? 0.5f + 0.5f * std::sin(float(now) * 23.f + float(b) * 1.7f) *
+                                          std::sin(float(now) * 7.f + float(b) * 0.6f)
+                             : 0.05f;
+      const float bh = 0.0015f + 0.0065f * std::fabs(k);
+      drawRect(x + 0.012f + float(b) * 0.0088f, wy - bh * 0.5f, 0.0042f, bh, fade(typing ? 0x2FBF71C0 : 0x2FBF7160, a));
+    }
+    y += h + 0.008f;
+  }
+}
+
+void drawDialogue(double now)
+{
+  if (g_line.at < 0.0)
+    return;
+  const float age = float(now - g_line.at);
+  const float typeTime = float(g_line.line.size()) / kTalkCps;
+  const float life = typeTime + 4.5f + 0.8f * float(g_line.notes.size());
+  if (age > life)
+    return;
+  const float a = std::min(ease(age / 0.2f), std::min(1.f, (life - age) / 0.45f));
+  const float w = 0.46f, size = 0.0195f, lineH = 0.026f;
+  const std::vector<std::string> lines = wrap(g_line.line, size, w - 0.04f);
+  const float youH = g_line.you.empty() ? 0.f : 0.024f;
+  const float h = 0.012f + youH + 0.026f + lineH * float(lines.size()) + 0.018f * float(g_line.notes.size()) + 0.010f;
+  const float x = 0.5f - w * 0.5f;
+  const float y = 0.865f - h - (1.f - ease(age / 0.25f)) * 0.02f;
+  const uint32_t moodColor = g_line.mood == 2 ? 0xFF5A4BFF : g_line.mood == 1 ? 0xFFC43DFF : g_line.mood < 0 ? 0x6FA8FFFF : 0x4BE38AFF;
+  const char* moodTag = g_line.mood == 2 ? "HOSTILE" : g_line.mood == 1 ? "NERVOUS" : g_line.mood < 0 ? "OFFICER" : "CALM";
+  drawRect(x + 0.003f, y + 0.005f, w, h, fade(0x00000060, a));
+  vgrad(x, y, w, h, fade(0x0E1628E8, a), fade(0x060A14E8, a), 6);
+  drawRect(x, y, 0.0035f, h, fade(moodColor, a));
+  drawRect(x, y, w, 0.0012f, fade(0xFFFFFF1C, a));
+  float ty = y + 0.008f;
+  if (!g_line.you.empty())
+  {
+    text("YOU", x + 0.016f, ty + 0.002f, 0.0115f, fade(0x6FA8FFFF, a), 0, 2);
+    text("\xE2\x80\x9C" + g_line.you + "\xE2\x80\x9D", x + 0.040f, ty, 0.0148f, fade(0xA9B6C8FF, a), 0, 4);
+    ty += youH;
+  }
+  circle(x + 0.020f, ty + 0.010f, 0.0045f, fade(moodColor, a));
+  text(g_line.speaker, x + 0.030f, ty, 0.0195f, fade(moodColor, a), 0, 2);
+  const float nameW = tw(g_line.speaker, 0.0195f, 2);
+  const float tagW = tw(moodTag, 0.0105f) + 0.010f;
+  rounded(x + 0.036f + nameW, ty + 0.003f, tagW, 0.016f, 0.004f, fade((moodColor & 0xFFFFFF00u) | 0x40u, a));
+  text(moodTag, x + 0.036f + nameW + tagW * 0.5f, ty + 0.0045f, 0.0105f, fade(moodColor, a), 1);
+  ty += 0.026f;
+  const size_t shown = size_t(std::max(0.f, age) * kTalkCps);
+  size_t used = 0;
+  for (const std::string& l : lines)
+  {
+    if (used >= shown)
+      break;
+    text(firstChars(l, shown - used), x + 0.020f, ty, size, fade(0xFFFFFFFF, a));
+    used += l.size() + 1;
+    ty += lineH;
+  }
+  if (age >= typeTime)
+    for (const std::string& n : g_line.notes)
+    {
+      text(n, x + 0.020f, ty, 0.0145f, fade(0xFFC43DFF, a));
+      ty += 0.018f;
+    }
+}
+
+void drawNotes(double now)
+{
+  constexpr double kLife = 5.5;
+  while (!g_notes.empty() && now - g_notes.front().at > kLife)
+    g_notes.pop_front();
+  while (g_notes.size() > 4)
+    g_notes.pop_front();
+  const float w = 0.235f, size = 0.0148f, lineH = 0.0195f;
+  float y = 0.085f;
+  for (auto it = g_notes.rbegin(); it != g_notes.rend(); ++it)
+  {
+    const float age = float(now - it->at);
+    const float in = ease(age / 0.25f), a = std::min(in, std::min(1.f, float(kLife - age) / 0.5f));
+    const std::vector<std::string> lines = wrap(it->text, size, w - 0.03f);
+    const float h = lineH * float(lines.size()) + 0.014f;
+    const float x = 0.988f - w + (1.f - in) * 0.06f;
+    drawRect(x + 0.003f, y + 0.004f, w, h, fade(0x00000060, a));
+    drawRect(x, y, w, h, fade(0x0B1220EA, a));
+    drawRect(x, y, 0.0028f, h, fade(0x3D7BFFFF, a));
+    circle(x + 0.011f, y + 0.007f + lineH * 0.5f, 0.0028f, fade(0x3D7BFFFF, a));
+    float ly = y + 0.007f;
+    for (const std::string& l : lines)
+    {
+      text(l, x + 0.019f, ly, size, fade(0xFFFFFFFF, a));
+      ly += lineH;
+    }
+    y += h + 0.006f;
+  }
+}
+
+void drawCard(double now)
+{
+  const float age = float(now - g_cardAt);
+  if (age < 0.f || age > float(g_cardFor))
+    return;
+  const float in = ease(age / 0.35f), a = std::min(in * 1.2f, std::min(1.f, (float(g_cardFor) - age) / 0.5f));
+  // A card's shape (85.6 x 54 mm) on this screen.
+  const float w = 0.275f;
+  const float H = std::min(0.36f, w / (1.586f * aspect()));
+  const float x = 0.70f + (1.f - in) * 0.30f, y = 0.30f;
+  const bool idOnly = g_card.cls == "ID";
+  // shadow and card
+  rounded(x + 0.004f, y + 0.007f, w, H, 0.012f, fade(0x00000070, a));
+  rounded(x, y, w, H, 0.012f, fade(0xE3EFF4FF, a));
+  // a faint wave pattern across the card
+  for (int i = 0; i < 9; ++i)
+  {
+    const float yy = y + 0.07f + float(i) * 0.03f;
+    if (yy > y + H - 0.01f)
+      break;
+    for (int s = 0; s < 22; ++s)
+    {
+      const float xx = x + 0.008f + float(s) * (w - 0.016f) / 22.f;
+      const float o = std::sin(float(s) * 0.7f + float(i)) * 0.004f;
+      drawRect(xx, yy + o, (w - 0.016f) / 22.f + 0.001f, 0.0012f, fade(0x9CC6D640, a));
+    }
+  }
+  // header band: a sunset over the water, a palm, LEONIDA
+  const float hh = 0.058f;
+  vgrad(x, y + 0.006f, w, hh - 0.006f, fade(0x0F6E8CFF, a), fade(0x0A4A6EFF, a), 6);
+  rounded(x, y, w, 0.016f, 0.012f, fade(0x0F6E8CFF, a));
+  circle(x + 0.034f, y + 0.040f, 0.022f, fade(0xFF9A3CFF, a));
+  for (int i = 0; i < 4; ++i)
+    drawRect(x + 0.016f, y + 0.038f + float(i) * 0.0045f, 0.036f, 0.0018f, fade(0x0B5578FF, a));
+  // palm: a trunk and fronds
+  const float px = x + 0.056f, py = y + hh;
+  poly({px, py, px + 0.002f, py, px + 0.007f, py - 0.040f, px + 0.005f, py - 0.040f}, fade(0x0B3A2EFF, a));
+  const float tx = px + 0.006f, tyy = py - 0.040f;
+  poly({tx, tyy, tx - 0.018f, tyy + 0.010f, tx - 0.016f, tyy + 0.004f}, fade(0x0B3A2EFF, a));
+  poly({tx, tyy, tx + 0.018f, tyy + 0.010f, tx + 0.016f, tyy + 0.004f}, fade(0x0B3A2EFF, a));
+  poly({tx, tyy, tx - 0.012f, tyy - 0.008f, tx - 0.004f, tyy - 0.006f}, fade(0x0B3A2EFF, a));
+  poly({tx, tyy, tx + 0.012f, tyy - 0.008f, tx + 0.004f, tyy - 0.006f}, fade(0x0B3A2EFF, a));
+  text("LEONIDA", x + 0.080f, y + 0.008f, 0.032f, fade(0xFFFFFFFF, a), 0, 1);
+  text(idOnly ? "IDENTIFICATION CARD" : "DRIVER LICENSE", x + w - 0.010f, y + 0.012f, 0.0125f, fade(0xFFE2B0FF, a), 2, 2);
+  text("USA", x + w - 0.010f, y + 0.032f, 0.0115f, fade(0xFFFFFFC0, a), 2, 2);
+  // portrait
+  const float phx = x + 0.010f, phy = y + hh + 0.010f, pw = 0.068f, ph = H - hh - 0.062f;
+  vgrad(phx, phy, pw, ph, fade(0x9DB3C2FF, a), fade(0x7F97A8FF, a), 6);
+  circle(phx + pw * 0.5f, phy + ph * 0.36f, ph * 0.17f, fade(0x34485AFF, a));
+  poly({phx + pw * 0.12f, phy + ph, phx + pw * 0.20f, phy + ph * 0.66f, phx + pw * 0.80f, phy + ph * 0.66f,
+        phx + pw * 0.88f, phy + ph},
+       fade(0x34485AFF, a));
+  // signature under the portrait
+  text(g_card.first + " " + g_card.last, phx, phy + ph + 0.008f, 0.020f, fade(0x1C2E5AFF, a), 0, 5);
+  // fields
+  const float fx = phx + pw + 0.012f;
+  float fy = phy - 0.002f;
+  auto field = [&](const char* num, const char* label, const std::string& value, float vx, float vy, float vsize,
+                   uint32_t vcol) {
+    text(core::fmt("%s %s", num, label), vx, vy, 0.0095f, fade(0xB3261EFF, a), 0, 2);
+    text(value, vx, vy + 0.011f, vsize, fade(vcol, a), 0, 2);
+  };
+  field("4d", idOnly ? "ID NO" : "DL", g_card.number, fx, fy, 0.0175f, 0xB3261EFF);
+  fy += 0.034f;
+  text(g_card.last, fx, fy, 0.0175f, fade(0x0B1A38FF, a), 0, 2);
+  text(g_card.first, fx, fy + 0.019f, 0.0165f, fade(0x0B1A38FF, a), 0, 2);
+  fy += 0.042f;
+  text(g_card.street, fx, fy, 0.0125f, fade(0x0B1A38FF, a), 0, 2);
+  text(g_card.city, fx, fy + 0.015f, 0.0125f, fade(0x0B1A38FF, a), 0, 2);
+  fy += 0.036f;
+  field("3", "DOB", g_card.dob, fx, fy, 0.0145f, 0xB3261EFF);
+  field("4b", "EXP", g_card.expires, fx + 0.068f, fy, 0.0145f, 0x0B1A38FF);
+  fy += 0.032f;
+  field("15", "SEX", g_card.sex, fx, fy, 0.0135f, 0x0B1A38FF);
+  field("16", "HGT", g_card.height, fx + 0.030f, fy, 0.0135f, 0x0B1A38FF);
+  field("18", "EYES", g_card.eyes, fx + 0.068f, fy, 0.0135f, 0x0B1A38FF);
+  field("9", "CLASS", g_card.cls, fx + 0.110f, fy, 0.0135f, 0x0B1A38FF);
+  fy += 0.032f;
+  field("4a", "ISS", g_card.issued, fx, fy, 0.0125f, 0x0B1A38FF);
+  if (g_card.donor)
+  {
+    circle(fx + 0.074f, fy + 0.016f, 0.0040f, fade(0xD8262BFF, a));
+    text("DONOR", fx + 0.080f, fy + 0.010f, 0.0115f, fade(0xD8262BFF, a), 0, 2);
+  }
+  // ghost portrait, bottom right
+  const float gx = x + w - 0.030f, gy = y + H - 0.050f;
+  circle(gx + 0.010f, gy + 0.012f, 0.008f, fade(0x34485A50, a));
+  poly({gx, gy + 0.040f, gx + 0.003f, gy + 0.024f, gx + 0.017f, gy + 0.024f, gx + 0.020f, gy + 0.040f}, fade(0x34485A50, a));
+  // a hologram sheen sliding across
+  const float t = float(std::fmod(now, 3.0) / 3.0);
+  const float sx = x - 0.06f + t * (w + 0.12f);
+  for (int i = 0; i < 6; ++i)
+  {
+    const float bx = sx + float(i) * 0.004f;
+    const float left = std::max(x + 0.004f, bx), right = std::min(x + w - 0.004f, bx + 0.004f);
+    if (right > left)
+      drawRect(left, y + 0.004f, right - left, H - 0.008f, fade(0xFFFFFF14, a));
+  }
+}
+} // namespace
+
+// ===================================================================================================================
+void statusBar(const Status& s)
+{
+  const double now = core::now();
+  if (s.state != g_bar.last)
+  {
+    g_bar.last = s.state;
+    g_bar.changedAt = now;
+  }
+  const float w = 0.50f, h = 0.050f, x = 0.5f - w * 0.5f, y = 0.010f;
+  const float pulse = float(now - g_bar.changedAt);
+  // body
+  drawRect(x + 0.003f, y + 0.005f, w, h, 0x00000060);
+  vgrad(x, y, w, h, 0x163266EE, 0x081530EE, 8);
+  drawRect(x, y, w, 0.0015f, 0xFFFFFF2E);
+  // left: the badge, department and callsign
+  const float lw = 0.112f;
+  drawRect(x, y, lw, h, 0x0A1630F0);
+  shield(x + 0.009f, y + 0.009f, 0.031f, 0xE8C25AFF, 0x0B1A38FF);
+  text(s.unit, x + 0.031f, y + 0.006f, 0.021f, 0xFFFFFFFF, 0, 2);
+  text(s.callsign, x + 0.031f, y + 0.030f, 0.0125f, 0xA9C1E6FF, 0, 3);
+  // the status pill: pulses when something new comes in, flashes in a pursuit
+  const char* name = stateName(s.state);
+  uint32_t pc = stateColor(s.state);
+  if (s.state == State::Pursuit)
+    pc = std::fmod(now, 0.6) < 0.3 ? 0xFF2D2DFF : 0x3D7BFFFF;
+  else if (s.state == State::Dispatch)
+    pc = fade(pc, 0.65f + 0.35f * float(0.5 + 0.5 * std::sin(now * 6.0)));
+  const float pw = tw(name, 0.0155f, 2) + 0.020f, px = x + lw + 0.010f, py = y + 0.012f;
+  rounded(px, py, pw, 0.026f, 0.006f, pc);
+  if (pulse < 0.6f)
+    rounded(px - 0.004f * (1.f - pulse / 0.6f) * 2.f, py - 0.004f * (1.f - pulse / 0.6f), pw + 0.016f * (1.f - pulse / 0.6f),
+            0.026f + 0.008f * (1.f - pulse / 0.6f), 0.008f, fade(0xFFFFFF80, 1.f - pulse / 0.6f));
+  text(name, px + pw * 0.5f, py + 0.0045f, 0.0155f, s.state == State::Busy ? 0xFFFFFFFF : 0x08101FFF, 1, 2);
+  // the call or the chase, and where
+  const float tx = px + pw + 0.012f, right = x + w - 0.010f;
+  float chipsW = 0.f;
+  std::vector<std::pair<std::string, uint32_t>> chips;
+  if (s.custody)
+    chips.push_back({core::fmt("CUSTODY %d", s.custody), 0xFFC43DFF});
+  if (s.backup)
+    chips.push_back({core::fmt("UNITS %d", s.backup), 0x6FA8FFFF});
+  for (const auto& c : chips)
+    chipsW += tw(c.first, 0.0105f) + 0.016f;
+  const float clockW = tw(s.shift, 0.0145f, 3) + 0.020f;
+  const float room = right - clockW - chipsW - tx - 0.006f;
+  std::string title = s.title.empty() ? "Available for calls" : s.title;
+  while (title.size() > 4 && tw(title, 0.0165f) > room)
+    title = title.substr(0, title.size() - 4) + "...";
+  text((s.code3 ? "CODE 3  \xC2\xB7  " : "") + title, tx, y + 0.008f, 0.0165f, 0xFFFFFFFF);
+  std::string where = s.where;
+  if (!s.key.empty() && s.state == State::Dispatch)
+  {
+    const float iw = ui::buttonIcons(s.key, tx, y + 0.029f, 0.015f, true);
+    text("respond  \xC2\xB7  " + where, tx + iw + 0.004f, y + 0.0295f, 0.0122f, 0xA9B6C8FF);
+  }
+  else
+    text(where, tx, y + 0.0295f, 0.0122f, 0xA9B6C8FF);
+  // right: chips, then the shift clock
+  float cx = right - clockW - chipsW;
+  for (const auto& c : chips)
+  {
+    const float cw = tw(c.first, 0.0105f) + 0.012f;
+    rounded(cx, y + 0.016f, cw, 0.018f, 0.004f, fade(c.second, 0.22f));
+    text(c.first, cx + cw * 0.5f, y + 0.0195f, 0.0105f, c.second, 1);
+    cx += cw + 0.004f;
+  }
+  const float kx = right - clockW + 0.008f, ky = y + h * 0.5f;
+  circle(kx, ky, 0.0075f, 0xA9C1E6FF);
+  circle(kx, ky, 0.0058f, 0x0D1B36FF);
+  drawLine(kx, ky, kx, ky - 0.0045f, 0.0012f, 0xA9C1E6FF);
+  drawLine(kx, ky, kx + 0.0028f * aspect() * 1.6f, ky, 0.0012f, 0xA9C1E6FF);
+  text(s.shift, kx + 0.008f, y + 0.017f, 0.0145f, 0xE8EEF8FF, 0, 3);
+  // bottom: a light bar on Code 3 and in pursuits, a thin line otherwise
+  if (s.state == State::Pursuit || (s.code3 && (s.state == State::EnRoute || s.state == State::OnScene)))
+  {
+    const bool phase = std::fmod(now, 0.9) < 0.45;
+    drawRect(x, y + h - 0.004f, w * 0.5f, 0.004f, phase ? 0xFF3B3BFF : 0x7A1C1CFF);
+    drawRect(x + w * 0.5f, y + h - 0.004f, w * 0.5f, 0.004f, phase ? 0x24408CFF : 0x3D7BFFFF);
+  }
+  else
+    drawRect(x, y + h - 0.002f, w, 0.002f, fade(stateColor(s.state), 0.8f));
+  // the hint under the bar, sliding down when it changes
+  if (s.hint != g_bar.lastHint)
+  {
+    g_bar.lastHint = s.hint;
+    g_bar.hintAt = now;
+  }
+  if (!s.hint.empty())
+  {
+    const float in = ease(float(now - g_bar.hintAt) / 0.3f);
+    const float hw = tw(s.hint, 0.0135f) + 0.030f, hx = 0.5f - hw * 0.5f, hy = y + h + 0.004f - (1.f - in) * 0.012f;
+    drawRect(hx, hy, hw, 0.024f, fade(0x0B1220E6, in));
+    drawRect(hx, hy, 0.0028f, 0.024f, fade(s.hintColor, in));
+    text(s.hint, hx + 0.016f, hy + 0.005f, 0.0135f, fade(s.hintColor, in));
+  }
+}
+
+void radio(const std::string& from, const std::string& text)
+{
+  if (text.empty())
+    return;
+  g_radio.push_back({from, text, core::now()});
+  while (g_radio.size() > 3)
+    g_radio.pop_front();
+}
+
+void dialogue(const std::string& speaker, int mood, const std::string& line, const std::string& you,
+              const std::vector<std::string>& notes)
+{
+  const double now = core::now();
+  // The same line again (said, then shown with your question): update the one showing, don't restart it.
+  if (g_line.speaker == speaker && g_line.line == line && now - g_line.at < 1.5)
+  {
+    if (!you.empty())
+      g_line.you = you;
+    if (!notes.empty())
+      g_line.notes = notes;
+    g_line.mood = mood;
+    return;
+  }
+  g_line = Line{speaker, line, you, notes, mood, now};
+}
+
+void notify(const std::string& s)
+{
+  // Dispatch's messages are radio traffic.
+  for (const char* p : {"Dispatch: ", "Radio: "})
+    if (s.rfind(p, 0) == 0)
+    {
+      radio("DISPATCH", s.substr(std::string(p).size()));
+      return;
+    }
+  if (!g_notes.empty() && g_notes.back().text == s && core::now() - g_notes.back().at < 2.0)
+    return;
+  g_notes.push_back({s, core::now()});
+}
+
+// LPDFR's notifications go to its own cards from the start.
+struct RegisterSink
+{
+  RegisterSink() { core::setNotifySink(&notify); }
+} g_registerSink;
+
+void idCard(const IdCard& c, double seconds)
+{
+  g_card = c;
+  g_cardAt = core::now();
+  g_cardFor = seconds;
+}
+
+void draw(double now)
+{
+  drawRadio(now);
+  drawNotes(now);
+  drawDialogue(now);
+  drawCard(now);
+}
+} // namespace hud

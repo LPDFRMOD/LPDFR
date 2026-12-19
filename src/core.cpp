@@ -45,13 +45,26 @@ void log(const char* f, ...)
   }
 }
 
+namespace
+{
+void (*g_notifySink)(const std::string&) = nullptr;
+}
+
+void setNotifySink(void (*sink)(const std::string&))
+{
+  g_notifySink = sink;
+}
+
 void notify(const char* f, ...)
 {
   va_list ap;
   va_start(ap, f);
   const std::string s = vformat(f, ap);
   va_end(ap);
-  showNotification(s.c_str());
+  if (g_notifySink)
+    g_notifySink(s);
+  else
+    showNotification(s.c_str());
   log("notify: %s", s.c_str());
 }
 

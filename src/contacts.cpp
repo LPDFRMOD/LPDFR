@@ -1,6 +1,7 @@
 // People you deal with: stops on foot, traffic stops, questioning, searches, citations, arrests and booking.
 #include "police.h"
 #include "radio.h"
+#include "hud.h"
 
 namespace contacts
 {
@@ -228,6 +229,52 @@ std::string statusOf(const Ped& p)
   return "Stopped";
 }
 
+// Their Leonida driver license (or state ID when they have no license), with the details a real one carries:
+// the same for the same person every time.
+hud::IdCard leonidaCard(const Ped& p, const persona::Record& r)
+{
+  uint64_t s = core::mix64(core::mix64(p.a) ^ p.b ^ 0x1D0CA2D5ull);
+  auto roll = [&](int n) {
+    s = core::mix64(s + 0x9E3779B97F4A7C15ull);
+    return int(s % uint64_t(n));
+  };
+  static const char* const kStreets[] = {"Ocean Dr", "Collins Ave", "Washington Ave", "Biscayne Blvd", "Flagler St",
+                                         "Alton Rd", "Lincoln Rd", "Coral Way", "Calle Ocho", "Brickell Ave",
+                                         "Bayshore Dr", "NW 7th St", "Palm Ave", "Mangrove Ln", "Starfish Way",
+                                         "Hibiscus Ct", "Seaview Blvd", "Flamingo Dr", "Coconut Grove Ave", "Kelly Rd"};
+  static const char* const kCities[] = {"VICE CITY", "VICE CITY", "VICE CITY", "VICE BEACH", "PORT GELLHORN",
+                                        "HAMLET", "KELLY COUNTY", "AMBROSIA"};
+  static const char* const kEyes[] = {"BRO", "BRO", "BRO", "BLU", "GRN", "HAZ", "BLK"};
+  hud::IdCard c;
+  c.first = r.first;
+  c.last = r.last;
+  for (char& ch : c.first)
+    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+  for (char& ch : c.last)
+    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+  const char initial = c.last.empty() ? 'X' : c.last[0];
+  c.number = core::fmt("%c%03d-%03d-%02d-%03d-%d", initial, roll(1000), roll(1000), roll(100), roll(1000), roll(10));
+  c.street = core::fmt("%d %s", 100 + roll(19800), kStreets[roll(20)]);
+  const std::string city = kCities[roll(8)];
+  c.city = core::fmt("%s, LN %05d", city.c_str(), 33100 + roll(900));
+  for (char& ch : c.street)
+    ch = char(std::toupper(static_cast<unsigned char>(ch)));
+  c.dob = core::fmt("%02d/%02d/%04d", r.month, r.day, r.year);
+  const int expYear = 2027 + roll(7);
+  c.expires = core::fmt("%02d/%02d/%04d", r.month, r.day, expYear);
+  c.issued = core::fmt("%02d/%02d/%04d", 1 + roll(12), 1 + roll(28), expYear - 8);
+  constexpr uint64_t kIsPedMale = 0x8B7745B99260A055ull;
+  const bool male = !game::has(kIsPedMale) || PED::IS_PED_MALE(p) != FALSE;
+  c.sex = male ? "M" : "F";
+  const int inches = male ? 64 + roll(12) : 60 + roll(10);
+  c.height = core::fmt("%d'-%02d\"", inches / 12, inches % 12);
+  c.eyes = kEyes[roll(7)];
+  c.cls = r.license == "None" ? "ID" : "E";
+  c.donor = roll(100) < 45;
+  c.status = r.license;
+  return c;
+}
+
 void showId(const Ped& p, Contact& c)
 {
   const persona::Record r = persona::of(p);
@@ -235,9 +282,8 @@ void showId(const Ped& p, Contact& c)
     persona::conduct(p).licenseIssue = true;
   // You read the name off the ID and over the radio; dispatch runs it and answers a few seconds later.
   persona::identify(p);
-  ui::toast("ID: " + r.first + " " + r.last,
-            {core::fmt("Born %02d/%02d/%d (age %d)", r.month, r.day, r.year, r.age), "Running the name through dispatch..."},
-            4.0);
+  hud::idCard(leonidaCard(p, r), 10.0);
+  ui::toast("ID: " + r.first + " " + r.last, {"Running the name through dispatch..."}, 3.0);
   radio::chirp();
   const Ped who = p;
   radio::later(core::randFloat(2.5f, 4.0f), [who, r] {
@@ -369,17 +415,17 @@ void ask(const Ped& p, const questions::Question& q)
   bool changed = false;
   const std::string said = questions::deliver(p, q, &changed);
   radio::pedSay(p, said, true); // the game has no lines for answers: always spoken
-  std::vector<std::string> lines = {"You: " + q.text, "\"" + said + "\""};
+  std::vector<std::string> notes;
   if (changed)
-    lines.push_back("(That's not what they said before.)");
+    notes.push_back("(That's not what they said before.)");
   // A question about the call can change what they do next.
   if (q.topic >= 0)
   {
     const std::string after = callouts::questioned(p, q.topic);
     if (!after.empty())
-      lines.push_back(after);
+      notes.push_back(after);
   }
-  ui::toast(persona::name(p), lines, 8.0);
+  hud::dialogue(persona::name(p), persona::of(p).attitude, said, q.text, notes);
   core::log("question to %s: %s -> %s%s", persona::realName(p).c_str(), q.text.c_str(), said.c_str(),
             changed ? " (story changed)" : "");
 }

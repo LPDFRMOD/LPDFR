@@ -1,4 +1,5 @@
 #include "police.h"
+#include "hud.h"
 #include "radio.h"
 #include "fleet.h"
 
@@ -891,40 +892,75 @@ void addHints()
     ui::hint(input::Action::Menu, "Police menu");
 }
 
+// The status bar along the top (hud.cpp): who you are, what you're doing, the call or chase, your shift.
+void drawStatusBar()
+{
+  hud::Status s;
+  s.unit = duty::shortName(duty::department());
+  s.callsign = radio::callsign();
+  s.shift = duty::shiftTime();
+  s.custody = contacts::custodyCount();
+  s.backup = backup::count();
+  const Vector3 here = game::pos(game::me());
+  uint32_t color = 0;
+  const std::string chase = pursuit::hudLine(&color);
+  std::string title, where;
+  float dist = 0.f;
+  bool code3 = false;
+  const int call = callouts::status(&title, &dist, &where, &code3);
+  if (!chase.empty())
+  {
+    s.state = hud::State::Pursuit;
+    s.title = chase.rfind("PURSUIT  ", 0) == 0 ? chase.substr(9) : chase;
+    s.where = radio::district(here);
+  }
+  else if (call == 1)
+  {
+    s.state = hud::State::Dispatch;
+    s.title = title;
+    s.where = core::fmt("%s  \xC2\xB7  %.0f m", where.c_str(), dist);
+    s.key = input::prompt(input::Action::Radio);
+    s.code3 = code3;
+  }
+  else if (call >= 2)
+  {
+    s.state = call == 3 ? hud::State::OnScene : hud::State::EnRoute;
+    s.title = title;
+    s.where = core::fmt("%s  \xC2\xB7  %.0f m", where.c_str(), dist);
+    s.code3 = code3;
+  }
+  else if (callouts::busy())
+  {
+    s.state = hud::State::Busy;
+    s.title = "Busy: dispatch is holding your calls";
+    s.where = radio::district(here);
+  }
+  else
+  {
+    s.state = hud::State::Patrol;
+    s.title = "Patrolling " + radio::district(here);
+    s.where = "Available for calls";
+  }
+  const std::string trans = transport::hudLine(), towing = tow::hudLine();
+  if (s.custody && !transport::busy())
+  {
+    s.hint = duty::canBook() ? core::fmt("At the station: book your suspects in the menu (%s)",
+                                         input::prompt(input::Action::Menu).c_str())
+                             : core::fmt("Take your suspects to %s (%s) or call a transport",
+                                         duty::stationName().c_str(), duty::stationDistance().c_str());
+    s.hintColor = duty::canBook() ? ui::kGreen : ui::kAmber;
+  }
+  else if (!trans.empty())
+    s.hint = trans, s.hintColor = ui::kGrey;
+  else if (!towing.empty())
+    s.hint = towing, s.hintColor = ui::kGrey;
+  hud::statusBar(s);
+}
+
 void drawHud()
 {
-  if (!duty::on())
-    return;
-  std::vector<std::pair<std::string, uint32_t>> lines;
-  lines.push_back({core::fmt("%s  %s  ON DUTY  %s", duty::shortName(duty::department()).c_str(),
-                             radio::callsign().c_str(), duty::shiftTime().c_str()),
-                   ui::kBlue});
-  uint32_t color = ui::kWhite;
-  const std::string chase = pursuit::hudLine(&color);
-  if (!chase.empty())
-    lines.push_back({chase, color});
-  color = ui::kWhite;
-  const std::string call = callouts::hudLine(&color);
-  if (!call.empty())
-    lines.push_back({call, color});
-  const std::string trans = transport::hudLine();
-  if (!trans.empty())
-    lines.push_back({trans, ui::kGrey});
-  const std::string towing = tow::hudLine();
-  if (!towing.empty())
-    lines.push_back({towing, ui::kGrey});
-  const int held = contacts::custodyCount(), units = backup::count();
-  if (held || units)
-    lines.push_back({core::fmt("Custody: %d   Backup: %d", held, units), ui::kGrey});
-  if (held && !transport::busy())
-    lines.push_back(duty::canBook()
-                        ? std::make_pair(core::fmt("At the station: book suspects in the menu (%s)",
-                                                   input::prompt(input::Action::Menu).c_str()),
-                                         ui::kGreen)
-                        : std::make_pair(core::fmt("Take suspects to %s (%s) or call transport",
-                                                   duty::stationName().c_str(), duty::stationDistance().c_str()),
-                                         ui::kAmber));
-  ui::panel(-1.f, 0.012f, 0.22f, lines, 0.018f);
+  if (duty::on())
+    drawStatusBar();
 }
 
 // Started with the game (auto_start=1, the default), or by typing lpdfr in the ViceHook console (` key).
@@ -1133,6 +1169,7 @@ void scriptMain()
     PERF("ui", ui::tick(now));
     PERF("hud", drawHud());
     Perf::frameEnd(now);
+    hud::draw(now);
     ui::drawToast(now);
     ui::drawHints();
     WAIT(0);

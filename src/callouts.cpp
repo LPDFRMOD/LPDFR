@@ -2460,6 +2460,17 @@ void addRows(ui::Items& items)
   }));
 }
 
+int status(std::string* title, float* distance, std::string* where, bool* code3)
+{
+  if (g.state == State::None || !(g.state == State::Pending || active()))
+    return 0;
+  *title = g.title;
+  *distance = focusDistance();
+  *where = radio::district(focus());
+  *code3 = def().code == 3;
+  return g.state == State::Pending ? 1 : g.state == State::OnScene ? 3 : 2;
+}
+
 std::string hudLine(uint32_t* color)
 {
   if (g.state == State::Pending)

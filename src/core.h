@@ -29,6 +29,8 @@ namespace core
 std::string fmt(const char* f, ...);
 void log(const char* f, ...);
 void notify(const char* f, ...);
+// Where notifications go (LPDFR's own cards): set once; none, the game's notification feed.
+void setNotifySink(void (*sink)(const std::string&));
 
 double now();
 int randInt(int lo, int hi);

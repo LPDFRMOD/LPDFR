@@ -1,5 +1,7 @@
 #include "radio.h"
 #include "eleven.h"
+#include "hud.h"
+#include "police.h"
 
 #include <mmsystem.h>
 #include <objbase.h>
@@ -440,6 +442,9 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
   if (line.empty() || !game::exists(p))
     return;
   core::log("%s says: %s", game::ref(p).c_str(), line.c_str());
+  // Said near you: a subtitle with their name and mood (officers in blue).
+  if (game::distTo(p) < 40.f)
+    hud::dialogue(persona::name(p), game::isCop(p) ? -1 : persona::of(p).attitude, line);
   // Windows voices: always. Game voices: only when the game had no line for this (fallback).
   if (pedVoices == 2 || (pedVoices == 0 && !fallback))
     return;
@@ -467,6 +472,7 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
 void say(const std::string& spoken)
 {
   core::log("radio: %s", spoken.c_str());
+  hud::radio("DISPATCH", spoken); // on the radio card, typed as it comes in
   if (!voice && !sounds)
     return;
   if (g_queue.size() >= 4)

@@ -5,6 +5,34 @@ cleaner and to show you what matters at a glance.
 
 <p align="center"><img src="../menu.svg" alt="The police menu: main page, radio, settings and shift report" width="100%"></p>
 
+## The status bar
+A strip along the top of the screen while you're on duty:
+- your badge, department and callsign;
+- a status pill: **ON PATROL** (green), **DISPATCH** (amber, pulsing: a call is waiting), **EN ROUTE** (blue),
+  **ON SCENE** (red), **PURSUIT** (flashing red and blue) or **10-6** (grey), with a flash when it changes;
+- the call or the chase, the district and the distance (and the button to respond to a waiting call);
+- chips for people in custody and units with you, and your shift clock;
+- a light bar along its bottom on Code 3 calls and in pursuits;
+- a hint sliding out underneath when there's something to do (book your suspects, a transport on its way).
+
+## Radio transmissions
+Dispatch talks on a handheld-radio card at the top left: CH 1 · DISPATCH, signal bars, a red TX light and a
+waveform while the message comes in, typed out in green. Up to three stack, newest on top, and fade away.
+
+## Talking to people
+What people say shows as a subtitle above the prompt bar: your question in small type, their name in the colour
+of their mood (green calm, amber nervous, red hostile, blue for officers) and what they say, typed out. Notes such
+as "(They confess.)" follow underneath.
+
+## Notifications
+Other messages slide in as small cards on the right.
+
+## The Leonida driver license
+When someone shows you their ID, their license slides in: LEONIDA over a sunset and a palm, DRIVER LICENSE (or
+IDENTIFICATION CARD if they have no license), portrait and ghost photo, the number, name, a Vice City address,
+date of birth, issue and expiry dates, sex, height, eyes, class, organ donor and a signature, with a hologram
+sheen. Whether it's valid is for dispatch to tell you.
+
 ## Name plates
 A card over the head of the person you deal with:
 - **a coloured edge and tag:** SUSPECT (amber), HOSTILE or FLEEING (red), VICTIM (green), OFFICER (blue),

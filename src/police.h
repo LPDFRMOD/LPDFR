@@ -271,6 +271,8 @@ std::vector<Person> people();
 bool demandSurrender(const Ped& p);
 void addRows(ui::Items& items);
 std::string hudLine(uint32_t* color);
+// The call for the status bar: 0 none, 1 waiting for you, 2 en route, 3 on scene; its title, how far, where, Code 3.
+int status(std::string* title, float* distance, std::string* where, bool* code3);
 int definitionCount();
 // The call this person is a suspect in ("assault", "dui", ... the callouts.ini section), or "".
 std::string reasonFor(const Ped& p);
