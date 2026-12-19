@@ -222,6 +222,12 @@ bool loadModel(uint64_t key, int timeoutMs)
   }
 }
 
+void requestModel(uint64_t key)
+{
+  if (key)
+    vh::invoke<void>(kRequestModel, key, FALSE);
+}
+
 void releaseModel(uint64_t key)
 {
   vh::invoke<void>(kModelNoLongerNeeded, key);

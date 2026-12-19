@@ -832,8 +832,75 @@ bool labCopyNearest(const std::string& dept)
   return true;
 }
 
+// While you're on duty, what backup is built from stays loaded: the department's car model, the crew's models and
+// the assets of every part of the saved police car (light bar, sirens, livery...). Built from nothing at the moment
+// you call, the game streamed all of it in at once and hitched.
+void prewarm(double now)
+{
+  static double s_nextModels = 0, s_nextParts = 0;
+  static std::vector<uint32_t> s_queue;
+  static std::vector<uint64_t> s_held;
+  constexpr uint64_t kPreloadItem = 0x813BB26FB97959B2ull; // _PRELOAD_MOD_ITEM_ASSET(item)
+  if (!duty::on())
+  {
+    for (uint64_t k : s_held)
+      game::releaseModel(k);
+    s_held.clear();
+    s_queue.clear();
+    s_nextModels = s_nextParts = 0;
+    return;
+  }
+  const std::string key = duty::jurisdictionKey(), code = duty::jurisdictionCode();
+  if (now >= s_nextModels)
+  {
+    s_nextModels = now + 5.0;
+    std::vector<uint64_t> want;
+    const std::vector<Model> cars = forDepartment(key, code, duty::jurisdiction().find("Sheriff") != std::string::npos);
+    if (!cars.empty())
+      want.push_back(cars.front().key);
+    for (const Look& l : g_saved)
+      if (l.code == key && std::find(want.begin(), want.end(), l.model) == want.end())
+        want.push_back(l.model);
+    for (bool female : {false, true})
+      for (const std::string& n : duty::streetOfficers(code, female))
+      {
+        const uint64_t k = game::modelKey(n.c_str());
+        if (k && std::find(want.begin(), want.end(), k) == want.end())
+          want.push_back(k);
+      }
+    for (uint64_t k : want)
+    {
+      game::requestModel(k);
+      if (std::find(s_held.begin(), s_held.end(), k) == s_held.end())
+        s_held.push_back(k);
+    }
+  }
+  // The parts' assets: queued once a minute, four a frame.
+  if (now >= s_nextParts && s_queue.empty() && game::has(kPreloadItem))
+  {
+    s_nextParts = now + 60.0;
+    for (const Look& l : g_saved)
+      if (l.code == key)
+      {
+        for (const auto& sp : l.parts)
+          if (sp.second)
+            s_queue.push_back(sp.second);
+        for (uint32_t x : l.extra)
+          s_queue.push_back(x);
+      }
+    for (uint32_t x : {0x4FD248B1u, 0xE98F6CA0u, 0xECEABCD5u, 0x8B99F1D5u})
+      s_queue.push_back(x);
+  }
+  for (int n = 0; n < 4 && !s_queue.empty(); ++n)
+  {
+    vh::invoke<void>(kPreloadItem, uint64_t(s_queue.back()));
+    s_queue.pop_back();
+  }
+}
+
 void upkeep(double now)
 {
+  prewarm(now);
   for (size_t i = 0; i < g_recheck.size();)
   {
     Recheck& r = g_recheck[i];

@@ -28,6 +28,8 @@ std::string ref(const Entity& e);
 uint64_t modelKey(const char* name);
 bool loadModel(uint64_t key, int timeoutMs);
 void releaseModel(uint64_t key);
+// Asks the game to load a model (no wait): it streams in over the next frames.
+void requestModel(uint64_t key);
 bool createPed(uint64_t key, Vector3 at, float heading, Ped* out);
 bool createVehicle(uint64_t key, Vector3 at, float heading, Vehicle* out);
 bool removeVehicle(Vehicle& v);
