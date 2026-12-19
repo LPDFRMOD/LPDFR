@@ -283,7 +283,6 @@ void showId(const Ped& p, Contact& c)
   // You read the name off the ID and over the radio; dispatch runs it and answers a few seconds later.
   persona::identify(p);
   hud::idCard(leonidaCard(p, r), 10.0);
-  ui::toast("ID: " + r.first + " " + r.last, {"Running the name through dispatch..."}, 3.0);
   radio::chirp();
   const Ped who = p;
   radio::later(core::randFloat(2.5f, 4.0f), [who, r] {
@@ -292,13 +291,7 @@ void showId(const Ped& p, Contact& c)
       persona::identify(who);
       records::addPerson(who);
     }
-    std::vector<std::string> lines;
-    lines.push_back(core::fmt("Born %02d/%02d/%d (age %d)", r.month, r.day, r.year, r.age));
-    lines.push_back("Driver license: " + r.license);
-    lines.push_back(r.priorArrests ? core::fmt("Prior arrests: %d", r.priorArrests) : std::string("No prior arrests"));
-    lines.push_back(r.warrant.empty() ? std::string("Dispatch: no wants or warrants.")
-                                      : "Dispatch: ACTIVE WARRANT for " + r.warrant + ".");
-    ui::toast(r.first + " " + r.last, lines, 9.0);
+    // The result comes over the radio (the radio card shows it as it's said).
     core::log("id check %s: license %s, warrant %s", (r.first + " " + r.last).c_str(), r.license.c_str(),
               r.warrant.empty() ? "none" : r.warrant.c_str());
     std::string spoken = core::fmt("%s, %s %s comes back", radio::callsignSpoken().c_str(), r.first.c_str(), r.last.c_str());
