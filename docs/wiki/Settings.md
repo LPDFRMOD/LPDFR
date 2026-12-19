@@ -113,4 +113,5 @@ These hold what LPDFR learned and your progress. Leave them alone unless you wan
 - `saved_cars_<department>`: the real police cars it copied (one long line each);
 - `real_cars_<department>`, `lightbar_preset_<model>`, `police_liveries`, `dept_look_*`: department vehicles;
 - key bindings (`key_*`, `pad_*`, `pad_modifier`, `pad_layout`);
+- `recent_calls`: the calls dispatch gave you lately, held back so they don't come round again soon;
 - `career_*`: your career stats.

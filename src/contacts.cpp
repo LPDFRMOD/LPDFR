@@ -1183,6 +1183,34 @@ Ped interactionTarget()
   return g_cachedTarget;
 }
 
+Ped vehicleToSearch(Vehicle* car)
+{
+  // On foot beside the car of someone you stopped or arrested, whoever is in it now: their car, them.
+  if (game::inVehicle(game::me()))
+    return Ped{};
+  const Vector3 me = game::pos(game::me());
+  float best = 6.f;
+  Ped owner;
+  for (const Contact& c : g_list)
+  {
+    if (!game::exists(c.vehicle) || !game::exists(c.ped) || game::vehicleOf(c.ped) == c.vehicle)
+      continue;
+    const float d = game::dist(me, game::pos(c.vehicle));
+    if (d < best)
+      best = d, owner = c.ped, *car = c.vehicle;
+  }
+  return owner;
+}
+
+void searchVehicleHere()
+{
+  Vehicle car;
+  const Ped owner = vehicleToSearch(&car);
+  if (!owner.valid())
+    return core::notify("Walk up to the car of someone you stopped to search it.");
+  searchVehicle(owner, find(owner));
+}
+
 Ped stoppedDriverNear(float radius)
 {
   Ped best;

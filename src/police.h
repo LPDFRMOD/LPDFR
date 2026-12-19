@@ -206,6 +206,10 @@ std::vector<Ped> custody();
 std::vector<Ped> custodyOnFoot();
 void bookAll();
 Ped interactionTarget();
+// On foot beside the car of someone you stopped or arrested (and out of it): that person (car set), else none.
+Ped vehicleToSearch(Vehicle* car);
+// Searches that car (its trunk and inside), whether its driver is stopped, cuffed or in your car.
+void searchVehicleHere();
 // The driver of a car you pulled over, if one is close.
 Ped stoppedDriverNear(float radius);
 Vehicle lastVehicle();

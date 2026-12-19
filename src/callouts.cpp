@@ -1074,6 +1074,15 @@ bool buildScene(int index)
         c.carModels.push_back(m);
     }
   }
+  // No traffic right here: parked cars will do (not police cars), so driving calls aren't skipped for it.
+  if (c.carModels.empty())
+    for (const Vehicle& v : game::nearbyVehicles(200.f, 32))
+    {
+      const uint64_t m = game::model(v);
+      if (m && !game::exists(game::driverOf(v)) && v != game::vehicleOf(game::me()) && elights::lightBar(v) != 1 &&
+          std::find(c.carModels.begin(), c.carModels.end(), m) == c.carModels.end())
+        c.carModels.push_back(m);
+    }
   if (c.pedModels.empty() || (drivers(g_defs[size_t(index)].kind) && c.carModels.empty()))
     return false;
   c.atScene = true;
@@ -1151,8 +1160,43 @@ void emit(const char* name, const std::string& json);
 std::string jsonText(const std::string& s);
 
 // Offers call INDEX (FALSE when it can't be set up here). Announced on screen, on the radio and on the bus.
-// The calls offered lately (ids, newest last): held back so the same few don't come round again and again.
+// The calls offered lately (ids, newest last): held back so the same few don't come round again and again. Kept
+// in lpdfr.ini (recent_calls) so a game restart doesn't forget them: most sessions only see a few calls, and
+// without it the first call of every session was the heaviest one (suspicious person, assault).
 std::vector<std::string> g_recentCalls;
+bool g_recentLoaded = false;
+
+void loadRecent()
+{
+  if (g_recentLoaded)
+    return;
+  g_recentLoaded = true;
+  core::Ini ini;
+  ini.load(core::iniPath());
+  const std::string list = ini.get("recent_calls");
+  size_t at = 0;
+  while (at < list.size())
+  {
+    size_t comma = list.find(',', at);
+    if (comma == std::string::npos)
+      comma = list.size();
+    const std::string id = trim(list.substr(at, comma - at));
+    if (!id.empty())
+      g_recentCalls.push_back(id);
+    at = comma + 1;
+  }
+}
+
+void saveRecent()
+{
+  std::string list;
+  for (const std::string& id : g_recentCalls)
+    list += (list.empty() ? "" : ",") + id;
+  core::Ini ini;
+  ini.load(core::iniPath());
+  ini.set("recent_calls", list);
+  ini.save(core::iniPath());
+}
 
 bool offerIndex(int index)
 {
@@ -1182,9 +1226,11 @@ bool offerIndex(int index)
   if (d.armed >= 50)
     spoken += " Suspect may be armed.";
   radio::say(spoken);
+  g_recentCalls.erase(std::remove(g_recentCalls.begin(), g_recentCalls.end(), d.id), g_recentCalls.end());
   g_recentCalls.push_back(d.id);
-  if (g_recentCalls.size() > 12)
+  while (g_recentCalls.size() > 20)
     g_recentCalls.erase(g_recentCalls.begin());
+  saveRecent();
   core::log("callout offered: %s (%s, from %s), %s %.0f m away", g.title.c_str(), d.id.c_str(), d.source.c_str(),
             g.atScene ? "scene" : "suspect nearby", focusDistance());
   emit("lpdfr.callout.offered", core::fmt("{\"id\":%s,\"title\":%s,\"district\":%s,\"distance\":%.0f,\"code\":%d}",
@@ -1197,23 +1243,36 @@ bool offer()
 {
   if (g_defs.empty())
     return false;
-  // A weighted shuffle where each call's chance of coming first is in proportion to its weight (key = u^(1/w)),
-  // so all 35 get their share; a call offered in the last 6 counts a tenth, in the last 12 a half.
+  loadRecent();
+  // A weighted shuffle where each call's chance of coming first is in proportion to its weight (key = u^(1/w)).
+  // The calls offered lately go to the back of the line: the last third of all calls (up to 12) can't come
+  // first at all, older ones count less the more recent they are, and a call not seen lately counts extra.
+  // Weights are softened (square root) so a weight 12 call isn't three times a weight 4 one.
+  int usable = 0;
+  for (const Def& d : g_defs)
+    usable += d.weight > 0;
+  const long blocked = std::min<long>(12, usable / 3);
   std::vector<std::pair<float, int>> order;
   for (int i = 0; i < int(g_defs.size()); ++i)
   {
     const Def& d = g_defs[size_t(i)];
     if (d.weight <= 0)
       continue;
-    float w = float(d.weight);
+    float w = std::sqrt(float(d.weight));
+    float tier = 1.f; // 0: held back (tried only after every other call failed to set up)
     const auto it = std::find(g_recentCalls.rbegin(), g_recentCalls.rend(), d.id);
     if (it != g_recentCalls.rend())
     {
       const long back = long(it - g_recentCalls.rbegin()); // 0: the last one
-      w *= back < 6 ? 0.1f : 0.5f;
+      if (back < blocked)
+        tier = 0.f;
+      else
+        w *= 0.3f + 0.7f * float(back) / 20.f;
     }
+    else
+      w *= 1.5f;
     const float u = std::max(1e-6f, core::randFloat(0.f, 1.f));
-    order.push_back({std::pow(u, 1.f / w), i});
+    order.push_back({tier + std::pow(u, 1.f / w) * 0.999f, i});
   }
   std::sort(order.begin(), order.end(), [](const std::pair<float, int>& a, const std::pair<float, int>& b) {
     return a.first > b.first;

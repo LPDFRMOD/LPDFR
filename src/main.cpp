@@ -592,6 +592,17 @@ void buildRoot(ui::Items& items)
   pursuit::addRows(items);
 
   items.push_back(ui::section("Patrol"));
+  {
+    Vehicle car;
+    const Ped owner = contacts::vehicleToSearch(&car);
+    if (owner.valid())
+      items.push_back(ui::colored(ui::action("Search the vehicle",
+                                             "Look through " + persona::name(owner) + "'s car and the trunk.",
+                                             [] {
+                                               contacts::searchVehicleHere();
+                                             }),
+                                  ui::kAmber));
+  }
   const Ped target = contacts::interactionTarget();
   if (target.valid())
     items.push_back(ui::link(core::fmt("Interact: %s", persona::name(target).c_str()),
@@ -900,7 +911,11 @@ void addHints()
   if (contacts::custodyCount() > 0 && duty::canBook())
     ui::hint(input::Action::Menu, "Book suspects");
   else
-    ui::hint(input::Action::Menu, "Police menu");
+  {
+    Vehicle car;
+    ui::hint(input::Action::Menu, contacts::vehicleToSearch(&car).valid() ? "Police menu: search the vehicle"
+                                                                          : "Police menu");
+  }
 }
 
 // The status bar along the top (hud.cpp): who you are, what you're doing, the call or chase, your shift.
