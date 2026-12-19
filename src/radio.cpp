@@ -702,9 +702,12 @@ const char* headingWord(float h)
   // Game headings turn anticlockwise from north: 90 is west.
   static const char* const k[] = {"north", "north-west", "west", "south-west",
                                   "south", "south-east", "east", "north-east"};
-  while (h < 0)
+  if (!std::isfinite(h))
+    h = 0.f;
+  h = std::fmod(h, 360.f);
+  if (h < 0)
     h += 360.f;
-  return k[int((std::fmod(h, 360.f) + 22.5f) / 45.f) % 8];
+  return k[int((h + 22.5f) / 45.f) % 8];
 }
 
 const char* directionWord(Vector3 from, Vector3 to)

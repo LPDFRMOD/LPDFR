@@ -452,8 +452,19 @@ void drawPtt(double now)
   }
   const float barsW = 0.050f;
   std::string b2 = bottom;
-  while (b2.size() > 6 && tw(b2, 0.0128f) > w - (tx - x) - barsW - 0.018f)
-    b2 = b2.substr(0, b2.size() - 4) + "...";
+  const float room2 = w - (tx - x) - barsW - 0.018f;
+  if (tw(b2, 0.0128f) > room2)
+  {
+    // Shortened on whole characters (quotes, "·" and accents are more than one byte).
+    while (!b2.empty() && tw(b2 + "...", 0.0128f) > room2)
+    {
+      size_t n = b2.size() - 1;
+      while (n > 0 && (static_cast<unsigned char>(b2[n]) & 0xC0) == 0x80)
+        --n;
+      b2.erase(n);
+    }
+    b2 += "...";
+  }
   text(top, tx, y + 0.008f, 0.0155f, fade(topColor, a), 0, 2);
   text(b2, tx, y + 0.027f, 0.0128f, fade(0xB8C4D6FF, a), 0, 3);
   // The level meter: your microphone, live.

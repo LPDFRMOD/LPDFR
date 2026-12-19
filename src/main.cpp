@@ -1297,10 +1297,12 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
     if (auto reg = reinterpret_cast<void (*)(HMODULE, void (*)())>(
             GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "unloadHandlerRegister")))
       reg(module, [] {
-        radio::drain();
-        voice::shutdown(true);
-        discord::shutdown(true);
-        update::shutdown(true);
+        // Inside the game's frame: tell the threads to stop, never wait for them (each holds a reference to this
+        // module and lets go of it as its very last step, so nothing is unmapped under them).
+        radio::shutdown(false);
+        voice::shutdown(false);
+        discord::shutdown(false);
+        update::shutdown(false);
       });
     keyboardHandlerRegister(input::onKeyboard);
     loaderNote(module, "loaded");

@@ -1314,7 +1314,9 @@ void tick(double now)
   const bool held = duty::on() && pttHeld();
   // The phrase list is kept ready while you're on duty (rebuilt when the person in front of you changes), so
   // listening starts the moment you press: building it on the press lost your first words.
-  if (duty::on() && !held && !g_held && now >= g_nextBuild)
+  // (Not while the last words are still being heard after you let go: swapping the list then lost the end of the
+  // sentence, or matched a question to the wrong person.)
+  if (duty::on() && !held && !g_held && !g_listen && now >= g_nextBuild)
   {
     g_nextBuild = now + 0.5;
     const Ped t = contacts::voiceTarget();

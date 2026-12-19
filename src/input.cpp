@@ -123,6 +123,12 @@ int kbCount(int vk, double now, bool repeat)
   }
   if (repeat && g_down[vk] && now >= g_repeatAt[vk])
   {
+    // Only while it's really still down: a key-up lost to Alt-Tab or the console must not scroll on and on.
+    if (!game::keyDown(vk))
+    {
+      g_down[vk] = false;
+      return 0;
+    }
     g_repeatAt[vk] = now + 0.07;
     return 1;
   }
@@ -141,6 +147,11 @@ bool kbPressed(int vk, double now, bool repeat)
   }
   if (repeat && g_down[vk] && now >= g_repeatAt[vk])
   {
+    if (!game::keyDown(vk))
+    {
+      g_down[vk] = false;
+      return false;
+    }
     g_repeatAt[vk] = now + 0.07;
     return true;
   }
@@ -384,6 +395,14 @@ void tick(double now, bool menuOpen)
     taps[k] = InterlockedExchange(&g_padTaps[k], 0);
   auto tapsOf = [&](DWORD vk) { return int(std::min<LONG>(taps[vk - kVkPadA], 8)); };
   const bool padEvents = g_padEvents != 0;
+  if (g_keysDown > 0 && now - g_lastKeyboard > 5.0)
+  {
+    // A key-up went missing (focus lost): forget every held key, or menus keep scrolling. (Before the pad is
+    // read: without a pad the code below returns early.)
+    InterlockedExchange(&g_keysDown, 0);
+    for (int k = 0; k < 256; ++k)
+      g_down[k] = false;
+  }
   VhPad pad{};
   PadFn fn = padFn();
   if (!fn || !fn(&pad))
@@ -394,13 +413,6 @@ void tick(double now, bool menuOpen)
   // A key held down repeats about every 30 ms after half a second; a missed key-up (focus lost) must not
   // keep the pad blocked for good, so "a key is down" only counts within a second of the last key event.
   const bool echo = (g_keysDown > 0 && now - g_lastKeyboard < 1.0) || now - g_lastKeyboard < 0.3;
-  if (g_keysDown > 0 && now - g_lastKeyboard > 5.0)
-  {
-    // A key-up went missing (focus lost): forget every held key, or menus keep scrolling.
-    InterlockedExchange(&g_keysDown, 0);
-    for (int k = 0; k < 256; ++k)
-      g_down[k] = false;
-  }
   const Buttons b = buttonsOf(pad), was = g_padPrev;
   g_padPrev = b;
   if (echo)

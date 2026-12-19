@@ -1045,7 +1045,13 @@ void tick(double)
     const std::string title = fit(top.page.title, 0.0165f, room);
     std::string trail = crumbs;
     while (!trail.empty() && textWidth(trail + title, 0.0165f) > room)
-      trail = trail.size() > 8 ? ".." + trail.substr(std::min(trail.size(), size_t(6))) : std::string();
+    {
+      // Cut from the front on a whole character (the "›" between pages is three bytes).
+      size_t cut = std::min(trail.size(), size_t(6));
+      while (cut < trail.size() && (static_cast<unsigned char>(trail[cut]) & 0xC0) == 0x80)
+        ++cut;
+      trail = trail.size() > 8 ? ".." + trail.substr(cut) : std::string();
+    }
     drawTextFont(trail.c_str(), X + 0.012f, y + (kSubH - 0.0165f) * 0.5f, 0.0165f, 0x7F8DA3FF, 0, 3);
     drawTextFont(title.c_str(), X + 0.012f + (trail.empty() ? 0.f : getTextWidth(trail.c_str(), 0.0165f) * 0.92f),
                  y + (kSubH - 0.0165f) * 0.5f, 0.0165f, kWhite, 0, 2);
