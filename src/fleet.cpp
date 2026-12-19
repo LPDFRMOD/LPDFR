@@ -628,6 +628,14 @@ void load(const core::Ini& ini)
       noteLivery(uint32_t(std::strtoul(kv.first.c_str() + kv.first.size() - 8, nullptr, 16)));
     else if (kv.first.rfind("saved_cars_", 0) == 0)
     {
+      // Once: the Highway Patrol's saved cars are dropped (a real LHP car copied without its paint, and old livery
+      // lab rolls, made every LHP car come out in factory pearl blue). Its own builds are used instead.
+      if (kv.first == "saved_cars_Highway_Patrol" && ini.geti("lhp_saved_dropped", 0) == 0)
+      {
+        g_savedCleared.push_back("Highway_Patrol");
+        core::log("fleet: the Highway Patrol's saved cars dropped (once): its own builds are used");
+        continue;
+      }
       size_t from = 0;
       while (from < kv.second.size())
       {
@@ -666,6 +674,7 @@ void load(const core::Ini& ini)
 
 void save(core::Ini& ini)
 {
+  ini.seti("lhp_saved_dropped", 1);
   {
     std::vector<std::string> codes;
     for (const Look& l : g_saved)
