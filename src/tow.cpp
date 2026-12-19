@@ -398,13 +398,58 @@ void calibrateTick(double now)
   ini.save(core::iniPath());
 }
 
+// Where the truck is made: on a road well away from the scene and from you (it drives in, never appears on top of
+// the scene), out of sight if it can be, and not on top of another car. Best first: 90 m+ away and unseen, then
+// 90 m+ seen, then 60 m+.
+// close: for a truck that got stuck on the way, a spot 40-75 m from the scene instead.
+bool truckSpot(Vector3 scene, Vector3* out, float* heading, bool close = false)
+{
+  const Vector3 me = game::pos(game::me());
+  const std::vector<Vehicle> cars = game::nearbyVehicles(260.f, 48);
+  const float start = core::randFloat(0.f, 360.f);
+  for (int pass = 0; pass < 3; ++pass)
+  {
+    const float minAway = close ? (pass < 2 ? 40.f : 30.f) : (pass < 2 ? 90.f : 60.f);
+    const std::vector<float> dists = close ? std::vector<float>{60.f, 50.f, 75.f, 45.f}
+                                           : std::vector<float>{170.f, 140.f, 210.f, 120.f};
+    for (float dist : dists)
+      for (int k = 0; k < 12; ++k)
+      {
+        const float a = (start + 30.f * float(k)) * 0.0174533f;
+        const Vector3 probe = game::vec(scene.x - std::sin(a) * dist, scene.y + std::cos(a) * dist, scene.z);
+        Vector3 at;
+        float h = 0.f;
+        if (!fleet::roadAt(probe, &at, &h) || (at.x == 0.f && at.y == 0.f))
+          continue;
+        if (game::dist2d(at, scene) < minAway || game::dist2d(at, me) < minAway || fleet::onHighway(at))
+          continue;
+        float sx = 0, sy = 0;
+        if (pass == 0 && game::screenPos(game::vec(at.x, at.y, at.z + 1.f), &sx, &sy) && sx > 0.f && sx < 1.f &&
+            sy > 0.f && sy < 1.f)
+          continue; // in view: try for one out of sight first
+        if (std::any_of(cars.begin(), cars.end(), [&](const Vehicle& v) { return game::dist(game::pos(v), at) < 7.f; }))
+          continue;
+        // Facing the scene, so it drives in rather than off looking for somewhere to turn round.
+        const float r = h * 0.0174533f;
+        if (-std::sin(r) * (scene.x - at.x) + std::cos(r) * (scene.y - at.y) < 0.f)
+          h = std::fmod(h + 180.f, 360.f);
+        *out = at;
+        *heading = h;
+        core::log("tow: truck made %.0f m from the scene, %.0f m from you%s", game::dist2d(at, scene),
+                  game::dist2d(at, me), pass == 0 ? ", out of sight" : "");
+        return true;
+      }
+  }
+  return false;
+}
+
 bool spawnTruck(const Vehicle& target)
 {
   g_flatbed = false;
   Vector3 at;
   float heading = 0.f;
   const Vector3 around = game::pos(target);
-  if (!fleet::roadNear(around, 110.f, &at, &heading) && !fleet::roadNear(around, 60.f, &at, &heading))
+  if (!truckSpot(around, &at, &heading))
   {
     core::log("tow: no road found to bring a truck in on");
     return false;
@@ -641,8 +686,17 @@ void tick(double now)
     }
     else if (now - g_requestedAt > kDriveLimit || now - g_progressAt > 30.0 || now >= g_deadline)
     {
-      // Stuck or lost: brought in close, never cancelled.
-      fleet::bringClose(g_truck, game::pos(g_target));
+      // Stuck or lost: brought in closer (still a road 40 m+ from the scene, out of sight if it can be, so it
+      // drives the last bit), never cancelled.
+      Vector3 spot;
+      float h = 0.f;
+      if (truckSpot(game::pos(g_target), &spot, &h, true))
+      {
+        game::teleport(g_truck, game::vec(spot.x, spot.y, spot.z + 0.5f));
+        game::setHeading(g_truck, h);
+      }
+      else
+        fleet::bringClose(g_truck, game::pos(g_target));
       g_requestedAt = now;
       g_progressAt = now;
       g_bestDistance = 1e9f;
