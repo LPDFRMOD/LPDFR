@@ -237,6 +237,18 @@ struct Recheck
 };
 std::vector<Recheck> g_recheck;
 
+// A saved look going on a couple of parts a frame.
+struct FitJob
+{
+  Vehicle v;
+  std::vector<std::pair<uint32_t, uint32_t>> slots; // the look's slots, in order
+  std::vector<uint32_t> extra;                      // the real car's other parts (the fit native first)
+  std::vector<uint32_t> wanted;                     // everything, for the game's add afterwards
+  size_t at = 0, extraAt = 0;
+  Verify verify;
+};
+std::vector<FitJob> g_jobs;
+
 // Per model: the police preset known to bring a light bar, and models whose saved look takes it off again.
 std::vector<std::pair<uint64_t, uint32_t>> g_barPreset;
 std::vector<uint64_t> g_skipSaved;
@@ -901,6 +913,49 @@ void prewarm(double now)
 void upkeep(double now)
 {
   prewarm(now);
+  // Saved looks going on: two part changes a frame in all (each one costs the game a rebuild of the car).
+  if (!g_jobs.empty())
+  {
+    FitJob& j = g_jobs.front();
+    int budget = 2;
+    if (!game::exists(j.v))
+      g_jobs.erase(g_jobs.begin());
+    else
+    {
+      while (budget > 0 && j.at < j.slots.size())
+      {
+        const uint32_t slot = j.slots[j.at].first, want = j.slots[j.at].second;
+        ++j.at;
+        uint32_t have = partIn(j.v, slot);
+        if (have == want)
+          continue;
+        if (!have && want)
+          have = occupantOf(j.v, slot, want);
+        if (have && game::has(kRemoveModItem))
+          vh::invoke<void>(kRemoveModItem, j.v, uint64_t(have));
+        if (want)
+          vh::invoke<void>(kAddModItem, j.v, uint64_t(want), uint64_t(0)); // (vehicle, item, FALSE): four cells
+        --budget;
+      }
+      while (budget > 0 && j.at >= j.slots.size() && j.extraAt < j.extra.size())
+      {
+        const uint32_t x = j.extra[j.extraAt++];
+        if (game::has(kModInstalled) && (vh::invoke<uint64_t>(kModInstalled, j.v, x) & 0xFF))
+          continue;
+        vh::invoke<void>(kAddModItem, j.v, uint64_t(x), uint64_t(0));
+        --budget;
+      }
+      if (j.at >= j.slots.size() && j.extraAt >= j.extra.size())
+      {
+        core::log("fleet: the saved look is on (%d slots, %d other parts); the game's add next", int(j.slots.size()),
+                  int(j.extra.size()));
+        g_recheck.push_back({j.v, j.wanted, now + 0.1, 80});
+        j.verify.at = now + 1.0;
+        g_verify.push_back(j.verify);
+        g_jobs.erase(g_jobs.begin());
+      }
+    }
+  }
   for (size_t i = 0; i < g_recheck.size();)
   {
     Recheck& r = g_recheck[i];
@@ -923,7 +978,7 @@ void upkeep(double now)
     }
     std::string missing;
     int added = 0;
-    const int n = vparts::complete(r.v, r.wanted, true, 6, &missing, &r.tried, &added);
+    const int n = vparts::complete(r.v, r.wanted, true, 2, &missing, &r.tried, &added);
     r.idle = added ? 0 : r.idle + 1;
     if (n <= 0 || --r.left <= 0 || r.idle >= 3)
     {
@@ -932,7 +987,7 @@ void upkeep(double now)
       g_recheck.erase(g_recheck.begin() + long(i));
       continue;
     }
-    r.at = now + 0.12;
+    r.at = now + 0.1;
     ++i;
   }
 
@@ -1009,27 +1064,22 @@ void upkeep(double now)
       else if (cur[k] != 0)
         ++kept;
     }
-    fitLook(pl.v, fit);
-    // The real car's other parts (its light bar and sirens): each one it hasn't got yet goes on.
-    int added = 0;
-    for (uint32_t x : pl.extra)
-      if (!game::has(kModInstalled) || !(vh::invoke<uint64_t>(kModInstalled, pl.v, x) & 0xFF))
-      {
-        vh::invoke<void>(kAddModItem, pl.v, uint64_t(x), uint64_t(0)); // (vehicle, item, FALSE): four cells
-        ++added;
-      }
-    if (!pl.extra.empty())
-      core::log("fleet: %d of the real car's %d other part(s) asked for with the fit native", added, int(pl.extra.size()));
-    // Whatever the fit native refused (its police parts aren't in the copy's kit) goes on with the game's own add,
-    // and the four police siren parts with it: the car the real one is, lights and siren included.
+    // Put on a couple of parts a frame (FitJob): each part change makes the game rebuild part of the car in its own
+    // frame, and the whole look at once (some 70 changes) slowed the game to a crawl for seconds. The car is out of
+    // sight, 100 m off, while it happens. Then the real car's other parts, then the game's add for whatever's left.
     {
-      std::vector<uint32_t> wanted = pl.extra;
+      FitJob job;
+      job.v = pl.v;
+      job.slots = fit;
+      job.extra = pl.extra;
       for (const auto& sp : pl.parts)
         if (sp.second)
-          wanted.push_back(sp.second);
-      g_recheck.push_back({pl.v, wanted, now, 60});
+          job.wanted.push_back(sp.second);
+      for (uint32_t x : pl.extra)
+        job.wanted.push_back(x);
+      job.verify = {pl.v, fit, 0.0, 6, preset, bar == 1 ? current : 0u, pl.model};
+      g_jobs.push_back(job);
     }
-    g_verify.push_back({pl.v, fit, now + 1.0, 6, preset, bar == 1 ? current : 0u, pl.model});
     core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",
               now - (pl.giveUpAt - 6.0), kept);
     g_pending.erase(g_pending.begin() + long(i));
