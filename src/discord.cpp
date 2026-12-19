@@ -337,12 +337,25 @@ void tick(double now)
     float dist = 0.f;
     bool code3 = false;
     const int call = callouts::status(&title, &dist, &where, &code3);
-    if (pursuit::active() && !pursuit::hudLine(&color).empty())
+    const std::string chase = pursuit::active() ? pursuit::hudLine(&color) : std::string();
+    const bool inCar = game::inVehicle(game::me());
+    const Ped talk = contacts::voiceTarget();
+    const std::string towing = tow::hudLine();
+    const int custody = contacts::custodyCount();
+    if (!chase.empty())
     {
-      a.details = "In pursuit";
       const int units = pursuit::unitCount();
-      a.state = units > 0 ? core::fmt("%s \xC2\xB7 %s", area.c_str(), plural(units, "unit").c_str()) : area;
-      a.small = art("pursuit"), a.smallText = "Pursuit";
+      const std::string with = units > 0 ? " \xC2\xB7 " + plural(units, "unit") : std::string();
+      if (chase.rfind("AIR SEARCH", 0) == 0)
+        a.details = "Air search for a suspect", a.smallText = "Air One searching";
+      else if (chase.find("on foot") != std::string::npos)
+        a.details = inCar ? "Chasing a suspect on foot" : "Foot chase", a.smallText = "Suspect running";
+      else
+        a.details = "Vehicle pursuit", a.smallText = "Suspect fleeing in a vehicle";
+      if (call >= 2 && !title.empty())
+        a.details += ": " + title;
+      a.state = area + with;
+      a.small = art("pursuit");
     }
     else if (call == 3)
     {
@@ -362,17 +375,36 @@ void tick(double now)
       a.state = "Call waiting \xC2\xB7 " + (where.empty() ? area : where);
       a.small = art("call"), a.smallText = "New call";
     }
+    else if (custody > 0 && duty::canBook())
+    {
+      a.details = custody == 1 ? "Booking a suspect" : core::fmt("Booking %d suspects", custody);
+      a.state = "At " + duty::stationName();
+      a.small = art("custody"), a.smallText = "At the station";
+    }
     else if (contacts::stoppedDriverNear(40.f).valid())
     {
-      a.details = "Traffic stop";
+      a.details = custody > 0 ? "Traffic stop: making an arrest" : "Traffic stop";
       a.state = "In " + area;
       a.small = art("stop"), a.smallText = "Traffic stop";
     }
-    else if (contacts::custodyCount() > 0)
+    else if (talk.valid() && contacts::isStopped(talk))
     {
-      a.details = core::fmt("Transporting %s", contacts::custodyCount() == 1 ? "a suspect" : "suspects");
-      a.state = "To " + duty::stationName();
+      a.details = "Stopped someone on foot";
+      a.state = "In " + area;
+      a.small = art("stop"), a.smallText = "Questioning";
+    }
+    else if (custody > 0)
+    {
+      a.details = transport::busy() ? "Waiting for prisoner transport"
+                                    : core::fmt("Transporting %s", custody == 1 ? "a suspect" : "suspects");
+      a.state = transport::busy() ? "In " + area : "To " + duty::stationName();
       a.small = art("custody"), a.smallText = "Suspect in custody";
+    }
+    else if (!towing.empty())
+    {
+      a.details = "Clearing the scene";
+      a.state = towing.find("en route") != std::string::npos ? "Waiting for the tow truck" : "Tow truck on scene";
+      a.small = art("stop"), a.smallText = "Tow requested";
     }
     else if (callouts::busy())
     {
@@ -382,7 +414,10 @@ void tick(double now)
     }
     else
     {
-      a.details = "On patrol \xC2\xB7 " + unit;
+      const Vehicle car = inCar ? game::vehicleOf(game::me()) : Vehicle();
+      const bool lights = inCar && elights::lit(car);
+      a.details = !inCar ? "Foot patrol \xC2\xB7 " + unit
+                         : lights ? "Lights on \xC2\xB7 " + unit : "On patrol \xC2\xB7 " + unit;
       a.state = "Patrolling " + area;
       a.small = art("patrol"), a.smallText = "Available for calls";
     }

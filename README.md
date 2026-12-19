@@ -85,9 +85,11 @@ panel at the top shows your microphone level and what was heard. Talk freely and
 anything said on the radio goes to dispatch.
 
 ### 💬 Discord status
-Your friends see your shift on Discord: *On patrol · Vice Beach PD*, *Responding: Armed robbery (Code 3)*,
-*On scene*, *Traffic stop*, *In pursuit · 3 units* or *Transporting a suspect*, with the area, the time on
-shift and your arrests, stops and calls. Built into the plugin: no extra program to run. Turn it off with
+Your friends see what you're doing on Discord as it happens: *On patrol* or *Foot patrol*, *Dispatch:
+Armed robbery*, *Responding: Armed robbery (Code 3 to Vice Beach)*, *On scene*, *Traffic stop*, *Stopped
+someone on foot*, *Vehicle pursuit*, *Foot chase*, *Air search*, *Transporting a suspect*, *Booking a
+suspect*, *Waiting for the tow truck*. It also shows the area, your time on shift and this shift's
+arrests, stops and calls. Built into the plugin: no extra program to run. Turn it off with
 `discord_presence=0` in `lpdfr.ini`.
 
 Plus: lights and siren in stages, a duty holster animation, traffic control, calm bystanders, a
