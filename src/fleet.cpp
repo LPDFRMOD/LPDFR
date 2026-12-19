@@ -284,6 +284,19 @@ int partsOff(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
   return off;
 }
 
+// What's in a slot when the slot reader says nothing (it reads 0 for the paint slots): the car's own part list,
+// each part's slot asked of the game (_GET_VEHICLE_MOD_ITEM_SLOT). 0: nothing found.
+uint32_t occupantOf(const Vehicle& v, uint32_t slot, uint32_t except)
+{
+  constexpr uint64_t kItemSlot = 0xAC7E989CA0303B7Aull;
+  if (!game::has(kItemSlot))
+    return 0;
+  for (uint32_t item : vparts::list(v))
+    if (item != except && uint32_t(vh::invoke<uint64_t>(kItemSlot, uint64_t(item))) == slot)
+      return item;
+  return 0;
+}
+
 void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>& parts)
 {
   if (!game::has(kAddModItem) || !game::exists(v))
@@ -293,11 +306,15 @@ void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
   for (const auto& pr : parts)
   {
     const uint32_t slot = pr.first, want = pr.second;
-    const uint32_t have = partIn(v, slot);
+    uint32_t have = partIn(v, slot);
     if (have == want)
       continue;
+    // The slot reads empty but won't take the part: something's in it the reader doesn't show (the preset's paint):
+    // found in the car's part list and taken off first, as the mod shop does.
+    if (!have && want)
+      have = occupantOf(v, slot, want);
     if (have && game::has(kRemoveModItem))
-      vh::invoke<void>(kRemoveModItem, v, have);
+      vh::invoke<void>(kRemoveModItem, v, uint64_t(have));
     if (want)
       vh::invoke<void>(kAddModItem, v, uint64_t(want), uint64_t(0)); // (vehicle, item, FALSE): four cells
   }

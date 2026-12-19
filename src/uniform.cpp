@@ -115,14 +115,15 @@ void settle(const Ped& officer, const Ped& own)
   game::ignoreWorld(officer, false);
   if (game::has(kClearWalkStyle))
     vh::invoke<void>(kClearWalkStyle, officer);
-  // The officer was made as one of the police: in their relationship group the game treats you as an NPC cop
-  // (no fist fights with the public). You keep your own character's group.
-  if (game::exists(own))
+  // You play the officer: in the player's group (PLAYER), as the game puts the ped it hands you. Not the police
+  // group (COP): the police can't shoot or punch people the way the player does. (An earlier version copied the
+  // hidden character's group, which was COP, and left you unable to attack anyone.)
   {
-    const Hash mine = PED::GET_PED_RELATIONSHIP_GROUP_HASH(own), theirs = PED::GET_PED_RELATIONSHIP_GROUP_HASH(officer);
-    if (mine && mine != theirs)
-      PED::SET_PED_RELATIONSHIP_GROUP_HASH(officer, mine);
-    core::log("uniform: relationship group %08X -> %08X", uint32_t(theirs), uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(officer)));
+    const Hash player = core::joaat("PLAYER"), was = PED::GET_PED_RELATIONSHIP_GROUP_HASH(officer);
+    if (was != player)
+      PED::SET_PED_RELATIONSHIP_GROUP_HASH(officer, player);
+    core::log("uniform: relationship group %08X -> %08X (PLAYER)", uint32_t(was),
+              uint32_t(PED::GET_PED_RELATIONSHIP_GROUP_HASH(officer)));
   }
   if (game::exists(own) && game::has(kGetPersonality) && game::has(kSetPersonality))
   {
