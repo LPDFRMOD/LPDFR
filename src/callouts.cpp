@@ -565,6 +565,7 @@ enum class Act
 struct Suspect
 {
   Ped ped;
+  Vehicle car; // the car made for them (driving calls): released with the call
   int blip = 0;
   Act act = Act::Waiting;
   bool resolved = false;
@@ -848,17 +849,22 @@ void releaseAll()
   for (Suspect& s : g.suspects)
   {
     game::blipRemove(s.blip);
-    if (game::exists(s.ped) && !contacts::inCustody(s.ped) && !contacts::isStopped(s.ped) &&
-        !pursuit::involves(s.ped))
+    const bool owned = game::exists(s.ped) && (contacts::inCustody(s.ped) || contacts::isStopped(s.ped) ||
+                                               pursuit::involves(s.ped));
+    if (game::exists(s.ped) && !owned)
     {
       contacts::dropSuspect(s.ped);
       game::ignoreWorld(s.ped, false);
       game::release(s.ped);
     }
+    // Their car too, unless a stop or a chase still has it (or the driver is still in it, owned).
+    if (game::exists(s.car) && !owned && !contacts::ownerOf(s.car).valid())
+      game::release(s.car);
   }
+  if (g.victim.valid())
+    game::unclaim(g.victim); // even if the game deleted them (the claim list would keep a stale handle)
   if (game::exists(g.victim))
   {
-    game::unclaim(g.victim);
     game::ignoreWorld(g.victim, false);
     game::release(g.victim);
   }
@@ -2091,6 +2097,13 @@ void tick(double now)
   const Vector3 here = game::pos(self);
   if (g.atScene && !g.spawned)
   {
+    // Accepted long ago and never gone to: another unit takes it (or no new call would ever come).
+    if (g.state == State::EnRoute && g.acceptedAt > 0 && now - g.acceptedAt > 600.0)
+    {
+      core::notify("Dispatch: another unit has taken that call.");
+      finish("Handled by another unit");
+      return;
+    }
     // On the way: the people appear when you're close enough for the game to have the area loaded.
     if (g_waypoint && now >= g_nextWaypoint)
       g_nextWaypoint = now + 10.0;
@@ -2131,6 +2144,9 @@ void tick(double now)
       game::blipRemove(s.blip); // the pursuit has its own blip
       continue;
     }
+    if (!s.blip)
+      s.blip = game::blipAdd(game::pos(s.ped), "blip_style_heat_vehicle",
+                             game::inVehicle(s.ped) ? "blip_car" : "blip_npc_target"); // back after a chase ended
     const Vector3 at = game::pos(s.ped);
     const float d = game::dist(at, here);
     game::blipMove(s.blip, at);
@@ -2352,6 +2368,9 @@ bool spawnActors()
   g.suspects.erase(std::remove_if(g.suspects.begin(), g.suspects.end(),
                                   [](const Suspect& s) { return !game::exists(s.ped); }),
                    g.suspects.end());
+  for (Suspect& s : g.suspects)
+    if (game::inVehicle(s.ped))
+      s.car = game::vehicleOf(s.ped); // made (and kept) for them: let go when the call ends
   g.spawned = true;
   game::blipRemove(g.sceneBlip);
   if (g.suspects.empty())

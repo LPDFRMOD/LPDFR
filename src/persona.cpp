@@ -4,6 +4,8 @@
 // (fled, fought, contraband found) that becomes the list of charges at booking.
 #include "police.h"
 
+#include <deque>
+
 namespace persona
 {
 namespace
@@ -74,7 +76,8 @@ uint64_t seedOf(const Entity& e, uint64_t salt)
 
 template <typename T> struct Registry
 {
-  std::vector<std::pair<Entity, T>> items;
+  // A deque: adding someone never moves the others (a reference to one person's record stays good).
+  std::deque<std::pair<Entity, T>> items;
   T* find(const Entity& e)
   {
     for (auto& p : items)
@@ -86,7 +89,13 @@ template <typename T> struct Registry
   {
     if (T* t = find(e))
       return *t;
-    if (items.size() >= 96)
+    // Full: first forget people the game has deleted; only then the oldest (someone in custody or on a call is
+    // never long in the list before they're dealt with).
+    if (items.size() >= 256)
+      items.erase(std::remove_if(items.begin(), items.end(),
+                                 [](const std::pair<Entity, T>& p) { return !game::exists(p.first); }),
+                  items.end());
+    if (items.size() >= 256)
       items.erase(items.begin());
     items.emplace_back(e, T{});
     return items.back().second;

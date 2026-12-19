@@ -90,8 +90,16 @@ void end(const char* why)
   core::log("patrol event over: %s", why);
   game::blipRemove(g_ev.blip);
   for (const Ped& p : {g_ev.suspect, g_ev.victim})
-    if (game::exists(p))
-      game::unclaim(p);
+    if (p.valid())
+      game::unclaim(p); // even if the game deleted them: no stale claim left behind
+  // A fighter you never dealt with goes back to being anyone (not a suspect, not deaf to the world).
+  const Ped s = g_ev.suspect;
+  if (game::exists(s) && !contacts::isStopped(s) && !contacts::inCustody(s) && !pursuit::involves(s))
+  {
+    if (contacts::isSuspect(s))
+      contacts::dropSuspect(s);
+    game::ignoreWorld(s, false);
+  }
   g_ev = Event{};
   g_next = core::now() + double(minutes) * 60.0 * core::randFloat(0.7f, 1.4f);
 }
@@ -243,7 +251,7 @@ void tick(double now)
       return end("suspect arrested");
     if (game::distTo(s) > 350.f && !pursuit::involves(s))
       return end("suspect got away");
-    if (now - g_ev.startedAt > 300.0 && !pursuit::involves(s) && !contacts::known(s))
+    if (now - g_ev.startedAt > 300.0 && !pursuit::involves(s) && !contacts::isStopped(s) && !contacts::inCustody(s))
       return end("timed out");
     if (contacts::isStopped(s) && g_ev.kind != Kind::Fight)
     {

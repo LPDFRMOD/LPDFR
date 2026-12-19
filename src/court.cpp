@@ -41,7 +41,7 @@ int weight(const std::string& charge)
     int points;
   };
   static const Rule rules[] = {
-      {"murder", 10},     {"homicide", 10},  {"attempted murder", 9}, {"kidnap", 9},       {"armed robbery", 7},
+      {"attempted murder", 9}, {"murder", 10}, {"homicide", 10}, {"kidnap", 9},       {"armed robbery", 7},
       {"robbery", 6},     {"carjack", 6},    {"shots", 6},            {"shooting", 6},     {"assault on a police", 5},
       {"burglary", 4},    {"break-in", 4},   {"felony evading", 4},   {"stolen vehicle", 4}, {"grand theft", 4},
       {"trafficking", 5}, {"drug deal", 4},  {"weapon", 3},           {"brandish", 3},     {"assault", 3},
@@ -117,7 +117,11 @@ void file(const std::string& name, const std::vector<std::string>& charges, int 
   c.hearingAt = c.filedAt + core::randFloat(150.f, 360.f);
   g_cases.push_back(c);
   if (g_cases.size() > 30)
-    g_cases.erase(g_cases.begin());
+  {
+    // The oldest case already heard goes (a pending one would vanish without a verdict).
+    auto old = std::find_if(g_cases.begin(), g_cases.end(), [](const Case& k) { return k.decided; });
+    g_cases.erase(old != g_cases.end() ? old : g_cases.begin());
+  }
   core::log("court: case filed against %s, %d charge(s), %d prior(s)", name.c_str(), int(charges.size()), priors);
 }
 
