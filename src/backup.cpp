@@ -601,7 +601,20 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     // Pursuit units go after the suspect, everyone else comes to you.
     const Ped runner = police(u.type) ? nearestRunner(game::pos(u.car), 2000.f) : Ped{};
     const bool chasingCar = runner.valid() && game::inVehicle(runner);
-    const Vector3 goal = runner.valid() ? game::pos(runner) : game::pos(self);
+    Vector3 goal = runner.valid() ? game::pos(runner) : game::pos(self);
+    // On a traffic stop: pull up behind your car (about 9 m back, in line with it), lights on, as a cover unit does.
+    bool behindStop = false;
+    if (!runner.valid() && police(u.type) && u.type != Type::Swat)
+    {
+      const Ped stoppedDriver = contacts::stoppedDriverNear(60.f);
+      const Vehicle mine = contacts::lastVehicle();
+      if (game::exists(stoppedDriver) && game::exists(mine) && mine != u.car &&
+          game::dist(game::pos(mine), game::pos(self)) < 45.f)
+      {
+        goal = game::offset(mine, 0.f, -9.f, 0.f);
+        behindStop = true;
+      }
+    }
     const float d = game::dist(game::pos(u.car), goal);
     if (d < u.best - 8.f)
       u.best = d, u.progressAt = now;
@@ -624,7 +637,10 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
         !relocateOutOfView(u.car, goal, 25.f, 60.f, 25.f, true))
       relocateOutOfView(u.car, goal, 25.f, 100.f, 25.f, true);
     const bool arrived =
-        !chasingCar && (d < 28.f || (d < 45.f && game::stopped(u.car)) || giveUpDriving || fight || late);
+        !chasingCar &&
+        (behindStop ? (d < 4.5f || (d < 12.f && game::stopped(u.car) && age > 6.0))
+                    : (d < 28.f || (d < 45.f && game::stopped(u.car)))) ||
+        (!chasingCar && (giveUpDriving || fight || late));
     if (arrived)
     {
       game::haltVehicle(u.car, driver);
@@ -681,6 +697,21 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
       {
         // Drive to the road beside the goal: the game finds no route to a point off the road (a car park, a
         // lawn, a station lot) and the car just sits there.
+        if (behindStop)
+        {
+          // Behind your car: straight there (it's on the road already), easing in for the last stretch.
+          u.roadGoal = goal;
+          u.roadFor = goal;
+          u.hasRoadGoal = true;
+          if (now - u.taskedAt > 2.5 || game::dist2d(u.taskedTo, goal) > 3.f)
+          {
+            game::driveTo(driver, u.car, goal, d > 40.f ? (u.code3 ? 30.f : 22.f) : 8.f, game::drive::kNormal, 1.5f);
+            u.taskedTo = goal;
+            u.taskedAt = now;
+          }
+          u.nextTask = now + 1.0;
+          return;
+        }
         if (!u.hasRoadGoal || game::dist2d(u.roadFor, goal) > 25.f)
         {
           Vector3 at;
