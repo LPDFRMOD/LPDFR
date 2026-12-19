@@ -1,0 +1,72 @@
+# Playing a shift
+
+## 1. Going on duty
+Open the menu (**M** / **LT + D-pad →**) and choose **Go on duty (Vice City PD)**.
+- **Uniform:** officer, motorcycle, tactical or air unit, male or female. Or keep your own clothes.
+- **Start shift** takes you to the VCPD station, dressed and armed: a Klose K17 (the game's Glock) with its
+  weapon light fitted, a taser, a baton and a flashlight. The K17's light comes on by itself while you aim.
+- **Your patrol car:** once LPDFR has copied the real VCPD cars (walk around the station lot once), a car
+  built like them is parked for you at the start of each shift (**Park a patrol car for me**). The motor
+  pool desk gives you one too. See [Department vehicles](Department-Vehicles.md).
+- On duty, other police leave you alone and your wanted level stays at zero.
+- Drawing and holstering your sidearm uses the police right-hip holster animations.
+
+## 2. Calls
+Dispatch sends a call every few minutes, some distance away from you (**Settings → Callout distance**:
+near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad ↓**) to respond.
+- A waypoint takes you there. The people involved appear as you arrive, with
+  [name plates](On-Screen-UI.md) so you know who's the suspect, the victim or the officer who called it.
+  Someone off screen shows as a marker at the screen edge with their distance.
+- People comply, run or fight depending on the call, and calls can turn mid-way: a suspect pulls a gun, an
+  accomplice shows up, a calm subject bolts.
+- No calls come while someone is in your custody or while you're **10-6** (busy). **10-8** puts you back in
+  service. Both are on the radio page.
+- 35 calls ship with LPDFR. Add your own: [Customising](Customising.md).
+
+## 3. Traffic stops
+Drive behind a car and press **B** (**LT + D-pad ←**). The driver signals and pulls over somewhere safe.
+Walk up and talk to them (**Y** / **LT + D-pad ↑**, or hold LT for the command panel). You can:
+- check their ID (you don't know who they are until you do), run the plate, ask questions, use the
+  breathalyzer, order them out, pat them down or search the car;
+- then write a ticket with the actual violations, give a warning, arrest them or let them go.
+
+Drivers with a warrant, drugs, drink or a stolen car may floor it. Some forget to signal or stop dead,
+hostile ones may refuse to get out, and someone who went along with it may bolt when you walk back to your car.
+
+**Questions** fit the situation (a traffic stop, a stop on foot, someone in custody, the call that brought
+you there). Answers depend on the person's record, car, mood and what they did: someone with something to
+hide lies, and a nervous liar may tell a different story the second time.
+
+## 4. Pursuits
+A suspect who runs is marked red. The blip follows them while you can see them and shows their last known
+position when you can't.
+- Two Code 3 units join automatically, and the radio calls more.
+- Lose sight of them and an air unit searches for up to 90 seconds and sets your waypoint when it spots them.
+- On foot, backup officers run the suspect down and cuff them. The suspect is then in **your** custody.
+- Cornered drivers bail out, give up or fight.
+- Aim at a runner and order them to give up: some will.
+
+## 5. When it turns violent
+- **Shots fired:** fire your gun (not the taser) or get shot at, and dispatch hears "shots fired, 10-99":
+  two Code 3 units come straight away.
+- Backup fights anyone attacking you or them, advances on shooters and runs in on ones it can't see.
+- On duty, passers-by don't panic at sirens, drawn guns or crashes.
+
+## 6. Arrests, transport and booking
+Cuff the suspect, then:
+- **drag** them by the arm, have them **follow** you or **stay** put, and **put them in** any car;
+- with someone in custody sitting in your car, the waypoint goes to the nearest station for booking;
+- or call a **transport unit** from the radio: it drives in Code 3, parks beside you, seats your prisoners
+  and drives off to jail.
+
+Charges come from what happened: warrants, DUI, contraband, evading, assaulting an officer.
+
+## 7. Help on the radio
+**T** (**LT + D-pad ↓**) for patrol units (Code 2 or 3), SWAT, air support, EMS, transport, a tow truck, and
+**traffic control** (stop all traffic around you). Everything about them: [Backup and units](Backup-and-Units.md).
+
+## 8. The end of a shift
+- The **police computer** lists everyone and every vehicle you ran.
+- The **shift report** shows this shift's stats and your career.
+- **Dying on duty** puts you back at the station as a new officer, with your duty weapons.
+- **Go off duty** from the menu to get back into your own clothes.

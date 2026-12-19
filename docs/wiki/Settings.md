@@ -1,0 +1,83 @@
+# Settings (`lpdfr.ini`)
+
+`mods\lpdfr\lpdfr.ini` holds LPDFR's settings. Most are in the in-game **Settings** menu; the rest are here.
+Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` is off.
+
+## General
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `auto_start` | `1` | Start with the game. `0`: type `lpdfr` in the ViceHook console. |
+| `callsign` | | Your radio callsign (e.g. `1 Robert 27`). |
+| `officer_gender` | `male` | Who you play on duty: `male`, `female` or `random`. |
+| `never_wanted_on_duty` | `1` | Other police leave you alone on duty. |
+| `show_prompts` | `1` | Button prompts at the bottom of the screen. |
+| `prompts` | `auto` | Prompt buttons: `auto` (the device you used last), `keyboard` or `pad`. |
+
+## Calls
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `auto_callouts` | `1` | Dispatch sends calls by itself. |
+| `callout_minutes` | `3` | Minutes between calls. |
+| `callout_distance` | `1` | `0` near (300-550 m), `1` medium (550-1100 m), `2` far (1000-1800 m). |
+
+## Backup and the street
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `shots_fired_backup` | `1` | Firing a gun or being shot at sends two Code 3 units. |
+| `pursuit_auto_backup` | `1` | Two Code 3 units join every pursuit. |
+| `pursuit_air_search` | `1` | An air unit searches when you lose sight of a suspect. |
+| `calm_bystanders` | `1` | Passers-by don't panic at sirens, guns or crashes while you're on duty. |
+| `drawn_unit_lights` | `1` | Red and blue light drawn on Code 3 units that have no lights of their own. |
+| `booking_range` | `80` | How close to a station you must be to book suspects (m). |
+
+## Duty kit
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `duty_loadout` | (K17, taser, baton, flashlight) | Weapons issued on duty. See [Customising](Customising.md). |
+| `duty_weapon_light` | `1` | Fit the weapon light on the duty K17. |
+| `aim_light` | `1` | The K17's light comes on while you aim. |
+| `duty_holster` | `1` | Police holster animations for your sidearm. |
+| `patrol_car` | `1` | Park a patrol car for you at the start of a shift. |
+
+## Lights and siren
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `lightbar` | `1` | Siren button in stages: lights only, lights and siren, off. |
+| `lightbar_quick_off` | `0.4` | Seconds for a double tap to switch the lights off (`0`: no double tap). |
+| `lightbar_off_key` | `O` | Key that switches everything off (`none` for no key). |
+| `lightbar_stick_blip` | `0` | `1`: pushing the left stick up blips the siren again. |
+| `lightbar_police_only` | `0` | `1`: stages on police vehicles only (ambulances and fire trucks keep the game's siren). |
+
+## Voice commands
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `voice` | `1` | Voice commands. |
+| `voice_key` | `K` | Push-to-talk key. |
+| `voice_pad` | `RS` | Push-to-talk pad button (`RS`, `LS`, `LB`, `RB`, `VIEW`...). |
+| `voice_mic` | | The microphone (set it in the menu). Empty: Windows' default. |
+| `voice_free_speech` | `1` | Match free speech to the nearest command; roleplay replies. |
+| `voice_min_confidence` | `0.3` | How sure the recognizer must be (0 to 1). |
+
+## Radio and sound
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `radio_voice` | `1` | The dispatcher speaks. |
+| `radio_chatter` | `1` | Other calls in the county between yours. |
+| `ped_voices` | `game` | People talk out loud. |
+| `sounds` | `1` | Radio chirps, tones and menu sounds. |
+| `radio_volume` | `80` | Volume of the dispatcher and LPDFR's sounds (%). |
+| `elevenlabs_key` and others | | See [Radio and voices](Radio-and-Voices.md). |
+
+## Tow truck
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `tow_gap` | `0.4` | Gap between the truck and the towed car (m). |
+| `tow_lift` | `0.35` | How high the towed car is lifted (m). |
+| `tow_pitch` | `7` | How much the towed car tilts (degrees). |
+
+## Written by LPDFR
+These hold what LPDFR learned and your progress. Leave them alone unless you want to reset something:
+- `saved_cars_<department>`: the real police cars it copied (one long line each);
+- `real_cars_<department>`, `lightbar_preset_<model>`, `police_liveries`, `dept_look_*`: department vehicles;
+- key bindings (`key_*`, `pad_*`, `pad_modifier`, `pad_layout`);
+- `career_*`: your career stats.

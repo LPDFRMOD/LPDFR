@@ -1,0 +1,58 @@
+# Backup and units
+
+Call for help from the radio page (**T** / **LT + D-pad ↓**), or say it: "I need backup", "send EMS",
+"get me SWAT" (see [Voice commands](Voice-Commands.md)).
+
+| Unit | What comes | Map colour |
+| --- | --- | --- |
+| Patrol, Code 2 | A patrol car with two officers, urgent but no siren | Blue |
+| Patrol, Code 3 | The same, lights and siren | Blue |
+| SWAT | A van with four tactical officers | Purple |
+| Air support | A police helicopter that follows the suspect | Yellow |
+| EMS | An ambulance with two medics | Green |
+| Transport | A patrol car that takes your prisoners to jail | White |
+| Tow truck | Takes away the vehicle you point at | Orange |
+
+Up to six units at a time.
+
+## How fast they come
+Backup is there within **about 30 seconds**:
+- units start on a road about 110 m from you, facing your way, out of sight;
+- a unit that isn't getting closer is moved nearer, still out of your view;
+- a unit that's close but stuck stops, and the crew come the rest of the way on foot;
+- at 30 seconds every unit stops, and one that's still far is moved to the nearest road 25-60 m from you.
+
+Units are never dropped right on top of you.
+
+## What they do on scene
+- **Patrol and SWAT** fight anyone attacking you or them: they advance on shooters from cover, and if they
+  can't see the shooter for a few seconds they run in towards them.
+- In a **foot chase** they run the suspect down. When they catch up, the suspect mostly gives up, and the
+  officer cuffs them with the game's arrest move. The suspect is then in your custody.
+- When you drive off, they get back in their car and follow you (unless they're busy with a suspect).
+- **EMS** treats you and anyone hurt or dead nearby, and can revive someone who died recently (good odds
+  in the first minute, none after about five). Medics walk to patients; they're only placed beside one when
+  they can't get there and you can't see it.
+
+## Their cars
+Units come in your department's real cars, copied from the station lot: the right paint, livery, light bar
+and sirens (see [Department vehicles](Department-Vehicles.md)). Code 3 units run their lights and siren.
+If a car has no lights of its own, LPDFR flashes red and blue light on it instead (`drawn_unit_lights`).
+
+## Transport
+Call it when you have someone in custody. It drives in Code 3, parks at the curb beside you, opens the rear
+door, walks each suspect over and seats them, then signals and pulls away to jail.
+
+## Tow truck
+On foot, look at an empty vehicle and choose **Call a tow truck** on the radio page, or **Tow the vehicle**
+on a stopped driver's menu once they're out. The driver hooks it up and tows it away. `tow_gap`, `tow_lift`
+and `tow_pitch` in [Settings](Settings.md) adjust how the car hangs behind the truck.
+
+## Traffic control
+On the radio page: stop all traffic within 25, 50, 100 or 150 m of you. The area shows in red on the map,
+and traffic waits until you open the road again or walk well away.
+
+## Automatic backup
+- **Shots fired:** firing a gun or being shot at sends two Code 3 units (`shots_fired_backup`).
+- **Pursuits:** two Code 3 units join every pursuit (`pursuit_auto_backup`), and an air unit searches when
+  you lose sight of the suspect (`pursuit_air_search`).

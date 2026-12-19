@@ -1,0 +1,26 @@
+# Credits and licences
+
+LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the work of:
+
+- **VCPDFR**: the police mod LPDFR is forked from (duty, uniforms, armory, motor pool, callouts, stops,
+  arrests, backup). GPL-3.0.
+- **ViceHook** and its SDK. Its native database comes from ScriptHook VI (CC BY 4.0).
+- **MenyooVI**: the way duty weapons are handed over.
+- **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, `licenses/VISE-LICENSE.txt`): native
+  hashes and research on sirens, vehicle presets and parts, paint, speech and peds.
+- **Kerosene** ([ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene), MIT,
+  `licenses/Kerosene-LICENSE.txt`): research into vehicle part slots, kits and paints; the weapon-part fitting
+  behind the K17's light (`src/weaponparts.cpp`); the game's own add-part routine, the full part list and the
+  four police siren parts behind rebuilt police cars (`src/vparts.cpp`, from its vehmods and Police Siren
+  code, itself from Gamen0ut's pull request #70).
+- **ViceNativeELS** by paulohenriquekavasouza
+  ([paulohenriquekavasouza/vicenativeels](https://github.com/paulohenriquekavasouza/vicenativeels), MIT,
+  `licenses/ViceNativeELS-LICENSE.txt`): reading a car's light set and unlocking the light flags the AI locks
+  (`src/elights.cpp`).
+- **TenEight** by uknowgreyson23 ([uknowgreyson23/teneight](https://github.com/uknowgreyson23/teneight),
+  GPL-3.0): the idea of drawing emergency lights into the world each frame.
+- **Lightbar** by keiranross ([keiranross/lightbar](https://github.com/keiranross/lightbar), GPL-3.0): the
+  light bar stages, ported from Luau to C++ (`src/lightbar.cpp`).
+- **CopHolster** by DutchxArms ([dutchxarms/GTA6-Copholster](https://github.com/dutchxarms/GTA6-Copholster)):
+  the idea for the duty holster and which animations it uses. LPDFR's version is its own code.
+- Station positions: the community map at [map.gtadb.org](https://map.gtadb.org) (CC BY 4.0).
