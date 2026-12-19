@@ -531,6 +531,16 @@ void tick(double now);
 void clear();
 }
 
+namespace ambient
+{
+// Crimes on patrol (ambient.cpp): things that happen near you between calls.
+extern bool enabled;
+extern int minutes;
+void tick(double now);
+void clear();
+void saveSettings();
+} // namespace ambient
+
 namespace court
 {
 // A case for someone booked (their charges and prior arrests): heard a few minutes later (court.cpp).

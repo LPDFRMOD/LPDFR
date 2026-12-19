@@ -37,6 +37,7 @@ bool owner()
 
 void shutdownWorld()
 {
+  ambient::clear();
   pursuit::clear();
   transport::clear();
   tow::clear();
@@ -345,6 +346,13 @@ void openSettings()
                                          "Roughly how long dispatch waits between calls.", [] {
                                            duty::save();
                                          }));
+              items.push_back(ui::toggle("Crimes on patrol", &ambient::enabled,
+                                         "Between calls, things happen near you that nobody called in: a speeder, a "
+                                         "drunk driver, a fight, a bag snatch, a carjacking. You decide what to do.",
+                                         [] { ambient::saveSettings(); }));
+              items.push_back(ui::number("Time between patrol crimes", &ambient::minutes, 1, 30, 1, " min",
+                                         "Roughly how often something happens near you on patrol.",
+                                         [] { ambient::saveSettings(); }));
               items.push_back(ui::choice("Callout distance", {"Near", "Medium", "Far"}, &callouts::distance,
                                          "How far away calls happen: near 300-550 m, medium 550-1100 m, far 1000-1800 m."));
               items.back().adjust = [](int dir) {
@@ -1193,6 +1201,7 @@ void scriptMain()
       PERF("discord", discord::tick(now));
       PERF("update", update::tick(now));
       PERF("court", court::tick(now));
+      PERF("ambient", ambient::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());
