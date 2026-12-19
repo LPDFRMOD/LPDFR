@@ -528,12 +528,11 @@ void openRadio()
               }
               items.push_back(ui::section("Services"));
               if (!tow::busy())
-                items.push_back(ui::action("Call a tow truck",
-                                           "Look at the vehicle first (on foot, within 30 m): a tow truck comes "
-                                           "and takes it away.",
+                items.push_back(ui::action("Call a tow truck...",
+                                           "Pick the vehicle from the ones around you (numbered on screen): a tow "
+                                           "truck comes and takes it away. Police cars can't be towed.",
                                            [] {
-                                             ui::close();
-                                             tow::requestLooking();
+                                             tow::openPicker();
                                            }));
               if (contacts::custodyCount() > 0 && !transport::busy())
                 items.push_back(ui::action("Request a transport unit",

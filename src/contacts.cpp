@@ -1129,6 +1129,30 @@ void handOver(const Ped& p)
   persona::forget(p);
 }
 
+Ped ownerOf(const Vehicle& v)
+{
+  for (const Contact& c : g_list)
+    if (c.vehicle == v && game::exists(c.ped))
+      return c.ped;
+  return Ped{};
+}
+
+int stoppedCount(bool* traffic)
+{
+  // Those you stopped and haven't let go yet (still around: someone left far behind doesn't count).
+  int n = 0;
+  if (traffic)
+    *traffic = false;
+  for (const Contact& c : g_list)
+    if (c.role == Role::Stopped && game::exists(c.ped) && !game::dead(c.ped) && game::distTo(c.ped) < 150.f)
+    {
+      ++n;
+      if (traffic && game::exists(c.vehicle))
+        *traffic = true;
+    }
+  return n;
+}
+
 int custodyCount()
 {
   int n = 0;

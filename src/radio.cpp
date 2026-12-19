@@ -658,7 +658,29 @@ void chatterTick(double now, bool onDuty, bool busy)
   s_recent.push_back(pick);
   if (int(s_recent.size()) > std::min(30, count / 2))
     s_recent.erase(s_recent.begin());
-  say(core::fmt(kChatter[pick], district(elsewhere).c_str()));
+  // A call for someone else is given to another unit by its callsign ("3 Mary 14, Ocean Beach, report of..."),
+  // so "any unit" never sounds like it's meant for you. "All units" lines (lookouts, advisories) stay as they are.
+  auto otherUnit = [] {
+    std::string c;
+    do
+      c = core::fmt("%d %s %d", core::randInt(1, 9),
+                    kPhonetic[core::randInt(0, int(sizeof(kPhonetic) / sizeof(kPhonetic[0])) - 1)],
+                    core::randInt(10, 39));
+    while (c == callsignSpoken());
+    return c;
+  };
+  std::string line = kChatter[pick];
+  const std::pair<const char*, int> prefixes[] = {
+      {"Any unit available, ", 0}, {"Any unit in %s, ", 1}, {"Any unit near %s, ", 1}, {"Units in %s, ", 2}};
+  for (const auto& p : prefixes)
+    if (line.rfind(p.first, 0) == 0)
+    {
+      const std::string rest = line.substr(strlen(p.first));
+      const std::string who = p.second == 2 ? otherUnit() + " and " + otherUnit() : otherUnit();
+      line = who + ", " + (p.second ? std::string("%s, ") : std::string()) + rest;
+      break;
+    }
+  say(core::fmt(line.c_str(), district(elsewhere).c_str()));
 }
 
 std::string district(Vector3 at)

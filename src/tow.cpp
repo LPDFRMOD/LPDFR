@@ -188,6 +188,53 @@ Vehicle lookedAtVehicle()
   return best;
 }
 
+// The cars around you that a tow truck may take: no police car, not yours, no one at the wheel (unless in custody).
+bool towable(const Vehicle& v)
+{
+  if (!game::exists(v) || !game::isVehicle(v) || ownedByPlayer(v) || v == duty::patrolCar())
+    return false;
+  if (elights::lightBar(v) == 1 || game::sirenOn(v))
+    return false;
+  const Ped d = game::driverOf(v);
+  return !(game::exists(d) && !game::dead(d) && !contacts::inCustody(d));
+}
+
+std::vector<Vehicle> g_pick; // the cars on the "Tow which vehicle?" page, numbered on screen while it's open
+
+// Where a car is from you, as you face: "ahead", "behind you", "on your left"...
+std::string whereFromMe(const Vehicle& v)
+{
+  const Vector3 me = game::pos(game::me()), at = game::pos(v);
+  const float h = game::heading(game::me()) * 0.0174533f;
+  const float fx = -std::sin(h), fy = std::cos(h); // facing
+  const float dx = at.x - me.x, dy = at.y - me.y;
+  const float ahead = dx * fx + dy * fy, right = dx * fy - dy * fx;
+  if (std::fabs(ahead) >= std::fabs(right))
+    return ahead >= 0 ? "ahead" : "behind you";
+  return right >= 0 ? "on your right" : "on your left";
+}
+
+void drawPicker()
+{
+  if (g_pick.empty())
+    return;
+  if (!ui::isOpen())
+  {
+    g_pick.clear();
+    return;
+  }
+  for (size_t i = 0; i < g_pick.size(); ++i)
+  {
+    if (!game::exists(g_pick[i]))
+      continue;
+    Vector3 at = game::pos(g_pick[i]);
+    at.z += 1.4f;
+    float x = 0, y = 0;
+    if (game::screenPos(at, &x, &y))
+      ui::worldMarker(x, y, core::fmt("%d", int(i) + 1));
+  }
+}
+
 // The Yankee's presets build it as a box truck, a flatbed or a tow truck, and nothing says which is which. The
 // first time, each preset is put on the truck in turn (while it's still far off) and a ray dropped onto its back
 // measures how high it is: a box truck's roof is high, a flatbed's deck is low. The first low one is kept for good
@@ -457,6 +504,9 @@ void request(const Vehicle& v)
     return core::notify("Look at the vehicle to tow (within 30 m), then call the tow truck.");
   if (ownedByPlayer(v))
     return core::notify("That's your own vehicle.");
+  // Police cars stay: yours, backup's and any with a light bar (the department's, not the tow yard's).
+  if (v == duty::patrolCar() || elights::lightBar(v) == 1 || game::sirenOn(v))
+    return core::notify("That's a police vehicle. The tow truck won't take it.");
   const Ped d = game::driverOf(v);
   if (game::exists(d) && !game::dead(d) && !contacts::inCustody(d))
     return core::notify("Someone is still at the wheel. Get them out first.");
@@ -501,8 +551,56 @@ void requestLooking()
   request(lookedAtVehicle());
 }
 
+void openPicker()
+{
+  if (game::inVehicle(game::me()))
+    return core::notify("Get out of your car first, then call the tow truck.");
+  if (busy())
+    return core::notify("A tow truck is already on its way.");
+  const Vehicle looked = lookedAtVehicle();
+  std::vector<std::pair<float, Vehicle>> found;
+  for (const Vehicle& v : game::nearbyVehicles(45.f, 32))
+    if (towable(v))
+    {
+      // The one you're looking at first, then the cars of people you stopped, then the nearest.
+      float key = game::distTo(v);
+      if (v == looked)
+        key -= 1000.f;
+      else if (contacts::ownerOf(v).valid())
+        key -= 500.f;
+      found.push_back({key, v});
+    }
+  std::sort(found.begin(), found.end(), [](const std::pair<float, Vehicle>& a, const std::pair<float, Vehicle>& b) {
+    return a.first < b.first;
+  });
+  if (found.size() > 9)
+    found.resize(9);
+  if (found.empty())
+    return core::notify("No vehicle to tow within 45 m (police cars and your own can't be towed).");
+  g_pick.clear();
+  for (const auto& f : found)
+    g_pick.push_back(f.second);
+  ui::push({"Tow which vehicle?", [](ui::Items& items) {
+              items.push_back(ui::section("Numbered on screen"));
+              for (size_t i = 0; i < g_pick.size(); ++i)
+              {
+                const Vehicle v = g_pick[i];
+                const Ped owner = contacts::ownerOf(v);
+                std::string label = core::fmt("%d.  ", int(i) + 1);
+                label += owner.valid() ? persona::name(owner) + "'s car" : std::string("Vehicle");
+                label += core::fmt(", %.0f m %s", game::distTo(v), whereFromMe(v).c_str());
+                items.push_back(ui::action(label, "A tow truck comes and takes this vehicle away.", [v] {
+                  g_pick.clear();
+                  ui::close();
+                  request(v);
+                }));
+              }
+            }});
+}
+
 void tick(double now)
 {
+  drawPicker();
   calibrateTick(now);
   g_flatbedFwd = g_flatbed && !g_cal.on;
   if (g_stage == Stage::None)

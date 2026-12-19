@@ -53,13 +53,15 @@ Otherwise a transport car comes: it drives in Code 3, parks at the curb beside y
 door, walks each suspect over and seats them, then signals and pulls away to jail.
 
 ## Tow truck
-On foot, look at an empty vehicle and choose **Call a tow truck** on the radio page, or **Tow the vehicle**
-on a stopped driver's menu once they're out. The driver hooks it up and tows it away. `tow_gap`, `tow_lift`
+On foot, choose **Call a tow truck...** on the radio page and pick the vehicle: the cars around you are listed
+(the one you're looking at and the cars of people you stopped first) and numbered on screen so you can tell
+which is which. Or use **Tow the vehicle** on a stopped driver's menu once they're out. Police cars can't be
+towed. The driver hooks it up and tows it away. `tow_gap`, `tow_lift`
 and `tow_pitch` in [Settings](Settings.md) adjust how the car hangs behind the truck.
 
 ## Traffic control
 On the radio page: stop all traffic within 25, 50, 100 or 150 m of you. The area shows in red on the map,
-and traffic waits until you open the road again or walk well away.
+and traffic waits until you open the road again or go 100 m past the edge of the area.
 
 ## Automatic backup
 - **Shots fired:** firing a gun or being shot at sends two Code 3 units (`shots_fired_backup`).

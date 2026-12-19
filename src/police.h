@@ -201,6 +201,10 @@ void handOver(const Ped& p);
 // Leave this person's current task alone for a while (hands up after a surrender).
 void hold(const Ped& p, double seconds);
 int custodyCount();
+// The person you stopped in this car (none: an empty handle).
+Ped ownerOf(const Vehicle& v);
+// People you stopped (on foot or in a car) and haven't released, close by; *traffic: one of them is a traffic stop.
+int stoppedCount(bool* traffic = nullptr);
 std::vector<Ped> custody();
 // Those in custody who are not in your vehicle.
 std::vector<Ped> custodyOnFoot();
@@ -429,6 +433,8 @@ namespace tow
 {
 void request(const Vehicle& v);
 void requestLooking();
+// "Call a tow truck": a page of the vehicles around you to pick from (numbered on screen while it's open).
+void openPicker();
 bool busy();
 void tick(double now);
 void clear();

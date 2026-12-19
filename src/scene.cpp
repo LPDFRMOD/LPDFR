@@ -204,11 +204,12 @@ void trafficTick(double now)
   if (!g_trafficStopped || now < g_nextTraffic)
     return;
   g_nextTraffic = now + 0.5;
-  // Walked or drove well away: the road opens again.
-  if (game::dist2d(game::pos(game::me()), g_trafficAt) > g_trafficRadius + 150.f)
+  // Walked or drove 100 m past the edge of the zone: the road opens again.
+  if (game::dist2d(game::pos(game::me()), g_trafficAt) > g_trafficRadius + 100.f)
   {
     stopTraffic(false);
-    core::notify("Traffic control ended: you left the area.");
+    core::notify("Traffic control ended: you left the area. The road is open.");
+    radio::say(core::fmt("%s, traffic is moving again, clearing the area.", radio::callsignSpoken().c_str()));
     return;
   }
   const Vehicle mine = game::myVehicle();

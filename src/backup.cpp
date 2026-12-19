@@ -424,10 +424,11 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
 {
   (void)u;
   const Ped self = game::me();
-  // No "Police Guard" (797321EB): its idle hitches the duty belt up over and over, which looked silly.
+  // No "Police Guard" (797321EB, hitches the duty belt over and over) and no "Stand Inspect" (A1784D18, arms up
+  // as if on a pull-up bar).
   constexpr uint32_t kNotebook = 0x34609DACu, kClipboard = 0xD5BA327Du, kTablet = 0x671519D0u,
                      kPhone1 = 0x924F0761u, kPhone2 = 0x8EC5546Eu, kPhonePhoto = 0xF7356024u, kCamera = 0x7A36875Au,
-                     kInspect = 0xA1784D18u, kArms = 0x03F4C5C7u;
+                     kArms = 0x03F4C5C7u;
   // Only scenarios whose names say what they are (no unnamed "kneel"/"squat" ones: some are gym moves). Any that
   // still looks silly can be listed in lpdfr.ini backup_idle_skip=HASH,HASH (the log names each one played).
   static std::vector<uint32_t> s_skip;
@@ -482,7 +483,7 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
     }
     game::turnToFace(m.ped, m.busyWith);
     const bool dead = game::dead(m.busyWith);
-    play(dead ? (core::chance(0.5f) ? kCamera : (core::chance(0.5f) ? kNotebook : kInspect)) : kArms, kArms);
+    play(dead ? (core::chance(0.5f) ? kCamera : (core::chance(0.5f) ? kNotebook : kPhonePhoto)) : kArms, kArms);
     m.busyPlaying = true;
     m.busyUntil = now + core::randFloat(18.f, 30.f);
     m.nextTask = now + 3.0;
@@ -529,7 +530,7 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
     m.nextTask = now + 2.0;
     return;
   }
-  std::vector<uint32_t> jobs = {kArms, kNotebook, kNotebook, kPhone1, kPhone2, kPhonePhoto, kInspect, kInspect};
+  std::vector<uint32_t> jobs = {kArms, kArms, kNotebook, kNotebook, kPhone1, kPhone2, kPhonePhoto};
   if (male)
     for (uint32_t j : {kClipboard, kTablet, kCamera})
       jobs.push_back(j);

@@ -546,6 +546,11 @@ const char* holdReason()
     return "you're 10-6";
   if (contacts::custodyCount() > 0)
     return "you have someone in custody";
+  // A traffic stop or someone detained: dispatch waits until you've let them go (or arrested them and booked
+  // them), then a minute more.
+  bool traffic = false;
+  if (contacts::stoppedCount(&traffic) > 0)
+    return traffic ? "you're on a traffic stop" : "you have someone detained";
   return nullptr;
 }
 
