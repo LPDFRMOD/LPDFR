@@ -121,7 +121,7 @@ void surrender(Runner& r)
   }
   else
     game::clearTasks(p, true);
-  contacts::stop(p, false);
+  contacts::stop(p, false, true);
   if (!game::inVehicle(p))
   {
     game::handsUp(p, game::me(), 20000);
@@ -756,7 +756,7 @@ bool status(std::string* title, std::string* detail)
     }
   if (!best)
     return false;
-  const int units = int(g_units.size());
+  const int units = backup::count();
   const std::string with =
       units > 0 ? core::fmt("  \xC2\xB7  %d unit%s with you", units, units == 1 ? "" : "s") : std::string();
   if (best->searching && best->searchUntil > core::now())
@@ -802,6 +802,6 @@ std::string hudLine(uint32_t* color)
   const bool seen = bestD < kVisual;
   const float kmh = game::speed(game::inVehicle(best->ped) ? Entity(game::vehicleOf(best->ped)) : Entity(best->ped)) * 3.6f;
   return core::fmt("PURSUIT  %s  %s  %.0f m  %.0f km/h  units %d", game::inVehicle(best->ped) ? "vehicle" : "on foot",
-                   seen ? "IN SIGHT" : "LAST SEEN", bestD, kmh, int(g_units.size()));
+                   seen ? "IN SIGHT" : "LAST SEEN", bestD, kmh, backup::count());
 }
 }

@@ -192,7 +192,8 @@ void dropSuspect(const Ped& p);
 // No longer stopped or held: forgotten by contacts without a word (a callout twist takes over).
 void letGo(const Ped& p);
 // Stops a person on foot or pulls over a driver. A driver with something to hide may run instead.
-void stop(const Ped& p, bool mayFlee = true);
+// parked: they've already stopped (gave up in a chase): no pull-over, no "show you on a traffic stop".
+void stop(const Ped& p, bool mayFlee = true, bool parked = false);
 void release(const Ped& p, bool cited);
 // byOfficer: a backup officer made the arrest (no arrest move for you, the officer has done it).
 void arrest(const Ped& p, bool byOfficer = false);

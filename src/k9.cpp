@@ -279,6 +279,12 @@ void tick(double now)
     break;
   }
   case Stage::OnScene:
+    // You drove off: the unit goes back in service rather than run after your car.
+    if (game::inVehicle(self) && game::distTo(g_handler) > 60.f)
+    {
+      dismiss();
+      break;
+    }
     if (now < g_next)
       break;
     g_next = now + 2.5;

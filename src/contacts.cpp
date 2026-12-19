@@ -941,7 +941,7 @@ void dropSuspect(const Ped& p)
       forget(p);
 }
 
-void stop(const Ped& p, bool mayFlee)
+void stop(const Ped& p, bool mayFlee, bool parked)
 {
   if (!usable(p))
     return;
@@ -974,7 +974,16 @@ void stop(const Ped& p, bool mayFlee)
     if (c.mayBolt)
       core::log("stop %s: may run later (after %.0f s)", game::ref(p).c_str(), c.boltAfter - now);
   }
-  if (game::inVehicle(p))
+  if (game::inVehicle(p) && parked)
+  {
+    const Vehicle v = game::vehicleOf(p);
+    c.vehicle = v;
+    game::keep(v);
+    game::haltVehicle(v, p);
+    c.pull = Pull::Parked;
+    c.greeted = false;
+  }
+  else if (game::inVehicle(p))
   {
     const Vehicle v = game::vehicleOf(p);
     c.vehicle = v;

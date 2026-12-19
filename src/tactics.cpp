@@ -418,11 +418,13 @@ void tick(double now)
     }
     ++i;
   }
-  if (!active && g_made.empty())
+  // The roadblock's blip goes with its cars (or at once if none could be made).
+  if (g_made.empty())
+  {
     for (int& b : g_blockBlips)
       game::blipRemove(b);
-  if (g_made.empty())
     g_blockBlips.clear();
+  }
 }
 
 void clear()
@@ -437,10 +439,14 @@ void clear()
     if (game::exists(m.e))
     {
       if (m.ped)
+      {
+        game::unclaim(m.e);
         game::removePed(m.e);
+      }
       else
       {
         Vehicle v(m.e);
+        elights::keep(v, false);
         game::removeVehicle(v);
       }
     }

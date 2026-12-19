@@ -90,8 +90,8 @@ Ped brawler(bool hurt)
     if (!game::exists(p) || game::dead(p) || p == me || p == g_p || game::isPlayer(p) || !game::isHuman(p) ||
         game::isCop(p) || contacts::inCustody(p) || (game::claimed(p) && !contacts::known(p) && !pursuit::involves(p)))
       continue;
-    if (contacts::isStopped(p) && !hurt)
-      continue; // already pinned and stopped (unless they swing again)
+    if (contacts::isStopped(p))
+      continue; // already pinned and stopped: the stop has them
     const float d = game::distTo(p);
     bool fighting = game::has(kInCombatWith) && (PED::IS_PED_IN_COMBAT(p, me) || PED::IS_PED_IN_COMBAT(p, g_p));
     if (!fighting && hurt && d < 5.f)
@@ -133,6 +133,8 @@ void bring()
     return core::notify("Go on duty first.");
   if (present())
     return core::notify("Your partner is already with you.");
+  if (game::exists(g_p))
+    sendHome(); // the last one fell: their body goes
   const std::string code = duty::departmentCode();
   const Ped self = game::me();
   g_p = fleet::spawnPed(duty::streetOfficers(code, core::chance(0.4f)), game::offset(self, 1.6f, -1.2f, 0.f),
@@ -219,6 +221,9 @@ void tick(double now)
       game::handsUp(fists, g_p, 15000);
       contacts::hold(fists, 15.0);
       persona::conduct(fists).fought = true;
+      // Forget who hurt you last, or the next scrape would be put on them again.
+      if (game::has(0xB23102F044E65382ull))
+        ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(self);
       core::notify("Your partner grabbed %s and pinned them. Cuff them.", persona::name(fists).c_str());
       static const char* const l[] = {"Got him! Hands behind your back!", "That's assault on an officer, pal.",
                                       "Stay down! Stay down!"};

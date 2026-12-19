@@ -102,6 +102,7 @@ void attackersTick(double now)
   g_attackers.erase(std::remove_if(g_attackers.begin(), g_attackers.end(),
                                    [now](const Attacker& a) {
                                      return !game::exists(a.ped) || game::dead(a.ped) || contacts::inCustody(a.ped) ||
+                                            contacts::isStopped(a.ped) ||
                                             now - a.seen > kRememberAttacker;
                                    }),
                     g_attackers.end());
@@ -188,13 +189,15 @@ namespace
 {
 bool ignoredDriver(const Ped& d)
 {
-  return !game::exists(d) || game::isPlayer(d) || game::claimed(d) || game::isCop(d);
+  // Also anyone you stopped or are chasing: the stop or the chase owns them, the road hold leaves them alone.
+  return !game::exists(d) || game::isPlayer(d) || game::claimed(d) || game::isCop(d) || contacts::known(d) ||
+         pursuit::involves(d);
 }
 
 void releaseTraffic()
 {
   for (const Held& h : g_held)
-    if (game::exists(h.v) && game::exists(h.driver) && !game::dead(h.driver))
+    if (game::exists(h.v) && game::exists(h.driver) && !game::dead(h.driver) && !ignoredDriver(h.driver))
       game::unhalt(h.driver, h.v);
   g_held.clear();
 }
@@ -231,6 +234,9 @@ void trafficTick(double now)
   if (now >= s_nextRefresh)
   {
     s_nextRefresh = now + 15.0;
+    // Drop the ones a stop or a chase has taken over since (their own tasks must not be halted again).
+    g_held.erase(std::remove_if(g_held.begin(), g_held.end(), [](const Held& h) { return ignoredDriver(h.driver); }),
+                 g_held.end());
     for (const Held& h : g_held)
       if (game::exists(h.v) && game::exists(h.driver) && !game::dead(h.driver))
         game::haltVehicle(h.v, h.driver);
