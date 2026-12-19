@@ -906,9 +906,9 @@ void upkeep(double now)
       ++i;
       continue;
     }
-    if (bar == 1)
+    if (bar == 1 && current)
       rememberBarPreset(pl.model, current);
-    else if (bar == 0)
+    else if (bar == 0 && !pl.presets.empty())
       core::log("fleet: none of this model's %d police presets brought a light bar", int(pl.presets.size()));
     if (pl.parts.empty())
     {
@@ -1370,7 +1370,20 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
                 int(mine.size()), presetKey.c_str(), int(pick->parts.size()), int(pick->extra.size()));
     bool waitForPreset = false;
     size_t firstPreset = 0;
-    if (!m.presets.empty())
+    // A car learned with the real car's full part list is built on the model's own kit, no preset: the police preset
+    // switches the car to the police kit, and on that kit the real car's white paint is refused (the car stayed
+    // black). Its police parts (light bar, sirens, livery) go on with the game's own add, which has no kit check:
+    // Kerosene's test, a plain car given a police car's parts this way became the police car, siren included.
+    const bool fullCopy = pick && !pick->extra.empty();
+    if (fullCopy)
+    {
+      core::log("fleet: %s on its own kit, no preset (a full copy of the real car)", m.name);
+      PendingLook pl{car, pick->parts, pick->extra, {}, core::now(), core::now() + 6.0, core::now() + 0.3};
+      pl.model = m.key;
+      pl.appliedAt = core::now() - 10.0; // no preset to wait for
+      g_pending.push_back(pl);
+    }
+    else if (!m.presets.empty())
     {
       // The preset known to bring a light bar for this model, else the department's.
       firstPreset = std::hash<std::string>{}(presetKey) % m.presets.size();
@@ -1394,7 +1407,10 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     // A car you saved (or LPDFR learned): it leaves with the department's preset on (its livery and light bar),
     // and the saved parts go on only once the game has finished putting the preset on (that takes a few
     // seconds, part by part; fitted any sooner, the preset's late parts wiped them).
-    if (waitForPreset && (pick || presetKey != "EMS"))
+    if (fullCopy)
+    {
+    }
+    else if (waitForPreset && (pick || presetKey != "EMS"))
     {
       // Checked once the preset is on: a light bar, or the next preset; then the saved look (if any).
       PendingLook pl{car, pick ? pick->parts : std::vector<std::pair<uint32_t, uint32_t>>{}, {}, {}, core::now(),

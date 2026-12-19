@@ -58,20 +58,34 @@ struct Range
 {
   uint64_t lo = 0, hi = 0;
 };
-Range g_lastRange;
+// Ranges known readable (the item database's regions, the parts' heap): a VirtualQuery only for an address outside
+// all of them. Kept for a few seconds (memory can be freed), at most 64.
+std::vector<Range> g_ranges;
+double g_rangesAt = 0;
 bool readableFast(uint64_t p, size_t n)
 {
-  if (p >= g_lastRange.lo && p + n <= g_lastRange.hi)
-    return true;
+  const double now = core::now();
+  if (now - g_rangesAt > 5.0)
+  {
+    g_ranges.clear();
+    g_rangesAt = now;
+  }
+  for (const Range& r : g_ranges)
+    if (p >= r.lo && p + n <= r.hi)
+      return true;
   if (!pointerLike(p))
     return false;
   MEMORY_BASIC_INFORMATION mi;
   if (!VirtualQuery(reinterpret_cast<void*>(p), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
       (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
     return false;
-  g_lastRange.lo = reinterpret_cast<uint64_t>(mi.BaseAddress);
-  g_lastRange.hi = g_lastRange.lo + mi.RegionSize;
-  return p + n <= g_lastRange.hi || readable(p, n);
+  Range r;
+  r.lo = reinterpret_cast<uint64_t>(mi.BaseAddress);
+  r.hi = r.lo + mi.RegionSize;
+  if (g_ranges.size() >= 64)
+    g_ranges.erase(g_ranges.begin());
+  g_ranges.push_back(r);
+  return p + n <= r.hi || readable(p, n);
 }
 
 bool executable(uint64_t rva)
@@ -181,13 +195,26 @@ uint64_t defFor(uint32_t hash)
   return 0;
 }
 
+// Hashes the catalog was searched for and doesn't have: never searched again this session.
+std::vector<uint32_t> g_notInCatalog;
+
 // Looks up every hash not known yet in one pass over the catalog.
 void lookUp(const std::vector<uint32_t>& hashes)
 {
   std::vector<uint32_t> want;
   for (uint32_t h : hashes)
-    if (h && !defFor(h) && std::find(want.begin(), want.end(), h) == want.end())
+    if (h && !defFor(h) && std::find(want.begin(), want.end(), h) == want.end() &&
+        std::find(g_notInCatalog.begin(), g_notInCatalog.end(), h) == g_notInCatalog.end())
       want.push_back(h);
+  struct Miss
+  {
+    std::vector<uint32_t>& left;
+    ~Miss()
+    {
+      for (uint32_t h : left)
+        g_notInCatalog.push_back(h);
+    }
+  } miss{want};
   if (want.empty() || !readable(g_base + kModItemCatalogRva, 8) || !readable(g_base + kItemDatabaseBaseRva, 8))
     return;
   const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kModItemCatalogRva);
@@ -260,6 +287,11 @@ void learnFrom(const Vehicle& v)
 
 void learnAround()
 {
+  static double s_next = 0;
+  const double now = core::now();
+  if (now < s_next)
+    return;
+  s_next = now + 30.0;
   // Police cars around you hold the police parts' definitions too (the siren parts among them).
   constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull;
   if (!game::has(kLawVehicle))

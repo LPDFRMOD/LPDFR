@@ -33,6 +33,33 @@ uint64_t g_base = 0;
 
 bool readable(uint64_t p, size_t n)
 {
+  // The emergency component and its light set sit in a few heap regions: remembered for a few seconds, so the
+  // lights check each second costs no VirtualQuery most of the time.
+  static uint64_t s_lo[8] = {}, s_hi[8] = {};
+  static int s_next = 0;
+  static double s_at = 0;
+  const double now = core::now();
+  if (now - s_at > 5.0)
+  {
+    for (int i = 0; i < 8; ++i)
+      s_lo[i] = s_hi[i] = 0;
+    s_at = now;
+  }
+  for (int i = 0; i < 8; ++i)
+    if (p >= s_lo[i] && p + n <= s_hi[i])
+      return true;
+  if (p >= 0x10000 && p + n >= p)
+  {
+    MEMORY_BASIC_INFORMATION one;
+    if (VirtualQuery(reinterpret_cast<void*>(p), &one, sizeof(one)) && one.State == MEM_COMMIT &&
+        !(one.Protect & (PAGE_GUARD | PAGE_NOACCESS)) && (one.Protect & 0xEE))
+    {
+      const uint64_t lo = reinterpret_cast<uint64_t>(one.BaseAddress), hi = lo + one.RegionSize;
+      s_lo[s_next] = lo, s_hi[s_next] = hi, s_next = (s_next + 1) % 8;
+      if (p + n <= hi)
+        return true;
+    }
+  }
   if (p < 0x10000 || p + n < p)
     return false;
   MEMORY_BASIC_INFORMATION mi;
