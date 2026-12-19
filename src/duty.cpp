@@ -237,6 +237,11 @@ void learnTick(double now)
   const Vehicle v = game::myVehicle();
   if (!game::exists(v) || v == s_tried || v == g_patrolCar)
     return;
+  // An agency whose cars are known from the game's data isn't learned from cars you get into (a half-built car of
+  // LPDFR's own was once copied that way, and every backup car came out in its factory paint). "Save the car I'm
+  // in" still saves one on purpose.
+  if (fleet::agencyKnown(departmentKey()))
+    return;
   if (!home || game::dist(game::pos(v), game::vec(home->x, home->y, home->z)) > 300.f)
     return;
   s_tried = v;

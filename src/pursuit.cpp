@@ -26,6 +26,7 @@ struct Runner
   // On foot: where they're running to (a spot well away from you, then the next one further on).
   Vector3 escapeTo{};
   bool hasEscape = false;
+  Vector3 lastTaskAt{}; // where they were when last given a task (didn't move from there: the task didn't work)
   double stallSince = 0;
   // Out of sight too long: an air unit searches before they count as escaped.
   bool searching = false, spotted = false;
@@ -109,6 +110,11 @@ bool pickEscape(Runner& r)
   return false;
 }
 
+// The "run to a spot" task, once a runner given it stood still: then it's left out for the rest of the session
+// (in this build it may not move them at all) and runners flee from you instead.
+bool g_runToWorks = true;
+int g_runToStalls = 0;
+
 void fleeTask(Runner& r, double now)
 {
   const Ped self = game::me();
@@ -125,7 +131,15 @@ void fleeTask(Runner& r, double now)
   }
   // On foot: run for a spot well away from you, by the game's route (they used to be told to flee every couple of
   // seconds, alternating from you and from your spot, and ran round the same block); else flee from you.
-  if (!(pickEscape(r) && game::runTo(r.ped, r.escapeTo)))
+  // Given "run to a spot" and stood still: the task doesn't move them here.
+  const bool noMove = r.hasEscape && r.stallSince != 0 && game::dist(game::pos(r.ped), r.lastTaskAt) < 3.f;
+  if (noMove && g_runToWorks && ++g_runToStalls >= 2)
+  {
+    g_runToWorks = false;
+    core::log("pursuit: runners given a spot to run to don't move: they flee from you instead from now on");
+  }
+  r.lastTaskAt = game::pos(r.ped);
+  if (noMove || !(g_runToWorks && pickEscape(r) && game::runTo(r.ped, r.escapeTo)))
   {
     r.hasEscape = false;
     game::flee(r.ped, self);

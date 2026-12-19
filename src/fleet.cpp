@@ -207,6 +207,7 @@ struct Verify
   std::vector<std::pair<uint32_t, uint32_t>> preset; // what the preset had in those slots (0: nothing)
   uint32_t barPreset = 0;  // the preset that brought the light bar: put back if the saved look took it off
   uint64_t model = 0;
+  std::vector<uint32_t> refused; // paints this car wouldn't take (another of the same colour is tried)
 };
 std::vector<Verify> g_verify;
 
@@ -368,6 +369,43 @@ bool isVan(uint64_t model)
 // VISE's research): 0 when the game can't say.
 constexpr uint64_t kPaintRgb = 0xCC9674C536710C5Cull;
 constexpr uint32_t kPrimaryPaintSlot = 0xFDB508CBu, kSecondaryPaintSlot = 0x96853611u;
+// The game's colour of a paint part; FALSE when it isn't one (or the game can't say).
+bool paintRgb(uint32_t item, int* rgb)
+{
+  if (!game::has(kPaintRgb))
+    return false;
+  alignas(16) int pr[4] = {-1, 0, 0, 0}, pg[4] = {-1, 0, 0, 0}, pb[4] = {-1, 0, 0, 0};
+  vh::invoke<void>(kPaintRgb, uint64_t(item), reinterpret_cast<Any>(pr), reinterpret_cast<Any>(pg), reinterpret_cast<Any>(pb));
+  if (pr[0] < 0 || pr[0] > 255 || pg[0] < 0 || pg[0] > 255 || pb[0] < 0 || pb[0] > 255)
+    return false;
+  rgb[0] = pr[0], rgb[1] = pg[0], rgb[2] = pb[0];
+  return true;
+}
+
+// Another paint of the model as close as can be to this one's colour, none of `skip` (a car that wouldn't take a
+// paint gets the next one of the same colour: paints belong to kits, and a build on the model's own kit refuses
+// some). 0: none within about 30 a channel.
+uint32_t samePaint(uint64_t model, uint32_t item, const std::vector<uint32_t>& skip)
+{
+  int want[3];
+  if (!paintRgb(item, want))
+    return 0;
+  uint32_t best = 0;
+  long bestD = 3L * 30 * 30 + 1;
+  for (const PaintItem& p : kPaintCandidates)
+  {
+    int c[3];
+    if (p.model != model || p.item == item || std::find(skip.begin(), skip.end(), p.item) != skip.end() ||
+        !paintRgb(p.item, c))
+      continue;
+    const long d = long(c[0] - want[0]) * (c[0] - want[0]) + long(c[1] - want[1]) * (c[1] - want[1]) +
+                   long(c[2] - want[2]) * (c[2] - want[2]);
+    if (d < bestD)
+      bestD = d, best = p.item;
+  }
+  return best;
+}
+
 uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr)
 {
   if (!game::has(kPaintRgb))
@@ -1392,8 +1430,28 @@ void upkeep(double now)
     {
       const uint32_t slot = c.parts[k].first;
       auto ps = std::find_if(c.preset.begin(), c.preset.end(), [&](const auto& p) { return p.first == slot; });
-      if (c.tries <= 4 && c.parts[k].second != 0 && partIn(c.v, slot) == 0 && ps != c.preset.end() && ps->second != 0 &&
-          ps->second != c.parts[k].second)
+      const bool paintSlot = slot == 0xFDB508CBu || slot == 0x96853611u || slot == 0x5A3D8325u;
+      if (paintSlot && c.parts[k].second != 0 && partIn(c.v, slot) != c.parts[k].second && c.refused.size() < 8 &&
+          c.tries <= 4)
+      {
+        // A paint it won't take: the next of the same colour (black stays black), before giving the slot back.
+        c.refused.push_back(c.parts[k].second);
+        const uint32_t alt = samePaint(c.model, c.parts[k].second, c.refused);
+        if (alt)
+        {
+          core::log("fleet: slot %08X won't take %08X: trying %08X (the same colour)", slot, c.parts[k].second, alt);
+          c.parts[k].second = alt;
+          c.tries = std::max(c.tries, 3);
+          ++k;
+          continue;
+        }
+        // No other paint of that colour: it stays as it is (a paint slot can read empty while holding the paint,
+        // and putting the old paint back undid a black that had taken).
+        c.parts.erase(c.parts.begin() + long(k));
+        continue;
+      }
+      if (!paintSlot && c.tries <= 4 && c.parts[k].second != 0 && partIn(c.v, slot) == 0 && ps != c.preset.end() &&
+          ps->second != 0 && ps->second != c.parts[k].second)
       {
         core::log("fleet: slot %08X won't take %08X: the preset's %08X put back", slot, c.parts[k].second, ps->second);
         fitOnce(c.v, {{slot, ps->second}});
