@@ -38,6 +38,7 @@ bool owner()
 void shutdownWorld()
 {
   ambient::clear();
+  tactics::clear();
   pursuit::clear();
   transport::clear();
   tow::clear();
@@ -1202,6 +1203,7 @@ void scriptMain()
       PERF("update", update::tick(now));
       PERF("court", court::tick(now));
       PERF("ambient", ambient::tick(now));
+      PERF("tactics", tactics::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());

@@ -714,6 +714,7 @@ void addRows(ui::Items& items)
                                       g_reason),
                                   ui::kRed));
     }
+  tactics::addRows(items);
   if (backup::count() < 4)
     items.push_back(ui::action(core::fmt("Request pursuit units (%d with you)", backup::count()),
                                "Police cars and officers nearby join the chase.", [] {

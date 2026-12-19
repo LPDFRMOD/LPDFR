@@ -531,6 +531,14 @@ void tick(double now);
 void clear();
 }
 
+namespace tactics
+{
+// Pursuit tactics (tactics.cpp): spike strips, PIT authorisation, roadblocks, radio updates on the suspect.
+void addRows(ui::Items& items);
+void tick(double now);
+void clear();
+} // namespace tactics
+
 namespace ambient
 {
 // Crimes on patrol (ambient.cpp): things that happen near you between calls.
