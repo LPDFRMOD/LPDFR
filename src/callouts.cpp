@@ -8,6 +8,9 @@
 #include "police.h"
 #include "radio.h"
 #include "fleet.h"
+#include "places.inc"
+
+#include <random>
 
 namespace callouts
 {
@@ -600,6 +603,7 @@ struct Call
   bool profiled = false;                      // the suspects' backgrounds rolled
   std::vector<std::pair<Ped, int>> asked;     // questions about the call already reacted to (person, topic)
   double onSceneAt = 0;
+  std::string place; // the named place it happens at ("the 247 Gas in Belville"), "" on a street
 };
 Call g;
 double g_nextOffer = 0;
@@ -1035,7 +1039,78 @@ void distanceBand(float* lo, float* hi)
   }
 }
 
-// A call away from you: a scene on a road some distance off, with the kind of people and cars seen here.
+// Where each kind of call happens (by its id): a shoplifter at a store or a gas station, a drunk at a bar, a domestic
+// at a home... A call not listed (or with a driver) happens on a street. callouts.ini's place=store,gas sets it too.
+std::vector<PlaceKind> placesFor(const Def& d)
+{
+  using K = PlaceKind;
+  if (drivers(d.kind))
+    return {};
+  struct Row
+  {
+    const char* id;
+    std::vector<K> kinds;
+  };
+  static const std::vector<Row> rows = {
+      {"shoplifter", {K::Store, K::Gas, K::Store}}, {"panhandler", {K::Store, K::Gas, K::Food}},
+      {"drunk", {K::Bar, K::Bar, K::Food}},           {"fight", {K::Bar, K::Venue, K::Park}},
+      {"assault", {K::Bar, K::Food, K::Park, K::Store}}, {"armed", {K::Store, K::Gas, K::Park}},
+      {"brandishing", {K::Store, K::Gas, K::Bar}},    {"suspicious", {K::Store, K::Bank, K::Park, K::Gas}},
+      {"burglary", {K::Store, K::Bank, K::Home}},     {"vandalism", {K::Park, K::Store, K::Gym}},
+      {"drugdeal", {K::Park, K::Venue, K::Gas}},      {"noise", {K::Bar, K::Venue, K::Home}},
+      {"domestic", {K::Home}},                        {"trespass", {K::Venue, K::Park, K::Store}},
+      {"shots", {K::Park, K::Venue, K::Bar}},         {"warrant", {K::Food, K::Store, K::Gas, K::Bar}},
+      {"officer", {K::Gas, K::Store, K::Park}},
+  };
+  for (const Row& r : rows)
+    if (d.id == r.id)
+      return r.kinds;
+  return {};
+}
+
+const char* placeArticle(PlaceKind k)
+{
+  return k == PlaceKind::Home ? "a residence at" : "";
+}
+
+// A named place of one of those kinds in the call's distance band (the nearer ones a little likelier), with a spot
+// on the pavement in front of it. FALSE when there's none.
+bool placeScene(const Def& d, Call& c, float lo, float hi)
+{
+  const std::vector<PlaceKind> kinds = placesFor(d);
+  if (kinds.empty())
+    return false;
+  const Vector3 here = game::pos(game::me());
+  std::vector<const Place*> pool;
+  for (int pass = 0; pass < 2 && pool.empty(); ++pass)
+    for (const Place& p : kPlaces)
+    {
+      if (std::find(kinds.begin(), kinds.end(), p.kind) == kinds.end())
+        continue;
+      const float dd = game::dist2d(here, game::vec(p.x, p.y, 0.f));
+      if (dd >= lo * (pass ? 0.6f : 1.f) && dd <= hi * (pass ? 1.6f : 1.f))
+        pool.push_back(&p);
+    }
+  if (pool.empty())
+    return false;
+  std::shuffle(pool.begin(), pool.end(), std::mt19937(unsigned(core::now() * 1000.0)));
+  for (size_t i = 0; i < pool.size() && i < 12; ++i)
+  {
+    const Place& p = *pool[i];
+    Vector3 spot;
+    if (!fleet::footSpot(game::vec(p.x, p.y, p.z), &spot) || game::dist(spot, game::vec(p.x, p.y, p.z)) > 40.f)
+      continue;
+    c.scene = spot;
+    c.sceneHeading = core::randFloat(0.f, 360.f);
+    c.place = p.name;
+    core::log("callout: at %s (%.0f m away)", p.name, game::dist2d(here, spot));
+    return true;
+  }
+  return false;
+}
+
+// A call away from you: a scene at a fitting place (or on a road) some distance off, with the kind of people and cars
+// seen here.
 bool buildScene(int index)
 {
   Call c;
@@ -1043,7 +1118,7 @@ bool buildScene(int index)
   const Vector3 here = game::pos(game::me());
   float lo = 0, hi = 0;
   distanceBand(&lo, &hi);
-  bool found = false;
+  bool found = placeScene(g_defs[size_t(index)], c, lo, hi);
   int highways = 0;
   for (int tries = 0; tries < 32 && !found; ++tries)
   {
@@ -1220,12 +1295,14 @@ bool offerIndex(int index)
   g.fired.assign(d.events.size(), 0);
   const Vector3 at = focus();
   const std::string where = radio::district(at);
-  core::notify("Dispatch: %s in %s, %.0f m %s of you%s. %s to respond.", g.title.c_str(), where.c_str(),
+  core::notify("Dispatch: %s %s, %.0f m %s of you%s. %s to respond.", g.title.c_str(),
+               (g.place.empty() ? "in " + where : "at " + g.place + " in " + where).c_str(),
                focusDistance(), compass(game::pos(game::me()), at), d.code == 3 ? ", Code 3" : "",
                input::prompt(input::Action::Radio).c_str());
   radio::sfx(radio::Sfx::Alert);
-  std::string spoken = core::fmt("%s, %s, report of a %s in %s.", radio::callsignSpoken().c_str(),
-                                 d.code == 3 ? "code three" : "code two", g.title.c_str(), where.c_str());
+  const std::string atText = g.place.empty() ? "in " + where : "at " + g.place + ", " + where;
+  std::string spoken = core::fmt("%s, %s, report of a %s %s.", radio::callsignSpoken().c_str(),
+                                 d.code == 3 ? "code three" : "code two", g.title.c_str(), atText.c_str());
   if (!g.suspects.empty())
   {
     const Ped s0 = g.suspects[0].ped;

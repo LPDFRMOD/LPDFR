@@ -37,6 +37,11 @@ near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad â
   dispatch sends it to you. **Request a callout** gets you a random one now.
 - 35 calls ship with LPDFR, and dispatch won't give you the same few over and over. Add your own: [Customising](Customising.md).
 
+**Calls happen where they would.** A shoplifter at a store or gas station, a drunk at a bar, a fight at a bar or a
+venue, a domestic at a residence, a break-in at a store or bank, a drug deal in a park... out of the game's own
+958 named places (dispatch names it: "report of a shoplifter at 247 Gas - Belville, Belville"). Driving calls
+happen on the road.
+
 ## Crimes on patrol
 Between calls (when you have no call, stop or prisoner), now and then something happens near you that nobody
 called in, made from the people and cars already around: a **speeder**, a **drunk driver** running a light, a
