@@ -167,7 +167,9 @@ std::string activityJson(const Activity& a)
   j += ",\"assets\":{\"large_image\":\"" + esc(a.large) + "\",\"large_text\":\"" + esc(fit(a.largeText)) + "\"";
   if (!a.small.empty())
     j += ",\"small_image\":\"" + esc(a.small) + "\",\"small_text\":\"" + esc(fit(a.smallText)) + "\"";
-  j += "},\"buttons\":[{\"label\":\"Get LPDFR\",\"url\":\"" + std::string(kRepo) + "\"}]}";
+  // Discord allows two buttons: the latest release's download page, and the mod's page.
+  j += "},\"buttons\":[{\"label\":\"Download LPDFR\",\"url\":\"" + std::string(kRepo) +
+       "/releases/latest\"},{\"label\":\"About the mod\",\"url\":\"" + std::string(kRepo) + "\"}]}";
   return j;
 }
 

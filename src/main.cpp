@@ -548,6 +548,17 @@ void openRadio()
 
 void buildRoot(ui::Items& items)
 {
+  const std::string newer = update::latest();
+  if (!newer.empty())
+    items.push_back(ui::colored(ui::action("Update available: LPDFR " + newer,
+                                           core::fmt("You have %s. Select to open the download page in your browser "
+                                                     "(github.com/LPDFRMOD/LPDFR/releases).",
+                                                     MOD_VERSION),
+                                           [] {
+                                             update::openDownload();
+                                             core::notify("Opened the LPDFR download page in your browser.");
+                                           }),
+                                ui::kAmber));
   if (!duty::on())
   {
     items.push_back(ui::section("Off duty"));
@@ -1158,6 +1169,7 @@ void scriptMain()
       PERF("vparts", vparts::tick());
       PERF("backup", backup::tick(now));
       PERF("discord", discord::tick(now));
+      PERF("update", update::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());
@@ -1227,6 +1239,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
         radio::drain();
         voice::shutdown(true);
         discord::shutdown(true);
+        update::shutdown(true);
       });
     keyboardHandlerRegister(input::onKeyboard);
     loaderNote(module, "loaded");
@@ -1236,6 +1249,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
     radio::shutdown(reserved != nullptr);
     voice::shutdown(false);
     discord::shutdown(false);
+    update::shutdown(false);
     if (g_shared)
     {
       InterlockedCompareExchange64(&g_shared->owner, 0, g_token);

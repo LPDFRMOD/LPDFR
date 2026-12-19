@@ -92,6 +92,9 @@ suspect*, *Waiting for the tow truck*. It also shows the area, your time on shif
 arrests, stops and calls. Built into the plugin: no extra program to run. Turn it off with
 `discord_presence=0` in `lpdfr.ini`.
 
+LPDFR also tells you when a new version is out: a notification when you load in, and an **Update
+available** row in the police menu that opens the download page.
+
 Plus: lights and siren in stages, a duty holster animation, traffic control, calm bystanders, a
 police computer, shift reports, career stats and a radio that sounds like the real thing.
 

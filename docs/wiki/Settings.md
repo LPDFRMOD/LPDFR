@@ -103,6 +103,11 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 Discord has to be running on the same PC (the desktop app; Vesktop or Equibop with arRPC on). The status
 clears when you close the game.
 
+## Updates
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `check_updates` | `1` | When the game starts, ask GitHub whether a newer LPDFR is out. If so you get a notification and an **Update available** row at the top of the police menu that opens the download page. Nothing is downloaded for you. `0` turns it off. |
+
 ## Written by LPDFR
 These hold what LPDFR learned and your progress. Leave them alone unless you want to reset something:
 - `saved_cars_<department>`: the real police cars it copied (one long line each);

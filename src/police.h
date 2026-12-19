@@ -516,6 +516,17 @@ void tick(double now);
 void clear();
 }
 
+namespace update
+{
+// Asks GitHub once per game start whether a newer LPDFR is out (update.cpp); tells the player if so.
+void tick(double now);
+// The newer release's tag ("v0.5.0"), or "" when up to date or not known (yet).
+std::string latest();
+// Opens the releases page in the browser.
+void openDownload();
+void shutdown(bool wait);
+} // namespace update
+
 namespace discord
 {
 // Discord Rich Presence (discord.cpp): what you are doing on shift, for your friends list.
