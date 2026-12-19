@@ -27,13 +27,19 @@ const GUID kIidSpStream = {0x12E3CCA9, 0x7518, 0x44C5, {0xA5, 0xE7, 0xBA, 0x5A, 
 const GUID kWaveFormatEx = {0xC31ADBAE, 0x527F, 0x4FF5, {0xA2, 0x30, 0xF6, 0x2B, 0xB6, 0x1F, 0xF7, 0x0C}};
 
 std::deque<std::string> g_queue;
+std::deque<double> g_queueAt; // when each radio line was queued (one audio channel: the oldest line goes first)
 struct PedLine
 {
   std::string xml, text; // SAPI markup (pitch, pace), and the plain words for ElevenLabs
   float gain;
   uint64_t seed;
   bool male;
+  double at = 0;  // when it was queued
 };
+// Lately said, to drop repeats: radio lines (30 s) and a person's lines (20 s, by who and what).
+std::deque<std::pair<std::string, double>> g_recentSaid;
+double g_gapUntil = 0;   // a breath between two lines (no line starts on top of the end of another)
+bool g_wasTalking = false;
 std::deque<PedLine> g_pedQueue;
 volatile LONG g_pedBusy = 0;
 volatile LONG g_voiceBusy = 0;
@@ -530,6 +536,14 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
   l.text = line;
   l.seed = seed;
   l.male = male;
+  // The same person saying the same thing again within 20 s: once is enough.
+  const double now = core::now();
+  const std::string key = core::fmt("%016llX:", (unsigned long long)seed) + line;
+  for (const auto& r : g_recentSaid)
+    if (r.first == key && now - r.second < 20.0)
+      return;
+  g_recentSaid.push_back({key, now});
+  l.at = now;
   if (g_pedQueue.size() >= 3)
     g_pedQueue.pop_front();
   g_pedQueue.push_back(l);
@@ -537,13 +551,24 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
 
 void say(const std::string& spoken)
 {
+  // Not twice: a line already waiting, or said in the last 30 s, isn't said (or shown) again.
+  const double now = core::now();
+  while (!g_recentSaid.empty() && now - g_recentSaid.front().second > 60.0)
+    g_recentSaid.pop_front();
+  if (std::find(g_queue.begin(), g_queue.end(), spoken) != g_queue.end())
+    return;
+  for (const auto& r : g_recentSaid)
+    if (r.first == spoken && now - r.second < 30.0)
+      return;
+  g_recentSaid.push_back({spoken, now});
   core::log("radio: %s", spoken.c_str());
   hud::radio("DISPATCH", spoken); // on the radio card, typed as it comes in
   if (!voice && !sounds)
     return;
   if (g_queue.size() >= 4)
-    g_queue.pop_front();
+    g_queue.pop_front(), g_queueAt.pop_front();
   g_queue.push_back(spoken);
+  g_queueAt.push_back(now);
 }
 
 void chirp()
@@ -620,20 +645,38 @@ void tick(double now)
     }
     ++i;
   }
-  if (!g_pedQueue.empty() && InterlockedCompareExchange(&g_pedBusy, 1, 0) == 0)
+  // One voice at a time: the radio and the people around you (your partner, suspects) take turns, the line queued
+  // first going first, and none starts until the last has finished (and a breath after it).
+  const bool talking = g_pedBusy != 0 || g_voiceBusy != 0;
+  if (g_wasTalking && !talking)
+    g_gapUntil = now + 0.4;
+  g_wasTalking = talking;
+  if (talking || now < g_gapUntil)
+    return;
+  const bool radioReady = !g_queue.empty() && now >= g_quietUntil;
+  const bool pedReady = !g_pedQueue.empty();
+  if (!radioReady && !pedReady)
+    return;
+  const bool radioFirst = radioReady && (!pedReady || g_queueAt.front() <= g_pedQueue.front().at);
+  if (radioFirst)
   {
-    const PedLine line = g_pedQueue.front();
-    g_pedQueue.pop_front();
-    startPed(line);
-  }
-  if (!g_queue.empty() && now >= g_quietUntil && InterlockedCompareExchange(&g_voiceBusy, 1, 0) == 0)
-  {
+    if (InterlockedCompareExchange(&g_voiceBusy, 1, 0) != 0)
+      return;
     const std::string text = g_queue.front();
     g_queue.pop_front();
+    g_queueAt.pop_front();
+    g_wasTalking = true;
     if (voice || sounds)
       startVoice(text);
     else
       InterlockedExchange(&g_voiceBusy, 0);
+  }
+  else if (InterlockedCompareExchange(&g_pedBusy, 1, 0) == 0)
+  {
+    const PedLine line = g_pedQueue.front();
+    g_pedQueue.pop_front();
+    g_wasTalking = true;
+    startPed(line);
   }
 }
 
