@@ -24,6 +24,7 @@
 // the stick is back at the centre, also on frames between ticks.
 
 #include "police.h"
+#include "fleet.h"
 
 #include <cctype>
 
@@ -123,7 +124,8 @@ bool isEmergency(const Vehicle& v)
       return k.emergency;
   if (g_known.size() >= 64)
     g_known.clear();
-  bool e = game::has(kLawVehicle) && yes(vh::invoke<uint64_t>(kLawVehicle, v));
+  // The game's police flag, or a police car LPDFR built (built on the model's own kit, the game calls it a plain SUV).
+  bool e = (game::has(kLawVehicle) && yes(vh::invoke<uint64_t>(kLawVehicle, v))) || fleet::madeHere(v);
   if (!e && !g_set.policeOnly && game::has(kVehicleClass))
     e = int(vh::invoke<uint64_t>(kVehicleClass, v) & 0xFFFFFFFF) == kEmergencyClass;
   g_known.push_back({v, e});

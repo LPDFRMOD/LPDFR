@@ -938,6 +938,11 @@ bool stillBuilding(const Vehicle& v)
 }
 } // namespace
 
+bool madeHere(const Vehicle& v)
+{
+  return game::exists(v) && isOurs(v);
+}
+
 bool building(const Vehicle& v)
 {
   return stillBuilding(v);

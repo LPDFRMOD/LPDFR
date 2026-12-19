@@ -52,6 +52,9 @@ void upkeep(double now);
 void buildHidden(const Vehicle& v);
 // TRUE while the car is still taking its parts (don't move it then).
 bool building(const Vehicle& v);
+// TRUE for a vehicle LPDFR made (your patrol car, units): police cars the game doesn't flag as police (a copy of a
+// real VCPD car is built on the model's own kit, so the game reports it as a plain SUV).
+bool madeHere(const Vehicle& v);
 
 // Lights on with the siren quiet (a unit on scene).
 void lightsOnly(const Vehicle& v);
