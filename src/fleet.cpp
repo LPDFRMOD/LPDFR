@@ -374,10 +374,14 @@ uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr)
     return 0;
   uint32_t best = 0;
   long bestD = 1L << 30;
-  // Every paint the model can wear (all its kits), not only its police versions' (those have no tan at all).
-  for (const PaintItem& p : kPaintCandidates)
+  // First the paints of the model's police versions (known to fit the build), then every paint the model can wear
+  // (all its kits), then, if nothing is within about 40 a channel, every police model's paints (put on with the
+  // game's own add, which takes another model's part).
+  for (int pass = 0; pass < 3 && (pass == 0 || bestD > 3L * 40 * 40); ++pass)
+  for (const PaintItem& p : pass == 0 ? std::vector<PaintItem>(std::begin(kPaints), std::end(kPaints))
+                                      : std::vector<PaintItem>(std::begin(kPaintCandidates), std::end(kPaintCandidates)))
   {
-    if (p.model != model)
+    if (pass < 2 && p.model != model)
       continue;
     alignas(16) int pr[4] = {-1, 0, 0, 0}, pg[4] = {-1, 0, 0, 0}, pb[4] = {-1, 0, 0, 0};
     vh::invoke<void>(kPaintRgb, uint64_t(p.item), reinterpret_cast<Any>(pr), reinterpret_cast<Any>(pg),
@@ -396,14 +400,14 @@ uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr)
 }
 
 // Paint an agency's cars are known to wear that the game data doesn't give with the livery: the Leonida Highway
-// Patrol's black and tan (as the Florida Highway Patrol's: tan body, black secondary).
+// Patrol's cars are black (the tan of their black-and-tan look is in the livery itself).
 struct AgencyPaint
 {
   const char* dept;
   int primary[3], secondary[3];
 };
 const AgencyPaint kAgencyPaints[] = {
-    {"Highway_Patrol", {196, 170, 122}, {12, 12, 12}},
+    {"Highway_Patrol", {12, 12, 12}, {12, 12, 12}},
 };
 
 // The agency's builds of this model, as looks LPDFR's builder takes (the livery and light set by slot, then every

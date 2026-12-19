@@ -27,10 +27,10 @@ with the agency's livery and light set in place of its own.
 | Lummox Co. Sheriff | Stanier, Bison 1800, Granger |
 | Mariana Co. Sheriff | Bison 1800, Granger, Lowline |
 | Kelly Co. Sheriff | Bison 1800, Montagne |
-| Leonida Highway Patrol | Buffalo, Montagne (blue lights, black and tan paint) |
+| Leonida Highway Patrol | Buffalo, Montagne (blue lights, black body: the tan is in the livery) |
 
-The Highway Patrol's black and tan isn't in the livery data: LPDFR picks the model's own paint parts closest to tan
-and black (by the colour the game gives each paint part) as its primary and secondary paint. Riot vans (Capri,
+The Highway Patrol's cars are black under their livery (the tan is the livery's): the livery data has no paint, so
+LPDFR paints them with the model's own black (found by the colour the game gives each paint part). Riot vans (Capri,
 Leonard, Vice-Dale) carry the SWAT team. So from your first shift with any agency your patrol
 car, backup, the K9 unit, roadblocks and transport are that agency's cars. **Show their car** on the Department
 vehicles page parks each of them in front of you in turn. A car you save yourself (below) is used instead.
