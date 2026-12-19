@@ -67,6 +67,7 @@ void collect(const char* how)
     persona::identify(p); // fingerprinted at the jail
     const std::string who = persona::name(p);
     core::log("transport: %s collected (%s), %d charge(s)", who.c_str(), how, int(persona::charges(p).size()));
+    court::file(who, persona::charges(p), persona::of(p).priorArrests);
     contacts::handOver(p);
     game::removePed(p);
     duty::countArrest();

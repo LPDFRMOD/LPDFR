@@ -531,6 +531,16 @@ void tick(double now);
 void clear();
 }
 
+namespace court
+{
+// A case for someone booked (their charges and prior arrests): heard a few minutes later (court.cpp).
+void file(const std::string& name, const std::vector<std::string>& charges, int priors);
+void tick(double now);
+int convictions();
+// "Court cases": every case this game, pending and decided.
+void open();
+} // namespace court
+
 namespace update
 {
 // Asks GitHub once per game start whether a newer LPDFR is out (update.cpp); tells the player if so.

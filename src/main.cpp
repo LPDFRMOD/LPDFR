@@ -89,6 +89,7 @@ void openReport()
                 return duty::shiftTime();
               }));
               row("Arrests", s.arrests);
+              row("Convictions (this game)", court::convictions());
               row("Citations", s.citations);
               row("Warnings", s.warnings);
               row("Calls handled", s.callouts);
@@ -544,6 +545,9 @@ void openRadio()
                                            }));
               items.push_back(ui::link("Police computer", "People and vehicles you ran this shift.", [] {
                 records::open();
+              }));
+              items.push_back(ui::link("Court cases", "What happened to the people you arrested.", [] {
+                court::open();
               }));
             }});
 }
@@ -1188,6 +1192,7 @@ void scriptMain()
       PERF("backup", backup::tick(now));
       PERF("discord", discord::tick(now));
       PERF("update", update::tick(now));
+      PERF("court", court::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());

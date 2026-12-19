@@ -462,6 +462,7 @@ void book(const Ped& p)
   Ped copy = p;
   const std::string who = persona::name(p);
   const std::vector<std::string> list = persona::charges(p);
+  court::file(who, list, persona::of(p).priorArrests);
   ui::toast("Booked: " + who, list, 10.0);
   core::log("booked %s: %d charge(s)", who.c_str(), int(list.size()));
   forget(p);
