@@ -13,6 +13,8 @@
 #include "radio.h"
 #include "ui.h"
 
+#include <cstring>
+
 namespace radar
 {
 namespace
@@ -95,43 +97,128 @@ float limitAt(Vector3 at)
   return std::round(units(ms) / 5.f) * 5.f;
 }
 
-// Reads both beams: cars within range in a cone about 9 degrees either side of your car's nose (front) or tail (rear).
+// A unit vector: the way an entity faces, from its own position and orientation (no heading convention to get wrong).
+Vector3 facing(const Entity& e)
+{
+  const Vector3 a = game::pos(e), b = game::offset(e, 0.f, 1.f, 0.f);
+  float x = b.x - a.x, y = b.y - a.y;
+  const float l = std::sqrt(x * x + y * y);
+  if (l < 1e-4f)
+    return game::vec(0.f, 1.f, 0.f);
+  return game::vec(x / l, y / l, 0.f);
+}
+
+// A target the beam can read: a car someone is driving, moving (a moving radar reads movement, not parked cars).
+bool readable(const Vehicle& v, const Vehicle& mine)
+{
+  return v != mine && game::exists(v) && game::isVehicle(v) && game::speed(v) >= 0.9f &&
+         game::exists(game::driverOf(v));
+}
+
+// ---- The beam: a swept sphere along each antenna that hits vehicles only, as a radar's beam returns off the
+// first car in it. Started one scan, read the next (the game answers asynchronously).
+constexpr uint64_t kSweptSphere = 0xF608CDCF55A4837Cull; // START_SHAPE_TEST_SWEPT_SPHERE(from, to, r, flags, ignore, 7)
+constexpr uint64_t kShapeResult = 0xAEF704E212175383ull; // GET_SHAPE_TEST_RESULT(handle, hit*, end*, normal*, entity*)
+constexpr int kVehiclesOnly = 2;
+int g_probe[2] = {0, 0}; // front, rear
+Vehicle g_beamHit[2];
+int g_beamState = 0; // 0 unknown, 1 working, -1 off (the game didn't answer)
+int g_beamTries = 0, g_beamAnswers = 0;
+
+void beamRead(int side, const Vehicle& mine)
+{
+  g_beamHit[side] = Vehicle{};
+  if (!g_probe[side] || !game::has(kShapeResult))
+    return;
+  alignas(16) uint8_t hit[32] = {}, end[32] = {}, normal[32] = {}, ent[32] = {};
+  const int status = int(vh::invoke<uint64_t>(kShapeResult, int32_t(g_probe[side]), reinterpret_cast<Any>(hit),
+                                              reinterpret_cast<Any>(end), reinterpret_cast<Any>(normal),
+                                              reinterpret_cast<Any>(ent), FALSE) & 0xFF);
+  if (status == 1)
+    return; // not ready yet: read again next scan
+  g_probe[side] = 0;
+  if (status != 2)
+    return;
+  ++g_beamAnswers;
+  Entity e;
+  std::memcpy(&e, ent, sizeof(e));
+  if (hit[0] && e.valid() && readable(e, mine))
+    g_beamHit[side] = e;
+}
+
+void beamStart(int side, const Vehicle& mine)
+{
+  if (g_probe[side] || g_beamState < 0 || !game::has(kSweptSphere))
+    return;
+  const float dir = side == 0 ? 1.f : -1.f;
+  const Vector3 from = game::offset(mine, 0.f, dir * 3.2f, 0.6f), to = game::offset(mine, 0.f, dir * g_range, 0.6f);
+  g_probe[side] = int(vh::invoke<uint64_t>(kSweptSphere, from, to, 2.0f, int32_t(kVehiclesOnly), mine, int32_t(7)) &
+                      0xFFFFFFFF);
+  ++g_beamTries;
+  // Forty beams sent and the game never answered: the beam is left off, the car list alone reads the road.
+  if (g_beamState == 0 && g_beamTries >= 40)
+  {
+    g_beamState = g_beamAnswers > 0 ? 1 : -1;
+    core::log("radar: the beam %s (%d of %d answered)", g_beamState > 0 ? "works" : "gets no answer from the game: off",
+              g_beamAnswers, g_beamTries);
+  }
+}
+
+// Reads both antennas. The strongest target of each is the first car its beam hits (else the nearest car in its
+// cone); the fastest is the quickest car in the cone. The cone: 7 degrees either side, never wider than about a
+// lane up close, on your level.
 void scan(const Vehicle& mine)
 {
   g_front = Reading{};
   g_rear = Reading{};
-  const Vector3 me = game::pos(mine);
-  const float h = game::heading(mine) * 0.0174533f;
-  const float fx = -std::sin(h), fy = std::cos(h); // headings: 0 north (+y), 90 west (-x)
-  const float spread = std::tan(9.f * 0.0174533f);
-  float frontBest = 1e9f, rearBest = 1e9f;
-  for (const Vehicle& v : game::nearbyVehicles(g_range, 48))
-  {
-    if (v == mine || !game::exists(v))
-      continue;
-    // Parked and standing cars aren't targets (a moving radar reads movement): nobody at the wheel, or under 2 mph.
-    if (game::speed(v) < 0.9f || !game::exists(game::driverOf(v)))
-      continue;
+  for (int side = 0; side < 2; ++side)
+    beamRead(side, mine);
+  const Vector3 me = game::pos(mine), f = facing(mine);
+  const float spread = std::tan(7.f * 0.0174533f);
+  float best[2] = {1e9f, 1e9f};
+  auto consider = [&](const Vehicle& v, bool fromBeam) {
     const Vector3 at = game::pos(v);
     const float dx = at.x - me.x, dy = at.y - me.y;
-    const float along = dx * fx + dy * fy, side = std::fabs(dx * fy - dy * fx);
-    const float dist = std::fabs(along);
-    if (dist < 4.f || dist > g_range || side > std::max(3.5f, dist * spread) || std::fabs(at.z - me.z) > 8.f)
-      continue;
+    const float along = dx * f.x + dy * f.y, sideOff = std::fabs(dx * f.y - dy * f.x), dist = std::fabs(along);
+    if (dist < 3.f || dist > g_range + 10.f || std::fabs(at.z - me.z) > 6.f)
+      return;
+    if (!fromBeam && sideOff > std::max(2.4f, dist * spread))
+      return;
+    const int side = along > 0.f ? 0 : 1;
+    Reading& r = side == 0 ? g_front : g_rear;
     const float speed = units(game::speed(v));
-    const float th = game::heading(v) * 0.0174533f;
-    const bool sameWay = (-std::sin(th)) * fx + std::cos(th) * fy > 0.f;
-    Reading& r = along > 0.f ? g_front : g_rear;
-    float& best = along > 0.f ? frontBest : rearBest;
     r.fast = std::max(r.fast, speed);
-    if (dist < best)
+    // The beam's hit is the strongest target; otherwise the nearest in the cone.
+    const float rank = fromBeam ? -1.f : dist;
+    if (rank < best[side])
     {
-      best = dist;
+      best[side] = rank;
       r.target = v;
       r.speed = speed;
-      // A car ahead of you coming the other way, or one behind you going your way, is closing.
-      r.closing = along > 0.f ? !sameWay : sameWay;
+      // Ahead of you and coming your way, or behind you and going your way: closing in.
+      const Vector3 tf = facing(v);
+      const bool sameWay = tf.x * f.x + tf.y * f.y > 0.f;
+      r.closing = side == 0 ? !sameWay : sameWay;
     }
+  };
+  for (int side = 0; side < 2; ++side)
+    if (game::exists(g_beamHit[side]))
+      consider(g_beamHit[side], true);
+  for (const Vehicle& v : game::nearbyVehicles(g_range, 64))
+    if (readable(v, mine) && v != g_beamHit[0] && v != g_beamHit[1])
+      consider(v, false);
+  for (int side = 0; side < 2; ++side)
+    beamStart(side, mine);
+
+  // Now and then: what the antennas are reading, for the log (a hunt for a dead antenna).
+  static double s_nextLog = 0;
+  const double now = core::now();
+  if (now >= s_nextLog)
+  {
+    s_nextLog = now + 10.0;
+    core::log("radar: front %s%s %.0f, rear %s %.0f (beam %d)", game::exists(g_front.target) ? game::ref(g_front.target).c_str() : "none",
+              game::exists(g_beamHit[0]) && g_beamHit[0] == g_front.target ? " (beam)" : "", g_front.speed,
+              game::exists(g_rear.target) ? game::ref(g_rear.target).c_str() : "none", g_rear.speed, g_beamState);
   }
 }
 

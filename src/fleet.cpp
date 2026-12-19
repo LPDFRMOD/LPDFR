@@ -1511,28 +1511,29 @@ bool footSpot(Vector3 around, Vector3* out)
 
 bool onHighway(Vector3 node)
 {
-  constexpr uint64_t kSafeCoord = 0x75BE663549E37178ull, kNodeProps = 0x578EFCBCA05A775Eull;
-  bool pavement = true;
-  if (game::has(kSafeCoord))
-  {
-    alignas(16) float o[4] = {0, 0, 0, 0};
-    pavement = PATHFIND::GET_SAFE_COORD_FOR_PED(node, TRUE, Any(reinterpret_cast<uintptr_t>(o)), 16) && o[2] != 0.f &&
-               game::dist2d(game::vec(o[0], o[1], 0.f), node) < 25.f && std::fabs(o[2] - node.z) < 8.f;
-  }
-  // The game's own node flags, logged to learn which bit marks a highway in GTA VI.
+  // The road's own speed limit (each road node carries one: _GET_ROAD_NODE_SPEED_LIMIT, VISE): 55 mph and up is a
+  // highway. (A "safe spot for a person within 25 m" test was used before: the game only answers it near you, so
+  // calls set farther away were all taken for highways and none came.)
+  constexpr uint64_t kNodeId = 0x58088992BEEB1557ull;   // GET_NTH_CLOSEST_VEHICLE_NODE_ID_WITH_HEADING
+  constexpr uint64_t kNodeLimit = 0x59394921903842F9ull; // _GET_ROAD_NODE_SPEED_LIMIT(node, in mph)
+  if (!game::has(kNodeId) || !game::has(kNodeLimit))
+    return false;
+  alignas(16) float heading[4] = {};
+  alignas(16) int32_t lanes[4] = {};
+  const int32_t id = int32_t(vh::invoke<uint64_t>(kNodeId, node, int32_t(1), reinterpret_cast<Any>(heading),
+                                                   reinterpret_cast<Any>(lanes), int32_t(1), 3.f, FALSE));
+  if (id == 0 || id == -1)
+    return false;
+  const float ms = vh::invoke<float>(kNodeLimit, id, FALSE);
+  const bool highway = ms >= 24.5f && ms < 80.f;
   static int s_logged = 0;
-  if (s_logged < 25 && game::has(kNodeProps))
+  if (s_logged < 12)
   {
-    alignas(16) int32_t density[4] = {}, flags[4] = {};
-    if (PATHFIND::GET_VEHICLE_NODE_PROPERTIES(node, Any(reinterpret_cast<uintptr_t>(density)),
-                                              Any(reinterpret_cast<uintptr_t>(flags))))
-    {
-      ++s_logged;
-      core::log("road node %.0f, %.0f: density %d, flags %08X, pavement %d", node.x, node.y, density[0], flags[0],
-                pavement ? 1 : 0);
-    }
+    ++s_logged;
+    core::log("road node %.0f, %.0f: limit %.0f mph, %d lane(s)%s", node.x, node.y, ms * 2.237f, lanes[0],
+              highway ? ": a highway" : "");
   }
-  return !pavement;
+  return highway;
 }
 
 bool curbNear(Vector3 around, Vector3* out)
