@@ -526,9 +526,29 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
     return;
   const float d = game::distTo(m.ped);
   if (game::inVehicle(m.ped))
+  {
     game::leaveVehicle(m.ped);
-  else if (d > 4.f)
+    m.nextTask = now + 4.0;
+    return;
+  }
+  // On a traffic stop, backup is there to help: the first officer covers the passenger side of the stopped car (a
+  // step back from the rear door, watching the occupants), the others stand by you. Guns stay holstered.
+  const Ped driver = contacts::stoppedDriverNear(45.f);
+  const Vehicle stopped = game::exists(driver) && game::inVehicle(driver) ? game::vehicleOf(driver) : Vehicle{};
+  if (game::exists(stopped) && m.slot % 2 == 0)
+  {
+    const Vector3 spot = game::offset(stopped, 1.9f, -1.3f, 0.f);
+    if (game::dist(game::pos(m.ped), spot) > 1.5f)
+      game::follow(m.ped, stopped, game::vec(1.9f, -1.3f, 0.f), game::dist(game::pos(m.ped), spot) > 12.f ? 2.f : 1.f);
+    else
+      game::turnToFace(m.ped, driver);
+    m.nextTask = now + 2.5;
+    return;
+  }
+  if (d > 4.f)
     game::follow(m.ped, self, slotOffset(m.slot), d > 15.f ? 3.f : 2.f);
+  else if (game::exists(stopped))
+    game::turnToFace(m.ped, stopped);
   m.nextTask = now + 4.0;
 }
 

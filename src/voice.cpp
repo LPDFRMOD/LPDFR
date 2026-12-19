@@ -921,16 +921,34 @@ std::vector<std::string> keyWords(const std::string& text)
 
 // Free speech matched to the phrase list: the phrase sharing the most of its key words with what was said.
 // -1 when nothing comes close.
+// Said to the radio: it starts with a radio word ("dispatch", "control", a ten-code...) or asks for what only
+// dispatch gives (backup, units, SWAT, EMS, a tow, transport, air support). With people around, that still goes
+// to dispatch, not to them.
+bool radioIntent(const std::string& said)
+{
+  const std::string t = " " + spoken(said) + " ";
+  for (const char* k : {" dispatch ", " control ", " central ", " radio ", " ten ", " all units ", " show me "})
+    if (t.find(k) != std::string::npos && t.find(k) < 4)
+      return true;
+  for (const char* k : {" backup ", " back up ", " units ", " unit ", " swat ", " ems ", " ambulance ", " medic ",
+                        " tow ", " wrecker ", " transport ", " air support ", " helicopter ", " chopper ", " code three ",
+                        " code four ", " code 3 ", " code 4 ", " shots fired ", " officer down ", " ten four ", " radar "})
+    if (t.find(k) != std::string::npos)
+      return true;
+  return false;
+}
+
 int nearest(const std::string& said, std::string* phrase, float* score)
 {
   const std::vector<std::string> a = keyWords(said);
   if (a.empty())
     return -1;
+  const bool radioOnly = radioIntent(said);
   int best = -1;
   float bestScore = 0.f;
   for (const Known& k : g_known)
   {
-    if (k.words.empty())
+    if (k.words.empty() || (radioOnly && k.id >= kRadioCount))
       continue;
     int common = 0;
     for (const std::string& w : k.words)
@@ -1082,6 +1100,7 @@ void runRadio(int id)
 bool rpReply(const std::string& said)
 {
   const std::string t = " " + spoken(said) + " ";
+  const bool toRadio = radioIntent(said);
   int words = 0;
   for (size_t i = 1; i < t.size(); ++i)
     words += t[i] == ' ' && t[i - 1] != ' ' ? 1 : 0;
@@ -1095,9 +1114,9 @@ bool rpReply(const std::string& said)
   };
   auto pick = [](std::initializer_list<const char*> l) { return std::string(*(l.begin() + core::randInt(0, int(l.size()) - 1))); };
   hud::heard(said, true);
-  if (!(game::exists(g_talkingTo) && !game::dead(g_talkingTo)))
+  if (toRadio || !(game::exists(g_talkingTo) && !game::dead(g_talkingTo)))
     hud::radio(radio::callsign(), said); // your transmission, on the radio card
-  if (game::exists(g_talkingTo) && !game::dead(g_talkingTo))
+  if (!toRadio && game::exists(g_talkingTo) && !game::dead(g_talkingTo))
   {
     const int mood = persona::of(g_talkingTo).attitude; // 0 calm, 1 nervous, 2 hostile
     std::string line;

@@ -970,37 +970,83 @@ void tick(double)
     top.scroll = top.sel - kVisible + 1;
   top.scroll = std::max(0, std::min(top.scroll, std::max(0, n - kVisible)));
 
-  float y = kY;
-  {
-    // One shadow under the whole menu (header, rows, footer and the help box below).
-    const int shown = std::min(n, kVisible);
-    float total = kHeaderH + kSubH + kRowH * float(shown) + (n > kVisible ? 0.016f : 0.f) + 0.024f;
-    shadow(kX, y, kW, total);
-  }
-  gradient(kX, y, kW, kHeaderH, 0x1A3A78F4, 0x081530F4, 12);
-  drawRect(kX, y, kW, 0.0015f, 0xFFFFFF30);
-  // A badge: a small shield shape left of the title.
-  drawRect(kX + 0.016f, y + 0.012f, 0.022f, 0.026f, 0xE8C25AFF);
-  drawRect(kX + 0.019f, y + 0.038f, 0.016f, 0.006f, 0xE8C25AFF);
-  drawRect(kX + 0.0235f, y + 0.044f, 0.007f, 0.004f, 0xE8C25AFF);
-  drawRect(kX + 0.020f, y + 0.017f, 0.014f, 0.016f, 0x0B1A38FF);
-  drawText(MOD_NAME, kX + 0.046f, y + 0.008f, 0.032f, kWhite, 0);
-  drawText("LEONIDA POLICE  -  FIRST RESPONSE", kX + 0.047f, y + 0.040f, 0.0125f, 0xC9D6EAFF, 0);
-  lightBar(kX, y + kHeaderH - 0.004f, kW, 0.004f);
-  y += kHeaderH;
+  // ---- Drawing ----
+  const double now = core::now();
+  static double s_lastFrame = 0, s_openAt = 0;
+  static float s_selY = -1.f;
+  static std::string s_page;
+  if (now - s_lastFrame > 0.3)
+    s_openAt = now, s_selY = -1.f; // just opened: slide in, put the highlight in place
+  s_lastFrame = now;
+  const float openT = std::min(1.f, float(now - s_openAt) / 0.2f);
+  const float slide = 1.f - (1.f - openT) * (1.f - openT) * (1.f - openT);
+  const float X = kX - (1.f - slide) * 0.035f;
+  const int shown = std::min(n, kVisible);
+  const float footH = 0.032f;
+  const float rowsTop = kY + kHeaderH + kSubH;
+  const float totalH = kHeaderH + kSubH + kRowH * float(shown) + 0.006f + footH;
+  const float r = 0.012f;
 
-  drawRect(kX, y, kW, kSubH, kBar);
-  textAt(fit(top.page.title, kText, kW * 0.72f), kX + 0.008f, y, kSubH, kGrey, 0);
-  int selectable = 0, selIndex = 0;
-  for (int i = 0; i < n; ++i)
-    if (!items[size_t(i)].header)
-    {
-      ++selectable;
-      if (i <= top.sel)
-        selIndex = selectable;
-    }
-  textAt(core::fmt("%d / %d", selIndex, selectable), kX + kW - 0.008f, y, kSubH, kGrey, 2);
+  // Card and its shadow.
+  rounded(X + 0.004f, kY + 0.007f, kW, totalH, r, 0x00000070);
+  rounded(X, kY, kW, totalH, r, 0x0A1122F2);
+
+  // Header: as the banner and the status bar: the gold shield, LPDFR, the light bar.
+  rounded(X, kY, kW, kHeaderH, r, 0x1A3A78F6);
+  gradient(X, kY + kHeaderH * 0.45f, kW, kHeaderH * 0.55f, 0x12285AF6, 0x0A1834F6, 6);
+  rounded(X + 0.002f, kY + 0.0015f, kW - 0.004f, kHeaderH * 0.42f, r, 0xFFFFFF10);
+  {
+    const float bh = 0.040f, bw = bh * 0.8f * aspect(), bx = X + 0.014f, by = kY + 0.011f;
+    const float pts[10] = {bx, by, bx + bw, by, bx + bw, by + bh * 0.62f, bx + bw * 0.5f, by + bh, bx, by + bh * 0.62f};
+    drawPoly(pts, 5, 0xE8C25AFF);
+    const float m = bh * 0.2f;
+    drawRect(bx + m * aspect(), by + m, bw - 2.f * m * aspect(), bh * 0.36f, 0x0B1A38FF);
+    drawTextFont(MOD_NAME, bx + bw + 0.010f, kY + 0.006f, 0.036f, kWhite, 0, 2);
+    drawTextFont("LEONIDA POLICE  \xC2\xB7  FIRST RESPONSE", bx + bw + 0.011f, kY + 0.043f, 0.0118f, 0xC9D6EAFF, 0, 3);
+  }
+  lightBar(X, kY + kHeaderH - 0.004f, kW, 0.004f);
+
+  // Where you are: the pages you came through, the count as a pill.
+  float y = kY + kHeaderH;
+  drawRect(X, y, kW, kSubH, 0x070C18F4);
+  {
+    int selectable = 0, selIndex = 0;
+    for (int i = 0; i < n; ++i)
+      if (!items[size_t(i)].header)
+      {
+        ++selectable;
+        if (i <= top.sel)
+          selIndex = selectable;
+      }
+    const std::string count = core::fmt("%d / %d", selIndex, selectable);
+    const float cw = textWidth(count, 0.0135f) + 0.012f;
+    rounded(X + kW - cw - 0.010f, y + (kSubH - 0.020f) * 0.5f, cw, 0.020f, 0.010f, 0x1C2A44FF);
+    drawText(count.c_str(), X + kW - 0.010f - cw * 0.5f, y + (kSubH - 0.0135f) * 0.5f, 0.0135f, 0xA9B6C8FF, 1);
+    std::string crumbs;
+    for (size_t k = 0; k + 1 < g_stack.size(); ++k)
+      crumbs += g_stack[k].page.title + "  \xE2\x80\xBA  ";
+    const float room = kW - cw - 0.034f;
+    const std::string title = fit(top.page.title, 0.0165f, room);
+    std::string trail = crumbs;
+    while (!trail.empty() && textWidth(trail + title, 0.0165f) > room)
+      trail = trail.size() > 8 ? ".." + trail.substr(std::min(trail.size(), size_t(6))) : std::string();
+    drawTextFont(trail.c_str(), X + 0.012f, y + (kSubH - 0.0165f) * 0.5f, 0.0165f, 0x7F8DA3FF, 0, 3);
+    drawTextFont(title.c_str(), X + 0.012f + (trail.empty() ? 0.f : getTextWidth(trail.c_str(), 0.0165f) * 0.92f),
+                 y + (kSubH - 0.0165f) * 0.5f, 0.0165f, kWhite, 0, 2);
+  }
   y += kSubH;
+
+  // The highlight glides to the selected row (it jumps on a new page).
+  const float selTarget = rowsTop + kRowH * float(top.sel - top.scroll);
+  if (s_page != top.page.title || s_selY < 0.f)
+    s_selY = selTarget, s_page = top.page.title;
+  s_selY += (selTarget - s_selY) * 0.38f;
+  if (n > 0 && top.sel >= top.scroll && top.sel < top.scroll + kVisible && !items[size_t(top.sel)].header)
+  {
+    rounded(X + 0.006f, s_selY + 0.003f, kW - 0.012f - (n > kVisible ? 0.006f : 0.f), kRowH - 0.006f, 0.008f, 0x2D63D8F4);
+    rounded(X + 0.006f, s_selY + 0.003f, kW - 0.012f - (n > kVisible ? 0.006f : 0.f), (kRowH - 0.006f) * 0.48f, 0.008f,
+            0xFFFFFF16);
+  }
 
   for (int i = top.scroll; i < n && i < top.scroll + kVisible; ++i)
   {
@@ -1008,78 +1054,124 @@ void tick(double)
     const bool sel = i == top.sel;
     if (it.header)
     {
-      drawRect(kX, y, kW, kRowH, kHeadRow);
-      drawRect(kX + 0.010f, y + kRowH * 0.5f, 0.012f, 0.0015f, kBlue);
-      textAt(it.label, kX + 0.028f, y, kRowH, 0x7FA8FFFF, 0);
+      // A section: small caps and a fine rule.
+      std::string caps = it.label;
+      for (char& c : caps)
+        c = char(std::toupper(static_cast<unsigned char>(c)));
+      const float hs = 0.0128f;
+      if (!caps.empty())
+      {
+        drawTextFont(caps.c_str(), X + 0.014f, y + (kRowH - hs) * 0.5f + 0.002f, hs, 0x6F9CFFFF, 0, 2);
+        const float lx = X + 0.020f + textWidth(caps, hs) * 0.85f;
+        drawRect(lx, y + kRowH * 0.5f + 0.002f, X + kW - 0.014f - lx, 0.0010f, 0x6F9CFF30);
+      }
+      else
+        drawRect(X + 0.014f, y + kRowH * 0.5f, kW - 0.028f, 0.0010f, 0xFFFFFF14);
     }
     else
     {
-      drawRect(kX, y, kW, kRowH, sel ? kSel : kRow);
-      if (sel)
-        drawRect(kX, y, 0.005f, kRowH, kBlue);
-      else
-        drawRect(kX + 0.010f, y + kRowH - 0.001f, kW - 0.020f, 0.001f, kRowLine);
-      const uint32_t col = sel ? kSelText : (it.color ? it.color : kWhite);
-      // Label first; the value gets what is left (at least a third of the row) so the two never overlap.
-      const float room = kW - 0.018f - 0.012f;
+      const uint32_t col = sel ? kWhite : (it.color ? it.color : 0xD6DEEAFF);
+      const float right = X + kW - (n > kVisible ? 0.016f : 0.012f);
+      const float room = right - (X + 0.014f);
       std::string value = it.value ? it.value() : std::string();
-      float valueW = value.empty() ? 0.f : std::min(textWidth(value, kText), std::max(room * 0.34f, room - textWidth(it.label, kText)));
-      if (!value.empty())
+      const bool toggle = value == "ON" || value == "OFF";
+      const bool link = value == ">";
+      const bool choice = value.size() > 4 && value.front() == '<' && value.back() == '>';
+      if (choice)
+        value = "\xE2\x80\xB9 " + value.substr(2, value.size() - 4) + " \xE2\x80\xBA";
+      float valueW = 0.f;
+      if (toggle)
+        valueW = 0.040f;
+      else if (link)
+        valueW = 0.012f;
+      else if (!value.empty())
+      {
+        valueW = std::min(textWidth(value, kText), std::max(room * 0.36f, room - textWidth(it.label, kText)));
         value = fit(value, kText, valueW);
-      const std::string label = fit(it.label, kText, room - (value.empty() ? 0.f : textWidth(value, kText)));
-      textAt(label, kX + 0.010f, y, kRowH, col, 0);
-      if (!value.empty())
-        textAt(value, kX + kW - 0.008f, y, kRowH, sel ? kSelText : kGrey, 2);
+      }
+      const std::string label = fit(it.label, kText, room - valueW - 0.010f);
+      textAt(label, X + 0.014f, y, kRowH, col, 0);
+      if (toggle)
+      {
+        const bool onv = value == "ON";
+        const float pw = 0.036f, ph = 0.019f, px = right - pw, py = y + (kRowH - ph) * 0.5f;
+        rounded(px, py, pw, ph, ph * 0.5f, onv ? 0x2FBF71FF : 0x3A4456FF);
+        drawTextFont(value.c_str(), px + pw * 0.5f, py + (ph - 0.0118f) * 0.5f - 0.0004f, 0.0118f,
+                     onv ? 0x06140CFF : 0xB8C4D6FF, 1, 2);
+      }
+      else if (link)
+      {
+        const float cx = right - 0.004f, cy = y + kRowH * 0.5f, k = 0.0055f;
+        drawLine(cx - k * aspect() * 1.2f, cy - k, cx, cy, 0.0022f, sel ? kWhite : 0x7F8DA3FF);
+        drawLine(cx, cy, cx - k * aspect() * 1.2f, cy + k, 0.0022f, sel ? kWhite : 0x7F8DA3FF);
+      }
+      else if (!value.empty())
+        textAt(value, right, y, kRowH, sel ? 0xE6ECF5FF : 0x9FB0C8FF, 2);
     }
     y += kRowH;
   }
+  // A slim scrollbar when the page runs past the screen.
   if (n > kVisible)
   {
-    drawRect(kX, y, kW, 0.016f, kBar);
-    drawText(top.scroll + kVisible < n ? "v  more  v" : "^  more  ^", kX + kW * 0.5f, y + 0.001f, 0.014f, kGrey, 1);
-    y += 0.016f;
+    const float trackY = rowsTop + 0.004f, trackH = kRowH * float(kVisible) - 0.008f;
+    drawRect(X + kW - 0.007f, trackY, 0.0022f, trackH, 0xFFFFFF14);
+    const float thumbH = std::max(0.02f, trackH * float(kVisible) / float(n));
+    const float thumbY = trackY + (trackH - thumbH) * float(top.scroll) / float(std::max(1, n - kVisible));
+    rounded(X + kW - 0.0075f, thumbY, 0.0032f, thumbH, 0.002f, 0x6F9CFFC0);
   }
+  y = rowsTop + kRowH * float(shown) + 0.006f;
 
-  // Button help for the device you are using.
+  // Button help for the device you're using.
   const bool canAdjust = n > 0 && items[size_t(top.sel)].adjust;
   std::vector<std::pair<std::string, const char*>> help = {{input::promptOk(), "select"}, {input::promptBack(), "back"}};
   if (canAdjust)
     help.push_back({input::promptAdjust(), "change"});
   {
-    constexpr float barH = 0.030f, icon = 0.020f, size = 0.0145f;
-    drawRect(kX, y, kW, barH, kBar);
-    drawRect(kX, y, kW, 0.0012f, 0xFFFFFF14);
-    auto textW = [&](const char* s) {
-      const float w = getTextWidth(s, size);
-      return w > 0.f ? w : textWidth(s, size);
+    constexpr float icon = 0.020f, size = 0.0145f;
+    drawRect(X + 0.010f, y, kW - 0.020f, 0.0010f, 0xFFFFFF14);
+    auto textW = [&](const char* t) {
+      const float w = getTextWidth(t, size);
+      return w > 0.f ? w : textWidth(t, size);
     };
     float total = 0.f;
     for (const auto& hp : help)
-      total += buttonIcons(hp.first, 0.f, 0.f, icon, false) + 0.004f + textW(hp.second) + 0.012f;
-    total -= 0.012f;
-    float hx = kX + (kW - total) * 0.5f;
+      total += buttonIcons(hp.first, 0.f, 0.f, icon, false) + 0.004f + textW(hp.second) + 0.014f;
+    total -= 0.014f;
+    float hx = X + (kW - total) * 0.5f;
     for (const auto& hp : help)
     {
-      hx += buttonIcons(hp.first, hx, y + (barH - icon) * 0.5f, icon, true) + 0.004f;
-      drawText(hp.second, hx, y + (barH - size) * 0.5f, size, 0x9FB0C8FF, 0);
-      hx += textW(hp.second) + 0.012f;
+      hx += buttonIcons(hp.first, hx, y + (footH - icon) * 0.5f, icon, true) + 0.004f;
+      drawTextFont(hp.second, hx, y + (footH - size) * 0.5f, size, 0x9FB0C8FF, 0, 3);
+      hx += textW(hp.second) + 0.014f;
     }
-    y += barH;
+    y += footH;
   }
 
+  // What the selected row does, on a card below.
   if (n > 0 && !items[size_t(top.sel)].desc.empty())
   {
     const std::vector<std::string> lines = wrap(items[size_t(top.sel)].desc, 46);
     const float lh = 0.019f;
-    const float h = lh * float(lines.size()) + 0.012f;
-    y += 0.004f;
-    shadow(kX, y, kW, h);
-    drawRect(kX, y, kW, h, kPanel);
-    drawRect(kX, y, 0.003f, h, kBlue);
-    float ly = y + 0.007f;
+    const float h = lh * float(lines.size()) + 0.016f;
+    y += 0.008f;
+    rounded(X + 0.003f, y + 0.005f, kW, h, 0.010f, 0x00000060);
+    rounded(X, y, kW, h, 0.010f, 0x0A1122EE);
+    const float ix = X + 0.016f, iy = y + 0.009f + 0.0065f;
+    {
+      float pts[40];
+      for (int k = 0; k < 20; ++k)
+      {
+        const float t = 6.2831853f * float(k) / 20.f;
+        pts[k * 2] = ix + std::cos(t) * 0.0075f * aspect();
+        pts[k * 2 + 1] = iy + std::sin(t) * 0.0075f;
+      }
+      drawPoly(pts, 20, 0x3D7BFFFF);
+    }
+    drawTextFont("i", ix, iy - 0.0062f, 0.0125f, kWhite, 1, 2);
+    float ly = y + 0.008f;
     for (const std::string& l : lines)
     {
-      drawText(l.c_str(), kX + 0.008f, ly, 0.0165f, kGrey, 0);
+      drawText(l.c_str(), X + 0.030f, ly, 0.0158f, 0xB8C4D6FF, 0);
       ly += lh;
     }
   }

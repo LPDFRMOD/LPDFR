@@ -116,14 +116,21 @@ void attackersTick(double now)
     if (!game::exists(p) || game::dead(p) || p == me || game::isPlayer(p) || !game::isHuman(p) || game::isCop(p) ||
         contacts::inCustody(p) || std::find(officers.begin(), officers.end(), p) != officers.end())
       continue;
-    bool attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, me));
-    // Firing a gun close to you counts too (a shootout you're caught in).
-    if (!attacking && game::has(kIsShooting) && game::dist(game::pos(p), game::pos(me)) < 60.f)
-      attacking = yesB(vh::invoke<uint64_t>(kIsShooting, p));
-    if (!attacking && hurt && game::has(kDamagedBy))
-      attacking = yesB(vh::invoke<uint64_t>(kDamagedBy, me, p, TRUE, FALSE));
-    for (size_t i = 0; !attacking && i < officers.size(); ++i)
-      attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, officers[i]));
+    // An attacker: someone firing a gun near you, or someone armed who is fighting you or an officer, or who just
+    // hurt you. A person you stopped, or who's in custody, is never one unless they open fire (a driver on a
+    // traffic stop was taken for an attacker once, and backup shot him).
+    const bool shooting = game::has(kIsShooting) && game::dist(game::pos(p), game::pos(me)) < 60.f &&
+                          yesB(vh::invoke<uint64_t>(kIsShooting, p));
+    const bool dealtWith = contacts::known(p) && !pursuit::involves(p);
+    bool attacking = shooting;
+    if (!attacking && !dealtWith && game::armed(p))
+    {
+      attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, me));
+      if (!attacking && hurt && game::has(kDamagedBy))
+        attacking = yesB(vh::invoke<uint64_t>(kDamagedBy, me, p, TRUE, FALSE));
+      for (size_t i = 0; !attacking && i < officers.size(); ++i)
+        attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, officers[i]));
+    }
     if (!attacking)
       continue;
     auto it = std::find_if(g_attackers.begin(), g_attackers.end(), [&](const Attacker& a) { return a.ped == p; });

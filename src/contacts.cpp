@@ -1415,10 +1415,17 @@ void openFor(const Ped& target)
 // ---- Voice ----
 Ped voiceTarget()
 {
+  // Who you're talking to: someone right in front of you on foot, someone you're already dealing with, or the
+  // driver you stopped. Anyone else around (a passer-by) doesn't take what you say off the radio.
+  const Ped self = game::me();
   const Ped t = interactionTarget();
-  if (game::exists(t) && game::distTo(t) < 12.f)
-    return t;
-  return stoppedDriverNear(12.f);
+  if (game::exists(t) && !game::dead(t))
+  {
+    const float d = game::distTo(t);
+    if ((d < 6.f && !game::inVehicle(self)) || (known(t) && d < 10.f))
+      return t;
+  }
+  return stoppedDriverNear(8.f);
 }
 
 std::vector<std::string> voiceQuestions(const Ped& p)
