@@ -323,6 +323,20 @@ bool lit(const Vehicle& v);
 int lightBar(const Vehicle& v);
 } // namespace elights
 
+// Vehicle parts through the game's own code (vparts.cpp, from Kerosene): the full part list and the game's add
+// with no kit check, so a rebuilt police car gets every part the real one had, its siren and lights included.
+namespace vparts
+{
+// The parts on a car now (empty: can't be read here).
+std::vector<uint32_t> list(const Vehicle& v);
+// Keeps the definitions of a real car's parts for this session.
+void learnFrom(const Vehicle& v);
+void learnAround();
+// Adds every wanted part the car hasn't got (and the four police siren parts when siren): how many are on now,
+// -1 when the car can't be read.
+int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren);
+} // namespace vparts
+
 namespace voice
 {
 void tick(double now);

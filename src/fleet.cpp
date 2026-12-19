@@ -664,9 +664,14 @@ Look snapshot(const Vehicle& v, const std::string& code)
   for (uint32_t slot : kAllSlots)
     if (const uint32_t item = partIn(v, slot))
       l.parts.push_back({slot, item});
-  for (uint32_t item : itemsOn(v))
+  std::vector<uint32_t> all = itemsOn(v);
+  for (uint32_t item : vparts::list(v))
+    if (std::find(all.begin(), all.end(), item) == all.end())
+      all.push_back(item);
+  for (uint32_t item : all)
     if (std::none_of(l.parts.begin(), l.parts.end(), [&](const auto& p) { return p.second == item; }))
       l.extra.push_back(item);
+  vparts::learnFrom(v);
   return l;
 }
 
@@ -859,6 +864,8 @@ void upkeep(double now)
       core::log("fleet: none of this model's %d police presets brought a light bar", int(pl.presets.size()));
     if (pl.parts.empty())
     {
+      // A police car on its preset only: the siren parts (lights and sound) all the same.
+      vparts::complete(pl.v, {}, true);
       g_pending.erase(g_pending.begin() + long(i));
       continue;
     }
@@ -884,8 +891,16 @@ void upkeep(double now)
         ++added;
       }
     if (!pl.extra.empty())
-      core::log("fleet: %d of the real car's %d other part(s) added; light bar now %d", added, int(pl.extra.size()),
-                elights::lightBar(pl.v));
+      core::log("fleet: %d of the real car's %d other part(s) asked for with the fit native", added, int(pl.extra.size()));
+    // Whatever the fit native refused (its police parts aren't in the copy's kit) goes on with the game's own add,
+    // and the four police siren parts with it: the car the real one is, lights and siren included.
+    {
+      std::vector<uint32_t> wanted = pl.extra;
+      for (const auto& sp : pl.parts)
+        if (sp.second)
+          wanted.push_back(sp.second);
+      vparts::complete(pl.v, wanted, true);
+    }
     g_verify.push_back({pl.v, fit, now + 1.0, 6, preset, bar == 1 ? current : 0u, pl.model});
     core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",
               now - (pl.giveUpAt - 6.0), kept);
@@ -992,7 +1007,7 @@ bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
     if (s.code == dept && s.model == m && sorted(s.parts) == mine)
     {
       // The same car learned before the full part list was kept: it gets its other parts now.
-      if (s.extra.empty() && !l.extra.empty())
+      if (l.extra.size() > s.extra.size())
       {
         s.extra = l.extra;
         core::log("fleet: a saved %s for %s got its other %d part(s) (light bar, sirens)", modelName(m), dept.c_str(),

@@ -192,9 +192,53 @@ void keep(const Vehicle& v, bool on)
     g_keep.push_back(v);
 }
 
+// Emergency lights drawn into the world each frame on Code 3 units near you (DRAW_LIGHT_WITH_RANGE: red and blue
+// light that flashes on the car and the street around it, as TenEight does it), whatever the car's own parts show.
+// lpdfr.ini drawn_unit_lights = 0 turns it off.
+void drawLights(const Vehicle& v, double now)
+{
+  constexpr uint64_t kDrawLight = 0xF206D80B2D261FB3ull; // DRAW_LIGHT_WITH_RANGE(pos, r, g, b, range, intensity)
+  if (!game::has(kDrawLight) || game::distTo(v) > 180.f)
+    return;
+  // Left red, right blue: a double flash on each side in turn (8 steps of 75 ms).
+  const int step = int(now * 1000.0 / 75.0) % 8;
+  const bool left = step == 0 || step == 2, right = step == 4 || step == 6;
+  auto light = [&](float x, float y, float z, bool red, float range, float bright) {
+    const Vector3 at = game::offset(v, x, y, z);
+    vh::invoke<void>(kDrawLight, at, int32_t(red ? 255 : 30), int32_t(red ? 25 : 70), int32_t(red ? 20 : 255), range,
+                     bright);
+  };
+  if (left)
+  {
+    light(-0.55f, 0.4f, 1.05f, true, 14.f, 7.f);  // windscreen / roof, front left
+    light(-0.5f, 2.3f, 0.2f, true, 12.f, 6.f);    // grille
+    light(-0.6f, -2.4f, 0.5f, true, 10.f, 5.f);   // rear
+  }
+  if (right)
+  {
+    light(0.55f, 0.4f, 1.05f, false, 14.f, 7.f);
+    light(0.5f, 2.3f, 0.2f, false, 12.f, 6.f);
+    light(0.6f, -2.4f, 0.5f, false, 10.f, 5.f);
+  }
+}
+
+int g_drawn = -1; // lpdfr.ini drawn_unit_lights, read once
+
 void tick(double now)
 {
-  if (now < g_next || g_keep.empty())
+  if (g_keep.empty())
+    return;
+  if (g_drawn < 0)
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    g_drawn = ini.geti("drawn_unit_lights", 1) != 0 ? 1 : 0;
+  }
+  if (g_drawn)
+    for (const Vehicle& v : g_keep)
+      if (game::exists(v))
+        drawLights(v, now);
+  if (now < g_next)
     return;
   g_next = now + 1.0;
   for (const Vehicle& v : g_keep)
