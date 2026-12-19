@@ -1,0 +1,281 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 700" font-family="Segoe UI, Arial, sans-serif">
+<defs>
+  <linearGradient id="dusk" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#1d1437"/><stop offset="0.5" stop-color="#6b2f63"/><stop offset="0.8" stop-color="#d8607a"/><stop offset="1" stop-color="#f2a65e"/>
+  </linearGradient>
+  <linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#262a36"/><stop offset="1" stop-color="#101219"/></linearGradient>
+  <linearGradient id="head" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a3a78"/><stop offset="1" stop-color="#081530"/></linearGradient>
+  <radialGradient id="glowR"><stop offset="0" stop-color="#ff3b3b" stop-opacity="0.8"/><stop offset="1" stop-color="#ff3b3b" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowB"><stop offset="0" stop-color="#3d7bff" stop-opacity="0.8"/><stop offset="1" stop-color="#3d7bff" stop-opacity="0"/></radialGradient>
+  <filter id="sh" x="-10%" y="-10%" width="130%" height="130%"><feDropShadow dx="5" dy="8" stdDeviation="6" flood-color="#000" flood-opacity="0.6"/></filter>
+  <clipPath id="frame"><rect width="1200" height="700" rx="18"/></clipPath>
+</defs>
+<g clip-path="url(#frame)">
+<rect width="1200" height="700" fill="url(#dusk)"/>
+<circle cx="930" cy="330" r="86" fill="#ffd27a" opacity="0.5"/>
+<g fill="#1b1430" opacity="0.92"><rect x="560" y="250" width="70" height="170"/><rect x="636" y="200" width="60" height="220"/><rect x="702" y="280" width="100" height="140"/><rect x="1010" y="230" width="80" height="190"/><rect x="1096" y="270" width="104" height="150"/><rect x="820" y="300" width="70" height="120"/></g>
+<g stroke="#2b6a4e" stroke-width="5" fill="none"><path d="M980 420 C982 350 978 320 992 285"/><path d="M992 285 c-32 -6 -44 6 -56 20 M992 285 c30 -9 44 0 56 15 M992 285 c-10 -24 -2 -32 4 -42 M992 285 c15 -20 28 -20 36 -15"/></g>
+<path d="M0 420 H1200 V700 H0 Z" fill="url(#road)"/>
+<path d="M840 420 L790 700 M840 420 L890 700" stroke="#f2c14e" stroke-width="3" stroke-dasharray="24 18" opacity="0.6"/>
+<g transform="translate(700,452)"><ellipse cx="80" cy="-6" rx="130" ry="60" fill="url(#glowR)"><animate attributeName="opacity" values="1;0.1;1;0.1" keyTimes="0;0.5;0.5001;1" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></ellipse><ellipse cx="180" cy="-6" rx="130" ry="60" fill="url(#glowB)"><animate attributeName="opacity" values="0.1;1;0.1;1" keyTimes="0;0.5;0.5001;1" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></ellipse><rect x="0" y="26" width="270" height="64" rx="16" fill="#eef1f5"/><path d="M48 28 L86 -10 L190 -10 L232 28 Z" fill="#e2e6ec"/><path d="M96 -3 L182 -3 L204 22 L78 22 Z" fill="#7fa6c4" opacity="0.75"/><rect x="0" y="52" width="270" height="12" fill="#1a3a78"/><text x="135" y="62" font-size="11" font-weight="700" fill="#fff" text-anchor="middle" letter-spacing="2">VICE CITY POLICE</text><rect x="98" y="-20" width="40" height="10" rx="3" fill="#ff3b3b"><animate attributeName="fill" values="#ff3b3b;#5a1414" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect><rect x="140" y="-20" width="40" height="10" rx="3" fill="#24408c"><animate attributeName="fill" values="#24408c;#3d7bff" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect><circle cx="58" cy="92" r="22" fill="#0c0e13"/><circle cx="214" cy="92" r="22" fill="#0c0e13"/><circle cx="58" cy="92" r="9" fill="#9aa3b2"/><circle cx="214" cy="92" r="9" fill="#9aa3b2"/></g>
+<g filter="url(#sh)">
+<rect x="48" y="40" width="450" height="580" fill="#000" opacity="0.01"/>
+<rect x="48" y="40" width="450" height="70" fill="url(#head)"/>
+<rect x="48" y="40" width="450" height="2" fill="#fff" opacity="0.19"/>
+<path d="M76 54 h26.4 v28.6 q0 9.9 -13.2 15.4 q-13.2 -5.5 -13.2 -15.4 Z" fill="#e8c25a"/><rect x="81.5" y="59.5" width="15.4" height="15.4" rx="2" fill="#0b1a38"/>
+<text x="118" y="82" font-size="34" font-weight="700" fill="#fff" letter-spacing="1">LPDFR</text>
+<text x="120" y="100" font-size="13" fill="#c9d6ea" letter-spacing="2">LEONIDA POLICE  -  FIRST RESPONSE</text>
+<rect x="48" y="105" width="225" height="5" fill="#ff3b3b"><animate attributeName="fill" values="#ff3b3b;#7a1c1c" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect><rect x="273" y="105" width="225" height="5" fill="#24408c"><animate attributeName="fill" values="#24408c;#3d7bff" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect>
+</g>
+<g opacity="1">
+<animate attributeName="opacity" dur="16s" repeatCount="indefinite" calcMode="linear" keyTimes="0.0000;0.2281;0.2500;0.9781;1.0000" values="1;1;0;0;1"/>
+<rect x="48" y="110" width="450" height="34" fill="#070b16" opacity="0.95"/>
+<text x="62" y="133" font-size="18" fill="#b8c2d0">Main</text>
+<text x="484" y="133" font-size="18" fill="#b8c2d0" text-anchor="end">5 / 10</text>
+<rect x="48" y="144" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="161" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="167" font-size="18" fill="#7fa8ff">Callout</text>
+<rect x="48" y="178" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="211" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="201" font-size="19" fill="#ffffff">Possible DUI (Peacock Bay)</text>
+<text x="484" y="201" font-size="19" fill="#4be38a" text-anchor="end">Respond</text>
+<rect x="48" y="212" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="229" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="235" font-size="18" fill="#7fa8ff">Patrol</text>
+<rect x="48" y="246" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="279" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="269" font-size="19" fill="#ffffff">Interact: Marco Delgado</text>
+<text x="484" y="269" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="280" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="313" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="303" font-size="19" fill="#ffffff">Traffic stop: Marco Delgado</text>
+<text x="484" y="303" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="314" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="347" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="337" font-size="19" fill="#ffffff">In custody (1)</text>
+<text x="484" y="337" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="348" width="450" height="34" fill="#eef3fa" opacity="0.97"/>
+<rect x="48" y="348" width="7" height="34" fill="#3d7bff"/>
+<rect x="48" y="348" width="450" height="34" fill="#3d7bff" opacity="0"><animate attributeName="opacity" dur="16s" repeatCount="indefinite" keyTimes="0;0.2125;0.2203;0.2281;1" values="0;0;0.55;0;0"/></rect>
+<text x="62" y="371" font-size="19" fill="#0a1a3f">Radio</text>
+<text x="484" y="371" font-size="19" fill="#0a1a3f" text-anchor="end">&gt;</text>
+<rect x="48" y="382" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="415" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="405" font-size="19" fill="#ffffff">Police computer</text>
+<text x="484" y="405" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="416" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="433" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="439" font-size="18" fill="#7fa8ff">Shift</text>
+<rect x="48" y="450" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="483" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="473" font-size="19" fill="#ffffff">Shift report</text>
+<text x="484" y="473" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="484" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="517" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="507" font-size="19" fill="#ffffff">Controls</text>
+<text x="484" y="507" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="518" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="551" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="541" font-size="19" fill="#ffffff">Settings</text>
+<text x="484" y="541" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="552" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="585" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="575" font-size="19" fill="#ffffff">Go off duty</text>
+<rect x="48" y="586" width="450" height="34" fill="#070b16" opacity="0.95"/>
+<rect x="48" y="586" width="450" height="1" fill="#fff" opacity="0.08"/>
+<circle cx="198" cy="603" r="11" fill="#1a1f2b"/><circle cx="198" cy="603" r="10" fill="none" stroke="#5dc24b" stroke-width="2"/><text x="198" y="608" font-size="13" font-weight="700" fill="#5dc24b" text-anchor="middle">A</text><text x="214" y="608" font-size="15" fill="#9fb0c8">select</text>
+<circle cx="280" cy="603" r="11" fill="#1a1f2b"/><circle cx="280" cy="603" r="10" fill="none" stroke="#e5483d" stroke-width="2"/><text x="280" y="608" font-size="13" font-weight="700" fill="#e5483d" text-anchor="middle">B</text><text x="296" y="608" font-size="15" fill="#9fb0c8">back</text>
+<rect x="48" y="626" width="450" height="40" fill="#0b1220" opacity="0.9"/>
+<rect x="48" y="626" width="4" height="40" fill="#3d7bff"/>
+<text x="64" y="652" font-size="16" fill="#ffffff">Backup, pursuit units, transport.</text>
+</g>
+<g opacity="0">
+<animate attributeName="opacity" dur="16s" repeatCount="indefinite" calcMode="linear" keyTimes="0.0000;0.2281;0.2500;0.4781;0.5000;1.0000" values="0;0;1;1;0;0"/>
+<rect x="48" y="110" width="450" height="34" fill="#070b16" opacity="0.95"/>
+<text x="62" y="133" font-size="18" fill="#b8c2d0">Radio</text>
+<text x="484" y="133" font-size="18" fill="#b8c2d0" text-anchor="end">2 / 10</text>
+<rect x="48" y="144" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="161" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="167" font-size="18" fill="#7fa8ff">Request backup</text>
+<rect x="48" y="178" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="211" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="201" font-size="19" fill="#ffffff">Patrol unit (Code 2)</text>
+<rect x="48" y="212" width="450" height="34" fill="#eef3fa" opacity="0.97"/>
+<rect x="48" y="212" width="7" height="34" fill="#3d7bff"/>
+<rect x="48" y="212" width="450" height="34" fill="#3d7bff" opacity="0"><animate attributeName="opacity" dur="16s" repeatCount="indefinite" keyTimes="0;0.4625;0.4703;0.4781;1" values="0;0;0.55;0;0"/></rect>
+<text x="62" y="235" font-size="19" fill="#0a1a3f">Patrol unit (Code 3)</text>
+<rect x="48" y="246" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="279" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="269" font-size="19" fill="#ffffff">SWAT team</text>
+<rect x="48" y="280" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="313" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="303" font-size="19" fill="#ffffff">Air unit</text>
+<rect x="48" y="314" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="347" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="337" font-size="19" fill="#ffffff">EMS</text>
+<rect x="48" y="348" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="365" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="371" font-size="18" fill="#7fa8ff">Traffic control</text>
+<rect x="48" y="382" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="415" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="405" font-size="19" fill="#ffffff">Radius</text>
+<text x="484" y="405" font-size="19" fill="#b8c2d0" text-anchor="end">&lt; 50 m &gt;</text>
+<rect x="48" y="416" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="449" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="439" font-size="19" fill="#ffffff">Stop all traffic</text>
+<rect x="48" y="450" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="467" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="473" font-size="18" fill="#7fa8ff">Services</text>
+<rect x="48" y="484" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="517" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="507" font-size="19" fill="#ffffff">Call a tow truck</text>
+<rect x="48" y="518" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="551" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="541" font-size="19" fill="#ffffff">Request a transport unit</text>
+<rect x="48" y="552" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="585" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="575" font-size="19" fill="#ffffff">Police computer</text>
+<text x="484" y="575" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="586" width="450" height="34" fill="#070b16" opacity="0.95"/>
+<rect x="48" y="586" width="450" height="1" fill="#fff" opacity="0.08"/>
+<circle cx="198" cy="603" r="11" fill="#1a1f2b"/><circle cx="198" cy="603" r="10" fill="none" stroke="#5dc24b" stroke-width="2"/><text x="198" y="608" font-size="13" font-weight="700" fill="#5dc24b" text-anchor="middle">A</text><text x="214" y="608" font-size="15" fill="#9fb0c8">select</text>
+<circle cx="280" cy="603" r="11" fill="#1a1f2b"/><circle cx="280" cy="603" r="10" fill="none" stroke="#e5483d" stroke-width="2"/><text x="280" y="608" font-size="13" font-weight="700" fill="#e5483d" text-anchor="middle">B</text><text x="296" y="608" font-size="15" fill="#9fb0c8">back</text>
+<rect x="48" y="626" width="450" height="40" fill="#0b1220" opacity="0.9"/>
+<rect x="48" y="626" width="4" height="40" fill="#3d7bff"/>
+<text x="64" y="652" font-size="16" fill="#ffffff">A patrol car with two officers, lights and siren.</text>
+</g>
+<g opacity="0">
+<animate attributeName="opacity" dur="16s" repeatCount="indefinite" calcMode="linear" keyTimes="0.0000;0.4781;0.5000;0.7281;0.7500;1.0000" values="0;0;1;1;0;0"/>
+<rect x="48" y="110" width="450" height="34" fill="#070b16" opacity="0.95"/>
+<text x="62" y="133" font-size="18" fill="#b8c2d0">Settings</text>
+<text x="484" y="133" font-size="18" fill="#b8c2d0" text-anchor="end">5 / 10</text>
+<rect x="48" y="144" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="161" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="167" font-size="18" fill="#7fa8ff">Gameplay</text>
+<rect x="48" y="178" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="211" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="201" font-size="19" fill="#ffffff">Automatic callouts</text>
+<text x="484" y="201" font-size="19" fill="#b8c2d0" text-anchor="end">ON</text>
+<rect x="48" y="212" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="245" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="235" font-size="19" fill="#ffffff">Callout distance</text>
+<text x="484" y="235" font-size="19" fill="#b8c2d0" text-anchor="end">&lt; Medium &gt;</text>
+<rect x="48" y="246" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="279" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="269" font-size="19" fill="#ffffff">No wanted level on duty</text>
+<text x="484" y="269" font-size="19" fill="#b8c2d0" text-anchor="end">ON</text>
+<rect x="48" y="280" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="313" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="303" font-size="19" fill="#ffffff">Officer</text>
+<text x="484" y="303" font-size="19" fill="#b8c2d0" text-anchor="end">&lt; Male &gt;</text>
+<rect x="48" y="314" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="331" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="337" font-size="18" fill="#7fa8ff">Voice commands</text>
+<rect x="48" y="348" width="450" height="34" fill="#eef3fa" opacity="0.97"/>
+<rect x="48" y="348" width="7" height="34" fill="#3d7bff"/>
+<rect x="48" y="348" width="450" height="34" fill="#3d7bff" opacity="0"><animate attributeName="opacity" dur="16s" repeatCount="indefinite" keyTimes="0;0.7125;0.7203;0.7281;1" values="0;0;0.55;0;0"/></rect>
+<text x="62" y="371" font-size="19" fill="#0a1a3f">Microphone</text>
+<text x="484" y="371" font-size="19" fill="#0a1a3f" text-anchor="end">&lt; Windows default &gt;</text>
+<rect x="48" y="382" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="415" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="405" font-size="19" fill="#ffffff">Free speech</text>
+<text x="484" y="405" font-size="19" fill="#b8c2d0" text-anchor="end">&lt; On &gt;</text>
+<rect x="48" y="416" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="433" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="439" font-size="18" fill="#7fa8ff">Screen</text>
+<rect x="48" y="450" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="483" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="473" font-size="19" fill="#ffffff">Button prompts</text>
+<text x="484" y="473" font-size="19" fill="#b8c2d0" text-anchor="end">ON</text>
+<rect x="48" y="484" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="517" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="507" font-size="19" fill="#ffffff">Prompts show</text>
+<text x="484" y="507" font-size="19" fill="#b8c2d0" text-anchor="end">&lt; Automatic &gt;</text>
+<rect x="48" y="518" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="551" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="541" font-size="19" fill="#ffffff">Controls</text>
+<text x="484" y="541" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="552" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="585" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="575" font-size="19" fill="#ffffff">Department vehicles</text>
+<text x="484" y="575" font-size="19" fill="#b8c2d0" text-anchor="end">&gt;</text>
+<rect x="48" y="586" width="450" height="34" fill="#070b16" opacity="0.95"/>
+<rect x="48" y="586" width="450" height="1" fill="#fff" opacity="0.08"/>
+<circle cx="158" cy="603" r="11" fill="#1a1f2b"/><circle cx="158" cy="603" r="10" fill="none" stroke="#5dc24b" stroke-width="2"/><text x="158" y="608" font-size="13" font-weight="700" fill="#5dc24b" text-anchor="middle">A</text><text x="174" y="608" font-size="15" fill="#9fb0c8">select</text>
+<circle cx="240" cy="603" r="11" fill="#1a1f2b"/><circle cx="240" cy="603" r="10" fill="none" stroke="#e5483d" stroke-width="2"/><text x="240" y="608" font-size="13" font-weight="700" fill="#e5483d" text-anchor="middle">B</text><text x="256" y="608" font-size="15" fill="#9fb0c8">back</text>
+<rect x="303" y="592" width="22" height="22" fill="none"/><rect x="310" y="592" width="8" height="22" fill="#5b6478"/><rect x="303" y="599" width="22" height="8" fill="#5b6478"/><rect x="303" y="599" width="7" height="8" fill="#fff"/><rect x="318" y="599" width="7" height="8" fill="#fff"/><text x="332" y="608" font-size="15" fill="#9fb0c8">change</text>
+<rect x="48" y="626" width="450" height="40" fill="#0b1220" opacity="0.9"/>
+<rect x="48" y="626" width="4" height="40" fill="#3d7bff"/>
+<text x="64" y="652" font-size="16" fill="#ffffff">The microphone your voice commands are heard on.</text>
+</g>
+<g opacity="0">
+<animate attributeName="opacity" dur="16s" repeatCount="indefinite" calcMode="linear" keyTimes="0.0000;0.7281;0.7500;0.9781;1.0000;1.0000" values="0;0;1;1;0;0"/>
+<rect x="48" y="110" width="450" height="34" fill="#070b16" opacity="0.95"/>
+<text x="62" y="133" font-size="18" fill="#b8c2d0">Shift report</text>
+<text x="484" y="133" font-size="18" fill="#b8c2d0" text-anchor="end">2 / 11</text>
+<rect x="48" y="144" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="161" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="167" font-size="18" fill="#7fa8ff">This shift</text>
+<rect x="48" y="178" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="211" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="201" font-size="19" fill="#ffffff">Time on duty</text>
+<text x="484" y="201" font-size="19" fill="#b8c2d0" text-anchor="end">1:24:07</text>
+<rect x="48" y="212" width="450" height="34" fill="#eef3fa" opacity="0.97"/>
+<rect x="48" y="212" width="7" height="34" fill="#3d7bff"/>
+<rect x="48" y="212" width="450" height="34" fill="#3d7bff" opacity="0"><animate attributeName="opacity" dur="16s" repeatCount="indefinite" keyTimes="0;0.9625;0.9703;0.9781;1" values="0;0;0.55;0;0"/></rect>
+<text x="62" y="235" font-size="19" fill="#0a1a3f">Arrests</text>
+<text x="484" y="235" font-size="19" fill="#0a1a3f" text-anchor="end">3</text>
+<rect x="48" y="246" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="279" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="269" font-size="19" fill="#ffffff">Citations</text>
+<text x="484" y="269" font-size="19" fill="#b8c2d0" text-anchor="end">5</text>
+<rect x="48" y="280" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="313" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="303" font-size="19" fill="#ffffff">Warnings</text>
+<text x="484" y="303" font-size="19" fill="#b8c2d0" text-anchor="end">2</text>
+<rect x="48" y="314" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="347" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="337" font-size="19" fill="#ffffff">Calls handled</text>
+<text x="484" y="337" font-size="19" fill="#b8c2d0" text-anchor="end">6</text>
+<rect x="48" y="348" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="381" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="371" font-size="19" fill="#ffffff">Pursuits</text>
+<text x="484" y="371" font-size="19" fill="#b8c2d0" text-anchor="end">2</text>
+<rect x="48" y="382" width="450" height="34" fill="#0e1a33" opacity="0.92"/>
+<rect x="62" y="399" width="16" height="2" fill="#3d7bff"/>
+<text x="88" y="405" font-size="18" fill="#7fa8ff">Career</text>
+<rect x="48" y="416" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="449" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="439" font-size="19" fill="#ffffff">Shifts</text>
+<text x="484" y="439" font-size="19" fill="#b8c2d0" text-anchor="end">14</text>
+<rect x="48" y="450" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="483" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="473" font-size="19" fill="#ffffff">Arrests</text>
+<text x="484" y="473" font-size="19" fill="#b8c2d0" text-anchor="end">38</text>
+<rect x="48" y="484" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="517" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="507" font-size="19" fill="#ffffff">Citations</text>
+<text x="484" y="507" font-size="19" fill="#b8c2d0" text-anchor="end">61</text>
+<rect x="48" y="518" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="551" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="541" font-size="19" fill="#ffffff">Calls handled</text>
+<text x="484" y="541" font-size="19" fill="#b8c2d0" text-anchor="end">57</text>
+<rect x="48" y="552" width="450" height="34" fill="#0b1220" opacity="0.85"/>
+<rect x="62" y="585" width="422" height="1" fill="#fff" opacity="0.06"/>
+<text x="62" y="575" font-size="19" fill="#ffffff">Pursuits</text>
+<text x="484" y="575" font-size="19" fill="#b8c2d0" text-anchor="end">19</text>
+<rect x="48" y="586" width="450" height="34" fill="#070b16" opacity="0.95"/>
+<rect x="48" y="586" width="450" height="1" fill="#fff" opacity="0.08"/>
+<circle cx="198" cy="603" r="11" fill="#1a1f2b"/><circle cx="198" cy="603" r="10" fill="none" stroke="#5dc24b" stroke-width="2"/><text x="198" y="608" font-size="13" font-weight="700" fill="#5dc24b" text-anchor="middle">A</text><text x="214" y="608" font-size="15" fill="#9fb0c8">select</text>
+<circle cx="280" cy="603" r="11" fill="#1a1f2b"/><circle cx="280" cy="603" r="10" fill="none" stroke="#e5483d" stroke-width="2"/><text x="280" y="608" font-size="13" font-weight="700" fill="#e5483d" text-anchor="middle">B</text><text x="296" y="608" font-size="15" fill="#9fb0c8">back</text>
+<rect x="48" y="626" width="450" height="40" fill="#0b1220" opacity="0.9"/>
+<rect x="48" y="626" width="4" height="40" fill="#3d7bff"/>
+<text x="64" y="652" font-size="16" fill="#ffffff">Arrests you made this shift.</text>
+</g>
+<g font-size="15" font-weight="600">
+<g opacity="1"><animate attributeName="opacity" dur="16s" repeatCount="indefinite" calcMode="linear" keyTimes="0.0000;0.2281;0.2500;0.9781;1.0000" values="1;1;0.4;0.4;1"/><rect x="544" y="75" width="8" height="24" fill="#3d7bff"/><text x="560" y="92" fill="#fff">Main</text></g>
+<g opacity="0.4"><animate attributeName="opacity" dur="16s" repeatCount="indefinite" calcMode="linear" keyTimes="0.0000;0.2281;0.2500;0.4781;0.5000;1.0000" values="0.4;0.4;1;1;0.4;0.4"/><rect x="544" y="115" width="8" height="24" fill="#3d7bff"/><text x="560" y="132" fill="#fff">Radio</text></g>
+<g opacity="0.4"><animate attributeName="opacity" dur="16s" repeatCount="indefinite" calcMode="linear" keyTimes="0.0000;0.4781;0.5000;0.7281;0.7500;1.0000" values="0.4;0.4;1;1;0.4;0.4"/><rect x="544" y="155" width="8" height="24" fill="#3d7bff"/><text x="560" y="172" fill="#fff">Settings</text></g>
+<g opacity="0.4"><animate attributeName="opacity" dur="16s" repeatCount="indefinite" calcMode="linear" keyTimes="0.0000;0.7281;0.7500;0.9781;1.0000;1.0000" values="0.4;0.4;1;1;0.4;0.4"/><rect x="544" y="195" width="8" height="24" fill="#3d7bff"/><text x="560" y="212" fill="#fff">Shift report</text></g>
+</g>
+</g></svg>

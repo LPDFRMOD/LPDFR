@@ -30,7 +30,7 @@ sideways. Play it with a controller or keyboard and mouse, and even talk to disp
 ## What you can do
 
 <p align="center">
-  <img src="docs/ui.svg" alt="LPDFR's in-game UI: name plates over people, call markers at the screen edge and button prompts" width="100%">
+  <img src="docs/menu.svg" alt="LPDFR's police menu in game: the main page, the radio, settings and the shift report" width="100%">
 </p>
 
 🚓 **Go on duty** with the Vice City Police Department: pick a uniform, get your gear (K17 with a weapon
@@ -75,6 +75,10 @@ More help: [Installing](docs/wiki/Installing.md) · [Troubleshooting](docs/wiki/
 ---
 
 ## Controls
+
+<p align="center">
+  <img src="docs/controls.svg" alt="Hold LT and press a D-pad direction or A; on keyboard M, Y, B, T and E" width="90%">
+</p>
 
 | | Keyboard | Controller |
 | --- | :---: | :---: |

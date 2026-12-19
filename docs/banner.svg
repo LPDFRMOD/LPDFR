@@ -1,76 +1,64 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="360" viewBox="0 0 1280 360" role="img" aria-label="LPDFR: Leonida Police Department First Response">
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="300" viewBox="0 0 1280 300" role="img" aria-label="LPDFR: Leonida Police, First Response" font-family="Segoe UI, Arial, sans-serif">
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0a1222"/>
-      <stop offset="0.55" stop-color="#101d38"/>
-      <stop offset="1" stop-color="#1b1030"/>
+    <!-- the menu header's gradient -->
+    <linearGradient id="head" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a3a78"/>
+      <stop offset="1" stop-color="#081530"/>
     </linearGradient>
-    <radialGradient id="red" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#ff3b3b" stop-opacity="0.85"/>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3d77e"/>
+      <stop offset="1" stop-color="#d9ac3e"/>
+    </linearGradient>
+    <radialGradient id="glowR" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ff3b3b" stop-opacity="0.55"/>
       <stop offset="1" stop-color="#ff3b3b" stop-opacity="0"/>
     </radialGradient>
-    <radialGradient id="blue" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#2f7bff" stop-opacity="0.85"/>
-      <stop offset="1" stop-color="#2f7bff" stop-opacity="0"/>
+    <radialGradient id="glowB" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3d7bff" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#3d7bff" stop-opacity="0"/>
     </radialGradient>
-    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffe08a"/>
-      <stop offset="1" stop-color="#c8921c"/>
-    </linearGradient>
-    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-      <path d="M40 0H0V40" fill="none" stroke="#ffffff" stroke-opacity="0.035"/>
+    <pattern id="lines" width="6" height="6" patternUnits="userSpaceOnUse">
+      <path d="M0 6 L6 0" stroke="#ffffff" stroke-opacity="0.025"/>
     </pattern>
+    <clipPath id="frame"><rect width="1280" height="300" rx="18"/></clipPath>
   </defs>
 
-  <rect width="1280" height="360" fill="url(#sky)"/>
-  <rect width="1280" height="360" fill="url(#grid)"/>
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="300" fill="url(#head)"/>
+    <rect width="1280" height="300" fill="url(#lines)"/>
+    <!-- the top highlight, as on the menu -->
+    <rect width="1280" height="3" fill="#ffffff" opacity="0.19"/>
 
-  <!-- light bar glow -->
-  <ellipse cx="300" cy="40" rx="420" ry="150" fill="url(#red)">
-    <animate attributeName="opacity" values="1;0.15;1;0.15;0.15;0.15;1" dur="1.4s" repeatCount="indefinite"/>
-  </ellipse>
-  <ellipse cx="980" cy="40" rx="420" ry="150" fill="url(#blue)">
-    <animate attributeName="opacity" values="0.15;0.15;0.15;1;0.15;1;0.15" dur="1.4s" repeatCount="indefinite"/>
-  </ellipse>
+    <!-- light bar glow, flashing like the menu's bar -->
+    <ellipse cx="320" cy="300" rx="440" ry="170" fill="url(#glowR)">
+      <animate attributeName="opacity" values="1;0.15" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/>
+    </ellipse>
+    <ellipse cx="960" cy="300" rx="440" ry="170" fill="url(#glowB)">
+      <animate attributeName="opacity" values="0.15;1" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/>
+    </ellipse>
 
-  <!-- light bar -->
-  <g transform="translate(440 26)">
-    <rect width="400" height="22" rx="11" fill="#11151f" stroke="#2a3245"/>
-    <rect x="6" y="4" width="186" height="14" rx="7" fill="#ff3b3b">
-      <animate attributeName="opacity" values="1;0.25;1;0.25;0.25;0.25;1" dur="1.4s" repeatCount="indefinite"/>
-    </rect>
-    <rect x="208" y="4" width="186" height="14" rx="7" fill="#2f7bff">
-      <animate attributeName="opacity" values="0.25;0.25;0.25;1;0.25;1;0.25" dur="1.4s" repeatCount="indefinite"/>
-    </rect>
-  </g>
+    <!-- a big faint shield on the right -->
+    <path d="M1010 30 h190 v150 q0 70 -95 105 q-95 -35 -95 -105 Z" fill="#ffffff" opacity="0.04"/>
 
-  <!-- badge -->
-  <g transform="translate(200 196)">
-    <path d="M0 -112 L30 -76 L78 -86 L70 -38 L110 -10 L70 18 L78 66 L30 56 L0 92 L-30 56 L-78 66 L-70 18 L-110 -10 L-70 -38 L-78 -86 L-30 -76 Z"
-          fill="url(#gold)" stroke="#7a5510" stroke-width="3"/>
-    <circle cx="0" cy="-10" r="50" fill="#13213f" stroke="#7a5510" stroke-width="3"/>
-    <path d="M0 -44 L9 -18 L37 -18 L14 -2 L23 25 L0 9 L-23 25 L-14 -2 L-37 -18 L-9 -18 Z" fill="url(#gold)"/>
-    <text x="0" y="78" text-anchor="middle" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#4a3208" letter-spacing="2">LEONIDA</text>
-  </g>
-
-  <!-- title -->
-  <g font-family="Segoe UI, Helvetica, Arial, sans-serif">
-    <text x="360" y="182" font-size="112" font-weight="800" fill="#ffffff" letter-spacing="6">LPDFR</text>
-    <text x="364" y="226" font-size="27" font-weight="600" fill="#c9d4ea" letter-spacing="1.5">Leonida Police Department · First Response</text>
-    <text x="364" y="268" font-size="20" fill="#8e9ab3">An LSPDFR-style police mod for GTA VI story mode</text>
-    <g transform="translate(364 294)" font-size="15" font-weight="600">
-      <rect width="168" height="30" rx="15" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.15"/>
-      <text x="84" y="20" text-anchor="middle" fill="#dfe6f5">Controller + keyboard</text>
-      <rect x="180" width="150" height="30" rx="15" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.15"/>
-      <text x="255" y="20" text-anchor="middle" fill="#dfe6f5">ViceHook plugin</text>
-      <rect x="342" width="110" height="30" rx="15" fill="#ffffff" fill-opacity="0.07" stroke="#ffffff" stroke-opacity="0.15"/>
-      <text x="397" y="20" text-anchor="middle" fill="#dfe6f5">GPL-3.0</text>
+    <!-- the badge: the gold shield from the menu header -->
+    <g transform="translate(96,70)">
+      <path d="M0 0 h96 v86 q0 40 -48 62 q-48 -22 -48 -62 Z" fill="url(#gold)"/>
+      <path d="M8 8 h80 v76 q0 34 -40 53 q-40 -19 -40 -53 Z" fill="none" stroke="#fff4c8" stroke-opacity="0.5" stroke-width="2"/>
+      <rect x="22" y="22" width="52" height="52" rx="6" fill="#0b1a38"/>
+      <text x="48" y="59" font-size="30" font-weight="700" fill="#e8c25a" text-anchor="middle">★</text>
     </g>
-  </g>
 
-  <!-- checker stripe -->
-  <g opacity="0.55">
-    <rect y="350" width="1280" height="10" fill="#0d0f16"/>
-    <rect y="350" width="1280" height="5" fill="#2f7bff" fill-opacity="0.6"/>
+    <!-- the title, as the menu writes it -->
+    <text x="232" y="152" font-size="112" font-weight="700" fill="#ffffff" letter-spacing="4">LPDFR</text>
+    <text x="238" y="194" font-size="26" fill="#c9d6ea" letter-spacing="7">LEONIDA POLICE  -  FIRST RESPONSE</text>
+    <text x="238" y="232" font-size="20" fill="#8fa6c8">A police mod for GTA VI story mode</text>
+
+    <!-- the light bar along the bottom: red and blue halves flashing in turn -->
+    <rect x="0" y="288" width="640" height="12" fill="#ff3b3b">
+      <animate attributeName="fill" values="#ff3b3b;#7a1c1c" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/>
+    </rect>
+    <rect x="640" y="288" width="640" height="12" fill="#24408c">
+      <animate attributeName="fill" values="#24408c;#3d7bff" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/>
+    </rect>
   </g>
 </svg>

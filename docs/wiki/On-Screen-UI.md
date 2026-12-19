@@ -3,7 +3,7 @@
 LPDFR draws its own interface over the game with ViceHook's overlay. It was remade in 0.3.0 to look
 cleaner and to show you what matters at a glance.
 
-<p align="center"><img src="../ui.svg" alt="Name plates, an edge marker, the command panel and button prompts" width="100%"></p>
+<p align="center"><img src="../menu.svg" alt="The police menu: main page, radio, settings and shift report" width="100%"></p>
 
 ## Name plates
 A card over the head of the person you deal with:
