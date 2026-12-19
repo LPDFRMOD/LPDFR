@@ -934,11 +934,12 @@ void drawStatusBar()
   float dist = 0.f;
   bool code3 = false;
   const int call = callouts::status(&title, &dist, &where, &code3);
-  if (!chase.empty())
+  std::string chaseTitle, chaseDetail;
+  if (!chase.empty() && pursuit::status(&chaseTitle, &chaseDetail))
   {
     s.state = hud::State::Pursuit;
-    s.title = chase.rfind("PURSUIT  ", 0) == 0 ? chase.substr(9) : chase;
-    s.where = radio::district(here);
+    s.title = chaseTitle + "  \xC2\xB7  " + radio::district(here);
+    s.where = chaseDetail;
   }
   else if (call == 1)
   {

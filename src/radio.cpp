@@ -373,6 +373,8 @@ const char* const kPhonetic[] = {"Adam", "Boy",  "Charles", "David",  "Edward", 
                                  "John", "King", "Lincoln", "Mary",   "Nora",   "Ocean", "Paul",   "Robert",
                                  "Sam",  "Tom",  "Union",   "Victor", "William"};
 
+// What dispatch says to other units now and then (radio_chatter): the everyday traffic of a South Florida
+// county, some serious, some only in Leonida. %s is a district away from you.
 const char* const kChatter[] = {
     "Any unit in %s, report of a loud party. Caller is a neighbor.",
     "All units, be on the lookout for a dark sedan, last seen in %s, wanted in connection with a robbery.",
@@ -384,6 +386,70 @@ const char* const kChatter[] = {
     "Units in %s, minor traffic collision, no injuries reported.",
     "All units, be advised, power outage reported in %s. Traffic signals are out.",
     "Any unit in %s, report of shoplifting, suspect has left the area on foot.",
+    "Any unit in %s, caller reports an alligator in a backyard pool. Wildlife has been notified. Do not attempt to remove it yourselves.",
+    "Units in %s, report of an iguana fell from a tree onto a parked car. Owner is requesting a report for insurance.",
+    "Any unit in %s, a caller says a man is walking a goat on a leash down the middle of the road.",
+    "All units, shots fired reported in %s. Multiple callers. Use caution, no further description at this time.",
+    "Any unit in %s, armed robbery just occurred at a gas station. Suspect fled on foot with a black backpack.",
+    "Units in %s, report of a male on a jet ski in a canal, wake is damaging docks. Marine unit is tied up.",
+    "Any unit in %s, caller reports a golf cart driving on the shoulder of the highway. Occupants are not wearing shirts.",
+    "All units, silver alert. Elderly male with memory problems, last seen leaving a care home in %s in a white minivan.",
+    "Any unit in %s, noise complaint, rooster crowing since four a.m. Caller says this is the third week.",
+    "Units in %s, report of a vehicle in a canal. Fire rescue is en route. Unknown if occupied.",
+    "Any unit in %s, a caller reports her neighbor is grilling on a balcony and the smoke alarm will not stop.",
+    "All units, be on the lookout for a stolen center console boat, white hull, twin outboards, last seen leaving a marina in %s.",
+    "Any unit in %s, possible overdose in a parked car. Fire rescue is staging.",
+    "Units in %s, report of a fight in a nightclub parking lot. Security is holding one party.",
+    "Any unit in %s, caller reports a man selling coconuts in traffic at a red light. He is reportedly very aggressive about it.",
+    "All units, hit and run in %s, gray pickup with front end damage, headed toward the causeway.",
+    "Any unit in %s, report of a python in a laundry room. Caller is standing on the dryer.",
+    "Units in %s, street flooding at the underpass. Several vehicles stalled. Advise traffic to use an alternate route.",
+    "Any unit in %s, domestic disturbance, caller hung up. Callback went to voicemail.",
+    "Any unit in %s, a caller says a flamingo lawn ornament was stolen from her yard. She would like it dusted for prints.",
+    "All units, be advised, a cruise ship is unloading at the port. Expect heavy traffic and tourists on foot downtown.",
+    "Units in %s, report of juveniles setting off fireworks on a rooftop.",
+    "Any unit in %s, residential burglary alarm, rear door. No response from the homeowner.",
+    "Any unit in %s, caller reports a manatee in distress near a boat ramp. Wildlife has been notified.",
+    "Units in %s, suspicious person checking car door handles in a parking garage.",
+    "All units, attempt to locate a white sports car racing on the expressway near %s, speeds over one hundred.",
+    "Any unit in %s, a caller states a man in a cape is directing traffic. He is reportedly doing a good job.",
+    "Units in %s, a tourist reports his rental scooter was stolen while he was in the ocean.",
+    "Any unit in %s, caller says her ex is sitting outside in a car and will not leave. Restraining order on file.",
+    "All units, heat advisory in effect. Check on anyone sleeping outside in %s.",
+    "Any unit in %s, report of a vehicle on fire in a parking lot. Fire rescue is en route.",
+    "Units in %s, a bar is refusing to let a patron leave until he pays his tab. Patron says the drinks were watered down.",
+    "Any unit in %s, possible drowning at the beach. Lifeguards are on scene. Fire rescue is en route.",
+    "All units, be on the lookout for a red motorcycle, no plate, fled from a traffic stop in %s.",
+    "Any unit in %s, caller reports a raccoon has taken over a food truck. Owner is outside and very upset.",
+    "Units in %s, two drivers fighting over a parking spot at the beach. One is holding a boogie board.",
+    "Any unit in %s, report of a man fishing off the bridge with a cast net. Caller states he is catching nothing.",
+    "Any unit in %s, a caller says someone is flying a drone outside her window. Third call tonight.",
+    "All units, a gas leak reported in %s. Fire rescue is on scene. Avoid the area.",
+    "Units in %s, check the welfare of a man sleeping on a bus bench for several hours.",
+    "Any unit in %s, a vendor reports someone paid for a hot dog with a fake bill and then ate it in front of him.",
+    "Any unit in %s, burglary to a vehicle. Window smashed, a laptop taken. Happened within the last ten minutes.",
+    "All units, be advised, hurricane watch issued for the coast. Expect evacuations to start in %s if it upgrades.",
+    "Units in %s, report of a male on a bicycle snatching purses. Last seen headed toward the boardwalk.",
+    "Any unit in %s, caller reports her neighbor has been mowing the lawn at three in the morning.",
+    "Any unit in %s, a wedding party is blocking the road for photos. Bride says she has a permit. She does not.",
+    "Units in %s, armed subject barricaded inside a residence. SWAT has been notified. Set up a perimeter only.",
+    "Any unit in %s, a caller says a parrot has been yelling for help for an hour. Callback states the parrot does this.",
+    "All units, the stolen vehicle from earlier has been recovered in %s. Abandoned, no suspects.",
+    "Any unit in %s, report of a strong-arm robbery at an ATM. Victim is a tourist, minor injuries.",
+    "Units in %s, traffic light out at a major intersection. Request a unit to direct traffic until public works arrives.",
+    "Any unit in %s, caller states a man is riding a horse through a drive-thru. The restaurant will not serve him.",
+    "Any unit in %s, report of kids jumping off the drawbridge while it is opening.",
+    "All units, be on the lookout for a gray van involved in catalytic converter thefts in %s.",
+    "Any unit in %s, caller reports a small boat taking on water close to shore. Coast Guard has been notified.",
+    "Units in %s, a man is refusing to get off a city bus. He says it is his bus now.",
+    "Any unit in %s, report of a car on the sidewalk outside a nightclub. Driver is asleep at the wheel. Engine is running.",
+    "All units, be advised, the expressway is shut down in both directions near %s for a crash with injuries.",
+    "Any unit in %s, a caller says someone stole his entire boat trailer. The boat was still on it.",
+    "Units in %s, two men arguing over a lottery ticket outside a convenience store.",
+    "Any unit in %s, juvenile with a pellet gun reported in a park. Caller states it looks real. Use caution.",
+    "Any unit in %s, report of a cat stuck in a palm tree. Fire rescue states the cat will come down on its own.",
+    "All units, ten-four, radio check complete. Disregard the previous traffic.",
+    "All units, a reminder, roll call for the next shift has been moved to the main station.",
 };
 }
 
@@ -577,20 +643,20 @@ void chatterTick(double now, bool onDuty, bool busy)
     g_nextChatter = now + core::randFloat(60.f, 120.f);
   if (now < g_nextChatter)
     return;
-  g_nextChatter = now + core::randFloat(90.f, 210.f);
+  g_nextChatter = now + core::randFloat(60.f, 150.f);
   if (!onDuty || busy || !chatter || !voice || !g_queue.empty())
     return;
   const Vector3 here = game::pos(game::me());
   // Somewhere else in the county, not where you stand.
   const Vector3 elsewhere = game::vec(here.x + core::randFloat(-2500.f, 2500.f), here.y + core::randFloat(-2500.f, 2500.f), 0.f);
-  // Not one of the last dozen lines.
+  // Not one of the last 30 lines.
   static std::vector<int> s_recent;
   const int count = int(sizeof(kChatter) / sizeof(kChatter[0]));
   int pick = core::randInt(0, count - 1);
   for (int tries = 0; tries < 20 && std::find(s_recent.begin(), s_recent.end(), pick) != s_recent.end(); ++tries)
     pick = core::randInt(0, count - 1);
   s_recent.push_back(pick);
-  if (int(s_recent.size()) > std::min(12, count / 2))
+  if (int(s_recent.size()) > std::min(30, count / 2))
     s_recent.erase(s_recent.begin());
   say(core::fmt(kChatter[pick], district(elsewhere).c_str()));
 }

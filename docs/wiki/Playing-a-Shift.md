@@ -25,7 +25,9 @@ near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad ‚
   accomplice, calm down, or run or fight. It depends on their mood, their nerve and what they're hiding.
 - No calls come while someone is in your custody or while you're **10-6** (busy). **10-8** puts you back in
   service. Both are on the radio page.
-- 35 calls ship with LPDFR. Add your own: [Customising](Customising.md).
+- Want a particular call? **Choose a callout...** in the police menu lists every call A to Z; pick one and
+  dispatch sends it to you. **Request a callout** gets you a random one now.
+- 35 calls ship with LPDFR, and dispatch won't give you the same few over and over. Add your own: [Customising](Customising.md).
 
 ## 3. Traffic stops
 Drive behind a car and press **B** (**LT + D-pad ‚Üê**). The driver signals and pulls over somewhere safe.

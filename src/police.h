@@ -253,6 +253,8 @@ void tick(double now);
 bool pending();
 bool active();
 void request();
+// Dispatch sends you this call (its callouts.ini id), when you are free and it can be set up here.
+void requestCall(const std::string& id);
 void accept();
 void decline();
 void finish(const char* how);
@@ -304,6 +306,9 @@ void tick(double now);
 void end(const char* how);
 void clear();
 void addRows(ui::Items& items);
+// For the status bar: "Foot chase" / "Vehicle pursuit · 85 km/h" / "Air search", and how it's going
+// ("Suspect in sight, 39 m ahead · 2 units with you"). FALSE when there's no chase.
+bool status(std::string* title, std::string* detail);
 std::string hudLine(uint32_t* color);
 }
 

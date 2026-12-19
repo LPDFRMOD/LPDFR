@@ -724,6 +724,45 @@ void addRows(ui::Items& items)
   }));
 }
 
+bool status(std::string* title, std::string* detail)
+{
+  if (!g_active)
+    return false;
+  const Runner* best = nullptr;
+  float bestD = 1e9f;
+  for (const Runner& r : g_runners)
+    if (!r.resolved && game::exists(r.ped))
+    {
+      const float d = game::distTo(r.ped);
+      if (d < bestD)
+        bestD = d, best = &r;
+    }
+  if (!best)
+    return false;
+  const int units = int(g_units.size());
+  const std::string with =
+      units > 0 ? core::fmt("  \xC2\xB7  %d unit%s with you", units, units == 1 ? "" : "s") : std::string();
+  if (best->searching && best->searchUntil > core::now())
+  {
+    *title = "Air search";
+    *detail = core::fmt("%s  \xC2\xB7  %.0f s left%s", best->spotted ? "Air One has eyes on the suspect" : "Air One is searching",
+                        best->searchUntil - core::now(), with.c_str());
+    return true;
+  }
+  const bool driving = game::inVehicle(best->ped);
+  if (driving)
+  {
+    const float kmh = game::speed(Entity(game::vehicleOf(best->ped))) * 3.6f;
+    *title = kmh >= 10.f ? core::fmt("Vehicle pursuit  \xC2\xB7  %.0f km/h", std::round(kmh / 5.f) * 5.f)
+                         : std::string("Vehicle pursuit");
+  }
+  else
+    *title = "Foot chase";
+  *detail = bestD < kVisual ? core::fmt("Suspect in sight, %.0f m ahead%s", bestD, with.c_str())
+                            : core::fmt("Suspect out of sight, last seen %.0f m away%s", bestD, with.c_str());
+  return true;
+}
+
 std::string hudLine(uint32_t* color)
 {
   if (!g_active)

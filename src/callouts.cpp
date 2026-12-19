@@ -2495,6 +2495,8 @@ bool busy()
   return g_busy;
 }
 
+void requestCall(const std::string& id);
+
 void addRows(ui::Items& items)
 {
   // Your status first: 10-6 (busy, no calls) or 10-8 (available).
@@ -2536,6 +2538,45 @@ void addRows(ui::Items& items)
   items.push_back(ui::action("Request a callout", "Ask dispatch for a call close you.", [] {
     request();
   }));
+  items.push_back(ui::link("Choose a callout...", "Pick the call you want and dispatch sends it to you.", [] {
+    ui::push({"Choose a callout", [](ui::Items& list) {
+                // Every call that can be given (callouts.ini, packs and the built-in ones), A to Z.
+                std::vector<std::pair<std::string, int>> calls;
+                for (int i = 0; i < int(g_defs.size()); ++i)
+                  if (usable(g_defs[size_t(i)]))
+                  {
+                    const std::string& t = g_defs[size_t(i)].title;
+                    calls.push_back({trim(t.substr(0, t.find('|'))), i});
+                  }
+                std::sort(calls.begin(), calls.end());
+                list.push_back(ui::section(core::fmt("%d calls", int(calls.size()))));
+                for (const auto& c : calls)
+                {
+                  const Def& d = g_defs[size_t(c.second)];
+                  const std::string details = trim(d.details.substr(0, d.details.find('|')));
+                  const std::string id = d.id;
+                  list.push_back(ui::action(c.first + (d.code == 3 ? "  (Code 3)" : ""),
+                                            details.empty() ? "Dispatch sends you this call." : details, [id] {
+                                              requestCall(id);
+                                            }));
+                }
+              }});
+  }));
+}
+
+void requestCall(const std::string& id)
+{
+  if (!duty::on())
+    return core::notify("Go on duty first.");
+  if (g.state != State::None)
+    return core::notify("You already have a call. End it first (Code 4).");
+  const int at = indexOf(id);
+  if (at < 0)
+    return core::notify("That call is no longer in the list.");
+  if (!offerIndex(at))
+    return core::notify("Dispatch: no place for that call around here. Try again, or somewhere busier.");
+  g_nextOffer = 1e18; // as with any offered call, the next one is timed once this one ends
+  ui::close();
 }
 
 int status(std::string* title, float* distance, std::string* where, bool* code3)

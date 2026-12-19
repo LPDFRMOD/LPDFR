@@ -703,11 +703,24 @@ void statusBar(const Status& s)
     chipsW += tw(c.first, 0.0105f) + 0.016f;
   const float clockW = tw(s.shift, 0.0145f, 3) + 0.020f;
   const float room = right - clockW - chipsW - tx - 0.006f;
-  std::string title = s.title.empty() ? "Available for calls" : s.title;
-  while (title.size() > 4 && tw(title, 0.0165f) > room)
-    title = title.substr(0, title.size() - 4) + "...";
+  // Shortened to fit, on whole characters (a cut "\xC2\xB7" would show as a box).
+  auto fitTo = [](std::string t, float size, float width) {
+    if (tw(t, size) <= width)
+      return t;
+    while (!t.empty() && tw(t + "...", size) > width)
+    {
+      size_t n = t.size() - 1;
+      while (n > 0 && (static_cast<unsigned char>(t[n]) & 0xC0) == 0x80)
+        --n;
+      t.erase(n);
+    }
+    while (!t.empty() && (t.back() == ' ' || t.back() == ','))
+      t.pop_back();
+    return t + "...";
+  };
+  const std::string title = fitTo(s.title.empty() ? "Available for calls" : s.title, 0.0165f, room);
   text((s.code3 ? "CODE 3  \xC2\xB7  " : "") + title, tx, y + 0.008f, 0.0165f, 0xFFFFFFFF);
-  std::string where = s.where;
+  const std::string where = fitTo(s.where, 0.0122f, room - (s.state == State::Dispatch ? 0.06f : 0.f));
   if (!s.key.empty() && s.state == State::Dispatch)
   {
     const float iw = ui::buttonIcons(s.key, tx, y + 0.029f, 0.015f, true);
