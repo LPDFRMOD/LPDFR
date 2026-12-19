@@ -1154,13 +1154,14 @@ bool roadsideSpot(const Vehicle& v, Vector3* out)
 
 void siren(const Vehicle& v, bool on)
 {
-  constexpr uint64_t kSetSiren = 0xBF8DB1700AE93DC1ull, kAiCanUseSiren = 0x313396396BBC68B5ull,
+  constexpr uint64_t kSetSiren = 0xBF8DB1700AE93DC1ull, kActAsIfSirenOn = 0x313396396BBC68B5ull,
                      kMutedSirens = 0xA8F21F3C1960BF50ull;
   if (!exists(v))
     return;
-  // LPDFR runs the lights itself: the AI driver would switch the light bar off again.
-  if (has(kAiCanUseSiren))
-    vh::invoke<void>(kAiCanUseSiren, v, FALSE);
+  // SET_VEHICLE_ACT_AS_IF_HAS_SIREN_ON (read for years as "AI can use the siren" and set FALSE, which told the car
+  // its siren was off): the car behaves as an emergency vehicle with its siren on, its lights included.
+  if (has(kActAsIfSirenOn))
+    vh::invoke<void>(kActAsIfSirenOn, v, on ? TRUE : FALSE);
   if (has(kMutedSirens))
     vh::invoke<void>(kMutedSirens, v, FALSE);
   if (has(kSetSiren))

@@ -172,7 +172,11 @@ void sirenUpkeep(Unit& u, double now)
   if (!u.sirenChecked && now - u.progressAt > 3.0)
   {
     u.sirenChecked = true;
-    core::log("backup: %s 3 s in: lights %d, siren sound %d", kNames[int(u.type)], lit ? 1 : 0, loud ? 1 : 0);
+    constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull, kVehicleClass = 0xB9A1D69F41F0839Eull; // VISE
+    const int law = game::has(kLawVehicle) ? int(vh::invoke<uint64_t>(kLawVehicle, u.car) & 0xFF) : -1;
+    const int cls = game::has(kVehicleClass) ? int(vh::invoke<uint64_t>(kVehicleClass, u.car) & 0xFF) : -1;
+    core::log("backup: %s 3 s in: lights %d, siren sound %d, law enforcement %d, class %d, light bar %d, lit %d",
+              kNames[int(u.type)], lit ? 1 : 0, loud ? 1 : 0, law, cls, elights::lightBar(u.car), elights::lit(u.car) ? 1 : 0);
   }
 }
 
