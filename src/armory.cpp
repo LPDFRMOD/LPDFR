@@ -304,6 +304,16 @@ std::vector<std::vector<uint32_t>> parseLoadout(const std::string& text)
 }
 }
 
+uint32_t giveTaser(const Ped& p)
+{
+  if (!game::exists(p))
+    return 0;
+  for (uint32_t w : {0xF591E1D5u, 0x5BCC9B46u}) // the Coil Shocker, then the Shocker stun gun
+    if (give(p, w, false))
+      return w;
+  return 0;
+}
+
 int equip(const Ped& p, bool force)
 {
   core::Ini ini;

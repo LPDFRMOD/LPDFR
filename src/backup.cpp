@@ -22,6 +22,9 @@ struct Member
   double blindSince = 0; // police: fighting someone they can't see since (0: they can)
   double pushUntil = 0;   // police: running in on a shooter they can't see, until
   Ped arresting;        // police: a caught runner this officer is cuffing
+  int taser = 0;          // police: 0 not given yet, 1 carries one, -1 couldn't be given
+  uint32_t taserHash = 0;
+  bool tasing = false;    // police: firing the taser at a runner
   double arrestAt = 0;  // the arrest move started (0: still walking up)
   double arrestSince = 0;
   double workUntil = 0; // EMS: treatment done at
@@ -473,6 +476,30 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
   }
   if (runner.valid())
   {
+    // Close behind a runner on foot, in clear sight: the taser. Once they're down, the officer closes in and the
+    // pursuit has them give up (the officer cuffs them).
+    constexpr uint64_t kIsRagdoll = 0xA7E3A4AAB81B1688ull;
+    const bool down = game::has(kIsRagdoll) && (vh::invoke<uint64_t>(kIsRagdoll, runner) & 0xFF);
+    const bool sees = (ENTITY::HAS_ENTITY_CLEAR_LOS_TO_ENTITY(m.ped, runner, 17, FALSE) & 0xFF) != 0;
+    if (m.taser == 1 && !game::inVehicle(m.ped) && !down && runnerD < 14.f && sees)
+    {
+      if (!m.tasing)
+      {
+        WEAPON::SET_CURRENT_PED_WEAPON(m.ped, m.taserHash, TRUE, 0, FALSE, FALSE, 0);
+        game::fight(m.ped, runner);
+        m.tasing = true;
+        m.target = runner;
+        m.nextTask = now + 2.5;
+        core::log("backup: officer %s tasing %s (%.0f m)", game::ref(m.ped).c_str(), game::ref(runner).c_str(), runnerD);
+      }
+      return;
+    }
+    if (m.tasing && (down || runnerD > 18.f || !sees))
+    {
+      m.tasing = false;
+      game::clearTasks(m.ped, false);
+      m.nextTask = 0;
+    }
     if (runner != m.target || now >= m.nextTask)
     {
       if (game::inVehicle(m.ped))
@@ -483,6 +510,11 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
       m.nextTask = now + 1.5;
     }
     return;
+  }
+  if (m.tasing)
+  {
+    m.tasing = false;
+    game::clearTasks(m.ped, false);
   }
   if (m.target.valid())
   {
@@ -858,6 +890,42 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
 }
 }
 
+bool lendForTransport(Vehicle* car, Ped* driver, std::vector<Ped>* partners)
+{
+  Unit* best = nullptr;
+  float bestD = 150.f;
+  for (Unit& u : g_units)
+  {
+    if (!police(u.type) || u.type == Type::Swat || u.stage == Stage::Leaving || !game::exists(u.car) || u.crew.empty())
+      continue;
+    bool busy = false;
+    for (const Member& m : u.crew)
+      busy = busy || m.arresting.valid() || !game::exists(m.ped) || game::dead(m.ped);
+    const float d = game::distTo(u.car);
+    if (!busy && d < bestD)
+      bestD = d, best = &u;
+  }
+  if (!best)
+    return false;
+  Unit& u = *best;
+  *car = u.car;
+  *driver = u.crew.front().ped;
+  partners->clear();
+  for (size_t i = 1; i < u.crew.size(); ++i)
+    partners->push_back(u.crew[i].ped);
+  for (Member& m : u.crew)
+  {
+    game::clearTasks(m.ped, false);
+    m.target = Ped{};
+  }
+  game::blipRemove(u.blip);
+  elights::keep(u.car, false);
+  core::log("backup: %s takes the prisoners (%.0f m away)", kNames[int(u.type)], bestD);
+  // Off the backup list: the transport has them now (nothing removed here).
+  g_units.erase(g_units.begin() + (&u - g_units.data()));
+  return true;
+}
+
 void takeIntoCustody(const Ped& officer, const Ped& suspect)
 {
   for (Unit& u : g_units)
@@ -989,6 +1057,27 @@ std::vector<Ped> officers()
 
 void tick(double now)
 {
+  // A taser for each police officer, one every two seconds (the game hands it over through the inventory).
+  static double s_nextTaser = 0;
+  if (now >= s_nextTaser)
+    for (Unit& u : g_units)
+    {
+      if (!police(u.type) || u.stage == Stage::Leaving)
+        continue;
+      Member* m = nullptr;
+      for (Member& c : u.crew)
+        if (c.taser == 0 && game::exists(c.ped) && !game::dead(c.ped))
+          m = &c;
+      if (!m)
+        continue;
+      s_nextTaser = now + 2.0;
+      m->taserHash = armory::giveTaser(m->ped);
+      m->taser = m->taserHash ? 1 : -1;
+      if (m->taser > 0)
+        game::armBasic(m->ped); // back to their gun in hand; the taser is drawn when it's needed
+      core::log("backup: officer %s %s a taser", game::ref(m->ped).c_str(), m->taser > 0 ? "carries" : "couldn't be given");
+      break;
+    }
   std::vector<Ped> threats = callouts::hostiles();
   for (const Ped& p : pursuit::fighters())
     threats.push_back(p);

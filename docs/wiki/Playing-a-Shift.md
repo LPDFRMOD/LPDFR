@@ -17,8 +17,12 @@ near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad ‚
 - A waypoint takes you there. The people involved appear as you arrive, with
   [name plates](On-Screen-UI.md) so you know who's the suspect, the victim or the officer who called it.
   Someone off screen shows as a marker at the screen edge with their distance.
-- People comply, run or fight depending on the call, and calls can turn mid-way: a suspect pulls a gun, an
-  accomplice shows up, a calm subject bolts.
+- People comply, run or fight depending on the call, and **every call can go differently**: on top of each call's
+  own twists, any call may have a suspect who's secretly armed, bolts as you walk up, swings when you get close,
+  gives up at once, or has a friend who turns up; suspects may have a warrant or have been drinking.
+- **Questions about the call matter.** Ask what happened, what they're carrying, who else is involved, or whether
+  they'll cooperate, and the answer can change the call: they may confess, admit to a weapon or drugs, give up an
+  accomplice, calm down, or run or fight. It depends on their mood, their nerve and what they're hiding.
 - No calls come while someone is in your custody or while you're **10-6** (busy). **10-8** puts you back in
   service. Both are on the radio page.
 - 35 calls ship with LPDFR. Add your own: [Customising](Customising.md).
@@ -27,7 +31,8 @@ near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad ‚
 Drive behind a car and press **B** (**LT + D-pad ‚Üê**). The driver signals and pulls over somewhere safe.
 Walk up and talk to them (**Y** / **LT + D-pad ‚Üë**, or hold LT for the command panel). You can:
 - check their ID (you don't know who they are until you do), run the plate, ask questions, use the
-  breathalyzer, order them out, pat them down or search the car;
+  breathalyzer, order them out, pat them down or search the car (people carry everything from sunscreen and
+  hotel keycards to fake IDs, card skimmers and ghost guns; trunks hold surfboards or pill presses);
 - then write a ticket with the actual violations, give a warning, arrest them or let them go.
 
 **Traffic radar.** While you drive on duty, turn on the radar (**J**, the radio page, or say "radar on"). A

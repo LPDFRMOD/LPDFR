@@ -585,6 +585,25 @@ void tick(double now)
     {
       r.nextSurrender = now + 1.5;
       bool caught = !game::inVehicle(self) && d < 2.6f;
+      // Down on the ground (tased): they give up. The nearest backup officer cuffs them, else you do.
+      constexpr uint64_t kIsRagdoll = 0xA7E3A4AAB81B1688ull;
+      if (game::has(kIsRagdoll) && (vh::invoke<uint64_t>(kIsRagdoll, r.ped) & 0xFF))
+      {
+        Ped nearest;
+        float nd = 25.f;
+        for (const Ped& o : backup::officers())
+          if (!game::inVehicle(o) && game::dist(game::pos(o), at) < nd)
+            nd = game::dist(game::pos(o), at), nearest = o;
+        if (nearest.valid() || d < 25.f)
+        {
+          core::log("pursuit %s: down (tased): gives up", game::ref(r.ped).c_str());
+          r.fighting = false;
+          surrender(r);
+          if (nearest.valid())
+            backup::takeIntoCustody(nearest, r.ped);
+          continue;
+        }
+      }
       // An officer on their heels: they grab the suspect, who mostly gives up there and then.
       Ped catcher;
       for (const Ped& o : backup::officers())

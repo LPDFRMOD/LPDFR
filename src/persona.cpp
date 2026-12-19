@@ -24,18 +24,36 @@ const char* const kLast[] = {"Alvarez",  "Brooks",  "Castillo", "Dawson",  "Espi
 const char* const kWarrants[] = {"Failure to appear", "Grand theft auto",  "Armed robbery",       "Aggravated assault",
                                  "Possession with intent", "Probation violation", "Burglary",   "Hit and run",
                                  "Unpaid child support", "Parole violation", "Felony fraud",     "Domestic battery"};
-const char* const kHarmless[] = {"Wallet",     "Phone",      "Car keys",     "Lighter",        "Receipt",
-                                 "Sunglasses", "Gum",        "Loose change", "Bus pass",       "Earbuds",
-                                 "Lip balm",   "House keys", "Energy drink", "Scratch tickets", "Vape pen",
-                                 "Parking stub", "Hair tie", "Coupons"};
-const char* const kContraband[] = {"Bag of pills", "Small bag of powder", "Rolled joints", "Brass knuckles",
-                                   "Stolen credit cards", "Lock picks", "Meth pipe", "Counterfeit bills"};
-const char* const kWeapons[] = {"Concealed pistol", "Switchblade", "Unregistered revolver", "Sawn-off shotgun"};
-const char* const kTrunk[] = {"Spare tire",     "Jumper cables", "Gym bag",     "Groceries",   "Toolbox",
-                              "Beach chairs",   "Cooler",        "Fishing rod", "Empty boxes", "Baby seat",
-                              "Umbrella",       "Golf clubs",    "Moving blankets", "Cases of water"};
-const char* const kTrunkBad[] = {"Duffel bag of cash", "Bricks of cocaine", "Open liquor bottles",
-                                 "Stolen electronics", "Pound of marijuana", "Unregistered rifle", "Catalytic converters"};
+const char* const kHarmless[] = {
+    "Wallet", "Phone", "Car keys", "Lighter", "Receipt", "Sunglasses", "Gum", "Loose change", "Bus pass", "Earbuds",
+    "Lip balm", "House keys", "Energy drink", "Scratch tickets", "Vape pen", "Parking stub", "Hair tie", "Coupons",
+    "Sunscreen", "Pack of cigarettes", "Breath mints", "Phone charger", "Hand sanitizer", "Cash (about $40)",
+    "Cash (about $300)", "Debit card", "Gym membership card", "Folded flyer for a club on Ocean Drive",
+    "Beach parking permit", "Pocket knife (legal)", "Reading glasses", "Insulin pen", "Inhaler", "Rosary",
+    "Lottery ticket", "Business cards", "Keycard for a hotel", "Pack of tissues", "Pen and notepad", "Dog treats",
+    "Tube of hair gel", "Laundry ticket", "Prescription bottle (their name)", "Phone with a cracked screen",
+    "Concert wristband", "Key fob", "Bandana", "Small flashlight", "Tattoo shop appointment card", "Bottle of water"};
+const char* const kContraband[] = {
+    "Bag of pills", "Small bag of powder", "Rolled joints", "Brass knuckles", "Stolen credit cards", "Lock picks",
+    "Meth pipe", "Counterfeit bills", "Prescription pills (someone else's name)", "Baggies and a digital scale",
+    "Fake driver's license", "Someone else's wallet", "Crack pipe", "Syringes", "Bag of crystal", "Slim jim",
+    "Shaved car keys", "Stolen jewelry", "Wad of cash in small bills", "Stolen phone", "Pepper spray (illegal size)",
+    "Burner phones", "Small bag of mushrooms", "Bottle of codeine syrup", "Stolen gift cards",
+    "Card skimmer", "Pawn tickets for stolen goods"};
+const char* const kWeapons[] = {"Concealed pistol", "Switchblade", "Unregistered revolver", "Sawn-off shotgun",
+                                "Butterfly knife", "Compact 9mm with the serial filed off", "Taser (stolen)",
+                                "Extendable baton", "Hunting knife", "Ghost gun", "Machete", "Box cutter"};
+const char* const kTrunk[] = {
+    "Spare tire", "Jumper cables", "Gym bag", "Groceries", "Toolbox", "Beach chairs", "Cooler", "Fishing rod",
+    "Empty boxes", "Baby seat", "Umbrella", "Golf clubs", "Moving blankets", "Cases of water", "Surfboard",
+    "Beach umbrella", "Boogie boards", "Dog crate", "Bag of laundry", "Work boots", "Camping gear", "Car wax",
+    "Tarp and rope", "Shopping bags", "Box of old records", "Pool noodles", "Emergency kit", "Folding table"};
+const char* const kTrunkBad[] = {
+    "Duffel bag of cash", "Bricks of cocaine", "Open liquor bottles", "Stolen electronics", "Pound of marijuana",
+    "Unregistered rifle", "Catalytic converters", "Crate of stolen power tools", "Bag of stolen license plates",
+    "Pill press", "Zip ties, duct tape and a ski mask", "Garbage bags of stolen clothes with tags on", "Body armor",
+    "Box of ammunition", "Spray cans and stolen rims", "Stolen ATM cash cassette", "Cooler of iguanas (wildlife smuggling)",
+    "Pallets of counterfeit sneakers"};
 
 template <size_t N> const char* pick(const char* const (&a)[N], uint64_t& s)
 {

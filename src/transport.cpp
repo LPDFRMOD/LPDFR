@@ -33,6 +33,8 @@ Stage g_stage = Stage::None;
 Ped g_driver;
 Vehicle g_car;
 bool g_spawned = false;
+bool g_fromBackup = false;   // a backup unit on scene took the job
+std::vector<Ped> g_partners; // that unit's other officers (they ride along)
 int g_blip = 0;
 std::vector<Ped> g_load;
 std::vector<Ped> g_boarded; // seated in the transport car: only these go to jail
@@ -84,6 +86,18 @@ void releaseCar()
   game::siren(g_car, false);
   game::unclaim(g_driver);
   const bool playerInside = game::exists(g_car) && game::myVehicle() == g_car;
+  for (Ped p : g_partners)
+  {
+    game::unclaim(p);
+    if (!game::exists(p))
+      continue;
+    if (g_spawned && !playerInside && !game::dead(p))
+      game::removePed(p);
+    else
+      game::release(p);
+  }
+  g_partners.clear();
+  g_fromBackup = false;
   if (g_spawned && !playerInside)
   {
     // Ours: take them out of the world (out of sight by now).
@@ -241,6 +255,10 @@ void depart(double now)
     game::indicators(car, false, false);
   });
   // Lift the roadside halt it was parked with, engine on, drive on (kept after it's no longer ours).
+  // The backup unit's partner rides along in front.
+  for (const Ped& p : g_partners)
+    if (game::exists(p) && !game::dead(p) && !(game::inVehicle(p) && game::vehicleOf(p) == g_car))
+      game::seatIn(p, g_car, 0);
   game::resumeDriving(g_driver, g_car);
   g_leaveFrom = game::pos(g_car);
   setStage(Stage::Leaving, now, 45.0);
@@ -262,7 +280,17 @@ void request()
                                                  : "Nobody is in custody.");
   const double now = core::now();
   radio::chirp();
-  if (!recruitUnit() && !spawnUnit(loadCentre()))
+  // A backup unit already on scene takes them: no car has to come.
+  g_fromBackup = backup::lendForTransport(&g_car, &g_driver, &g_partners);
+  if (g_fromBackup)
+  {
+    g_spawned = true; // made by LPDFR: taken out of the world once it's gone
+    if (game::inVehicle(g_driver) && game::vehicleOf(g_driver) != g_car)
+      game::leaveVehicle(g_driver);
+    else if (!game::inVehicle(g_driver) && game::distTo(g_car) > 35.f)
+      game::enterVehicle(g_driver, g_car, -1, 2.f);
+  }
+  if (!g_fromBackup && !recruitUnit() && !spawnUnit(loadCentre()))
   {
     core::notify("Dispatch: no transport unit available right now. Book the suspects yourself.");
     radio::say(core::fmt("%s, negative, no transport available at this time.", radio::callsignSpoken().c_str()));
@@ -296,6 +324,23 @@ void request()
   g_blip = game::blipAdd(game::pos(g_car), "blip_style_cop_persistent", "blip_car");
   game::blipColour(g_blip, {"color_white"}); // prisoner transport: white
   game::blipScale(g_blip, 1.3f);
+  if (g_fromBackup)
+  {
+    g_next = 0;
+    g_bestDistance = 1e9f;
+    g_progressAt = now;
+    // On scene already: the officer goes straight to the prisoners (the car comes to them first if it's far).
+    if (game::inVehicle(g_driver))
+    {
+      game::driveTo(g_driver, g_car, parkTarget(), 12.f, game::drive::kNormal, 4.f);
+      setStage(Stage::Driving, now, 60.0);
+    }
+    else
+      setStage(Stage::ToSuspect, now, 25.0);
+    core::notify("Backup will transport: the officers put your prisoner%s in their car.", g_load.size() == 1 ? "" : "s");
+    radio::say(core::fmt("Copy %s, the unit on scene will transport.", radio::callsignSpoken().c_str()));
+    return;
+  }
   game::siren(g_car, true);
   elights::keep(g_car, true);
   game::driveTo(g_driver, g_car, parkTarget(), kCode3Speed, game::drive::kRushed, 4.f);

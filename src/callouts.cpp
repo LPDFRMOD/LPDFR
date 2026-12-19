@@ -590,6 +590,9 @@ struct Call
   std::vector<uint64_t> pedModels, carModels; // what people and cars look like around here
   std::string title, details, onScene;        // this call's text (a variant, placeholders filled)
   std::vector<char> fired;                    // the definition's events that already happened
+  std::vector<char> globalFired;              // the twists every call can have
+  bool profiled = false;                      // the suspects' backgrounds rolled
+  std::vector<std::pair<Ped, int>> asked;     // questions about the call already reacted to (person, topic)
   double onSceneAt = 0;
 };
 Call g;
@@ -1370,11 +1373,17 @@ void accomplice(const std::string& what)
   act(g.suspects.back(), w == "flee" ? Act::Flee : w == "comply" ? Act::Comply : Act::Fight);
 }
 
+void apply(const Event& e);
+
 void runEvent(const Def& d, size_t i)
 {
-  const Event& e = d.events[i];
   core::log("callout %s: twist %d fires", d.id.c_str(), int(i));
   emit("lpdfr.callout.twist", core::fmt("{\"id\":%s,\"event\":%d}", jsonText(d.id).c_str(), int(i)));
+  apply(d.events[i]);
+}
+
+void apply(const Event& e)
+{
   const int t = targetIndex();
   switch (e.action)
   {
@@ -1426,11 +1435,105 @@ void runEvent(const Def& d, size_t i)
   }
 }
 
+// Twists any call can have, on top of its own (each once per call, with its chance; halved for a call that has
+// twists of its own). Every call can go differently.
+const std::vector<Event>& globalTwists()
+{
+  static const std::vector<Event> k = [] {
+    std::vector<Event> v;
+    auto add = [&](Trigger t, float arg, int chance, Action a, const char* text) {
+      Event e;
+      e.trigger = t, e.arg = arg, e.chance = chance, e.action = a, e.text = text;
+      v.push_back(e);
+    };
+    add(Trigger::Arrive, 0.f, 10, Action::Arm, "");          // secretly armed
+    add(Trigger::Near, 14.f, 8, Action::Flee, "");           // bolts as you walk up
+    add(Trigger::Near, 5.f, 5, Action::Fight, "");           // swings when you get close
+    add(Trigger::Stopped, 0.f, 6, Action::Accomplice, "flee"); // a friend turns up and runs for it
+    add(Trigger::After, 50.f, 6, Action::Flee, "");          // runs while you're busy with it
+    add(Trigger::Stopped, 0.f, 10, Action::Surrender, "");   // gives up at once
+    return v;
+  }();
+  return k;
+}
+
+// The suspects' backgrounds, rolled when you arrive: a warrant, a drink too many.
+void profileSuspects()
+{
+  if (g.profiled)
+    return;
+  g.profiled = true;
+  for (const Suspect& s : g.suspects)
+  {
+    if (!game::exists(s.ped))
+      continue;
+    persona::Override o;
+    bool any = false;
+    if (core::chance(0.15f))
+    {
+      static const char* const kWarrants[] = {"Failure to appear", "Probation violation", "Burglary", "Aggravated assault",
+                                              "Grand theft auto", "Possession with intent"};
+      o.warrant = kWarrants[core::randInt(0, 5)];
+      any = true;
+    }
+    if (core::chance(0.10f))
+    {
+      o.bac = 0.08f + float(core::randInt(0, 10)) * 0.01f;
+      any = true;
+    }
+    if (any)
+    {
+      persona::setOverride(s.ped, o);
+      core::log("callout: %s rolled%s%s", game::ref(s.ped).c_str(), o.warrant.empty() ? "" : " a warrant",
+                o.bac > 0.f ? " drunk" : "");
+    }
+  }
+}
+
 // The definition's twists whose moment has come (each once per call, with its chance).
 void fireEvents(double now)
 {
   if (g.state != State::OnScene)
     return;
+  profileSuspects();
+  {
+    const std::vector<Event>& gt = globalTwists();
+    if (g.globalFired.size() != gt.size())
+      g.globalFired.assign(gt.size(), 0);
+    const bool ownTwists = !def().events.empty();
+    for (size_t i = 0; i < gt.size() && g.state == State::OnScene; ++i)
+    {
+      if (g.globalFired[i])
+        continue;
+      const Event& e = gt[i];
+      bool due = false;
+      switch (e.trigger)
+      {
+      case Trigger::Arrive:
+        due = true;
+        break;
+      case Trigger::After:
+        due = now - g.onSceneAt >= double(e.arg);
+        break;
+      case Trigger::Near:
+        for (const Suspect& s : g.suspects)
+          due = due || (!s.resolved && game::exists(s.ped) && game::distTo(s.ped) <= e.arg);
+        break;
+      case Trigger::Stopped:
+        for (const Suspect& s : g.suspects)
+          due = due || (!s.resolved && game::exists(s.ped) && contacts::isStopped(s.ped));
+        break;
+      }
+      if (!due)
+        continue;
+      g.globalFired[i] = 1;
+      if (core::randInt(1, 100) <= (ownTwists ? e.chance / 2 : e.chance))
+      {
+        core::log("callout: a twist any call can have fires (%d)", int(i));
+        apply(e);
+      }
+    }
+  }
   const Def& d = def();
   if (g.fired.size() != d.events.size())
     g.fired.assign(d.events.size(), 0);
@@ -1739,6 +1842,107 @@ void load()
 }
 
 int distance = 1;
+
+std::string questioned(const Ped& p, int topic)
+{
+  if (g.state != State::OnScene || topic < 0)
+    return std::string();
+  Suspect* s = nullptr;
+  for (Suspect& c : g.suspects)
+    if (c.ped == p && !c.resolved)
+      s = &c;
+  if (!s || contacts::inCustody(p) || pursuit::involves(p))
+    return std::string();
+  // Each kind of question moves them once.
+  const std::pair<Ped, int> key{p, topic};
+  if (std::find(g.asked.begin(), g.asked.end(), key) != g.asked.end())
+    return std::string();
+  g.asked.push_back(key);
+
+  const persona::Record r = persona::of(p);
+  const bool hostile = r.attitude == 2, nervous = r.attitude == 1, calm = r.attitude == 0;
+  const bool hiding = r.contraband || r.armed || !r.warrant.empty();
+  const bool bold = r.nerve >= 60;
+  const int roll = core::randInt(1, 100);
+  persona::Conduct& c = persona::conduct(p);
+  auto say = [&](const std::string& line) {
+    radio::pedSay(p, line, true);
+    return "\"" + line + "\"";
+  };
+  auto runs = [&]() {
+    core::log("callout: %s runs after a question (topic %d)", game::ref(p).c_str(), topic);
+    doTo(*s, Action::Flee);
+    return std::string("They bolt!");
+  };
+  auto swings = [&]() {
+    core::log("callout: %s fights after a question (topic %d)", game::ref(p).c_str(), topic);
+    doTo(*s, Action::Fight);
+    return std::string("They come at you!");
+  };
+  switch (topic)
+  {
+  case 0: // what happened
+    if (hostile && hiding && roll <= (bold ? 18 : 10))
+      return swings();
+    if ((nervous || hostile) && hiding && roll <= 25)
+      return runs();
+    if ((calm || nervous) && roll <= (hiding ? 30 : 15))
+    {
+      c.extra.push_back("Admitted to " + g.title);
+      return say(core::chance(0.5f) ? "Okay, okay. Yes. It was me. I'm sorry." : "Fine. I did it. Happy now?") +
+             "  (They confess.)";
+    }
+    break;
+  case 1: // what they carry
+    if (r.armed)
+    {
+      if (hostile && roll <= (bold ? 30 : 15))
+        return swings();
+      if (roll <= 20)
+        return runs();
+      if (roll <= 60)
+      {
+        c.extra.push_back("Admitted carrying a weapon");
+        return say("There's... there's a weapon on me. I'm not going to do anything with it.") +
+               "  (They admit to a weapon: careful.)";
+      }
+    }
+    else if (r.contraband)
+    {
+      if (roll <= 12)
+        return runs();
+      if (roll <= 45)
+      {
+        c.extra.push_back("Admitted possession");
+        return say("Alright, I've got a little something in my pocket. It's just for me.") + "  (They admit it.)";
+      }
+    }
+    break;
+  case 2: // anyone else
+    if ((hiding || hostile) && roll <= 25)
+    {
+      const std::string line = say(core::chance(0.5f) ? "My buddy's around here somewhere. Ask him."
+                                                       : "I wasn't alone, alright? He's still close.");
+      accomplice(core::chance(0.6f) ? "flee" : "comply");
+      return line + "  (Someone else is involved.)";
+    }
+    break;
+  case 3: // will you cooperate
+    if (hostile && roll <= (bold ? 35 : 20))
+      return core::chance(0.5f) ? swings() : runs();
+    if ((hostile || nervous) && roll <= 70)
+    {
+      persona::Override o;
+      o.attitude = 0;
+      persona::setOverride(p, o);
+      return say("Okay. Okay, I'll cooperate. Just tell me what you need.") + "  (They calm down.)";
+    }
+    break;
+  default:
+    break;
+  }
+  return std::string();
+}
 
 std::string reasonFor(const Ped& p)
 {

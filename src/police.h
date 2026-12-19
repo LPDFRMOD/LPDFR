@@ -86,6 +86,7 @@ struct Question
 {
   std::string text, answer;
   std::vector<std::string> alts; // the other stories they could have told (a liar may switch to one)
+  int topic = -1;                // a question about the call (see callouts::questioned), -1 not
 };
 // What you can ask this person now: a traffic stop (car given), a stop on foot, someone in custody, plus
 // questions about the call they're part of. Answers follow their record, car, conduct and mood.
@@ -254,6 +255,9 @@ void finish(const char* how);
 void released(const Ped& p);
 void clear();
 std::vector<Ped> hostiles();
+// You asked a suspect of the call something about the call (topic: 0 what happened, 1 what they carry, 2 who else
+// is involved, 3 whether they'll cooperate): what they do next may change. A follow-up line to show, or "".
+std::string questioned(const Ped& p, int topic);
 // The people of the call you're on (suspects, the victim or the officer who called it), for their name plates:
 // a tag (SUSPECT, VICTIM...), what to do (talk to them...) and a colour.
 struct Person
@@ -461,6 +465,8 @@ namespace armory
 // force: give again even if the game says they're carried (after a respawn the inventory still lists
 // weapons the new officer doesn't have).
 int equip(const Ped& p, bool force = false);
+// A taser for someone (a backup officer): the weapon hash given, 0 when none could be. Waits (script thread).
+uint32_t giveTaser(const Ped& p);
 }
 
 // Weapon parts (weaponparts.cpp, from Kerosene): the duty K17's weapon light, fitted as the game fits parts.
@@ -499,6 +505,9 @@ void dismiss();
 int count();
 // Officers of your units on the ground (for catching runners).
 std::vector<Ped> officers();
+// A police unit on scene takes your prisoners instead of a transport car: its car, an officer to drive and escort,
+// and the rest of its crew. The unit leaves backup duty (the transport looks after them from now on).
+bool lendForTransport(Vehicle* car, Ped* driver, std::vector<Ped>* partners);
 // A backup officer who caught a runner cuffs them (the game's arrest move): they're then in your custody.
 void takeIntoCustody(const Ped& officer, const Ped& suspect);
 void tick(double now);

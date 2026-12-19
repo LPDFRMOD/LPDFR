@@ -136,6 +136,7 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
   };
 
   // ---- About the call that brought you here ----
+  const size_t callFrom = q.size();
   if (call == "assault" || call == "domestic")
     add("What happened here?",
         hostile ? one({"Nothing happened. Mind your business.", "They had it coming.", "Ask them, not me.",
@@ -207,6 +208,65 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
     add("Why did you attack that officer?",
         hostile ? one({"He put his hands on me first.", "He had it coming."}, 11)
                 : one({"I panicked, okay?", "I didn't know he was a cop!"}, 11));
+
+  // More about the call: a second question for each kind, a general one for the rest.
+  if (call == "assault" || call == "domestic" || call == "fight")
+    add("Did you hit anyone?", hostile ? one({"So what if I did?", "Prove it.", "They deserved worse."}, 30)
+                               : nervous ? uh(one({"Only to get them off me!", "I... maybe. Once.", "No! Well, sort of."}, 30), true)
+                                         : one({"No, I never touched anybody.", "I pushed him away, that's all."}, 30));
+  else if (call == "suspicious" || call == "trespass")
+    add("Do you live around here?", hostile ? one({"Why, you want to come over?", "Close enough."}, 31)
+                                            : uh(one({"Couple blocks over.", "My girlfriend does.", "Not really, no."}, 31), nervous));
+  else if (call == "shoplifter")
+    add("Can I see a receipt?", r.contraband || nervous ? uh(one({"I threw it away.", "It's... somewhere.", "They didn't give me one."}, 32), true)
+                                                        : one({"Sure, here.", "I didn't buy anything, so no."}, 32));
+  else if (call == "drunk" || call == "dui")
+    add("Where were you drinking?", drunk ? one({"The Malibu. No, the other one.", "At my buddy's place.", "Here and there."}, 33)
+                                          : one({"I wasn't drinking.", "Just dinner, one glass."}, 33));
+  else if (call == "stolen")
+    add("Where did you get this car?", v.stolen ? uh(one({"A guy sold it to me cheap.", "It was just... sitting there with the keys.", "I'm borrowing it."}, 34), true)
+                                                : one({"The dealer on Ocean Drive.", "Bought it used, last year."}, 34));
+  else if (call == "hitrun")
+    add("Why didn't you stop?", hostile ? one({"Stop for what?", "I had somewhere to be."}, 35)
+                                        : uh(one({"I panicked.", "I didn't know I hit anything!", "I was going to call it in."}, 35), nervous));
+  else if (call == "reckless" || call == "racing")
+    add("Were you racing someone?", hostile ? one({"Racing? In this?", "Maybe. You'll never catch him now."}, 36)
+                                            : one({"No, no racing.", "It was a friendly thing, nobody got hurt.", "He started it at the light."}, 36));
+  else if (call == "shots" || call == "armed")
+    add("Did you fire a weapon tonight?", r.armed ? (hostile ? one({"Lawyer.", "You see me with a gun?"}, 37) : uh("No... no, I didn't fire anything.", true))
+                                                  : one({"No! I was ducking like everyone else.", "I don't even own a gun."}, 37));
+  else if (call == "warrant")
+    add("When were you last in court?", hostile ? one({"None of your business.", "Ask the judge."}, 38)
+                                                : uh(one({"Last year? I lose track.", "I had a date coming up, I think.", "I don't remember."}, 38), nervous));
+  else if (call == "officer")
+    add("Do you know you just assaulted a police officer?", hostile ? one({"He started it.", "Good."}, 39)
+                                                                    : one({"I didn't know he was police, I swear!", "I'm sorry, I lost it."}, 39));
+  else if (!call.empty())
+    add("What happened here?", hostile ? one({"Nothing. Go away.", "You tell me, you're the cop."}, 40)
+                               : uh(one({"I don't know, it all happened so fast.", "Nothing, really. Someone overreacted.",
+                                         "I was just standing here."}, 40), nervous));
+  for (size_t i = callFrom; i < q.size(); ++i)
+    q[i].topic = 0;
+  // For anyone in a call: what they carry, who else is in it, whether they'll work with you. The answers can
+  // change the call: a confession, an accomplice, a run for it, a fight, or a suspect who calms down.
+  if (!call.empty() && !custody)
+  {
+    add("Do you have anything on you I should know about?",
+        r.armed ? (hostile ? one({"Pat me down and find out.", "Nothing that concerns you."}, 41)
+                           : uh(one({"No... nothing.", "Why, what do you think I have?"}, 41), true))
+        : r.contraband ? uh(one({"Just my wallet and keys.", "No, nothing like that.", "Define 'anything'."}, 41), true)
+                       : one({"Just my phone and wallet.", "No, nothing. Check if you want.", "Keys, gum. That's it."}, 41));
+    q.back().topic = 1;
+    add("Is anyone else involved in this?",
+        hostile ? one({"I don't snitch.", "Figure it out yourself."}, 42)
+                : uh(one({"No, just me.", "I don't think so.", "Nobody else, I swear."}, 42), nervous && hiding));
+    q.back().topic = 2;
+    add("Are you going to cooperate with me?",
+        hostile ? one({"Depends what you want.", "We'll see.", "Why should I?"}, 43)
+        : nervous ? one({"Y-yes. What do I need to do?", "I... I guess. Yeah."}, 43)
+                  : one({"Of course, officer.", "Yes. I've got nothing to hide."}, 43));
+    q.back().topic = 3;
+  }
 
   // ---- In custody ----
   if (custody)

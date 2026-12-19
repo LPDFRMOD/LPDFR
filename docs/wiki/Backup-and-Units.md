@@ -27,7 +27,9 @@ Units are never dropped right on top of you.
 ## What they do on scene
 - **Patrol and SWAT** fight anyone attacking you or them: they advance on shooters from cover, and if they
   can't see the shooter for a few seconds they run in towards them.
-- In a **foot chase** they run the suspect down. When they catch up, the suspect mostly gives up, and the
+- In a **foot chase** they run the suspect down. Each officer carries a **taser**: close behind a runner (about
+  14 m, in clear sight) they tase them, and a suspect who's down gives up and is cuffed.
+- In a foot chase they keep after the suspect. When they catch up, the suspect mostly gives up, and the
   officer cuffs them with the game's arrest move. The suspect is then in your custody.
 - When you drive off, they get back in their car and follow you (unless they're busy with a suspect).
 - **EMS** treats you and anyone hurt or dead nearby, and can revive someone who died recently (good odds
@@ -40,7 +42,9 @@ and sirens (see [Department vehicles](Department-Vehicles.md)). Code 3 units run
 If a car has no lights of its own, LPDFR flashes red and blue light on it instead (`drawn_unit_lights`).
 
 ## Transport
-Call it when you have someone in custody. It drives in Code 3, parks at the curb beside you, opens the rear
+Call it when you have someone in custody. **If a backup unit is already on scene**, it takes the job: the
+officers walk your prisoners to their car, seat them and drive them to jail, with no extra car needed.
+Otherwise a transport car comes: It drives in Code 3, parks at the curb beside you, opens the rear
 door, walks each suspect over and seats them, then signals and pulls away to jail.
 
 ## Tow truck

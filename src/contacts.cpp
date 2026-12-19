@@ -372,6 +372,13 @@ void ask(const Ped& p, const questions::Question& q)
   std::vector<std::string> lines = {"You: " + q.text, "\"" + said + "\""};
   if (changed)
     lines.push_back("(That's not what they said before.)");
+  // A question about the call can change what they do next.
+  if (q.topic >= 0)
+  {
+    const std::string after = callouts::questioned(p, q.topic);
+    if (!after.empty())
+      lines.push_back(after);
+  }
   ui::toast(persona::name(p), lines, 8.0);
   core::log("question to %s: %s -> %s%s", persona::realName(p).c_str(), q.text.c_str(), said.c_str(),
             changed ? " (story changed)" : "");
