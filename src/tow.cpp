@@ -5,6 +5,7 @@
 // made out of sight on a road near the vehicle; every step has a time limit, so a tow always finishes.
 #include "police.h"
 
+#include <cmath>
 #include <cstring>
 #include "radio.h"
 #include "fleet.h"
@@ -208,7 +209,7 @@ uint32_t towPreset()
     g_towPresetLoaded = true;
     core::Ini ini;
     ini.load(core::iniPath());
-    const std::string v = ini.get("tow_preset");
+    const std::string v = ini.get("tow_flatbed_preset"); // (tow_preset was a first guess, often the hook truck)
     g_towPreset = v.empty() ? 0 : uint32_t(std::strtoul(v.c_str(), nullptr, 16));
   }
   return g_towPreset;
@@ -238,6 +239,57 @@ float backHeight(const Vehicle& truck)
   return best;
 }
 
+// One downward ray at (x, y) on the truck: the height of what it hits above the truck's middle, -99 for nothing.
+float rayAt(const Vehicle& truck, float x, float y)
+{
+  constexpr uint64_t kProbe = 0x5CE1AA79C886F927ull, kResult = 0xAEF704E212175383ull;
+  const Vector3 from = game::offset(truck, x, y, 6.f), to = game::offset(truck, x, y, -2.f);
+  const int h = int(vh::invoke<uint64_t>(kProbe, from, to, int32_t(2), Entity{}, int32_t(7)) & 0xFFFFFFFF);
+  alignas(16) uint8_t hit[32] = {}, end[32] = {}, normal[32] = {}, ent[32] = {};
+  const int st = int(vh::invoke<uint64_t>(kResult, int32_t(h), reinterpret_cast<Any>(hit), reinterpret_cast<Any>(end),
+                                         reinterpret_cast<Any>(normal), reinterpret_cast<Any>(ent), FALSE) & 0xFF);
+  if (st != 2 || !hit[0])
+    return -99.f;
+  float z = 0.f;
+  std::memcpy(&z, end + 8, 4);
+  return z - game::pos(truck).z;
+}
+
+// How much of the truck's back is one flat, low deck: a grid of rays behind the cab, the most that land within
+// 12 cm of each other at 0.3-1.6 m. A flatbed scores high; a hook truck's back (boom, toolboxes, gaps) and a box
+// truck (its roof is high) score low.
+int deckScore(const Vehicle& truck, float* deckHeight)
+{
+  const float half = game::halfLength(truck, 3.3f);
+  std::vector<float> hs;
+  int rays = 0;
+  for (float y = -0.4f; y > -half + 0.3f; y -= 0.45f)
+    for (float x : {-0.8f, 0.f, 0.8f})
+    {
+      ++rays;
+      const float z = rayAt(truck, x, y);
+      if (z > 0.3f && z < 1.6f)
+        hs.push_back(z);
+    }
+  int best = 0;
+  float at = 0.f;
+  for (float c : hs)
+  {
+    int n = 0;
+    for (float z : hs)
+      if (std::fabs(z - c) < 0.12f)
+        ++n;
+    if (n > best)
+      best = n, at = c;
+  }
+  if (deckHeight)
+    *deckHeight = at;
+  return rays ? best * 100 / rays : 0; // percent of the back that is deck
+}
+
+int g_bestScore = -1;
+uint32_t g_bestPreset = 0;
+
 void calibrateTick(double now)
 {
   if (!g_cal.on || now < g_cal.next || !game::exists(g_truck))
@@ -246,25 +298,32 @@ void calibrateTick(double now)
   if (g_cal.index > 0)
   {
     const uint32_t tried = presets[g_cal.index - 1];
-    const float hgt = backHeight(g_truck);
-    core::log("tow: Yankee preset %08X: back %.2f m above its middle", tried, hgt);
-    if (hgt > -50.f && hgt < 1.0f)
-    {
-      g_towPreset = tried;
-      g_cal.on = false;
-      core::Ini ini;
-      ini.load(core::iniPath());
-      ini.set("tow_preset", core::fmt("%08X", tried));
-      ini.save(core::iniPath());
-      core::log("tow: the flatbed is preset %08X (kept)", tried);
-      g_flatbed = true;
-      return;
-    }
+    float deck = 0.f;
+    const int score = deckScore(g_truck, &deck);
+    core::log("tow: Yankee preset %08X: %d%% of the back is flat deck (at %.2f m)", tried, score, deck);
+    if (score > g_bestScore)
+      g_bestScore = score, g_bestPreset = tried;
   }
   if (g_cal.index >= presets.size())
   {
     g_cal.on = false;
-    core::log("tow: no low-backed Yankee preset found");
+    if (g_bestScore >= 40)
+    {
+      g_towPreset = g_bestPreset;
+      core::Ini ini;
+      ini.load(core::iniPath());
+      ini.set("tow_flatbed_preset", core::fmt("%08X", g_bestPreset));
+      ini.save(core::iniPath());
+      core::log("tow: the flatbed is preset %08X (%d%% deck, kept)", g_bestPreset, g_bestScore);
+      game::applyPreset(g_truck, g_bestPreset);
+      g_flatbed = true;
+    }
+    else
+    {
+      core::log("tow: no Yankee preset has a flat deck (best %d%%): the hook truck it is", g_bestScore);
+      if (!presets.empty())
+        game::applyPreset(g_truck, g_bestPreset ? g_bestPreset : presets.front());
+    }
     return;
   }
   game::applyPreset(g_truck, presets[g_cal.index++]);
@@ -298,6 +357,8 @@ bool spawnTruck(const Vehicle& target)
         else
         {
           g_cal = Calibration{true, 0, core::now() + 0.5};
+          g_bestScore = -1;
+          g_bestPreset = 0;
           core::log("tow: finding which Yankee preset is the flatbed");
         }
       }
@@ -425,7 +486,8 @@ void tick(double now)
     release();
     return;
   }
-  if (!game::exists(g_target) || (g_stage != Stage::Leaving && game::myVehicle() == g_target))
+  // (Once it's leaving, the car is its business: the game may well delete it on the way.)
+  if (g_stage != Stage::Leaving && (!game::exists(g_target) || game::myVehicle() == g_target))
   {
     core::notify(game::exists(g_target) ? "Tow cancelled: you took the vehicle." : "Tow cancelled: the vehicle is gone.");
     game::resumeDriving(g_driver, g_truck);
