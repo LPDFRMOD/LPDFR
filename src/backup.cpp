@@ -25,6 +25,9 @@ struct Member
   int taser = 0;          // police: 0 not given yet, 1 carries one, -1 couldn't be given
   uint32_t taserHash = 0;
   bool tasing = false;    // police: firing the taser at a runner
+  double busyUntil = 0;   // police: busy with something on scene (notebook, photos, a body...) until
+  Ped busyWith;           // the body or prisoner they're seeing to, if any
+  bool busyPlaying = false;
   double arrestAt = 0;  // the arrest move started (0: still walking up)
   double arrestSince = 0;
   double workUntil = 0; // EMS: treatment done at
@@ -413,6 +416,99 @@ void readyToFight(const Ped& p)
     game::armBasic(p);
 }
 
+// With nobody to chase or fight: the officer looks busy working the scene. With a body near, one kneels by it or
+// photographs it; with your prisoners near, one stands guard by them; otherwise each picks something an officer
+// does on scene (notes, the clipboard or tablet, photos, a phone call, looking the area over, standing guard)
+// near you, for half a minute or so, then something else. Walk off and they stop and follow you.
+void busyOnScene(Unit& u, Member& m, double now, float d)
+{
+  (void)u;
+  const Ped self = game::me();
+  constexpr uint32_t kGuard = 0x797321EBu, kNotebook = 0x34609DACu, kClipboard = 0xD5BA327Du, kTablet = 0x671519D0u,
+                     kPhone1 = 0x924F0761u, kPhone2 = 0x8EC5546Eu, kPhonePhoto = 0xF7356024u, kCamera = 0x7A36875Au,
+                     kInspect = 0xA1784D18u, kArms = 0x03F4C5C7u, kBinoculars = 0x9DFF1839u, kKneel = 0x0A7E6674u;
+  // Walked off (or never close): stop what they're doing and come along.
+  if (d > 14.f)
+  {
+    if (m.busyPlaying)
+    {
+      game::clearTasks(m.ped, false);
+      m.busyPlaying = false;
+    }
+    m.busyUntil = 0;
+    game::follow(m.ped, self, slotOffset(m.slot), d > 25.f ? 3.f : 2.f);
+    m.nextTask = now + 3.0;
+    return;
+  }
+  // Going to a body or a prisoner: there yet?
+  if (!m.busyPlaying && m.busyWith.valid() && game::exists(m.busyWith))
+  {
+    if (game::dist(game::pos(m.ped), game::pos(m.busyWith)) > 1.8f && now < m.busyUntil)
+    {
+      game::follow(m.ped, m.busyWith, game::vec(1.1f, 0.4f, 0.f), 1.f);
+      m.nextTask = now + 2.0;
+      return;
+    }
+    game::turnToFace(m.ped, m.busyWith);
+    const bool dead = game::dead(m.busyWith);
+    game::scenario(m.ped, dead ? (core::chance(0.6f) ? kKneel : kCamera) : kGuard);
+    m.busyPlaying = true;
+    m.busyUntil = now + core::randFloat(18.f, 30.f);
+    m.nextTask = now + 3.0;
+    return;
+  }
+  if (now < m.busyUntil && (m.busyPlaying || m.busyWith.valid()))
+  {
+    m.nextTask = now + 3.0;
+    return;
+  }
+  // Something new to do.
+  if (m.busyPlaying)
+    game::clearTasks(m.ped, false);
+  m.busyPlaying = false;
+  m.busyWith = Ped{};
+  const Vector3 here = game::pos(self);
+  constexpr uint64_t kIsPedMale = 0x8B7745B99260A055ull;
+  const bool male = !game::has(kIsPedMale) || PED::IS_PED_MALE(m.ped) != FALSE;
+  // A body near (not one a medic is on): the first officers see to it.
+  if (m.slot % 2 == 0)
+    for (const Ped& b : game::casualties(here, 35.f))
+      if (game::exists(b) && game::dead(b))
+      {
+        m.busyWith = b;
+        break;
+      }
+  // Your prisoners: someone keeps an eye on them.
+  if (!m.busyWith.valid() && m.slot % 3 == 1)
+  {
+    const std::vector<Ped> held = contacts::custodyOnFoot();
+    if (!held.empty())
+      m.busyWith = held.front();
+  }
+  if (m.busyWith.valid())
+  {
+    m.busyUntil = now + 20.0; // time to get there
+    m.nextTask = now;
+    return;
+  }
+  // Otherwise: something an officer does on scene, a few steps from you.
+  if (d > 7.f)
+  {
+    game::follow(m.ped, self, slotOffset(m.slot), 1.f);
+    m.nextTask = now + 2.0;
+    return;
+  }
+  std::vector<uint32_t> jobs = {kGuard, kNotebook, kPhone1, kPhone2, kPhonePhoto, kInspect, kArms, kBinoculars};
+  if (male)
+    for (uint32_t j : {kClipboard, kTablet, kCamera})
+      jobs.push_back(j);
+  const uint32_t job = jobs[size_t(core::randInt(0, int(jobs.size()) - 1))];
+  game::scenario(m.ped, job);
+  m.busyPlaying = true;
+  m.busyUntil = now + core::randFloat(18.f, 35.f);
+  m.nextTask = now + 3.0;
+}
+
 void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threats, const std::vector<Ped>& runners)
 {
   const Ped self = game::me();
@@ -545,11 +641,16 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
     m.nextTask = now + 2.5;
     return;
   }
-  if (d > 4.f)
-    game::follow(m.ped, self, slotOffset(m.slot), d > 15.f ? 3.f : 2.f);
-  else if (game::exists(stopped))
-    game::turnToFace(m.ped, stopped);
-  m.nextTask = now + 4.0;
+  if (game::exists(stopped))
+  {
+    if (d > 4.f)
+      game::follow(m.ped, self, slotOffset(m.slot), d > 15.f ? 3.f : 2.f);
+    else
+      game::turnToFace(m.ped, stopped);
+    m.nextTask = now + 4.0;
+    return;
+  }
+  busyOnScene(u, m, now, d);
 }
 
 void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::vector<Ped>& runners)

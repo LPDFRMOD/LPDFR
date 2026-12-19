@@ -59,6 +59,17 @@ struct IdCard
 };
 void idCard(const IdCard& c, double seconds = 10.0);
 
+// A Leonida license plate, as you run it.
+struct PlateCard
+{
+  std::string text;      // "QWE 4RT"
+  std::string county;    // "VICE-DALE COUNTY"
+  std::string month;     // the sticker: "DEC"
+  int year = 2027;
+  bool expired = false;
+};
+void plateCard(const PlateCard& p, double seconds = 9.0);
+
 // Draws everything above that's showing (each frame).
 void draw(double now);
 } // namespace hud

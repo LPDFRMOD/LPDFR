@@ -248,6 +248,10 @@ struct Note
 };
 std::deque<Note> g_notes;
 
+// ---- License plate ----
+PlateCard g_plate;
+double g_plateAt = -100.0, g_plateFor = 0.0;
+
 // ---- ID card ----
 IdCard g_card;
 double g_cardAt = -100.0, g_cardFor = 0.0;
@@ -492,6 +496,63 @@ void drawNotes(double now)
       ly += lineH;
     }
     y += h + 0.006f;
+  }
+}
+
+void drawPlate(double now)
+{
+  const float age = float(now - g_plateAt);
+  if (age < 0.f || age > float(g_plateFor))
+    return;
+  const float in = ease(age / 0.35f), a = std::min(in * 1.2f, std::min(1.f, (float(g_plateFor) - age) / 0.5f));
+  // 12 x 6 inches on this screen; below the ID card when both show.
+  const float w = 0.235f, H = w / (2.f * aspect());
+  const bool idShowing = now - g_cardAt < g_cardFor;
+  const float x = 0.725f + (1.f - in) * 0.30f, y = idShowing ? 0.64f : 0.36f;
+  rounded(x + 0.004f, y + 0.007f, w, H, 0.010f, fade(0x00000070, a));
+  rounded(x, y, w, H, 0.010f, fade(0x9AA3ADFF, a)); // the stamped rim
+  rounded(x + 0.003f, y + 0.004f, w - 0.006f, H - 0.008f, 0.008f, fade(0xF7F8F4FF, a));
+  // a sunset wash behind the middle, as Leonida's plates have
+  for (int i = 0; i < 10; ++i)
+  {
+    const float t = float(i) / 9.f;
+    const uint32_t c = t < 0.5f ? 0xFFD9A8FF : 0xFFE9C8FF;
+    drawRect(x + 0.012f, y + H * 0.28f + float(i) * H * 0.045f, w - 0.024f, H * 0.045f, fade((c & 0xFFFFFF00u) | uint32_t(60 - 5 * i), a));
+  }
+  // bolt holes
+  for (float bx : {x + 0.030f, x + w - 0.030f})
+    circle(bx, y + H * 0.12f, 0.0035f, fade(0x8A939CFF, a));
+  // top: LEONIDA; bottom: the county and the motto
+  text("LEONIDA", x + w * 0.5f, y + H * 0.06f, H * 0.20f, fade(0x0B6B45FF, a), 1, 2);
+  text(g_plate.county, x + w * 0.5f, y + H * 0.79f, H * 0.11f, fade(0x0B6B45FF, a), 1, 2);
+  text("THE VICE STATE", x + w - 0.016f, y + H * 0.81f, H * 0.075f, fade(0xD9692AFF, a), 2, 3);
+  // the characters, split by the orange sun
+  const std::string t = g_plate.text;
+  const size_t space = t.find(' ');
+  const std::string left = space == std::string::npos ? t : t.substr(0, space);
+  const std::string right = space == std::string::npos ? std::string() : t.substr(space + 1);
+  const float cs = H * 0.50f, cy = y + H * 0.27f;
+  text(left, x + w * 0.5f - 0.016f, cy, cs, fade(0x0B4F33FF, a), 2, 1);
+  circle(x + w * 0.5f, cy + cs * 0.52f, H * 0.075f, fade(0xF08A24FF, a));
+  poly({x + w * 0.5f - 0.0015f, cy + cs * 0.52f - H * 0.075f, x + w * 0.5f + 0.004f, cy + cs * 0.52f - H * 0.13f,
+        x + w * 0.5f + 0.0045f, cy + cs * 0.52f - H * 0.075f},
+       fade(0x2E8B3CFF, a)); // a leaf on the sun
+  text(right, x + w * 0.5f + 0.016f, cy, cs, fade(0x0B4F33FF, a), 0, 1);
+  // the registration sticker, top right
+  const float sw = 0.034f, sh = H * 0.22f, sx = x + w - sw - 0.012f, sy = y + H * 0.05f;
+  const uint32_t sticker = g_plate.expired ? 0xC8342BFF : (g_plate.year % 2 ? 0x2F6FD6FF : 0x2FA05AFF);
+  rounded(sx, sy, sw, sh, 0.003f, fade(sticker, a));
+  text(g_plate.month, sx + sw * 0.5f, sy + sh * 0.08f, sh * 0.40f, fade(0xFFFFFFFF, a), 1, 2);
+  text(core::fmt("%02d", g_plate.year % 100), sx + sw * 0.5f, sy + sh * 0.48f, sh * 0.44f, fade(0xFFFFFFFF, a), 1, 2);
+  // a sheen across the plate
+  const float sweep = float(std::fmod(now, 3.2) / 3.2);
+  const float shx = x - 0.05f + sweep * (w + 0.10f);
+  for (int i = 0; i < 5; ++i)
+  {
+    const float bx = shx + float(i) * 0.004f;
+    const float l = std::max(x + 0.004f, bx), r = std::min(x + w - 0.004f, bx + 0.004f);
+    if (r > l)
+      drawRect(l, y + 0.005f, r - l, H - 0.010f, fade(0xFFFFFF22, a));
   }
 }
 
@@ -764,6 +825,13 @@ struct RegisterSink
   RegisterSink() { core::setNotifySink(&notify); }
 } g_registerSink;
 
+void plateCard(const PlateCard& p, double seconds)
+{
+  g_plate = p;
+  g_plateAt = core::now();
+  g_plateFor = seconds;
+}
+
 void idCard(const IdCard& c, double seconds)
 {
   g_card = c;
@@ -777,6 +845,7 @@ void draw(double now)
   drawNotes(now);
   drawDialogue(now);
   drawCard(now);
+  drawPlate(now);
   drawPtt(now);
 }
 } // namespace hud

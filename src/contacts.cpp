@@ -338,17 +338,37 @@ void runVehicle(const Ped& p, Contact* c)
     c->vehicleChecked = true;
   if (r.stolen)
     persona::conduct(p).stolenVehicle = true;
-  ui::toast("Vehicle registration", {"Running the vehicle through dispatch..."}, 3.5);
+  // The plate as you read it off the car; dispatch's answer comes over the radio.
+  {
+    uint64_t s = core::mix64(core::mix64(v.a) ^ v.b ^ 0x91A7E5EDull);
+    auto roll = [&](int n) {
+      s = core::mix64(s + 0x9E3779B97F4A7C15ull);
+      return int(s % uint64_t(n));
+    };
+    const char* const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+    auto L = [&] { return std::string(1, letters[roll(24)]); };
+    auto N = [&] { return std::string(1, char('0' + roll(10))); };
+    static const char* const kCounties[] = {"VICE-DALE COUNTY", "VICE-DALE COUNTY", "LEONARD COUNTY", "KELLY COUNTY",
+                                            "GRASSRIVERS COUNTY", "MOUNT KALAGA COUNTY"};
+    static const char* const kMonths[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+    hud::PlateCard pc;
+    switch (roll(3))
+    {
+    case 0: pc.text = L() + L() + L() + " " + N() + L() + L(); break;
+    case 1: pc.text = N() + N() + N() + " " + L() + L() + L(); break;
+    default: pc.text = L() + N() + N() + " " + N() + L() + L(); break;
+    }
+    pc.county = kCounties[roll(6)];
+    pc.month = kMonths[roll(12)];
+    pc.expired = r.registration != "Valid";
+    pc.year = pc.expired ? 2024 + roll(2) : 2027 + roll(2);
+    hud::plateCard(pc, 9.0);
+  }
   radio::chirp();
   const Ped who = p;
   const Vehicle car = v;
   radio::later(core::randFloat(2.5f, 4.0f), [who, car, r] {
     records::addVehicleRecord(r);
-    std::vector<std::string> lines;
-    lines.push_back("Registered owner: " + r.owner + (r.ownerIsDriver ? " (the driver)" : ""));
-    lines.push_back("Registration: " + r.registration + "   Insurance: " + r.insurance);
-    lines.push_back(r.stolen ? "Dispatch: this vehicle is REPORTED STOLEN." : "Dispatch: no stolen report.");
-    ui::toast("Vehicle registration", lines, 9.0);
     std::string spoken = core::fmt("%s, vehicle comes back registered to %s", radio::callsignSpoken().c_str(), r.owner.c_str());
     if (r.registration != "Valid")
       spoken += ", registration " + r.registration;

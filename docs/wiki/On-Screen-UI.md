@@ -33,6 +33,11 @@ IDENTIFICATION CARD if they have no license), portrait and ghost photo, the numb
 date of birth, issue and expiry dates, sex, height, eyes, class, organ donor and a signature, with a hologram
 sheen. Whether it's valid is for dispatch to tell you.
 
+## The Leonida license plate
+Running a plate shows it: LEONIDA across the top, the characters in green split by an orange sun, the county
+and THE VICE STATE along the bottom, and the registration sticker in the corner (red and out of date when the
+registration has lapsed). Dispatch's answer comes over the radio.
+
 ## Name plates
 A card over the head of the person you deal with:
 - **a coloured edge and tag:** SUSPECT (amber), HOSTILE or FLEEING (red), VICTIM (green), OFFICER (blue),
