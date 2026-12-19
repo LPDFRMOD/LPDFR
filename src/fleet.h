@@ -27,6 +27,9 @@ Model helicopter();
 // out of sight when it can be, not on another car, facing `around` (so it drives in). Best first: unseen, then
 // seen, then down to two thirds of minAway. FALSE when no road could be found.
 bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* out, float* heading);
+// TRUE when the game's own police builds of this agency's cars are known (agencies.inc): its patrol car can be made
+// from the first shift, with its livery, lights and siren.
+bool agencyKnown(const std::string& dept);
 // A road point roughly `distance` from `around`, preferring the side behind you.
 bool roadNear(Vector3 around, float distance, Vector3* out, float* heading);
 // The road node nearest `probe` (with its heading). FALSE when the game has none loaded there.

@@ -45,22 +45,40 @@ std::vector<Station> g_stations = {
     {"Hamlet Police Department", -2646.4f, -3536.8f, 10.4f, true, "ha", true, true},
     {"Vice City Police Department", -1252.6f, -1412.4f, 0.f, true, "vc"},
     {"Vice Beach Police Department", 1494.9f, 400.2f, 0.f, true, "vb"},
-    {"Vice Beach Police (Washington Beach)", 1383.1f, 2579.0f, 0.f, true, "wb"},
+    {"Vice Beach Police (Washington Beach)", 1383.1f, 2579.0f, 0.f, true, "vb"},
     {"Capri Police Department", -7041.9f, 192.6f, 0.f, true, "ca"},
     {"Belville Police Department", -1451.8f, 2860.5f, 0.f, true, "bv"},
     {"Leonard County Sheriff's Office", -1568.0f, 2538.1f, 0.f, true, "lc"},
     {"Leonard County Sheriff (Waning Sands)", -26.3f, 4260.8f, 0.f, true, "lc"},
-    {"Waning Sands Police Department", 144.2f, 4109.0f, 0.f, true, "lc"},
-    {"Ambrosia Police Department", -2838.8f, 4266.2f, 0.f, true, "kc"},
-    {"Watson Bay Police Department", -4989.0f, -3375.9f, 0.f, true, "mc"},
+    {"Waning Sands Police Department", 144.2f, 4109.0f, 0.f, true, "ws"},
+    {"Ambrosia Police Department", -2838.8f, 4266.2f, 0.f, true, "ab"},
+    {"Watson Bay Police Department", -4989.0f, -3375.9f, 0.f, true, "wb"},
     {"Kelly County Sheriff (State Prison)", -5045.4f, 1822.2f, 0.f, true, "kc"},
     {"Port Gellhorn Police Department", -6598.f, 3742.f, 0.f, true, "pg", false},
     {"Lummox County Sheriff's Office", -3194.f, 7006.f, 0.f, true, "lx", false},
     {"Mariana County Sheriff's Office", -4356.f, -3791.f, 0.f, true, "mc", false},
 };
-// For now every shift is with the Vice City Police Department (other departments are a work in progress).
-const char* const kOnlyDepartment = "Vice City Police Department";
+// Every agency you can work for: the stations' departments, plus those with no station building of their own (you
+// book at the nearest station). code: their officers' model code (s_m_x_<code>_...). Officer codes and agencies,
+// one to one: vc Vice City, vb Vice Beach, vd Vice-Dale, bv Belville, ca Capri, ws Waning Sands, ab Ambrosia, wb Watson
+// Bay, kl Key Lento, pg Port Gellhorn, ha Hamlet, lc Leonard, lx Lummox, mc Mariana, kc Kelly (the 15 codes of the
+// game's police officers and the 15 departments its police liveries name). The Highway Patrol has no officers of its
+// own in the game: its troopers wear the Vice City uniform.
+struct Agency
+{
+  const char* name;
+  const char* code;
+};
+const Agency kExtraAgencies[] = {
+    {"Vice-Dale Police Department", "vd"},
+    {"Key Lento Police Department", "kl"},
+    {"Leonida Highway Patrol", "vc"},
+};
+const char* const kDefaultDepartment = "Vice City Police Department";
 const std::pair<const char*, const char*> kShortNames[] = {
+    {"Vice-Dale Police Department", "Vice-Dale PD"},
+    {"Key Lento Police Department", "Key Lento PD"},
+    {"Leonida Highway Patrol", "Highway Patrol"},
     {"Hamlet Police Department", "Hamlet PD"},
     {"Vice City Police Department", "Vice City PD"},
     {"Vice Beach Police Department", "Vice Beach PD"},
@@ -160,7 +178,7 @@ void offerPatrolCar()
     core::notify("Take a patrol car from the station lot.");
     return;
   }
-  if (knowsRealCars(code))
+  if (knowsRealCars(code) || fleet::agencyKnown(code))
   {
     spawnPatrolCar();
     if (game::exists(g_patrolCar))
@@ -183,7 +201,7 @@ void learnTick(double now)
   // No car learned with its full part list yet: one of the real police cars parked at the station is read as you
   // walk by (no need to get in).
   static std::vector<Vehicle> s_looked;
-  if (home && !fleet::hasFullLook(departmentKey()) &&
+  if (home && !fleet::hasFullLook(departmentKey()) && !fleet::agencyKnown(departmentKey()) &&
       game::dist(game::pos(game::me()), game::vec(home->x, home->y, home->z)) < 300.f)
   {
     constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull;
@@ -287,6 +305,8 @@ void respectClear()
   g_nextRespect = 0;
 }
 std::string g_department;
+// The department you're going on duty for (chosen on the go-on-duty page; the jurisdiction you're in by default).
+std::string g_pendingDept;
 constexpr float kLockerRange = 2.5f;
 constexpr int kMaxStations = 8;
 
@@ -513,7 +533,8 @@ void set(bool want)
     g_shiftStart = core::now();
     ++g_career.shifts;
     game::storyPaused(true);
-    g_department = kOnlyDepartment;
+    if (g_department.empty())
+      g_department = jurisdiction();
     core::notify("Dispatch: %s, %s is 10-8, in service. Stay safe out there.", shortName(g_department).c_str(),
                  radio::callsign().c_str());
     radio::say(core::fmt("%s, copy %s, ten eight, in service in %s.", shortName(g_department).c_str(),
@@ -545,6 +566,7 @@ void set(bool want)
     if (atStation())
       core::notify("Sergeant: Good work today. Get some rest.");
     g_department.clear();
+    g_pendingDept.clear();
     core::notify("Off duty. Shift: %d arrests, %d citations, %d calls, %d pursuits.", g_shift.arrests,
                  g_shift.citations, g_shift.callouts, g_shift.pursuits);
     radio::say(core::fmt("%s, ten seven, end of watch. Good work today.", radio::callsignSpoken().c_str()));
@@ -606,12 +628,27 @@ int stationCount()
 }
 
 
+
+std::string chosenDepartment()
+{
+  return !g_department.empty() ? g_department : !g_pendingDept.empty() ? g_pendingDept : jurisdiction();
+}
+
+// That department's station: its own, else (an agency with no station building) the nearest one.
 Station* homeStation()
 {
+  const std::string dept = chosenDepartment();
+  Station* best = nullptr;
+  float bestD = 1e9f;
+  const Vector3 here = game::pos(game::me());
   for (Station& s : g_stations)
-    if (s.name == kOnlyDepartment)
-      return &s;
-  return nullptr;
+    if (s.name == dept || shortName(s.name) == shortName(dept))
+    {
+      const float d = game::dist2d(here, game::vec(s.x, s.y, 0.f));
+      if (d < bestD)
+        bestD = d, best = &s;
+    }
+  return best ? best : nearest(nullptr);
 }
 
 // A safe place to stand at a station whose height isn't known: you're held above it while the area
@@ -938,9 +975,14 @@ std::string departmentCode()
 {
   // The department you're on duty for, else the one whose jurisdiction you're in.
   if (!g_department.empty())
+  {
     for (const Station& s : g_stations)
       if (s.name == g_department && s.builtIn)
         return s.code;
+    for (const Agency& a : kExtraAgencies)
+      if (g_department == a.name)
+        return a.code;
+  }
   const Station* s = nearest(nullptr, true);
   return s ? s->code : "vb";
 }
@@ -970,8 +1012,8 @@ std::vector<std::pair<std::string, std::string>> departmentList()
       if (!dup)
         out.push_back({shortName(s.name), key});
     }
-  out.push_back({"Vice-Dale County PD", "Vice_Dale_PD"});
-  out.push_back({"Leonida Highway Patrol", "Highway_Patrol"});
+  for (const Agency& a : kExtraAgencies)
+    out.push_back({shortName(a.name), keyOf(a.name)});
   out.push_back({"Tow truck (for the tow unit)", "Tow_Truck"});
   return out;
 }
@@ -1076,6 +1118,8 @@ std::vector<std::string> streetOfficers(const std::string& code, bool female)
 std::string officerModel()
 {
   const std::string dept = department();
+  if (!g_department.empty())
+    return streetOfficers(departmentCode(), false).front();
   for (const Station& s : g_stations)
     if (s.name == dept && s.builtIn)
       return streetOfficers(s.code, false).front();
@@ -1102,7 +1146,32 @@ void setGender(int g)
   save();
 }
 
-// On duty right where you are, as an officer of the department whose jurisdiction you are in.
+// The officer model code of a department (its station's, or an agency's with no station).
+std::string codeOf(const std::string& dept)
+{
+  for (const Station& s : g_stations)
+    if (s.name == dept && s.builtIn)
+      return s.code;
+  for (const Agency& a : kExtraAgencies)
+    if (dept == a.name)
+      return a.code;
+  return "vc";
+}
+
+// Every agency you can work for, by name, the stations' first (one per department), then those with no station.
+std::vector<std::string> agencyNames()
+{
+  std::vector<std::string> out;
+  for (const Station& s : g_stations)
+    if (s.builtIn && std::none_of(out.begin(), out.end(), [&](const std::string& o) { return shortName(o) == shortName(s.name); }))
+      out.push_back(s.name);
+  for (const Agency& a : kExtraAgencies)
+    out.push_back(a.name);
+  return out;
+}
+
+// On duty right where you are (or at its station), as an officer of the department chosen on the go-on-duty page
+// (the one whose jurisdiction you're in unless you picked another).
 void clockInHere(const std::string& chosenModel, bool stayHere)
 {
   if (g_on)
@@ -1112,11 +1181,11 @@ void clockInHere(const std::string& chosenModel, bool stayHere)
   const Station* s = homeStation();
   if (!s)
     return;
-  const std::string dept = s->name;
-  const std::string code = s->code;
+  const std::string dept = chosenDepartment();
+  const std::string code = codeOf(dept);
   if (!stayHere)
   {
-    core::notify("Heading to the %s station...", shortName(dept).c_str());
+    core::notify("Heading to the %s station...", shortName(s->name).c_str());
     if (!goToStation(*s))
       core::notify("Couldn't reach the station: going on duty here.");
   }
@@ -1144,16 +1213,36 @@ void clockInHere(const std::string& chosenModel, bool stayHere)
   ui::close();
 }
 
-// Going on duty where you stand: pick the uniform and the car for this jurisdiction, then start.
+// Going on duty: pick the agency (the one whose jurisdiction you're in first), the uniform and the car, then start.
 void openClockIn()
 {
   if (g_on)
     return;
-  static int s_uniform = 0;
+  static int s_uniform = 0, s_agency = -1;
   static bool s_stayHere = false;
-  ui::push({"Go on duty: Vice City PD", [](ui::Items& items) {
-              const Station* home = homeStation();
-              const std::string code = home ? home->code : "vc";
+  // Each time the page opens, the agency starts as the jurisdiction you're in.
+  {
+    const std::vector<std::string> names = agencyNames();
+    const std::string here = jurisdiction();
+    s_agency = 0;
+    for (size_t i = 0; i < names.size(); ++i)
+      if (shortName(names[i]) == shortName(here))
+        s_agency = int(i);
+    g_pendingDept = names.empty() ? std::string(kDefaultDepartment) : names[size_t(s_agency)];
+    s_uniform = 0;
+  }
+  ui::push({"Go on duty", [](ui::Items& items) {
+              const std::vector<std::string> names = agencyNames();
+              s_agency = std::max(0, std::min(int(names.size()) - 1, s_agency));
+              g_pendingDept = names[size_t(s_agency)];
+              const std::string dept = g_pendingDept, sname = shortName(dept), code = codeOf(dept);
+              std::vector<std::string> agencyLabels;
+              for (const std::string& n : names)
+                agencyLabels.push_back(shortName(n));
+              items.push_back(ui::choice("Agency", agencyLabels, &s_agency,
+                                         "Who you work for this shift: any police department, sheriff's office or the "
+                                         "Highway Patrol. Their uniform, their cars, their backup.",
+                                         [](int) { s_uniform = 0; }));
               struct Uni
               {
                 std::string label, model;
@@ -1164,24 +1253,25 @@ void openClockIn()
               std::vector<std::string> uniNames;
               for (const Uni& u : unis)
                 uniNames.push_back(u.label);
-              items.push_back(ui::info("Department", [] { return std::string(kOnlyDepartment); },
-                                       "Vice City only for now; other departments are on the way."));
+              s_uniform = std::max(0, std::min(int(unis.size()) - 1, s_uniform));
               items.push_back(ui::choice("Uniform", uniNames, &s_uniform,
-                                         "Choose for me: a VCPD officer (Settings > Officer picks male or female)."));
+                                         "Choose for me: a " + sname + " officer (Settings > Officer picks male or female)."));
+              const Station* st = homeStation();
+              const bool ownStation = st && shortName(st->name) == sname;
               items.push_back(ui::toggle("Stay here", &s_stayHere,
-                                         "On: change into uniform and start right where you are. Off: you're taken "
-                                         "to the VCPD station first."));
-              const bool known = knowsRealCars(keyOf(kOnlyDepartment));
+                                         ownStation ? "On: change into uniform and start right where you are. Off: you're "
+                                                      "taken to the " + sname + " station first."
+                                                    : "On: start right where you are. Off: you're taken to the nearest "
+                                                      "station first (" + sname + " has no station of its own)."));
               items.push_back(ui::toggle("Park a patrol car for me", &givePatrolCar,
-                                         known ? "On: a VCPD car is parked near you when the shift starts, built like "
-                                                 "the real VCPD cars LPDFR has on file. Off: take one from the lot."
-                                               : "LPDFR doesn't know what VCPD cars look like yet: take one from the "
-                                                 "station lot this shift and it learns from it.",
+                                         "On: a " + sname + " car is parked near you when the shift starts, built "
+                                         "as the game builds their cars (their livery, lights and siren). Off: take "
+                                         "one yourself.",
                                          [] { save(); }));
               items.push_back(ui::section(""));
-              items.push_back(ui::colored(ui::action("Start shift",
+              items.push_back(ui::colored(ui::action("Start shift: " + sname,
                                                      s_stayHere ? "You change into uniform here and start your shift."
-                                                                : "You're taken to the VCPD station in uniform.",
+                                                                : "You're taken to the station in uniform.",
                                                      [unis] {
                                                        const int i = std::max(0, std::min(int(unis.size()) - 1, s_uniform));
                                                        clockInHere(unis[size_t(i)].model, s_stayHere);

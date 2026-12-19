@@ -1,0 +1,111 @@
+"""Builds src/agencies.inc: every police agency's patrol cars as the game builds them.
+
+    python -I tools/gen_agencies.py <garagepolicekit.py> <garagepolicevariants.py> > src/agencies.inc
+
+Inputs: two data tables of Save Garage by NotHGM (https://github.com/NotHGM/save-garage, GPL-3.0), engine/garagepolicekit.py
+and engine/garagepolicevariants.py, which it reads from the game's own vehicle data (Xbox build 1.0.2.1):
+  * garagepolicekit MODELS: per police model, each department's livery part (slot 805D8F10, named from the text on its
+    stickers: "VICE CITY POLICE", "SHERIFF LUMMOX COUNTY"...) and light set part (slot 2964C66A);
+  * garagepolicevariants VARIANTS: the game's police configurations, each a full part list (paint, rims, light bar,
+    sirens, livery...).
+Per agency and model one car: the agency's own configuration when the game has one (its livery is in it), else a
+configuration of the same model with its livery and light set swapped for the agency's. Slicktop templates get the
+roof light bar (slot 3B15E7E2, part B7EC0DD7, the bar the police Stanier and Buffalo carry).
+"""
+import ast
+import sys
+
+LIVERY_SLOT, LIGHTS_SLOT, ROOF_SLOT, ROOF_BAR = 0x805D8F10, 0x2964C66A, 0x3B15E7E2, 0xB7EC0DD7
+
+# Save Garage's department keys -> LPDFR's department keys (duty.cpp keyOf(shortName)).
+DEPTS = {
+    'vcpd': 'Vice_City_PD', 'vbpd': 'Vice_Beach_PD', 'vdpd': 'Vice_Dale_PD', 'belville': 'Belville_PD',
+    'capri': 'Capri_PD', 'waning': 'Waning_Sands_PD', 'ambrosia': 'Ambrosia_PD', 'watson': 'Watson_Bay_PD',
+    'keylento': 'Key_Lento_PD', 'gellhorn': 'Port_Gellhorn_PD', 'hamlet': 'Hamlet_PD', 'lhp': 'Highway_Patrol',
+    'leonard': 'Leonard_Co__Sheriff', 'lummox': 'Lummox_Co__Sheriff', 'mariana': 'Mariana_Co__Sheriff',
+    'kelly': 'Kelly_Co__Sheriff',
+}
+# Models LPDFR spawns (64-bit keys and names as in Kerosene's vehicles.txt). The Police Stockade is left out: its
+# police look has no body in this build (Kerosene's notes).
+MODELS = {
+    'buffalo6': (0x006FB8715D528CAE, 'Police Buffalo'),
+    'stanierg2': (0xBF0A70C52349C98F, 'Police Stanier'),
+    'lowline': (0xE72C86983FEF4C16, 'Police Lowline'),
+    'bison1800': (0x090032E09079F6FE, 'Police Bison 1800'),
+    'montagne': (0xAB8A9425D879B1C4, 'Police Montagne'),
+    'granger': (0x1226EFAFEE3CCE80, 'Police Granger'),
+    'landstalker2': (0x0969E976D376E60B, 'Police Landstalker'),
+    'gauntlet4': (0x1E4C5B339626C217, 'Police Gauntlet'),
+    'blast': (0xFDA9BEA1D416F987, 'Police Blast'),
+    'riot': (0x0BB9FDEFC4BDE3DB, 'Police Riot'),
+}
+NAME_BY_JOAAT = {0x36f2d2cf: 'buffalo6', 0x57a536c6: 'lowline', 0x17b17bf8: 'bison1800', 0x33f2dea5: 'stanierg2',
+                 0x194c4397: 'blast', 0x734c5e50: 'gauntlet4', 0x9628879c: 'granger', 0xe1b7c320: 'montagne',
+                 0xb822a1aa: 'riot', 0xce0b9f22: 'landstalker2'}
+
+
+def load(path, name):
+    tree = ast.parse(open(path, encoding='utf-8').read())
+    for n in tree.body:
+        if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == name:
+            return ast.literal_eval(n.value)
+    raise SystemExit(f'{name} not found in {path}')
+
+
+def main(kit_path, var_path):
+    kit = load(kit_path, 'MODELS')
+    variants = load(var_path, 'VARIANTS')
+    all_lights = {x[0] for d in kit.values() for x in d['lights']}
+    out = []
+    for joaat, model in NAME_BY_JOAAT.items():
+        k = kit.get(joaat)
+        if not k:
+            continue
+        key, label = MODELS[model]
+        liveries = {w for w, _ in k['liveries']}
+        configs = [v for v in variants if v['model'] == joaat and v['kind'] == 'police' and not v['unmarked']]
+        if not configs:
+            continue
+        # The template: a regular configuration (not a one-off standout) with a roof bar, tested ones first.
+        template = sorted(configs, key=lambda v: (bool(v['preset_name']), v['slicktop'], v['experimental']))[0]
+        for livery, depts in k['liveries']:
+            for dept in depts:
+                if dept not in DEPTS:
+                    continue
+                own = [v for v in configs if livery in v['parts']]
+                own.sort(key=lambda v: (bool(v['preset_name']), v['slicktop'], v['experimental']))
+                base = own[0] if own else template
+                lights = next((x[0] for x in k['lights'] if dept in x[3]), 0)
+                parts = list(base['parts'])
+                exact = bool(own)
+                if not exact:
+                    parts = [p for p in parts if p not in liveries and p not in all_lights]
+                    parts.append(livery)
+                    if lights:
+                        parts.append(lights)
+                slick = base['slicktop']
+                if slick and ROOF_BAR not in parts:
+                    parts.append(ROOF_BAR)
+                out.append((DEPTS[dept], key, label, livery, lights if not exact else 0, exact, slick, base['config'],
+                            parts))
+    out.sort(key=lambda r: (r[0], r[2]))
+    print('// Generated by tools/gen_agencies.py from Save Garage\'s police tables (the game\'s own vehicle data); do not')
+    print('// edit by hand. Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage), GPL-3.0.')
+    print('// {department key, model key, name, livery part, light set part (0: the configuration\'s own), exact (the')
+    print('//  game\'s own configuration for this department), roof bar added, configuration, parts}')
+    for i, r in enumerate(out):
+        words = ', '.join(f'0x{p:08X}u' for p in r[8])
+        print(f'static const uint32_t kAgencyParts{i}[] = {{{words}}};')
+    print('const AgencyCar kAgencyCars[] = {')
+    for i, r in enumerate(out):
+        print(f'    {{"{r[0]}", 0x{r[1]:016X}ull, "{r[2]}", 0x{r[3]:08X}u, 0x{r[4]:08X}u, {str(r[5]).lower()}, '
+              f'{str(bool(r[6])).lower()}, {r[7]}, kAgencyParts{i}, {len(r[8])}}},')
+    print('};')
+    sys.stderr.write(f'{len(out)} agency cars\n')
+    for d in sorted(set(r[0] for r in out)):
+        cars = [f"{r[2]}{'' if r[5] else '*'}" for r in out if r[0] == d]
+        sys.stderr.write(f'  {d}: {", ".join(cars)}\n')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1], sys.argv[2])

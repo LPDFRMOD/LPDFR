@@ -30,8 +30,11 @@ sideways. Play it with a controller or keyboard and mouse, and even talk to disp
 ## What you can do
 
 ### 🚓 Go on duty
-Put on the uniform of the Vice City Police Department, get your gear (K17 with a weapon light, taser,
-baton, flashlight) and a patrol car that looks exactly like the real VCPD ones. Everything is in one
+Work for **any agency in Leonida**: the police of Vice City, Vice Beach, Vice-Dale, Hamlet, Capri, Belville,
+Waning Sands, Ambrosia, Watson Bay, Key Lento and Port Gellhorn, the Leonard, Lummox, Mariana and Kelly County
+sheriffs, or the Leonida Highway Patrol. You wear their uniform, and your patrol car, backup, K9 and transport
+are their cars, built the way the game builds them (their livery, light bar, light pattern and siren). You get
+your gear (K17 with a weapon light, taser, baton, flashlight). Everything is in one
 police menu: **M** on keyboard, **LT + D-pad →** on a controller.
 
 <p align="center">
@@ -167,6 +170,7 @@ A full walkthrough is in [Playing a shift](docs/wiki/Playing-a-Shift.md).
 
 LPDFR is a fork of **VCPDFR** and builds on the work of the GTA VI modding community: **ViceHook**,
 **VISE**, **Kerosene**, **ViceNativeELS**, **Lightbar**, **CopHolster**, **TenEight**, **MenyooVI** and
-**ScriptHook VI**'s native database, and **GTA VI Rich Presence** gave the idea for the Discord status. Thank you! Details and licences: [Credits](docs/wiki/Credits.md).
+**ScriptHook VI**'s native database, and **GTA VI Rich Presence** gave the idea for the Discord status. Every agency's cars come from Save Garage's police
+data: Based on Save Garage by NotHGM (https://github.com/NotHGM/save-garage). Thank you! Details and licences: [Credits](docs/wiki/Credits.md).
 
 Licensed under **GPL-3.0-or-later** (see `LICENSE`).

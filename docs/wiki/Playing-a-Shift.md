@@ -1,13 +1,19 @@
 # Playing a shift
 
 ## 1. Going on duty
-Open the menu (**M** / **LT + D-pad →**) and choose **Go on duty (Vice City PD)**.
-- **Uniform:** officer, motorcycle, tactical or air unit, male or female. Or keep your own clothes.
-- **Start shift** takes you to the VCPD station, dressed and armed: a Klose K17 (the game's Glock) with its
-  weapon light fitted, a taser, a baton and a flashlight. The K17's light comes on by itself while you aim.
-- **Your patrol car:** once LPDFR has copied the real VCPD cars (walk around the station lot once), a car
-  built like them is parked for you at the start of each shift (**Park a patrol car for me**). The motor
-  pool desk gives you one too. See [Department vehicles](Department-Vehicles.md).
+Open the menu (**M** / **LT + D-pad →**) and choose **Go on duty...**.
+- **Agency:** any of Leonida's 16: the Vice City, Vice Beach, Vice-Dale, Hamlet, Capri, Belville, Waning Sands,
+  Ambrosia, Watson Bay, Key Lento and Port Gellhorn police, the Leonard, Lummox, Mariana and Kelly County sheriffs,
+  and the Leonida Highway Patrol. It starts on the one whose area you're in.
+- **Uniform:** that agency's officer, motorcycle, tactical or air unit, male or female. (The Highway Patrol has no
+  uniform of its own in the game: its troopers wear Vice City's.)
+- **Start shift** takes you to their station (or the nearest one for an agency with no station building),
+  dressed and armed: a Klose K17 (the game's Glock) with its weapon light fitted, a taser, a baton and a
+  flashlight. The K17's light comes on by itself while you aim.
+- **Your patrol car** is parked for you from the first shift (**Park a patrol car for me**): one of the agency's
+  own cars, built as the game builds them, with their livery, light bar, light pattern and siren. Backup, the
+  K9 unit, roadblocks and transport come in that agency's cars too. **Settings > Department vehicles > Show their
+  car** parks each of their cars in front of you in turn. See [Department vehicles](Department-Vehicles.md).
 - On duty, other police leave you alone and your wanted level stays at zero.
 - Drawing and holstering your sidearm uses the police right-hip holster animations.
 

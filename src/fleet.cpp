@@ -341,6 +341,54 @@ void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
 double g_nextLearn = 0;
 Vehicle g_preview;
 
+// ---- Every agency's cars, as the game builds them (agencies.inc) ----
+struct AgencyCar
+{
+  const char* dept;   // LPDFR's department key ("Vice_City_PD")
+  uint64_t model;
+  const char* name;
+  uint32_t livery;    // its livery part (slot 805D8F10)
+  uint32_t lights;    // its light set part (slot 2964C66A); 0: the configuration's own
+  bool exact;         // the game's own configuration for this agency (else one of the model's, livery swapped)
+  bool roofBarAdded;  // a slicktop configuration given the roof light bar
+  int config;
+  const uint32_t* parts;
+  int count;
+};
+#include "agencies.inc"
+constexpr uint32_t kLightSetSlot = 0x2964C66Au;
+
+bool isVan(uint64_t model)
+{
+  return model == 0x0BB9FDEFC4BDE3DBull || model == 0xFDA9BEA1D416F987ull; // Police Riot, Police Blast
+}
+
+// The agency's builds of this model, as looks LPDFR's builder takes (the livery and light set by slot, then every
+// other part of the configuration with the game's own add). Made once and kept.
+std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
+{
+  static std::vector<std::pair<const AgencyCar*, Look>> s_looks;
+  if (s_looks.empty())
+    for (const AgencyCar& a : kAgencyCars)
+    {
+      Look l;
+      l.code = a.dept;
+      l.model = a.model;
+      l.parts.push_back({kLiverySlot, a.livery});
+      if (a.lights)
+        l.parts.push_back({kLightSetSlot, a.lights});
+      for (int i = 0; i < a.count; ++i)
+        if (a.parts[i] != a.livery && a.parts[i] != a.lights)
+          l.extra.push_back(a.parts[i]);
+      s_looks.push_back({&a, l});
+    }
+  std::vector<const Look*> out;
+  for (const auto& e : s_looks)
+    if (dept == e.first->dept && model == e.first->model)
+      out.push_back(&e.second);
+  return out;
+}
+
 DeptChoice& choiceFor(const std::string& code)
 {
   for (auto& c : g_choices)
@@ -380,7 +428,36 @@ std::vector<Model> choices()
 
 // The models each agency drives, from the LCPDFR "VI BOLO" community database of in-game screenshots
 // (lcpdfr.com/vi-bolo/vehicles). The livery is learned from their cars on the street.
+std::vector<Model> agencyModelsOld(const std::string& key);
+
+// The models an agency drives: from the game's own police configurations (agencies.inc), the exact ones first,
+// vans (Riot, Blast) last and only if it has nothing else; else the LCPDFR "VI BOLO" rows below.
 std::vector<Model> agencyModels(const std::string& key)
+{
+  std::vector<Model> out, vans;
+  const std::vector<Model> all = choices();
+  for (int pass = 0; pass < 2; ++pass)
+    for (const AgencyCar& a : kAgencyCars)
+    {
+      if (key != a.dept || a.exact != (pass == 0))
+        continue;
+      std::vector<Model>& to = isVan(a.model) ? vans : out;
+      if (std::any_of(to.begin(), to.end(), [&](const Model& m) { return m.key == a.model; }))
+        continue;
+      for (const Model& m : all)
+        if (m.key == a.model)
+          to.push_back(m);
+      if (std::none_of(all.begin(), all.end(), [&](const Model& m) { return m.key == a.model; }))
+        to.push_back(Model{a.model, {}, a.name});
+    }
+  if (out.empty())
+    out = vans;
+  if (out.empty())
+    out = agencyModelsOld(key);
+  return out;
+}
+
+std::vector<Model> agencyModelsOld(const std::string& key)
 {
   const std::vector<Model> all = cruisers(false);
   const Model& stanier = all[0];
@@ -1390,16 +1467,20 @@ void preview(const std::string& code, const std::string& uniform, bool sheriff)
   clearPreview();
   if (game::inVehicle(game::me()))
     return core::notify("Get out of your vehicle to see a preview.");
-  const std::vector<Model> m = forDepartment(code, uniform, sheriff);
+  // Each preview the agency's next model (all of them in turn), else the first car it would get.
+  std::vector<Model> m = agencyKnown(code) ? agencyModels(code) : forDepartment(code, uniform, sheriff);
   if (m.empty())
     return;
+  static int s_next = 0;
+  const Model pick = m[size_t(s_next++) % m.size()];
   const Vector3 at = game::offset(game::me(), 0.f, 7.f, 0.f);
-  g_preview = spawnVehicle({m.front()}, at, game::heading(game::me()) + 90.f, code, uniform);
+  g_preview = spawnVehicle({pick}, at, game::heading(game::me()) + 90.f, code, uniform);
   if (game::exists(g_preview))
   {
     game::keep(g_preview);
     lightsOnly(g_preview);
-    core::notify("Preview: %s. It goes when you leave Settings or preview again.", m.front().name);
+    core::notify("Preview: %s (%d of %d). Show it again for the next one; it goes when you leave Settings.", pick.name,
+                 (s_next - 1) % int(m.size()) + 1, int(m.size()));
   }
   else
     core::notify("That car could not be made here.");
@@ -1439,6 +1520,14 @@ Model ambulance()
 Model helicopter()
 {
   return {game::modelKey("polmav"), {}, "Police Maverick"};
+}
+
+bool agencyKnown(const std::string& dept)
+{
+  for (const AgencyCar& a : kAgencyCars)
+    if (dept == a.dept)
+      return true;
+  return false;
 }
 
 bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* out, float* heading)
@@ -1629,6 +1718,10 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     for (const Look& l : g_saved)
       if (!presetKey.empty() && l.code == presetKey && l.model == m.key)
         mine.push_back(&l);
+    // Nothing saved for it: the agency's own build of this model, from the game's police configurations.
+    const bool agencyBuild = mine.empty() && !presetKey.empty();
+    if (agencyBuild)
+      mine = agencyLooks(presetKey, m.key);
     const bool skipSaved = std::find(g_skipSaved.begin(), g_skipSaved.end(), m.key) != g_skipSaved.end();
     // Cars learned with the real car's full part list (light bar and sirens) first: a look without it can't
     // build a working police car.
@@ -1645,8 +1738,9 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     const size_t pickIndex = mine.empty() ? 0 : size_t(s_roll >> 8) % mine.size();
     const Look* pick = mine.empty() || skipSaved ? nullptr : mine[pickIndex];
     if (pick)
-      core::log("fleet: built from saved car %d of %d for %s (%d parts, %d others)", int(pickIndex) + 1,
-                int(mine.size()), presetKey.c_str(), int(pick->parts.size()), int(pick->extra.size()));
+      core::log("fleet: built from %s %d of %d for %s (%d parts, %d others)",
+                agencyBuild ? "the agency's own build" : "saved car", int(pickIndex) + 1, int(mine.size()),
+                presetKey.c_str(), int(pick->parts.size()), int(pick->extra.size()));
     bool waitForPreset = false;
     size_t firstPreset = 0;
     // A car learned with the real car's full part list is built on the model's own kit, no preset: the police preset

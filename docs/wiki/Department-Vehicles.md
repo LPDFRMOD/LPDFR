@@ -2,7 +2,39 @@
 
 GTA VI doesn't label police cars by department, and a police car isn't a model of its own: it's a normal
 model (the Montagne, for VCPD) with police parts on it (paint, livery, light bar, sirens, push bar, trim).
-So LPDFR **copies the real cars**.
+## Every agency's cars, built as the game builds them
+LPDFR knows every agency's police cars from the game's own vehicle data (`src/agencies.inc`, from Save Garage's
+police tables, see [Credits](Credits.md)). Each department's livery is a part of its own on each police model
+(named from the text on its stickers: "VICE CITY POLICE", "SHERIFF LUMMOX COUNTY", "LEONIDA HIGHWAY PATROL"...),
+with a light set of its own (the Highway Patrol's is blue). A car is built from the game's own police
+configuration for that agency and model when there is one, else from one of the model's police configurations
+with the agency's livery and light set in place of its own.
+
+| Agency | Cars |
+| --- | --- |
+| Vice City PD | Stanier, Buffalo, Lowline, Montagne |
+| Vice Beach PD | Buffalo, Bison 1800, Gauntlet |
+| Vice-Dale PD | Buffalo, Bison 1800, Granger, Landstalker, Montagne |
+| Hamlet PD | Stanier, Granger |
+| Capri PD | Buffalo, Gauntlet, Landstalker |
+| Belville PD | Buffalo, Gauntlet, Landstalker |
+| Waning Sands PD | Buffalo |
+| Ambrosia PD | Bison 1800, Lowline |
+| Watson Bay PD | Blast |
+| Key Lento PD | Lowline, Montagne |
+| Port Gellhorn PD | Stanier, Bison 1800 |
+| Leonard Co. Sheriff | Stanier, Bison 1800, Lowline, Montagne |
+| Lummox Co. Sheriff | Stanier, Bison 1800, Granger |
+| Mariana Co. Sheriff | Bison 1800, Granger, Lowline |
+| Kelly Co. Sheriff | Bison 1800, Montagne |
+| Leonida Highway Patrol | Buffalo, Montagne (blue lights) |
+
+Riot vans (Capri, Leonard, Vice-Dale) carry the SWAT team. So from your first shift with any agency your patrol
+car, backup, the K9 unit, roadblocks and transport are that agency's cars. **Show their car** on the Department
+vehicles page parks each of them in front of you in turn. A car you save yourself (below) is used instead.
+
+## Your own copies of real cars
+You can still **copy a real car**.
 
 ## How LPDFR learns your department's cars
 - On duty near your station, LPDFR reads a real police car parked on the lot as you walk by. You can also

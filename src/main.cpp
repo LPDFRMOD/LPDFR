@@ -276,15 +276,28 @@ void openVehicles()
 {
   static int s_saved = 0;
   ui::push({"Department vehicles", [](ui::Items& items) {
-              const std::string dept = duty::departmentKey().empty() ? std::string("Vice_City_PD") : duty::departmentKey();
+              // The agency you're on duty for, else the one whose area you're in.
+              const std::string dept = duty::departmentKey();
+              const std::string name = duty::shortName(duty::department());
               const int count = fleet::savedCount(dept);
               s_saved = count ? std::max(0, std::min(count - 1, s_saved)) : 0;
-              items.push_back(ui::info("Department", [] { return std::string("Vice City PD"); },
-                                       "Vice City only for now."));
+              items.push_back(ui::info("Agency", [name] { return name; },
+                                       duty::on() ? "The agency you're on duty for." : "The agency whose area you're in."));
               items.push_back(ui::info("How it works", [] { return std::string(); },
-                                       "Take a police car from the station lot (or any real VCPD car): LPDFR copies "
-                                       "its exact look. Your patrol car, backup and transport are built like the cars "
-                                       "saved here, picked at random."));
+                                       fleet::agencyKnown(dept)
+                                           ? "Your patrol car, backup and transport are built as the game builds this "
+                                             "agency's cars: their livery, light bar, lights and siren. A car you save "
+                                             "here (copied from one you drive) is used instead."
+                                           : "Take one of their police cars: LPDFR copies its exact look, and your "
+                                             "patrol car, backup and transport are built like it."));
+              if (fleet::agencyKnown(dept))
+                items.push_back(ui::action("Show their car", "One of this agency's cars, parked in front of you.",
+                                           [] {
+                                             if (game::inVehicle(game::me()))
+                                               return core::notify("Get out of your vehicle first.");
+                                             fleet::preview(duty::departmentKey(), duty::departmentCode(),
+                                                            duty::department().find("Sheriff") != std::string::npos);
+                                           }));
               items.push_back(ui::section(core::fmt("Saved cars: %d of %d", count, fleet::kMaxLearned)));
               if (count > 0)
               {
@@ -610,9 +623,9 @@ void buildRoot(ui::Items& items)
     items.push_back(ui::info("Unit", [] {
       return radio::callsign();
     }, "Your callsign on the radio."));
-    items.push_back(ui::colored(ui::action("Go on duty (Vice City PD)...",
-                                           "Change into a " + duty::shortName(duty::jurisdiction()) +
-                                               " uniform and start your shift right where you stand.",
+    items.push_back(ui::colored(ui::action("Go on duty...",
+                                           "Pick your agency (" + duty::shortName(duty::jurisdiction()) +
+                                               " here, or any other), your uniform, and start your shift.",
                                            [] {
                                              duty::openClockIn();
                                            }),

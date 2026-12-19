@@ -27,4 +27,10 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
   ([michaelpopi1/GTA-VI-Rich-Presence](https://github.com/michaelpopi1/GTA-VI-Rich-Presence), GPL-3.0): the
   idea of a Discord status for GTA VI and how it talks to Discord. LPDFR's version (`src/discord.cpp`) is its
   own code, built into the plugin and about your shift.
+- **Save Garage** by NotHGM ([NotHGM/save-garage](https://github.com/NotHGM/save-garage), GPL-3.0 with additional
+  terms, `licenses/SaveGarage-NOTICE.txt`): every agency's police cars. Its police tables, read from the game's own
+  vehicle data (each department's livery and light set per police model, named from the text on the livery
+  stickers, and the game's police configurations with their full part lists), are what `src/agencies.inc` is
+  generated from (`tools/gen_agencies.py`, converted for LPDFR). Based on Save Garage by NotHGM
+  (https://github.com/NotHGM/save-garage). LPDFR is not Save Garage, and NotHGM doesn't make, check or support it.
 - Station positions: the community map at [map.gtadb.org](https://map.gtadb.org) (CC BY 4.0).
