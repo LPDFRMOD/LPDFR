@@ -219,8 +219,8 @@ bool repositionForPursuit(const Vehicle& car, Vector3 suspect)
 bool spawn(Type t, bool forPursuit)
 {
   const Vector3 here = game::pos(game::me());
-  const std::string code = duty::jurisdictionCode();
-  const bool sheriff = duty::jurisdiction().find("Sheriff") != std::string::npos;
+  const std::string code = duty::departmentCode();
+  const bool sheriff = duty::department().find("Sheriff") != std::string::npos;
   Unit u;
   u.type = t;
   u.code3 = t != Type::Patrol2;
@@ -234,12 +234,12 @@ bool spawn(Type t, bool forPursuit)
   {
   case Type::Patrol2:
   case Type::Patrol3:
-    models = fleet::forDepartment(duty::jurisdictionKey(), code, sheriff);
+    models = fleet::forDepartment(duty::departmentKey(), code, sheriff);
     crew = {duty::streetOfficers(code, false), duty::streetOfficers(code, core::chance(0.4f))};
     break;
   case Type::Swat:
     models = {fleet::riotVan()};
-    for (const fleet::Model& m : fleet::forDepartment(duty::jurisdictionKey(), code, sheriff))
+    for (const fleet::Model& m : fleet::forDepartment(duty::departmentKey(), code, sheriff))
       models.push_back(m);
     for (int i = 0; i < 4; ++i)
       crew.push_back({core::fmt("s_m_x_%s_tactical%s_00", code.c_str(), i % 2 ? "heavy" : "light"),
@@ -274,7 +274,7 @@ bool spawn(Type t, bool forPursuit)
     return false;
   }
   const double tCar = core::now();
-  u.car = fleet::spawnVehicle(models, at, heading, t == Type::Ems ? "EMS" : duty::jurisdictionKey(), code);
+  u.car = fleet::spawnVehicle(models, at, heading, t == Type::Ems ? "EMS" : duty::departmentKey(), code);
   const double carMs = (core::now() - tCar) * 1000.0;
   if (!game::exists(u.car))
   {

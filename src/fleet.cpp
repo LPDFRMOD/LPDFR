@@ -866,12 +866,12 @@ void prewarm(double now)
     s_nextModels = s_nextParts = 0;
     return;
   }
-  const std::string key = duty::jurisdictionKey(), code = duty::jurisdictionCode();
+  const std::string key = duty::departmentKey(), code = duty::departmentCode();
   if (now >= s_nextModels)
   {
     s_nextModels = now + 5.0;
     std::vector<uint64_t> want;
-    const std::vector<Model> cars = forDepartment(key, code, duty::jurisdiction().find("Sheriff") != std::string::npos);
+    const std::vector<Model> cars = forDepartment(key, code, duty::department().find("Sheriff") != std::string::npos);
     if (!cars.empty())
       want.push_back(cars.front().key);
     for (const Look& l : g_saved)

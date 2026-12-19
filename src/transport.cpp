@@ -162,15 +162,15 @@ bool spawnUnit(Vector3 around)
   }
   // A real patrol car: the model with one of its police presets (light bar, sirens, livery).
   Vehicle car =
-      fleet::spawnVehicle(fleet::forDepartment(duty::jurisdictionKey(), duty::jurisdictionCode(),
-                                               duty::jurisdiction().find("Sheriff") != std::string::npos),
-                          at, heading, duty::jurisdictionKey(), duty::jurisdictionCode());
+      fleet::spawnVehicle(fleet::forDepartment(duty::departmentKey(), duty::departmentCode(),
+                                               duty::department().find("Sheriff") != std::string::npos),
+                          at, heading, duty::departmentKey(), duty::departmentCode());
   if (!game::exists(car))
   {
     core::log("transport: no patrol car model could be made");
     return false;
   }
-  Ped officer = fleet::spawnPed(duty::streetOfficers(duty::jurisdictionCode(), false),
+  Ped officer = fleet::spawnPed(duty::streetOfficers(duty::departmentCode(), false),
                                       game::offset(car, -2.5f, 0.f, 0.f), heading);
   if (!game::exists(officer))
   {

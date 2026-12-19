@@ -2,6 +2,10 @@
 // nearest car in a narrow cone) and the fastest one, your own patrol speed, a lock that freezes the front target, and
 // a tone when something goes past your alert speed.
 //
+// Speed limits come from the road itself (each road node carries its limit: _GET_ROAD_NODE_SPEED_LIMIT, VISE). A car
+// going more than radar_tolerance over the limit of the road it's on is speeding: its window flashes red, a tone
+// sounds, and a blinking SPEEDING marker sits over it.
+//
 // On while you're on duty and driving. Turn it on and off from the radio page, with J (radar_key) or by voice
 // ("radar on"); L (radar_lock_key) or "lock it" locks the front target. lpdfr.ini: radar_units (mph or kmh),
 // radar_alert (the alert speed, in those units; 0: no alert), radar_range (m).
@@ -16,7 +20,7 @@ namespace
 bool g_loaded = false, g_on = false;
 int g_key = 'J', g_lockKey = 'L';
 bool g_kmh = false;
-float g_alert = 70.f, g_range = 160.f;
+float g_alert = 0.f, g_range = 160.f, g_tolerance = 5.f, g_defaultLimit = 45.f;
 bool g_keyWas = false, g_lockWas = false;
 
 struct Reading
@@ -24,7 +28,10 @@ struct Reading
   Vehicle target; // the strongest target: the nearest car in the beam
   float speed = -1.f, fast = -1.f;
   bool closing = false; // coming towards you
+  float limit = -1.f;   // the speed limit where the target is
+  bool speeding() const { return speed >= 0.f && limit > 0.f && speed > limit + g_tolerance; }
 };
+float g_myLimit = -1.f; // the limit of the road you're on
 Reading g_front, g_rear;
 float g_patrol = 0.f;
 double g_nextScan = 0;
@@ -61,9 +68,31 @@ void load()
   g_key = keyOf(ini.get("radar_key", "J"), 'J');
   g_lockKey = keyOf(ini.get("radar_lock_key", "L"), 'L');
   g_kmh = ini.get("radar_units", "mph") == "kmh";
-  g_alert = std::max(0.f, ini.getf("radar_alert", g_kmh ? 110.f : 70.f));
+  g_alert = std::max(0.f, ini.getf("radar_alert", 0.f));
+  g_tolerance = std::max(0.f, ini.getf("radar_tolerance", g_kmh ? 8.f : 5.f));
+  g_defaultLimit = std::max(0.f, ini.getf("radar_default_limit", g_kmh ? 70.f : 45.f));
   g_range = std::min(300.f, std::max(40.f, ini.getf("radar_range", 160.f)));
   g_loaded = true;
+}
+
+// The speed limit of the road at a place (in the radar's units, rounded to 5), from its nearest road node; the
+// default limit when the road has none.
+float limitAt(Vector3 at)
+{
+  constexpr uint64_t kNodeId = 0x58088992BEEB1557ull;   // GET_NTH_CLOSEST_VEHICLE_NODE_ID_WITH_HEADING
+  constexpr uint64_t kNodeLimit = 0x59394921903842F9ull; // _GET_ROAD_NODE_SPEED_LIMIT(node, in mph)
+  if (!game::has(kNodeId) || !game::has(kNodeLimit))
+    return g_defaultLimit;
+  alignas(16) float heading[4] = {};
+  alignas(16) int32_t lanes[4] = {};
+  const int32_t node = int32_t(vh::invoke<uint64_t>(kNodeId, at, int32_t(1), reinterpret_cast<Any>(heading),
+                                                     reinterpret_cast<Any>(lanes), int32_t(1), 3.f, FALSE));
+  if (node == 0 || node == -1)
+    return g_defaultLimit;
+  const float ms = vh::invoke<float>(kNodeLimit, node, FALSE);
+  if (!(ms > 1.f) || ms > 80.f)
+    return g_defaultLimit;
+  return std::round(units(ms) / 5.f) * 5.f;
 }
 
 // Reads both beams: cars within range in a cone about 9 degrees either side of your car's nose (front) or tail (rear).
@@ -105,7 +134,8 @@ void scan(const Vehicle& mine)
 
 void alertCheck(double now, const Reading& r)
 {
-  if (g_alert <= 0.f || r.speed < g_alert || !game::exists(r.target))
+  const bool over = r.speeding() || (g_alert > 0.f && r.speed >= g_alert);
+  if (!over || !game::exists(r.target))
     return;
   if (std::find(g_alerted.begin(), g_alerted.end(), r.target) != g_alerted.end() || now < g_nextAlert)
     return;
@@ -113,7 +143,11 @@ void alertCheck(double now, const Reading& r)
   if (g_alerted.size() > 32)
     g_alerted.erase(g_alerted.begin());
   g_nextAlert = now + 1.0;
+  // The radar's tone, then two short beeps.
   radio::sfx(radio::Sfx::Alert);
+  radio::later(0.35, [] { radio::sfx(radio::Sfx::Select); });
+  radio::later(0.6, [] { radio::sfx(radio::Sfx::Select); });
+  core::log("radar: %s doing %.0f %s in a %.0f", game::ref(r.target).c_str(), r.speed, unitName(), r.limit);
 }
 
 std::string speedText(float s)
@@ -127,7 +161,40 @@ void draw()
   constexpr float w = 0.235f, x = 0.985f - 0.235f, headH = 0.030f, winH = 0.082f, lockH = 0.030f;
   const float y = 0.60f;
   const float h = headH + winH + lockH;
+  const bool blink = std::fmod(core::now(), 0.5) < 0.25;
+  const bool frontSpeeding = g_front.speeding() || (g_alert > 0.f && g_front.speed >= g_alert);
+  const bool rearSpeeding = g_rear.speeding() || (g_alert > 0.f && g_rear.speed >= g_alert);
   drawRect(x + 0.003f, y + 0.005f, w, h, 0x00000060);
+
+  // The speed limit of your road: a sign left of the panel (a US sign in mph, a red ring in km/h).
+  {
+    const float sw = 0.046f, sh = h - 0.010f, sx = x - sw - 0.008f, sy = y + 0.005f;
+    const std::string lim = g_myLimit > 0.f ? core::fmt("%.0f", g_myLimit) : std::string("--");
+    drawRect(sx + 0.002f, sy + 0.004f, sw, sh, 0x00000060);
+    if (!g_kmh)
+    {
+      drawRect(sx, sy, sw, sh, 0x111111FF);
+      drawRect(sx + 0.002f, sy + 0.0035f, sw - 0.004f, sh - 0.007f, 0xF4F4F0FF);
+      drawText("SPEED", sx + sw * 0.5f, sy + 0.010f, 0.0115f, 0x111111FF, 1);
+      drawText("LIMIT", sx + sw * 0.5f, sy + 0.025f, 0.0115f, 0x111111FF, 1);
+      drawTextFont(lim.c_str(), sx + sw * 0.5f, sy + 0.045f, 0.052f, 0x111111FF, 1, 2);
+    }
+    else
+    {
+      const float cx = sx + sw * 0.5f, cy = sy + sh * 0.5f, r = sh * 0.42f;
+      float ring[48], inner[48];
+      const float aspect = 9.f / 16.f;
+      for (int i = 0; i < 24; ++i)
+      {
+        const float a = 6.2831853f * float(i) / 24.f;
+        ring[i * 2] = cx + std::cos(a) * r * aspect, ring[i * 2 + 1] = cy + std::sin(a) * r;
+        inner[i * 2] = cx + std::cos(a) * r * 0.78f * aspect, inner[i * 2 + 1] = cy + std::sin(a) * r * 0.78f;
+      }
+      drawPoly(ring, 24, 0xD8262BFF);
+      drawPoly(inner, 24, 0xF4F4F0FF);
+      drawTextFont(lim.c_str(), cx, cy - 0.020f, 0.040f, 0x111111FF, 1, 2);
+    }
+  }
   // header
   for (int i = 0; i < 6; ++i)
   {
@@ -136,7 +203,10 @@ void draw()
                    b = uint32_t(0x78 + (0x30 - 0x78) * t);
     drawRect(x, y + headH * float(i) / 6.f, w, headH / 6.f + 0.0005f, (r << 24) | (g << 16) | (b << 8) | 0xF0);
   }
-  drawText("RADAR", x + 0.010f, y + 0.006f, 0.017f, 0xFFFFFFFF, 0);
+  if (frontSpeeding || rearSpeeding)
+    drawRect(x, y, w, headH - 0.003f, blink ? 0xC8202AE0 : 0x5A0F15E0);
+  drawText(frontSpeeding || rearSpeeding ? "RADAR  ·  SPEEDING" : "RADAR", x + 0.010f, y + 0.006f, 0.017f,
+           0xFFFFFFFF, 0);
   drawText(core::fmt("%s  ·  %s", g_kmh ? "KM/H" : "MPH", g_locked.valid() ? "LOCKED" : "MOVING").c_str(), x + w - 0.010f,
            y + 0.0085f, 0.0125f, g_locked.valid() ? 0xFFC43DFF : 0xC9D6EAFF, 2);
   const bool phase = std::fmod(core::now(), 0.9) < 0.45;
@@ -147,9 +217,10 @@ void draw()
   const float wy = y + headH, cw = w / 3.f;
   drawRect(x, wy, w, winH, 0x070B16F0);
   auto window = [&](int col, const char* label, const std::string& big, uint32_t bigColor, const std::string& small,
-                    const char* arrow) {
+                    const char* arrow, bool flash = false) {
     const float cx = x + cw * (float(col) + 0.5f);
-    drawRect(x + cw * float(col) + 0.004f, wy + 0.022f, cw - 0.008f, 0.042f, 0x000000C0);
+    drawRect(x + cw * float(col) + 0.004f, wy + 0.022f, cw - 0.008f, 0.042f,
+             flash ? (blink ? 0x8A1018E0 : 0x2A0508E0) : 0x000000C0);
     drawText(label, cx, wy + 0.004f, 0.012f, 0x9FB0C8FF, 1);
     drawTextFont(big.c_str(), cx, wy + 0.020f, 0.040f, bigColor, 1, 2);
     if (!small.empty())
@@ -160,15 +231,18 @@ void draw()
   const Reading& f = g_front;
   const bool frontLocked = g_locked.valid() && game::exists(g_locked);
   const float frontSpeed = frontLocked ? g_lockedSpeed : f.speed;
-  const bool frontHot = g_alert > 0.f && frontSpeed >= g_alert;
-  window(0, "FRONT", speedText(frontSpeed), frontHot ? 0xFF4B4BFF : 0xFF6A4DFF,
-         f.fast > f.speed + 1.f ? "FAST " + speedText(f.fast) : std::string(),
-         (frontLocked ? g_lockedClosing : f.closing) ? "v" : "^");
+  const bool frontHot = frontSpeeding && !frontLocked;
+  const std::string frontSmall = frontSpeeding && f.limit > 0.f ? core::fmt("+%.0f OVER", f.speed - f.limit)
+                                 : f.fast > f.speed + 1.f      ? "FAST " + speedText(f.fast)
+                                                               : std::string();
+  window(0, "FRONT", speedText(frontSpeed), frontHot && blink ? 0xFFFFFFFF : (frontSpeeding ? 0xFF4B4BFF : 0xFF6A4DFF),
+         frontSmall, (frontLocked ? g_lockedClosing : f.closing) ? "v" : "^", frontHot);
   window(1, "PATROL", speedText(g_patrol), 0x4BE38AFF, std::string(), nullptr);
-  const bool rearHot = g_alert > 0.f && g_rear.speed >= g_alert;
-  window(2, "REAR", speedText(g_rear.speed), rearHot ? 0xFF4B4BFF : 0xFF6A4DFF,
-         g_rear.fast > g_rear.speed + 1.f ? "FAST " + speedText(g_rear.fast) : std::string(),
-         g_rear.closing ? "^" : "v");
+  const std::string rearSmall = rearSpeeding && g_rear.limit > 0.f ? core::fmt("+%.0f OVER", g_rear.speed - g_rear.limit)
+                                : g_rear.fast > g_rear.speed + 1.f ? "FAST " + speedText(g_rear.fast)
+                                                                   : std::string();
+  window(2, "REAR", speedText(g_rear.speed), rearSpeeding && blink ? 0xFFFFFFFF : (rearSpeeding ? 0xFF4B4BFF : 0xFF6A4DFF),
+         rearSmall, g_rear.closing ? "^" : "v", rearSpeeding);
 
   // lock line: the key to lock, or what's locked
   const float ly = wy + winH;
@@ -183,23 +257,45 @@ void draw()
   drawText(what.c_str(), tx, ly + 0.008f, 0.0135f, frontLocked ? 0xFFC43DFF : 0xFFFFFFFF, 0);
 }
 
-// A marker over the car the front antenna is reading (or the locked one): you see which car it clocked.
-void markTarget()
+// Markers over cars: the one the front antenna reads (or the locked one), and any target that's speeding, with a
+// blinking red SPEEDING tag and its speed against the limit.
+void markCar(const Vehicle& v, float speed, float limit, bool locked)
 {
-  const Vehicle v = g_locked.valid() && game::exists(g_locked) ? g_locked : g_front.target;
   if (!game::exists(v))
     return;
   float sx = 0, sy = 0;
   if (!game::screenPos(game::offset(v, 0.f, 0.f, 1.6f), &sx, &sy))
     return;
+  const bool speeding = (limit > 0.f && speed > limit + g_tolerance) || (g_alert > 0.f && speed >= g_alert);
+  const bool blink = std::fmod(core::now(), 0.5) < 0.25;
   ui::Plate pl;
-  const bool locked = v == g_locked;
-  const float s = locked ? g_lockedSpeed : g_front.speed;
-  pl.name = core::fmt("%.0f %s", s, unitName());
-  pl.tag = locked ? "LOCKED" : "RADAR";
-  pl.accent = g_alert > 0.f && s >= g_alert ? ui::kRed : (locked ? ui::kAmber : ui::kBlue);
+  pl.name = core::fmt("%.0f %s", speed, unitName());
   pl.distance = game::distTo(v);
+  if (speeding)
+  {
+    pl.tag = locked ? "LOCKED" : "SPEEDING";
+    pl.sub = limit > 0.f ? core::fmt("in a %.0f  ·  %.0f over", limit, speed - limit) : std::string("over the alert speed");
+    pl.accent = blink ? ui::kRed : 0x8A1018FFu;
+    pl.focus = true;
+  }
+  else
+  {
+    pl.tag = locked ? "LOCKED" : "RADAR";
+    pl.sub = limit > 0.f ? core::fmt("limit %.0f", limit) : std::string();
+    pl.accent = locked ? ui::kAmber : ui::kBlue;
+  }
   ui::nameplate(sx, sy, pl);
+}
+
+void markTargets()
+{
+  const bool lockedOk = g_locked.valid() && game::exists(g_locked);
+  if (lockedOk)
+    markCar(g_locked, g_lockedSpeed, g_front.target == g_locked ? g_front.limit : g_myLimit, true);
+  else if (game::exists(g_front.target))
+    markCar(g_front.target, g_front.speed, g_front.limit, false);
+  if (game::exists(g_rear.target) && g_rear.speeding() && g_rear.target != g_locked)
+    markCar(g_rear.target, g_rear.speed, g_rear.limit, false);
 }
 } // namespace
 
@@ -267,11 +363,22 @@ void tick(double now)
     g_nextScan = now + 0.1;
     g_patrol = units(game::speed(mine));
     scan(mine);
+    // The limits: of your road (every half second) and where each target is.
+    static double s_nextLimit = 0;
+    if (now >= s_nextLimit)
+    {
+      s_nextLimit = now + 0.5;
+      g_myLimit = limitAt(game::pos(mine));
+    }
+    if (game::exists(g_front.target))
+      g_front.limit = limitAt(game::pos(g_front.target));
+    if (game::exists(g_rear.target))
+      g_rear.limit = limitAt(game::pos(g_rear.target));
     alertCheck(now, g_front);
     alertCheck(now, g_rear);
   }
   draw();
-  markTarget();
+  markTargets();
 }
 
 void clear()

@@ -45,7 +45,9 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `radar_key` | `J` | Key that turns the radar on and off (`none` for no key). |
 | `radar_lock_key` | `L` | Key that locks and unlocks the front target. |
 | `radar_units` | `mph` | `mph` or `kmh`. |
-| `radar_alert` | `70` | Alert tone at this speed (in `radar_units`; `0`: no tone). |
+| `radar_tolerance` | `5` | How far over the road's limit counts as speeding (`8` in km/h). |
+| `radar_default_limit` | `45` | The limit used where a road has none (`70` in km/h). |
+| `radar_alert` | `0` | Also alert at this speed whatever the limit (`0`: off). |
 | `radar_range` | `160` | How far the antennas read (m, 40 to 300). |
 
 ## Lights and siren
