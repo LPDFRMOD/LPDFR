@@ -1085,6 +1085,7 @@ void scriptMain()
       PERF("voice", voice::tick(now));
       PERF("fleet", fleet::upkeep(now));
       PERF("elights", elights::tick(now));
+      PERF("vparts", vparts::tick());
       PERF("backup", backup::tick(now));
       PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
       PERF("context", handleContext());

@@ -11,6 +11,7 @@
 #include "police.h"
 
 #include <cstring>
+#include <unordered_map>
 
 namespace vparts
 {
@@ -198,49 +199,66 @@ uint64_t defFor(uint32_t hash)
 // Hashes the catalog was searched for and doesn't have: never searched again this session.
 std::vector<uint32_t> g_notInCatalog;
 
-// Looks up every hash not known yet in one pass over the catalog.
-void lookUp(const std::vector<uint32_t>& hashes)
+// The catalog's mod items by hash, built a slice a frame (it holds up to 262,144 entries: walked in one frame it froze
+// the game for a moment each time a unit was built).
+std::unordered_map<uint32_t, uint64_t> g_index;
+uint32_t g_indexAt = 0;
+bool g_indexDone = false, g_indexFailed = false;
+
+void indexStep(uint32_t budget)
 {
-  std::vector<uint32_t> want;
-  for (uint32_t h : hashes)
-    if (h && !defFor(h) && std::find(want.begin(), want.end(), h) == want.end() &&
-        std::find(g_notInCatalog.begin(), g_notInCatalog.end(), h) == g_notInCatalog.end())
-      want.push_back(h);
-  struct Miss
-  {
-    std::vector<uint32_t>& left;
-    ~Miss()
-    {
-      for (uint32_t h : left)
-        g_notInCatalog.push_back(h);
-    }
-  } miss{want};
-  if (want.empty() || !readable(g_base + kModItemCatalogRva, 8) || !readable(g_base + kItemDatabaseBaseRva, 8))
+  if (g_indexDone || g_indexFailed || !check())
     return;
+  if (!readable(g_base + kModItemCatalogRva, 8) || !readable(g_base + kItemDatabaseBaseRva, 8))
+  {
+    g_indexFailed = true;
+    return;
+  }
   const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kModItemCatalogRva);
   const uint64_t db = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
   if (!readable(cat + 0x14, 0xC) || !pointerLike(db))
+  {
+    g_indexFailed = true;
     return;
+  }
   const uint32_t count = *reinterpret_cast<const uint32_t*>(cat + 0x14);
   const uint64_t offsetsAt = *reinterpret_cast<const uint64_t*>(cat + 0x18);
   if (count == 0 || count > 262144 || !readable(offsetsAt, size_t(count) * 4))
-    return;
-  const auto* offsets = reinterpret_cast<const uint32_t*>(offsetsAt);
-  for (uint32_t i = 0; i < count && !want.empty(); ++i)
   {
-    const uint32_t off = offsets[i];
+    g_indexFailed = true;
+    return;
+  }
+  const auto* offsets = reinterpret_cast<const uint32_t*>(offsetsAt);
+  const uint32_t end = std::min(count, g_indexAt + budget);
+  for (; g_indexAt < end; ++g_indexAt)
+  {
+    const uint32_t off = offsets[g_indexAt];
     if (!off || !readableFast(db + off, 0x24))
       continue;
     const auto* e = reinterpret_cast<const uint8_t*>(db + off);
     if (e[0x19] != 1)
       continue;
-    const uint32_t h = *reinterpret_cast<const uint32_t*>(e + 0x20);
-    auto it = std::find(want.begin(), want.end(), h);
-    if (it == want.end())
-      continue;
-    g_defs.push_back({db + off, h});
-    want.erase(it);
+    g_index.emplace(*reinterpret_cast<const uint32_t*>(e + 0x20), db + off);
   }
+  if (g_indexAt >= count)
+  {
+    g_indexDone = true;
+    core::log("parts: the item catalog read (%u entries, %d mod items)", count, int(g_index.size()));
+  }
+}
+
+// The catalog's definitions for these hashes (from the index; nothing until it's built).
+void lookUp(const std::vector<uint32_t>& hashes)
+{
+  if (!g_indexDone)
+    return;
+  for (uint32_t h : hashes)
+    if (h && !defFor(h))
+    {
+      auto it = g_index.find(h);
+      if (it != g_index.end())
+        g_defs.push_back({it->second, h});
+    }
 }
 
 // The catalog's entries are the definitions the game's add takes only if the catalog's entry for a part a car holds
@@ -249,7 +267,7 @@ bool catalogTrusted(const std::vector<Part>& car)
 {
   if (g_catalogChecked)
     return g_catalogTrusted;
-  if (car.empty())
+  if (car.empty() || !g_indexDone)
     return false;
   g_catalogChecked = true;
   lookUp({car.front().hash});
@@ -301,8 +319,23 @@ void learnAround()
       learnFrom(c);
 }
 
-int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren)
+void tick()
 {
+  // On duty: the catalog index a slice a frame (about 20 frames), ready before the first unit is built.
+  if (duty::on())
+    indexStep(12000);
+}
+
+bool ready()
+{
+  return g_indexDone || g_indexFailed;
+}
+
+int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren, int maxAdds, std::string* left,
+             std::vector<uint32_t>* tried, int* addedOut)
+{
+  if (addedOut)
+    *addedOut = 0;
   const uint64_t comp = compOf(v);
   std::vector<Part> have;
   if (!partsOf(comp, &have))
@@ -319,6 +352,12 @@ int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren)
     if (h && std::none_of(have.begin(), have.end(), [&](const Part& p) { return p.hash == h; }) &&
         std::find(missing.begin(), missing.end(), h) == missing.end())
       missing.push_back(h);
+  if (left)
+  {
+    left->clear();
+    for (uint32_t h : missing)
+      *left += core::fmt(" %08X", h);
+  }
   if (missing.empty())
     return 0;
   for (const Part& p : have) // what this car holds is the game's own too
@@ -332,6 +371,11 @@ int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren)
   std::string none;
   for (uint32_t h : missing)
   {
+    if (added >= maxAdds)
+      break; // a few a frame: each one makes the game rebuild part of the car
+    // Each part twice at most: one the game refuses isn't pushed on it again and again.
+    if (tried && std::count(tried->begin(), tried->end(), h) >= 2)
+      continue;
     const uint64_t def = defFor(h);
     if (!def || !readable(def + 0x20, 4) || *reinterpret_cast<const uint32_t*>(def + 0x20) != h)
     {
@@ -341,14 +385,12 @@ int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren)
     }
     reinterpret_cast<AddPartFn>(g_base + kAddPartRva)(comp, def, 0, 1);
     ++added;
+    if (tried)
+      tried->push_back(h);
   }
-  std::vector<Part> after;
-  partsOf(comp, &after);
-  int took = 0;
-  for (uint32_t h : missing)
-    took += std::any_of(after.begin(), after.end(), [&](const Part& p) { return p.hash == h; }) ? 1 : 0;
-  core::log("parts: %d missing, %d added with the game's add, %d now on%s%s", int(missing.size()), added, took,
-            unknown ? "; no definition for" : "", none.c_str());
-  return took;
+  (void)unknown;
+  if (addedOut)
+    *addedOut = added;
+  return int(missing.size());
 }
 } // namespace vparts

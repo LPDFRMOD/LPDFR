@@ -232,6 +232,8 @@ struct Recheck
   std::vector<uint32_t> wanted;
   double at;
   int left;
+  std::vector<uint32_t> tried; // parts given the game's add so far (twice each at most)
+  int idle = 0;                // passes in a row that added nothing
 };
 std::vector<Recheck> g_recheck;
 
@@ -845,14 +847,25 @@ void upkeep(double now)
       ++i;
       continue;
     }
-    const int on = vparts::complete(r.v, r.wanted, true); // logs; 0: nothing was missing any more
-    core::log("fleet: parts re-checked (%d added again); light bar %d", on, elights::lightBar(r.v));
-    if (--r.left <= 0)
+    // The real car's other parts and the siren parts, six every few frames (all at once, the game hitched).
+    if (!vparts::ready())
     {
+      r.at = now + 0.25; // the catalog index is still being read
+      ++i;
+      continue;
+    }
+    std::string missing;
+    int added = 0;
+    const int n = vparts::complete(r.v, r.wanted, true, 6, &missing, &r.tried, &added);
+    r.idle = added ? 0 : r.idle + 1;
+    if (n <= 0 || --r.left <= 0 || r.idle >= 3)
+    {
+      core::log("fleet: parts done (%d pass(es) left); light bar %d%s%s", r.left, elights::lightBar(r.v),
+                n > 0 ? "; still missing:" : "", n > 0 ? missing.c_str() : "");
       g_recheck.erase(g_recheck.begin() + long(i));
       continue;
     }
-    r.at = now + 1.5;
+    r.at = now + 0.12;
     ++i;
   }
 
@@ -913,8 +926,7 @@ void upkeep(double now)
     if (pl.parts.empty())
     {
       // A police car on its preset only: the siren parts (lights and sound) all the same.
-      vparts::complete(pl.v, {}, true);
-      g_recheck.push_back({pl.v, {}, now + 1.0, 2});
+      g_recheck.push_back({pl.v, {}, now, 60});
       g_pending.erase(g_pending.begin() + long(i));
       continue;
     }
@@ -948,8 +960,7 @@ void upkeep(double now)
       for (const auto& sp : pl.parts)
         if (sp.second)
           wanted.push_back(sp.second);
-      vparts::complete(pl.v, wanted, true);
-      g_recheck.push_back({pl.v, wanted, now + 1.0, 2});
+      g_recheck.push_back({pl.v, wanted, now, 60});
     }
     g_verify.push_back({pl.v, fit, now + 1.0, 6, preset, bar == 1 ? current : 0u, pl.model});
     core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",

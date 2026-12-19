@@ -334,7 +334,13 @@ void learnFrom(const Vehicle& v);
 void learnAround();
 // Adds every wanted part the car hasn't got (and the four police siren parts when siren): how many are on now,
 // -1 when the car can't be read.
-int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren);
+// At most maxAdds a call (a few a frame). Returns how many were missing (0: none), -1 when the car can't be read; left
+// gets the missing ones' hashes.
+int complete(const Vehicle& v, const std::vector<uint32_t>& wanted, bool siren, int maxAdds = 6, std::string* left = nullptr,
+             std::vector<uint32_t>* tried = nullptr, int* addedOut = nullptr);
+void tick();
+// The catalog index is built (or can't be): parts can be looked up.
+bool ready();
 } // namespace vparts
 
 namespace voice
