@@ -662,29 +662,51 @@ float buttonIcons(const std::string& label, float x, float y, float h, bool draw
 
 void drawHints()
 {
+  // One capsule along the bottom of the screen: each prompt is its button (the pad's own, or the key / mouse on
+  // keyboard and mouse) and what it does, divided by thin lines. It fades and rises in when the prompts change.
+  static std::string s_key;
+  static double s_since = 0;
   if (g_hints.empty())
+  {
+    s_key.clear();
     return;
-  // One row of "[button] text" chips, centred near the bottom of the screen: the button as its icon (the pad's
-  // own, or the key / mouse on keyboard and mouse).
-  constexpr float size = 0.019f, pad = 0.006f, gap = 0.010f, h = 0.034f, y = 0.885f, icon = 0.024f;
+  }
+  std::string key;
+  for (const Hint& hn : g_hints)
+    key += hn.button + "|" + hn.text + ";";
+  const double now = core::now();
+  // Fades in when it appears: changes while it's showing (a name, a distance) never restart it (no flashing).
+  if (s_key.empty())
+    s_since = now;
+  s_key = key;
+  const float t = std::min(1.f, float(now - s_since) / 0.22f);
+  const float in = 1.f - (1.f - t) * (1.f - t) * (1.f - t);
+  auto fadeA = [&](uint32_t c) {
+    const uint32_t al = uint32_t(float(c & 0xFF) * in);
+    return (c & 0xFFFFFF00u) | al;
+  };
+  constexpr float size = 0.0168f, icon = 0.025f, h = 0.042f, pad = 0.012f, gap = 0.007f;
   auto textW = [&](const std::string& s) {
     const float w = getTextWidth(s.c_str(), size);
-    return w > 0.f ? w : textWidth(s, size);
+    return w > 0.f ? w * 0.94f : textWidth(s, size);
   };
-  float total = 0;
+  float total = pad;
   for (const Hint& hn : g_hints)
-    total += buttonIcons(hn.button, 0.f, 0.f, icon, false) + textW(hn.text) + pad * 4 + gap;
-  total -= gap;
-  float x = 0.5f - total * 0.5f;
-  for (const Hint& hn : g_hints)
+    total += buttonIcons(hn.button, 0.f, 0.f, icon, false) + gap + textW(hn.text) + pad * 2.f;
+  total -= pad;
+  const float x0 = 0.5f - total * 0.5f, y = 0.902f + (1.f - in) * 0.012f;
+  rounded(x0 + 0.003f, y + 0.005f, total, h, 0.012f, fadeA(0x00000070));
+  rounded(x0, y, total, h, 0.012f, fadeA(0x0A1122E8));
+  rounded(x0 + 0.002f, y + 0.002f, total - 0.004f, h * 0.48f, 0.010f, fadeA(0xFFFFFF0A));
+  float x = x0 + pad;
+  for (size_t i = 0; i < g_hints.size(); ++i)
   {
-    const float bw = buttonIcons(hn.button, 0.f, 0.f, icon, false) + pad * 2, tw = textW(hn.text) + pad * 2;
-    shadow(x, y, bw + tw, h);
-    drawRect(x, y, bw + tw, h, kPanel);
-    drawRect(x, y + h - 0.002f, bw + tw, 0.002f, kBlue);
-    buttonIcons(hn.button, x + pad, y + (h - icon) * 0.5f, icon, true);
-    drawText(hn.text.c_str(), x + bw, y + (h - size) * 0.5f, size, kWhite, 0);
-    x += bw + tw + gap;
+    const Hint& hn = g_hints[i];
+    if (i > 0)
+      drawRect(x - pad, y + h * 0.24f, 0.0011f, h * 0.52f, fadeA(0xFFFFFF26));
+    const float iw = buttonIcons(hn.button, x, y + (h - icon) * 0.5f, icon, in > 0.4f);
+    drawTextFont(hn.text.c_str(), x + iw + gap, y + (h - size) * 0.5f - 0.001f, size, fadeA(0xE6ECF5FF), 0, 3);
+    x += iw + gap + textW(hn.text) + pad * 2.f;
   }
   g_hints.clear();
 }
@@ -692,37 +714,39 @@ void drawHints()
 void commandPanel(const std::string& title, const std::string& status,
                   const std::vector<std::pair<std::string, std::string>>& rows, int selected)
 {
-  constexpr float x = 0.78f, w = 0.20f, size = 0.0195f, rowH = 0.034f;
-  float y = 0.56f;
-  const float h = 0.064f + rowH * float(rows.size()) + 0.008f;
-  shadow(x, y, w, h);
-  drawRect(x, y, w, h, kPanel);
-  gradient(x, y, w, 0.058f, 0x16305FF0, 0x0B1A38F0, 8);
-  lightBar(x, y + 0.058f, w, 0.003f);
-  drawText(fit(title, 0.021f, w - 0.02f).c_str(), x + 0.010f, y + 0.008f, 0.021f, kWhite, 0);
-  drawText(fit(status, 0.016f, w - 0.02f).c_str(), x + 0.010f, y + 0.036f, 0.016f, kGrey, 0);
-  y += 0.064f;
+  // The commands for the person you hold LT on: a card on the right, as the HUD looks.
+  constexpr float x = 0.775f, w = 0.205f, size = 0.0185f, rowH = 0.036f, headH = 0.062f;
+  float y = 0.54f;
+  const float h = headH + 0.006f + rowH * float(rows.size()) + 0.010f;
+  rounded(x + 0.004f, y + 0.006f, w, h, 0.012f, 0x00000070);
+  rounded(x, y, w, h, 0.012f, 0x0A1122EE);
+  // header
+  rounded(x, y, w, headH, 0.012f, 0x163266F2);
+  drawRect(x, y + headH * 0.5f, w, headH * 0.5f, 0x0E244CF2);
+  drawRect(x, y + 0.002f, 0.0032f, headH - 0.002f, 0xE8C25AFF);
+  drawTextFont(fit(title, 0.024f, w - 0.024f).c_str(), x + 0.012f, y + 0.007f, 0.024f, kWhite, 0, 2);
+  drawText(fit(status, 0.0145f, w - 0.024f).c_str(), x + 0.012f, y + 0.036f, 0.0145f, 0xA9C1E6FF, 0);
+  lightBar(x, y + headH - 0.003f, w, 0.003f);
+  y += headH + 0.006f;
   for (size_t i = 0; i < rows.size(); ++i)
   {
     const auto& r = rows[i];
     const bool sel = int(i) == selected;
     if (sel)
     {
-      drawRect(x + 0.004f, y + 0.002f, w - 0.008f, rowH - 0.004f, kSel);
-      drawRect(x + 0.004f, y + 0.002f, 0.004f, rowH - 0.004f, kBlue);
+      rounded(x + 0.006f, y + 0.002f, w - 0.012f, rowH - 0.004f, 0.007f, 0x2D63D8F2);
+      rounded(x + 0.006f, y + 0.002f, w - 0.012f, (rowH - 0.004f) * 0.5f, 0.007f, 0xFFFFFF14);
     }
-    else if (i + 1 < rows.size())
-      drawRect(x + 0.012f, y + rowH - 0.001f, w - 0.024f, 0.001f, kRowLine);
-    float tx = x + 0.014f;
+    float tx = x + 0.018f;
     if (!r.first.empty())
     {
-      const float bw = std::max(0.028f, textWidth(r.first, size) + 0.012f);
-      drawRect(tx, y + 0.005f, bw, rowH - 0.010f, sel ? kBlue : 0xF2F5FAF0);
-      drawText(r.first.c_str(), tx + bw * 0.5f, y + (rowH - size) * 0.5f, size, sel ? kWhite : kSelText, 1);
-      tx += bw + 0.008f;
+      const float iw = buttonIcons(r.first, tx, y + (rowH - 0.022f) * 0.5f, 0.022f, true);
+      tx += iw + 0.008f;
     }
-    drawText(fit(r.second, size, x + w - tx - 0.01f).c_str(), tx, y + (rowH - size) * 0.5f, size,
-             sel ? kSelText : kWhite, 0);
+    drawTextFont(fit(r.second, size, x + w - tx - 0.024f).c_str(), tx, y + (rowH - size) * 0.5f - 0.001f, size,
+                 sel ? 0xFFFFFFFF : 0xC2CCDAFF, 0, 3);
+    if (sel)
+      drawTextFont(">", x + w - 0.016f, y + (rowH - size) * 0.5f - 0.001f, size, 0xFFFFFFFF, 1, 2);
     y += rowH;
   }
 }

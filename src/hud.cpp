@@ -6,6 +6,7 @@
 #include "police.h"
 #include "ui.h"
 
+#include <cctype>
 #include <cmath>
 #include <deque>
 
@@ -579,10 +580,17 @@ void statusBar(const Status& s)
   else
     drawRect(x, y + h - 0.002f, w, 0.002f, fade(stateColor(s.state), 0.8f));
   // the hint under the bar, sliding down when it changes
-  if (s.hint != g_bar.lastHint)
+  // Animated when it's a different hint, not when its numbers change (a distance counting down).
+  std::string kind;
+  for (char c : s.hint)
+    if (!std::isdigit(static_cast<unsigned char>(c)))
+      kind += c;
+  if (kind != g_bar.lastHint)
   {
-    g_bar.lastHint = s.hint;
-    g_bar.hintAt = now;
+    // Slides in when a hint appears or a different one replaces it, never for a changed number.
+    if (g_bar.lastHint.empty() || kind.empty() || kind.substr(0, 10) != g_bar.lastHint.substr(0, 10))
+      g_bar.hintAt = now;
+    g_bar.lastHint = kind;
   }
   if (!s.hint.empty())
   {
