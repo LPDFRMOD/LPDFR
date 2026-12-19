@@ -513,6 +513,12 @@ void setContextMode(bool on)
   g_contextMode = on;
 }
 
+bool keyboardEcho()
+{
+  const double now = core::now();
+  return (g_keysDown > 0 && now - g_lastKeyboard < 1.0) || now - g_lastKeyboard < 0.3;
+}
+
 bool contextHeld()
 {
   return g_contextHeld;

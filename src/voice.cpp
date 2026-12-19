@@ -10,6 +10,7 @@
 // lpdfr.ini: voice = 0 turns it off; voice_min_confidence (0-1, default 0.3).
 #include "police.h"
 #include "radio.h"
+#include "input.h"
 #include "hud.h"
 
 #include <sapi.h>
@@ -858,13 +859,33 @@ void loadSettings()
 bool pttHeld()
 {
   bool held = g_key && game::gameFocused() && game::keyDown(g_key);
-  if (!held && g_padButton && padFn())
+  // The pad button, unless it's VODKA turning a key you hold into pad buttons (that kept push to talk on while you
+  // ran or crouched on the keyboard).
+  if (!held && g_padButton && padFn() && !input::keyboardEcho())
   {
     VhPad pad = {};
     if (padFn()(&pad) && (pad.buttons & g_padButton))
       held = true;
   }
-  return held && !ui::isOpen();
+  held = held && !ui::isOpen();
+  // Held for 20 s straight: taken for stuck, ignored until it's let go.
+  static double s_since = 0;
+  static bool s_stuck = false;
+  const double now = core::now();
+  if (!held)
+  {
+    s_since = 0;
+    s_stuck = false;
+    return false;
+  }
+  if (s_since == 0)
+    s_since = now;
+  if (!s_stuck && now - s_since > 20.0)
+  {
+    s_stuck = true;
+    core::log("voice: push to talk held for 20 s: taken for stuck, ignored until released");
+  }
+  return !s_stuck;
 }
 
 // The phrases for this press: radio always, and the person you face with their questions.

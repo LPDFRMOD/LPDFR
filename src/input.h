@@ -68,6 +68,8 @@ void setContextMode(bool on);
 // FALSE while the game's own prompts show LPDFR's commands: they may need the d-pad, A and B.
 void setBlockWhileHeld(bool on);
 bool contextHeld();          // LT / right mouse held
+// A key is down, or was a moment ago: pad buttons now may be VODKA turning keys into pad buttons, not a pad.
+bool keyboardEcho();
 bool contextPressed(int slot); // 0..3, once
 std::string contextPrompt(int slot);
 
