@@ -176,10 +176,31 @@ void learnTick(double now)
   if (!g_on || now < s_next)
     return;
   s_next = now + 1.0;
+  const Station* home = homeStation();
+  // No car learned with its full part list yet: one of the real police cars parked at the station is read as you
+  // walk by (no need to get in).
+  static std::vector<Vehicle> s_looked;
+  if (home && !fleet::hasFullLook(departmentKey()) &&
+      game::dist(game::pos(game::me()), game::vec(home->x, home->y, home->z)) < 300.f)
+  {
+    constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull;
+    for (const Vehicle& c : game::nearbyVehicles(80.f, 32))
+    {
+      if (c == g_patrolCar || std::find(s_looked.begin(), s_looked.end(), c) != s_looked.end() ||
+          !game::has(kLawVehicle) || !(vh::invoke<uint64_t>(kLawVehicle, c) & 0xFF))
+        continue;
+      s_looked.push_back(c);
+      if (fleet::learnRealCar(c, departmentKey(), false))
+      {
+        save();
+        core::log("fleet: learned the full part list from a police car parked at the station");
+        break;
+      }
+    }
+  }
   const Vehicle v = game::myVehicle();
   if (!game::exists(v) || v == s_tried || v == g_patrolCar)
     return;
-  const Station* home = homeStation();
   if (!home || game::dist(game::pos(v), game::vec(home->x, home->y, home->z)) > 300.f)
     return;
   s_tried = v;
@@ -224,14 +245,29 @@ void respectTick(double now)
     if (g && g != mine && std::find(groups.begin(), groups.end(), g) == groups.end())
       groups.push_back(g);
   }
+  // Only the police respect you (they leave a fellow officer alone). Everyone else stays neutral: a group that
+  // respects you counts as friendly, and the game won't let you shoot or punch a friendly ped (respect for every
+  // group nearby left you unable to attack anyone). Groups an older version set to respect go back to neutral.
+  static std::vector<std::pair<Hash, Hash>> s_neutral;
+  const Hash cop = core::joaat("COP");
   for (Hash g : groups)
   {
     const std::pair<Hash, Hash> pair{g, mine};
+    if (g != cop)
+    {
+      if (std::find(s_neutral.begin(), s_neutral.end(), pair) == s_neutral.end())
+      {
+        setRelation(kNeutral, g, mine);
+        s_neutral.push_back(pair);
+        g_respected.erase(std::remove(g_respected.begin(), g_respected.end(), pair), g_respected.end());
+      }
+      continue;
+    }
     if (std::find(g_respected.begin(), g_respected.end(), pair) != g_respected.end())
       continue;
     setRelation(kRespect, g, mine);
     g_respected.push_back(pair);
-    core::log("relationship: group %08X respects you (%08X)", g, mine);
+    core::log("relationship: the police (%08X) respect you (%08X)", g, mine);
   }
 }
 

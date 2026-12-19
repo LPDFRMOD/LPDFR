@@ -223,6 +223,8 @@ void drawLights(const Vehicle& v, double now)
 }
 
 int g_drawn = -1; // lpdfr.ini drawn_unit_lights, read once
+std::vector<Vehicle> g_ownLights; // kept cars whose own light set has a pattern
+int lightBar(const Vehicle& v);
 
 void tick(double now)
 {
@@ -234,16 +236,26 @@ void tick(double now)
     ini.load(core::iniPath());
     g_drawn = ini.geti("drawn_unit_lights", 1) != 0 ? 1 : 0;
   }
+  // Drawn only on a car with no light set of its own (its lights would be the real ones, and drawn ones beside
+  // them looked off): checked each second.
   if (g_drawn)
     for (const Vehicle& v : g_keep)
-      if (game::exists(v))
+      if (game::exists(v) && std::find(g_ownLights.begin(), g_ownLights.end(), v) == g_ownLights.end())
         drawLights(v, now);
   if (now < g_next)
     return;
   g_next = now + 1.0;
   for (const Vehicle& v : g_keep)
     if (game::exists(v))
+    {
       ensureLit(v);
+      const bool own = lightBar(v) == 1;
+      const bool listed = std::find(g_ownLights.begin(), g_ownLights.end(), v) != g_ownLights.end();
+      if (own && !listed)
+        g_ownLights.push_back(v);
+      else if (!own && listed)
+        g_ownLights.erase(std::remove(g_ownLights.begin(), g_ownLights.end(), v), g_ownLights.end());
+    }
 }
 
 void clear()

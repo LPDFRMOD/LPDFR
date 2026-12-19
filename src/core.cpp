@@ -165,16 +165,34 @@ bool Ini::load(const std::wstring& path)
   FILE* fp = _wfopen(path.c_str(), L"r");
   if (!fp)
     return false;
-  char line[1024];
-  while (fgets(line, sizeof(line), fp))
+  // Lines of any length (a saved police car's full part list runs past 2,000 characters: a 1,024-byte buffer cut it
+  // and turned the rest into junk lines).
+  std::string s;
+  char chunk[1024];
+  auto takeLine = [&](std::string& out) {
+    out.clear();
+    bool any = false;
+    while (fgets(chunk, sizeof(chunk), fp))
+    {
+      any = true;
+      out += chunk;
+      if (!out.empty() && out.back() == '\n')
+        break;
+    }
+    return any;
+  };
+  while (takeLine(s))
   {
-    std::string s(line);
     while (!s.empty() && (s.back() == '\n' || s.back() == '\r'))
       s.pop_back();
     if (s.empty() || s[0] == '#' || s[0] == ';')
       continue;
     const size_t eq = s.find('=');
     if (eq == std::string::npos)
+      continue;
+    // The pieces of a line an older version cut: their "key" holds part-list characters. Dropped.
+    const std::string key = s.substr(0, eq);
+    if (key.find_first_of(",:;|") != std::string::npos)
       continue;
     auto trim = [](std::string v) {
       const size_t a = v.find_first_not_of(" \t");

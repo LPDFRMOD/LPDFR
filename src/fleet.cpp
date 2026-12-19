@@ -174,7 +174,7 @@ void setLivery(const Vehicle& v, uint32_t part)
     return;
   if (have && game::has(kRemoveModItem))
     vh::invoke<void>(kRemoveModItem, v, have);
-  vh::invoke<void>(kAddModItem, v, part);
+  vh::invoke<void>(kAddModItem, v, uint64_t(part), uint64_t(0)); // (vehicle, item, FALSE): four cells
 }
 
 
@@ -299,7 +299,7 @@ void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
     if (have && game::has(kRemoveModItem))
       vh::invoke<void>(kRemoveModItem, v, have);
     if (want)
-      vh::invoke<void>(kAddModItem, v, want);
+      vh::invoke<void>(kAddModItem, v, uint64_t(want), uint64_t(0)); // (vehicle, item, FALSE): four cells
   }
 }
 
@@ -738,7 +738,7 @@ void labPaint(int number)
     WAIT(0);
   for (const PaintItem& p : kPaints)
     if (p.model == m && p.number == number)
-      vh::invoke<void>(kAddModItem, g_preview, p.item);
+      vh::invoke<void>(kAddModItem, g_preview, uint64_t(p.item), uint64_t(0)); // (vehicle, item, FALSE): four cells
   for (int i = 0; i < 3; ++i)
     WAIT(0);
   core::log("livery lab: paint %d -> primary %08X, secondary %08X", number, partIn(g_preview, kPrimary),
@@ -919,7 +919,7 @@ void upkeep(double now)
     for (uint32_t x : pl.extra)
       if (!game::has(kModInstalled) || !(vh::invoke<uint64_t>(kModInstalled, pl.v, x) & 0xFF))
       {
-        vh::invoke<void>(kAddModItem, pl.v, x);
+        vh::invoke<void>(kAddModItem, pl.v, uint64_t(x), uint64_t(0)); // (vehicle, item, FALSE): four cells
         ++added;
       }
     if (!pl.extra.empty())
@@ -1024,6 +1024,17 @@ bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
     if (before)
       core::log("fleet: %d car(s) saved for %s before replaced by a real one", before, dept.c_str());
   }
+  if (!l.extra.empty())
+  {
+    // Saved before the full part list was kept: they can't build a working police car, this one can.
+    const size_t before = g_saved.size();
+    g_saved.erase(std::remove_if(g_saved.begin(), g_saved.end(),
+                                 [&](const Look& s) { return s.code == dept && s.model == m && s.extra.empty(); }),
+                  g_saved.end());
+    if (g_saved.size() != before)
+      core::log("fleet: %d older saved %s(s) for %s without the full part list dropped", int(before - g_saved.size()),
+                modelName(m), dept.c_str());
+  }
   if (savedCount(dept) >= kMaxLearned)
     return false;
   auto sorted = [](std::vector<std::pair<uint32_t, uint32_t>> p) {
@@ -1050,20 +1061,17 @@ bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved)
       return false;
     }
   g_savedCleared.erase(std::remove(g_savedCleared.begin(), g_savedCleared.end(), dept), g_savedCleared.end());
-  if (!l.extra.empty())
-  {
-    // Saved before the full part list was kept: they can't build a working police car, this one can.
-    const size_t before = g_saved.size();
-    g_saved.erase(std::remove_if(g_saved.begin(), g_saved.end(),
-                                 [&](const Look& s) { return s.code == dept && s.model == m && s.extra.empty(); }),
-                  g_saved.end());
-    if (g_saved.size() != before)
-      core::log("fleet: %d older saved %s(s) for %s without the full part list dropped", int(before - g_saved.size()),
-                modelName(m), dept.c_str());
-  }
   g_saved.push_back(l);
   core::log("fleet: learned a real %s for %s: %s", modelName(m), dept.c_str(), lookText(l).c_str());
   return true;
+}
+
+bool hasFullLook(const std::string& dept)
+{
+  for (const Look& s : g_saved)
+    if (s.code == dept && !s.extra.empty())
+      return true;
+  return false;
 }
 
 int savedCount(const std::string& dept)

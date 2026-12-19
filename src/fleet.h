@@ -86,6 +86,8 @@ int savedCount(const std::string& dept);
 constexpr int kMaxLearned = 6;
 // replaceSaved: the department's cars saved before (lab rolls) are dropped first: a real car is the
 // authority on how the department's cars look.
+// TRUE when a car learned for this department has the real car's full part list (light bar and sirens).
+bool hasFullLook(const std::string& dept);
 bool learnRealCar(const Vehicle& v, const std::string& dept, bool replaceSaved = false);
 std::string savedName(const std::string& dept, int i);
 void labShowSaved(const std::string& dept, int i);
