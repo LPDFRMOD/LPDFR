@@ -145,6 +145,8 @@ std::string shiftTime();
 void addStationHere();
 // A new patrol car at the curb beside you (the department's car as now chosen).
 void newPatrolCar();
+// The patrol car parked for you this shift (none: an empty handle).
+Vehicle patrolCar();
 // Where you come back after dying on duty: beside the nearest station, on solid ground.
 bool respawnSpot(Vector3* at, float* heading);
 // After the respawn: weapons again, the scene you left is cleared, dispatch says so.

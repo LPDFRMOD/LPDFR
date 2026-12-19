@@ -126,9 +126,12 @@ void spawnPatrolCar()
     return;
   }
   game::keep(g_patrolCar);
+  // Built like the backup cars (the real car's look, light bar, sirens), out of sight until it's whole.
+  fleet::buildHidden(g_patrolCar);
   VEHICLE::SET_VEHICLE_DOORS_LOCKED(g_patrolCar, 1);
   g_patrolBlip = game::blipAdd(game::pos(g_patrolCar), "blip_style_personal_vehicle", "blip_car");
-  core::notify("Your patrol car is parked %.0f m away (marked on the map).", game::distTo(g_patrolCar));
+  core::notify("Your patrol car is being parked %.0f m away (marked on the map): ready in a few seconds.",
+               game::distTo(g_patrolCar));
   if (fleet::savedCount(code) == 0 && fleet::chosenLivery(code) == 0)
     core::notify("Not your department's livery? Settings > World > Department vehicles: pick it once, it's remembered.");
 }
@@ -698,6 +701,11 @@ void onRespawned()
   core::notify("You were taken to %s. Back in service.", where.c_str());
   radio::say(core::fmt("All units, officer down. %s, report to %s when able. Ten eight.", radio::callsignSpoken().c_str(),
                        where.c_str()));
+}
+
+Vehicle patrolCar()
+{
+  return game::exists(g_patrolCar) ? g_patrolCar : Vehicle{};
 }
 
 void newPatrolCar()

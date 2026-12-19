@@ -914,8 +914,60 @@ void prewarm(double now)
   }
 }
 
+namespace
+{
+struct HiddenBuild
+{
+  Vehicle v;
+  double since, until;
+};
+std::vector<HiddenBuild> g_hidden;
+
+void reveal(const Vehicle& v)
+{
+  ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
+  ENTITY::SET_ENTITY_COLLISION(v, TRUE, TRUE, FALSE);
+  ENTITY::FREEZE_ENTITY_POSITION(v, FALSE);
+}
+
+bool stillBuilding(const Vehicle& v)
+{
+  return std::any_of(g_pending.begin(), g_pending.end(), [&](const PendingLook& p) { return p.v == v; }) ||
+         std::any_of(g_jobs.begin(), g_jobs.end(), [&](const FitJob& j) { return j.v == v; }) ||
+         std::any_of(g_recheck.begin(), g_recheck.end(), [&](const Recheck& r) { return r.v == v; });
+}
+} // namespace
+
+void buildHidden(const Vehicle& v)
+{
+  if (!game::exists(v))
+    return;
+  ENTITY::SET_ENTITY_VISIBLE(v, FALSE);
+  ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
+  ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+  const double now = core::now();
+  g_hidden.push_back({v, now, now + 20.0});
+}
+
 void upkeep(double now)
 {
+  for (size_t i = 0; i < g_hidden.size();)
+  {
+    HiddenBuild& h = g_hidden[i];
+    if (!game::exists(h.v))
+    {
+      g_hidden.erase(g_hidden.begin() + long(i));
+      continue;
+    }
+    if ((now - h.since > 0.5 && !stillBuilding(h.v)) || now >= h.until)
+    {
+      reveal(h.v);
+      core::log("fleet: a car built out of sight is ready after %.1f s", now - h.since);
+      g_hidden.erase(g_hidden.begin() + long(i));
+      continue;
+    }
+    ++i;
+  }
   double t = core::now();
   // Each step timed: over 50 ms, it's named in the log (a hitch hunt).
   auto lap = [&](const char* what) {

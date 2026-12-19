@@ -47,6 +47,9 @@ Ped spawnPed(const std::vector<std::string>& models, Vector3 at, float heading);
 
 // Every tick: rebuilt cars are checked for a few seconds and parts the game changed are fitted again.
 void upkeep(double now);
+// A car being built near you (your patrol car): hidden and held in place until its parts are all on (20 s at most),
+// so it appears finished.
+void buildHidden(const Vehicle& v);
 
 // Lights on with the siren quiet (a unit on scene).
 void lightsOnly(const Vehicle& v);

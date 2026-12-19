@@ -154,8 +154,11 @@ void issueCar()
   }
   if (!game::exists(best))
   {
-    core::log("motor pool: no patrol car parked within %.0f m", kLotRange);
-    core::notify("Motor pool: no patrol car on the lot right now. Try again later.");
+    // None parked: one is built for you, as your department's cars are (the real car's look, light bar, sirens).
+    core::log("motor pool: no patrol car parked within %.0f m: one is built", kLotRange);
+    duty::newPatrolCar();
+    if (!game::exists(duty::patrolCar()))
+      core::notify("Motor pool: no patrol car on the lot right now. Try again later.");
     return;
   }
   if (game::exists(g_car) && g_car != best)
