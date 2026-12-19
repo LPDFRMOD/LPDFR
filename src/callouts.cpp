@@ -1151,6 +1151,9 @@ void emit(const char* name, const std::string& json);
 std::string jsonText(const std::string& s);
 
 // Offers call INDEX (FALSE when it can't be set up here). Announced on screen, on the radio and on the bus.
+// The calls offered lately (ids, newest last): held back so the same few don't come round again and again.
+std::vector<std::string> g_recentCalls;
+
 bool offerIndex(int index)
 {
   if (index < 0 || index >= int(g_defs.size()) || !build(index))
@@ -1179,6 +1182,9 @@ bool offerIndex(int index)
   if (d.armed >= 50)
     spoken += " Suspect may be armed.";
   radio::say(spoken);
+  g_recentCalls.push_back(d.id);
+  if (g_recentCalls.size() > 12)
+    g_recentCalls.erase(g_recentCalls.begin());
   core::log("callout offered: %s (%s, from %s), %s %.0f m away", g.title.c_str(), d.id.c_str(), d.source.c_str(),
             g.atScene ? "scene" : "suspect nearby", focusDistance());
   emit("lpdfr.callout.offered", core::fmt("{\"id\":%s,\"title\":%s,\"district\":%s,\"distance\":%.0f,\"code\":%d}",
@@ -1191,11 +1197,24 @@ bool offer()
 {
   if (g_defs.empty())
     return false;
-  // Weighted shuffle: heavier calls come up more often, but every call gets a try.
+  // A weighted shuffle where each call's chance of coming first is in proportion to its weight (key = u^(1/w)),
+  // so all 35 get their share; a call offered in the last 6 counts a tenth, in the last 12 a half.
   std::vector<std::pair<float, int>> order;
   for (int i = 0; i < int(g_defs.size()); ++i)
-    if (g_defs[size_t(i)].weight > 0)
-      order.push_back({core::randFloat(0.f, 1.f) * float(g_defs[size_t(i)].weight), i});
+  {
+    const Def& d = g_defs[size_t(i)];
+    if (d.weight <= 0)
+      continue;
+    float w = float(d.weight);
+    const auto it = std::find(g_recentCalls.rbegin(), g_recentCalls.rend(), d.id);
+    if (it != g_recentCalls.rend())
+    {
+      const long back = long(it - g_recentCalls.rbegin()); // 0: the last one
+      w *= back < 6 ? 0.1f : 0.5f;
+    }
+    const float u = std::max(1e-6f, core::randFloat(0.f, 1.f));
+    order.push_back({std::pow(u, 1.f / w), i});
+  }
   std::sort(order.begin(), order.end(), [](const std::pair<float, int>& a, const std::pair<float, int>& b) {
     return a.first > b.first;
   });

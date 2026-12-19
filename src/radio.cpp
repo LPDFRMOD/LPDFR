@@ -583,8 +583,16 @@ void chatterTick(double now, bool onDuty, bool busy)
   const Vector3 here = game::pos(game::me());
   // Somewhere else in the county, not where you stand.
   const Vector3 elsewhere = game::vec(here.x + core::randFloat(-2500.f, 2500.f), here.y + core::randFloat(-2500.f, 2500.f), 0.f);
-  const char* line = kChatter[core::randInt(0, int(sizeof(kChatter) / sizeof(kChatter[0])) - 1)];
-  say(core::fmt(line, district(elsewhere).c_str()));
+  // Not one of the last dozen lines.
+  static std::vector<int> s_recent;
+  const int count = int(sizeof(kChatter) / sizeof(kChatter[0]));
+  int pick = core::randInt(0, count - 1);
+  for (int tries = 0; tries < 20 && std::find(s_recent.begin(), s_recent.end(), pick) != s_recent.end(); ++tries)
+    pick = core::randInt(0, count - 1);
+  s_recent.push_back(pick);
+  if (int(s_recent.size()) > std::min(12, count / 2))
+    s_recent.erase(s_recent.begin());
+  say(core::fmt(kChatter[pick], district(elsewhere).c_str()));
 }
 
 std::string district(Vector3 at)
