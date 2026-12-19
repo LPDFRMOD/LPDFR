@@ -109,6 +109,9 @@ void scan(const Vehicle& mine)
   {
     if (v == mine || !game::exists(v))
       continue;
+    // Parked and standing cars aren't targets (a moving radar reads movement): nobody at the wheel, or under 2 mph.
+    if (game::speed(v) < 0.9f || !game::exists(game::driverOf(v)))
+      continue;
     const Vector3 at = game::pos(v);
     const float dx = at.x - me.x, dy = at.y - me.y;
     const float along = dx * fx + dy * fy, side = std::fabs(dx * fy - dy * fx);
