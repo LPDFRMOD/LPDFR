@@ -64,6 +64,8 @@ Ped nearestThreat(float within)
   std::vector<Ped> all = callouts::hostiles();
   for (const Ped& p : pursuit::fighters())
     all.push_back(p);
+  for (const Ped& p : scene::attackers()) // anyone armed attacking you or an officer
+    all.push_back(p);
   for (const Ped& p : all)
     if (game::exists(p) && !game::dead(p) && !contacts::inCustody(p))
     {
@@ -71,6 +73,32 @@ Ped nearestThreat(float within)
       if (d < bestD)
         bestD = d, best = p;
     }
+  return best;
+}
+
+// Someone fighting you or your partner with their fists (or anything but a gun): in combat with either of you,
+// or the one who just hurt you, close by. Armed ones are in nearestThreat (scene::attackers).
+int g_lastHealth = -1;
+Ped brawler(bool hurt)
+{
+  constexpr uint64_t kInCombatWith = 0x9959D871B7A60E03ull;
+  const Ped me = game::me();
+  Ped best;
+  float bestD = 25.f;
+  for (const Ped& p : game::nearbyPeds(25.f, 32))
+  {
+    if (!game::exists(p) || game::dead(p) || p == me || p == g_p || game::isPlayer(p) || !game::isHuman(p) ||
+        game::isCop(p) || contacts::inCustody(p) || (game::claimed(p) && !contacts::known(p) && !pursuit::involves(p)))
+      continue;
+    if (contacts::isStopped(p) && !hurt)
+      continue; // already pinned and stopped (unless they swing again)
+    const float d = game::distTo(p);
+    bool fighting = game::has(kInCombatWith) && (PED::IS_PED_IN_COMBAT(p, me) || PED::IS_PED_IN_COMBAT(p, g_p));
+    if (!fighting && hurt && d < 5.f)
+      fighting = game::damagedBy(me, p);
+    if (fighting && d < bestD)
+      bestD = d, best = p;
+  }
   return best;
 }
 
@@ -170,6 +198,46 @@ void tick(double now)
   const Ped self = game::me();
   const Vehicle mine = game::myVehicle();
   const bool inCar = game::inVehicle(g_p);
+  const int health = game::health(self);
+  const bool hurt = g_lastHealth >= 0 && health < g_lastHealth;
+  g_lastHealth = health;
+
+  // 0. Someone throwing punches at you (or at them): they grab them and put them against the wall. No gun for a
+  // fistfight; the one who swung is stopped and charged with assaulting an officer.
+  const Ped fists = brawler(hurt);
+  if (fists.valid() && !game::armed(fists))
+  {
+    if (inCar)
+    {
+      game::leaveVehicle(g_p);
+      return;
+    }
+    if (game::dist(game::pos(g_p), game::pos(fists)) < 1.8f)
+    {
+      game::clearTasks(fists, true);
+      contacts::stop(fists, false);
+      game::handsUp(fists, g_p, 15000);
+      contacts::hold(fists, 15.0);
+      persona::conduct(fists).fought = true;
+      core::notify("Your partner grabbed %s and pinned them. Cuff them.", persona::name(fists).c_str());
+      static const char* const l[] = {"Got him! Hands behind your back!", "That's assault on an officer, pal.",
+                                      "Stay down! Stay down!"};
+      g_nextLine = 0;
+      line(Doing::Cover, fists, l, 3, now);
+      g_doing = Doing::Follow, g_retaskAt = now + 2.0;
+      return;
+    }
+    if (g_doing != Doing::Fight || g_target != fists || now >= g_retaskAt)
+    {
+      game::goTo(g_p, fists, 0.8f, 3.f);
+      game::sprint(g_p);
+      g_doing = Doing::Fight, g_target = fists, g_retaskAt = now + 1.5;
+      static const char* const l[] = {"Hey! Back off!", "Get off him!", "Police! Hands off!"};
+      g_nextLine = 0;
+      line(Doing::Fight, fists, l, 3, now);
+    }
+    return;
+  }
 
   // 1. Someone fighting or shooting near: take them on (out of the car first).
   const Ped threat = nearestThreat(45.f);
