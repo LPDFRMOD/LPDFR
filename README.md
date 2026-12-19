@@ -37,10 +37,12 @@ sideways. Play it with a controller or keyboard and mouse, and even talk to disp
 light, taser, baton, flashlight) and a patrol car that looks exactly like the real VCPD ones.
 
 📻 **Answer calls**: 35 kinds, from DUIs and bar fights to carjackings and street takeovers, and they can
-change mid-call. A waypoint takes you there, and markers show who you're looking for.
+change mid-call: what you ask the suspect can make them confess, run or fight. Calls come round fairly, so you
+won't get the same one over and over.
 
 🛑 **Traffic stops and radar**: clock speeders with the front and rear radar, lock them, and they signal and
-pull over somewhere safe. Check ID, run the plate, ask questions,
+pull over somewhere safe. Check ID (they hand you a Leonida licence), run the plate (you see the
+plate), ask questions,
 breathalyze, search the car, then write a ticket, give a warning or make an arrest.
 
 🏃 **Pursuits** on foot and by car. Backup joins in, runs suspects down and cuffs them, and an air unit
@@ -48,13 +50,16 @@ searches when you lose sight of them.
 
 🚨 **Backup that actually helps**: patrol units (Code 2 or 3), SWAT, air support, EMS that can revive the
 wounded, a transport van for your prisoners and a tow truck. Units arrive within about 30 seconds and
-fight anyone shooting at you.
+fight anyone shooting at you. On a traffic stop they pull up behind you and cover the car; with nothing
+to do they work the scene (notes, photos, guarding your prisoners), and they can tase runners and take
+your prisoners in.
 
 🎙️ **Voice commands**: hold a button and say "I need backup", "license and registration" or "step out of
 the car". Talk freely and people answer back.
 
-🖥️ **A clean in-game UI**: name plates over the people you deal with, markers for everyone on your call,
-and button prompts drawn as your controller's real buttons (or your keys on keyboard and mouse).
+🖥️ **A clean in-game UI**: a status bar along the top, radio traffic on a handheld-radio card, conversations
+as subtitles, name plates over the people you deal with, markers for everyone on your call, and button
+prompts drawn as your controller's real buttons (or your keys on keyboard and mouse).
 
 Plus: lights and siren in stages, a duty holster animation, traffic control, calm bystanders, a
 police computer, shift reports, career stats and a radio that sounds like the real thing.

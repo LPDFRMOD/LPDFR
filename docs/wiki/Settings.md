@@ -50,6 +50,11 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `radar_alert` | `0` | Also alert at this speed whatever the limit (`0`: off). |
 | `radar_range` | `160` | How far the antennas read (m, 40 to 300). |
 
+## Backup on scene
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `backup_idle_skip` | | Scenario hashes (comma separated) officers on scene won't play. Each one played is logged as `backup: officer on scene plays scenario ...`. |
+
 ## Lights and siren
 | Setting | Default | What it does |
 | --- | --- | --- |
@@ -85,6 +90,8 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `tow_gap` | `0.4` | Gap between the truck and the towed car (m). |
 | `tow_lift` | `0.35` | How high the towed car is lifted (m). |
 | `tow_pitch` | `7` | How much the towed car tilts (degrees). |
+| `tow_flatbed_preset` | | Which version of the Yankee is the flatbed. Found by LPDFR, one tow at a time; delete it to look again. |
+| `tow_not_flatbed` | | Versions LPDFR found aren't the flatbed. |
 
 ## Written by LPDFR
 These hold what LPDFR learned and your progress. Leave them alone unless you want to reset something:
