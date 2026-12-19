@@ -53,6 +53,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 ## Backup on scene
 | Setting | Default | What it does |
 | --- | --- | --- |
+| `backup_idle_scenarios` | `0` | `1`: officers on scene with nothing to do play the game's animations (notes, phone, photos). Off by default: some looked like gym moves. Off, they stand by and watch the scene. |
 | `backup_idle_skip` | | Scenario hashes (comma separated) officers on scene won't play. Each one played is logged as `backup: officer on scene plays scenario ...`. |
 
 ## Lights and siren

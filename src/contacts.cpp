@@ -1019,7 +1019,29 @@ void stop(const Ped& p, bool mayFlee)
   duty::countStop();
 }
 
+void releaseNow(const Ped& p, bool cited);
+
 void release(const Ped& p, bool cited)
+{
+  const Contact* c = find(p);
+  const bool trafficStop = c && c->role == Role::Stopped && game::exists(c->vehicle);
+  releaseNow(p, cited);
+  // The last person of a traffic stop let go, and nothing else on (no one else stopped or in custody, no call,
+  // no chase): the units who came for it go back to patrol, the K9 too.
+  std::string t, w;
+  float d = 0;
+  bool c3 = false;
+  if (trafficStop && stoppedCount() == 0 && custodyCount() == 0 && !pursuit::active() &&
+      callouts::status(&t, &d, &w, &c3) < 2)
+  {
+    if (backup::count() > 0)
+      backup::dismiss();
+    if (k9::onScene())
+      k9::dismiss();
+  }
+}
+
+void releaseNow(const Ped& p, bool cited)
 {
   if (!g_quietRelease && game::exists(p))
     radio::react(p, cited ? radio::Line::Cited : radio::Line::Released);

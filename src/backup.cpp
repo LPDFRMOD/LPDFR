@@ -432,12 +432,16 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
   // Only scenarios whose names say what they are (no unnamed "kneel"/"squat" ones: some are gym moves). Any that
   // still looks silly can be listed in lpdfr.ini backup_idle_skip=HASH,HASH (the log names each one played).
   static std::vector<uint32_t> s_skip;
-  static bool s_loaded = false;
+  static bool s_loaded = false, s_scenarios = false;
   if (!s_loaded)
   {
     s_loaded = true;
     core::Ini ini;
     ini.load(core::iniPath());
+    // The game's scenarios are off unless asked for: some of them look like gym moves (pull-ups) on an officer,
+    // and which one does it couldn't be pinned down. Without them officers stand by, face what they're watching
+    // and look around.
+    s_scenarios = ini.geti("backup_idle_scenarios", 0) != 0;
     std::string list = ini.get("backup_idle_skip");
     for (char& ch : list)
       if (ch == ',' || ch == ';')
@@ -454,6 +458,16 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
     }
   }
   auto play = [&](uint32_t h, uint32_t fallback) {
+    if (!s_scenarios)
+    {
+      // Stand and watch: the body or prisoner they're seeing to, else the scene around you.
+      const std::vector<Ped> held = contacts::custodyOnFoot();
+      const Ped look = m.busyWith.valid() && game::exists(m.busyWith) ? m.busyWith
+                       : !held.empty() && core::chance(0.5f)           ? held.front()
+                                                                        : self;
+      game::turnToFace(m.ped, look);
+      return;
+    }
     if (std::find(s_skip.begin(), s_skip.end(), h) != s_skip.end())
       h = fallback;
     game::scenario(m.ped, h);
