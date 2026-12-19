@@ -14,6 +14,8 @@ LPDFR works fully with a controller or with keyboard and mouse. On a controller,
 | Prompts in the world (locker room, motor pool) | **E** | **LT + A** |
 | Push to talk: speak to dispatch or the person in front of you | hold **K** | hold **R3** |
 | Lights and siren off at once (in an emergency vehicle) | **O** | |
+| Traffic radar on / off (driving, on duty) | **J** | radio page, or say "radar on" |
+| Lock / unlock the radar's front target | **L** | radio page, or say "lock it" |
 
 ## Menus
 | | Keyboard | Controller |

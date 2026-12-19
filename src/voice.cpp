@@ -58,6 +58,8 @@ enum Cmd
   kRunPlate,
   kRunName,
   kAck,
+  kRadar,
+  kRadarLock,
   kRadioCount,
   // the person in front of you (100+)
   kPersonBase = 100,
@@ -210,6 +212,12 @@ const std::vector<RadioCmd>& radioCmds()
       {kAck,
        {"ten four", "copy", "copy that", "copy dispatch", "roger", "roger that", "affirmative", "understood",
         "acknowledged", "received", "loud and clear", "ten four dispatch", "okay dispatch"}},
+      {kRadar,
+       {"radar on", "radar off", "turn on the radar", "turn off the radar", "turn the radar on", "turn the radar off",
+        "switch on the radar", "switch the radar off", "radar", "toggle radar", "start the radar", "stop the radar"}},
+      {kRadarLock,
+       {"lock it", "lock him", "lock her", "lock the radar", "lock radar", "lock that car", "lock the target",
+        "radar lock", "unlock the radar", "release the lock", "clear the lock", "lock that speed"}},
   };
   return k;
 }
@@ -1019,6 +1027,12 @@ void runRadio(int id)
     break;
   case kAck:
     radio::say("Ten four.");
+    break;
+  case kRadar:
+    radar::toggle();
+    break;
+  case kRadarLock:
+    radar::lock();
     break;
   case kTrafficStop:
   {

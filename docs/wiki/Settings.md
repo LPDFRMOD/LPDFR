@@ -39,6 +39,15 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `duty_holster` | `1` | Police holster animations for your sidearm. |
 | `patrol_car` | `1` | Park a patrol car for you at the start of a shift. |
 
+## Traffic radar
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `radar_key` | `J` | Key that turns the radar on and off (`none` for no key). |
+| `radar_lock_key` | `L` | Key that locks and unlocks the front target. |
+| `radar_units` | `mph` | `mph` or `kmh`. |
+| `radar_alert` | `70` | Alert tone at this speed (in `radar_units`; `0`: no tone). |
+| `radar_range` | `160` | How far the antennas read (m, 40 to 300). |
+
 ## Lights and siren
 | Setting | Default | What it does |
 | --- | --- | --- |

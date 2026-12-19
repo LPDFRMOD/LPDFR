@@ -41,6 +41,7 @@ void shutdownWorld()
   tow::clear();
   holster::clear();
   weaponparts::clear();
+  radar::clear();
   elights::clear();
   scene::clear();
   callouts::clear();
@@ -191,8 +192,7 @@ void add(const char* name, double v)
 // Long frames: the time from one script frame to the next (the game's whole frame, LPDFR's work and the game's).
 // One over 120 ms is logged with what LPDFR did in the frame before it, to tell its spikes from the game's.
 LARGE_INTEGER g_lastStart{};
-std::string g_lastHeavy; // the costliest section of the previous frame and its time
-double g_lastHeavyMs = 0, g_nextSlowLog = 0;
+double g_nextSlowLog = 0;
 
 void frameStart()
 {
@@ -498,6 +498,16 @@ void openRadio()
                                            "Send every unit with you back to patrol.", [] {
                                              backup::dismiss();
                                            }));
+              items.push_back(ui::section("Radar"));
+              items.push_back(ui::action("Traffic radar",
+                                         "Front and rear antennas while you drive: target, fastest and patrol "
+                                         "speeds, and a tone over your alert speed. Keyboard: J.",
+                                         [] { radar::toggle(); }));
+              items.back().value = [] { return std::string(radar::on() ? "ON" : "OFF"); };
+              if (radar::on())
+                items.push_back(ui::action(game::exists(radar::locked()) ? "Unlock the radar" : "Lock the front target",
+                                           "Freezes the speed of the car ahead in the beam (keyboard: L).",
+                                           [] { radar::lock(); }));
               items.push_back(ui::section("Traffic control"));
               if (scene::trafficStopped())
                 items.push_back(ui::colored(ui::action(core::fmt("Open the road (%.0f m held)", scene::trafficRadius()),
@@ -1104,6 +1114,7 @@ void scriptMain()
       PERF("tow", tow::tick(now));
       PERF("holster", holster::tick(now));
       PERF("aimlight", weaponparts::aimTick(now));
+      PERF("radar", radar::tick(now));
       PERF("scene", scene::tick(now));
       PERF("voice", voice::tick(now));
       PERF("fleet", fleet::upkeep(now));

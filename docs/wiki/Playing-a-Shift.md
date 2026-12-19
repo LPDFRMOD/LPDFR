@@ -30,6 +30,12 @@ Walk up and talk to them (**Y** / **LT + D-pad ↑**, or hold LT for the command
   breathalyzer, order them out, pat them down or search the car;
 - then write a ticket with the actual violations, give a warning, arrest them or let them go.
 
+**Traffic radar.** While you drive on duty, turn on the radar (**J**, the radio page, or say "radar on"). A
+panel shows the front antenna (the nearest car ahead in the beam, and the fastest one), your patrol speed and
+the rear antenna. A marker over the car it's reading shows its speed. Lock the front target (**L** or "lock
+it") to freeze its speed, then pull it over. A tone sounds when something passes your alert speed
+(`radar_alert`, 70 mph by default; `radar_units = kmh` for km/h).
+
 Drivers with a warrant, drugs, drink or a stolen car may floor it. Some forget to signal or stop dead,
 hostile ones may refuse to get out, and someone who went along with it may bolt when you walk back to your car.
 

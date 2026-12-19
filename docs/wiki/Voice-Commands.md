@@ -8,7 +8,7 @@ uses Windows' own speech recognition, offline, and only listens while you hold t
 "I have one in custody" (transport), "send a wrecker", "shots fired" / "officer needs assistance",
 "show me ten six" / "ten eight", "code four", "cancel backup", "show me en route", "decline the call",
 "on scene", "I'm in pursuit", "give me a traffic break" / "open the road", "show me on a traffic stop",
-"run a plate", "run a name", "ten four".
+"run a plate", "run a name", "ten four", "radar on" / "radar off", "lock it" (the radar's front target).
 
 ## Talking to the person in front of you
 "License and registration", "step out of the car", "keys on the dash", "hands where I can see them", "get on

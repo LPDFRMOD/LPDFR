@@ -39,7 +39,8 @@ light, taser, baton, flashlight) and a patrol car that looks exactly like the re
 📻 **Answer calls**: 35 kinds, from DUIs and bar fights to carjackings and street takeovers, and they can
 change mid-call. A waypoint takes you there, and markers show who you're looking for.
 
-🛑 **Traffic stops**: drivers signal and pull over somewhere safe. Check ID, run the plate, ask questions,
+🛑 **Traffic stops and radar**: clock speeders with the front and rear radar, lock them, and they signal and
+pull over somewhere safe. Check ID, run the plate, ask questions,
 breathalyze, search the car, then write a ticket, give a warning or make an arrest.
 
 🏃 **Pursuits** on foot and by car. Backup joins in, runs suspects down and cuffs them, and an air unit

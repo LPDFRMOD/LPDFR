@@ -348,6 +348,20 @@ bool ready();
 bool add(const Vehicle& v, uint32_t hash);
 } // namespace vparts
 
+// Traffic radar while you drive on duty (radar.cpp): front and rear antennas, patrol speed, lock, speed alert.
+namespace radar
+{
+void tick(double now);
+void toggle();
+// Locks the front target (or lets go of the lock).
+void lock();
+bool on();
+// The car the radar is locked on (an empty handle when none).
+Vehicle locked();
+void clear();
+void reload();
+} // namespace radar
+
 namespace voice
 {
 void tick(double now);

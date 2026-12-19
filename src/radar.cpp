@@ -1,0 +1,288 @@
+// Traffic radar, as on a patrol car: a front and a rear antenna, each reading the strongest target in its beam (the
+// nearest car in a narrow cone) and the fastest one, your own patrol speed, a lock that freezes the front target, and
+// a tone when something goes past your alert speed.
+//
+// On while you're on duty and driving. Turn it on and off from the radio page, with J (radar_key) or by voice
+// ("radar on"); L (radar_lock_key) or "lock it" locks the front target. lpdfr.ini: radar_units (mph or kmh),
+// radar_alert (the alert speed, in those units; 0: no alert), radar_range (m).
+#include "police.h"
+#include "radio.h"
+#include "ui.h"
+
+namespace radar
+{
+namespace
+{
+bool g_loaded = false, g_on = false;
+int g_key = 'J', g_lockKey = 'L';
+bool g_kmh = false;
+float g_alert = 70.f, g_range = 160.f;
+bool g_keyWas = false, g_lockWas = false;
+
+struct Reading
+{
+  Vehicle target; // the strongest target: the nearest car in the beam
+  float speed = -1.f, fast = -1.f;
+  bool closing = false; // coming towards you
+};
+Reading g_front, g_rear;
+float g_patrol = 0.f;
+double g_nextScan = 0;
+
+// The lock: the front target and its speed when you locked it.
+Vehicle g_locked;
+float g_lockedSpeed = 0.f;
+bool g_lockedClosing = false;
+
+std::vector<Vehicle> g_alerted; // cars the alert already sounded for
+double g_nextAlert = 0;
+
+float units(float ms)
+{
+  return ms * (g_kmh ? 3.6f : 2.23694f);
+}
+
+const char* unitName()
+{
+  return g_kmh ? "km/h" : "mph";
+}
+
+int keyOf(const std::string& s, int def)
+{
+  if (s.size() == 1 && std::isalnum(static_cast<unsigned char>(s[0])))
+    return std::toupper(static_cast<unsigned char>(s[0]));
+  return s == "none" ? 0 : def;
+}
+
+void load()
+{
+  core::Ini ini;
+  ini.load(core::iniPath());
+  g_key = keyOf(ini.get("radar_key", "J"), 'J');
+  g_lockKey = keyOf(ini.get("radar_lock_key", "L"), 'L');
+  g_kmh = ini.get("radar_units", "mph") == "kmh";
+  g_alert = std::max(0.f, ini.getf("radar_alert", g_kmh ? 110.f : 70.f));
+  g_range = std::min(300.f, std::max(40.f, ini.getf("radar_range", 160.f)));
+  g_loaded = true;
+}
+
+// Reads both beams: cars within range in a cone about 9 degrees either side of your car's nose (front) or tail (rear).
+void scan(const Vehicle& mine)
+{
+  g_front = Reading{};
+  g_rear = Reading{};
+  const Vector3 me = game::pos(mine);
+  const float h = game::heading(mine) * 0.0174533f;
+  const float fx = -std::sin(h), fy = std::cos(h); // headings: 0 north (+y), 90 west (-x)
+  const float spread = std::tan(9.f * 0.0174533f);
+  float frontBest = 1e9f, rearBest = 1e9f;
+  for (const Vehicle& v : game::nearbyVehicles(g_range, 48))
+  {
+    if (v == mine || !game::exists(v))
+      continue;
+    const Vector3 at = game::pos(v);
+    const float dx = at.x - me.x, dy = at.y - me.y;
+    const float along = dx * fx + dy * fy, side = std::fabs(dx * fy - dy * fx);
+    const float dist = std::fabs(along);
+    if (dist < 4.f || dist > g_range || side > std::max(3.5f, dist * spread) || std::fabs(at.z - me.z) > 8.f)
+      continue;
+    const float speed = units(game::speed(v));
+    const float th = game::heading(v) * 0.0174533f;
+    const bool sameWay = (-std::sin(th)) * fx + std::cos(th) * fy > 0.f;
+    Reading& r = along > 0.f ? g_front : g_rear;
+    float& best = along > 0.f ? frontBest : rearBest;
+    r.fast = std::max(r.fast, speed);
+    if (dist < best)
+    {
+      best = dist;
+      r.target = v;
+      r.speed = speed;
+      // A car ahead of you coming the other way, or one behind you going your way, is closing.
+      r.closing = along > 0.f ? !sameWay : sameWay;
+    }
+  }
+}
+
+void alertCheck(double now, const Reading& r)
+{
+  if (g_alert <= 0.f || r.speed < g_alert || !game::exists(r.target))
+    return;
+  if (std::find(g_alerted.begin(), g_alerted.end(), r.target) != g_alerted.end() || now < g_nextAlert)
+    return;
+  g_alerted.push_back(r.target);
+  if (g_alerted.size() > 32)
+    g_alerted.erase(g_alerted.begin());
+  g_nextAlert = now + 1.0;
+  radio::sfx(radio::Sfx::Alert);
+}
+
+std::string speedText(float s)
+{
+  return s < 0.f ? std::string("--") : core::fmt("%.0f", s);
+}
+
+// The radar's display, bottom right: a header like the menu's, then front, patrol and rear windows.
+void draw()
+{
+  constexpr float w = 0.235f, x = 0.985f - 0.235f, headH = 0.030f, winH = 0.082f, lockH = 0.030f;
+  const float y = 0.60f;
+  const float h = headH + winH + lockH;
+  drawRect(x + 0.003f, y + 0.005f, w, h, 0x00000060);
+  // header
+  for (int i = 0; i < 6; ++i)
+  {
+    const float t = float(i) / 5.f;
+    const uint32_t r = uint32_t(0x1A + (0x08 - 0x1A) * t), g = uint32_t(0x3A + (0x15 - 0x3A) * t),
+                   b = uint32_t(0x78 + (0x30 - 0x78) * t);
+    drawRect(x, y + headH * float(i) / 6.f, w, headH / 6.f + 0.0005f, (r << 24) | (g << 16) | (b << 8) | 0xF0);
+  }
+  drawText("RADAR", x + 0.010f, y + 0.006f, 0.017f, 0xFFFFFFFF, 0);
+  drawText(core::fmt("%s  ·  %s", g_kmh ? "KM/H" : "MPH", g_locked.valid() ? "LOCKED" : "MOVING").c_str(), x + w - 0.010f,
+           y + 0.0085f, 0.0125f, g_locked.valid() ? 0xFFC43DFF : 0xC9D6EAFF, 2);
+  const bool phase = std::fmod(core::now(), 0.9) < 0.45;
+  drawRect(x, y + headH - 0.003f, w * 0.5f, 0.003f, phase ? 0xFF3B3BFF : 0x7A1C1CFF);
+  drawRect(x + w * 0.5f, y + headH - 0.003f, w * 0.5f, 0.003f, phase ? 0x24408CFF : 0x3D7BFFFF);
+
+  // windows: FRONT | PATROL | REAR, digits in the radar's own colours
+  const float wy = y + headH, cw = w / 3.f;
+  drawRect(x, wy, w, winH, 0x070B16F0);
+  auto window = [&](int col, const char* label, const std::string& big, uint32_t bigColor, const std::string& small,
+                    const char* arrow) {
+    const float cx = x + cw * (float(col) + 0.5f);
+    drawRect(x + cw * float(col) + 0.004f, wy + 0.022f, cw - 0.008f, 0.042f, 0x000000C0);
+    drawText(label, cx, wy + 0.004f, 0.012f, 0x9FB0C8FF, 1);
+    drawTextFont(big.c_str(), cx, wy + 0.020f, 0.040f, bigColor, 1, 2);
+    if (!small.empty())
+      drawText(small.c_str(), cx, wy + 0.066f, 0.0115f, 0xFFC43DFF, 1);
+    if (arrow)
+      drawText(arrow, x + cw * float(col) + 0.010f, wy + 0.004f, 0.012f, 0x9FB0C8FF, 0);
+  };
+  const Reading& f = g_front;
+  const bool frontLocked = g_locked.valid() && game::exists(g_locked);
+  const float frontSpeed = frontLocked ? g_lockedSpeed : f.speed;
+  const bool frontHot = g_alert > 0.f && frontSpeed >= g_alert;
+  window(0, "FRONT", speedText(frontSpeed), frontHot ? 0xFF4B4BFF : 0xFF6A4DFF,
+         f.fast > f.speed + 1.f ? "FAST " + speedText(f.fast) : std::string(),
+         (frontLocked ? g_lockedClosing : f.closing) ? "v" : "^");
+  window(1, "PATROL", speedText(g_patrol), 0x4BE38AFF, std::string(), nullptr);
+  const bool rearHot = g_alert > 0.f && g_rear.speed >= g_alert;
+  window(2, "REAR", speedText(g_rear.speed), rearHot ? 0xFF4B4BFF : 0xFF6A4DFF,
+         g_rear.fast > g_rear.speed + 1.f ? "FAST " + speedText(g_rear.fast) : std::string(),
+         g_rear.closing ? "^" : "v");
+
+  // lock line: the key to lock, or what's locked
+  const float ly = wy + winH;
+  drawRect(x, ly, w, lockH, 0x0B1220F0);
+  drawRect(x, ly, w, 0.0012f, 0xFFFFFF14);
+  const std::string key = g_lockKey ? std::string(1, char(g_lockKey)) : std::string();
+  float tx = x + 0.010f;
+  if (!key.empty())
+    tx += ui::buttonIcons(key, tx, ly + 0.006f, 0.018f, true) + 0.005f;
+  const std::string what = frontLocked ? core::fmt("Unlock  ·  locked at %.0f %s", g_lockedSpeed, unitName())
+                                       : std::string(game::exists(f.target) ? "Lock the front target" : "No target ahead");
+  drawText(what.c_str(), tx, ly + 0.008f, 0.0135f, frontLocked ? 0xFFC43DFF : 0xFFFFFFFF, 0);
+}
+
+// A marker over the car the front antenna is reading (or the locked one): you see which car it clocked.
+void markTarget()
+{
+  const Vehicle v = g_locked.valid() && game::exists(g_locked) ? g_locked : g_front.target;
+  if (!game::exists(v))
+    return;
+  float sx = 0, sy = 0;
+  if (!game::screenPos(game::offset(v, 0.f, 0.f, 1.6f), &sx, &sy))
+    return;
+  ui::Plate pl;
+  const bool locked = v == g_locked;
+  const float s = locked ? g_lockedSpeed : g_front.speed;
+  pl.name = core::fmt("%.0f %s", s, unitName());
+  pl.tag = locked ? "LOCKED" : "RADAR";
+  pl.accent = g_alert > 0.f && s >= g_alert ? ui::kRed : (locked ? ui::kAmber : ui::kBlue);
+  pl.distance = game::distTo(v);
+  ui::nameplate(sx, sy, pl);
+}
+} // namespace
+
+bool on()
+{
+  return g_on;
+}
+
+void toggle()
+{
+  if (!g_loaded)
+    load();
+  g_on = !g_on;
+  if (!g_on)
+    g_locked = Vehicle{};
+  radio::sfx(g_on ? radio::Sfx::Open : radio::Sfx::Close);
+  core::notify(g_on ? "Radar on." : "Radar off.");
+}
+
+void lock()
+{
+  if (!g_on)
+    return core::notify("The radar is off.");
+  if (g_locked.valid())
+  {
+    g_locked = Vehicle{};
+    radio::sfx(radio::Sfx::Back);
+    return;
+  }
+  if (!game::exists(g_front.target))
+    return core::notify("Radar: no target ahead to lock.");
+  g_locked = g_front.target;
+  g_lockedSpeed = g_front.speed;
+  g_lockedClosing = g_front.closing;
+  radio::sfx(radio::Sfx::Select);
+  core::log("radar: locked %s at %.0f %s", game::ref(g_locked).c_str(), g_lockedSpeed, unitName());
+}
+
+Vehicle locked()
+{
+  return g_locked.valid() && game::exists(g_locked) ? g_locked : Vehicle{};
+}
+
+void tick(double now)
+{
+  if (!g_loaded)
+    load();
+  const Ped self = game::me();
+  const Vehicle mine = game::myVehicle();
+  const bool driving = duty::on() && game::exists(mine) && game::exists(self) && !ui::isOpen();
+  // Keys (keyboard only: on a controller, the radio page or your voice).
+  const bool k = g_key && game::keyDown(g_key), l = g_lockKey && game::keyDown(g_lockKey);
+  if (duty::on() && game::exists(mine) && k && !g_keyWas)
+    toggle();
+  if (driving && l && !g_lockWas)
+    lock();
+  g_keyWas = k;
+  g_lockWas = l;
+  if (!g_on || !driving)
+    return;
+  if (g_locked.valid() && !game::exists(g_locked))
+    g_locked = Vehicle{};
+  if (now >= g_nextScan)
+  {
+    g_nextScan = now + 0.1;
+    g_patrol = units(game::speed(mine));
+    scan(mine);
+    alertCheck(now, g_front);
+    alertCheck(now, g_rear);
+  }
+  draw();
+  markTarget();
+}
+
+void clear()
+{
+  g_on = false;
+  g_locked = Vehicle{};
+  g_alerted.clear();
+}
+
+void reload()
+{
+  g_loaded = false;
+}
+} // namespace radar
