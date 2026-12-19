@@ -363,6 +363,47 @@ bool isVan(uint64_t model)
   return model == 0x0BB9FDEFC4BDE3DBull || model == 0xFDA9BEA1D416F987ull; // Police Riot, Police Blast
 }
 
+// The model's paint part closest to a colour (the game's own colour of each paint part, _GET_PURCHASABLE_PAINT_RGB,
+// VISE's research): 0 when the game can't say.
+constexpr uint64_t kPaintRgb = 0xCC9674C536710C5Cull;
+constexpr uint32_t kPrimaryPaintSlot = 0xFDB508CBu, kSecondaryPaintSlot = 0x96853611u;
+uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr)
+{
+  if (!game::has(kPaintRgb))
+    return 0;
+  uint32_t best = 0;
+  long bestD = 1L << 30;
+  for (const PaintItem& p : kPaints)
+  {
+    if (p.model != model)
+      continue;
+    alignas(16) int pr[4] = {-1, 0, 0, 0}, pg[4] = {-1, 0, 0, 0}, pb[4] = {-1, 0, 0, 0};
+    vh::invoke<void>(kPaintRgb, uint64_t(p.item), reinterpret_cast<Any>(pr), reinterpret_cast<Any>(pg),
+                     reinterpret_cast<Any>(pb));
+    if (pr[0] < 0 || pr[0] > 255 || pg[0] < 0 || pg[0] > 255 || pb[0] < 0 || pb[0] > 255)
+      continue;
+    const long d = long(pr[0] - r) * (pr[0] - r) + long(pg[0] - g) * (pg[0] - g) + long(pb[0] - b) * (pb[0] - b);
+    if (d < bestD)
+    {
+      bestD = d, best = p.item;
+      if (got)
+        got[0] = pr[0], got[1] = pg[0], got[2] = pb[0];
+    }
+  }
+  return best;
+}
+
+// Paint an agency's cars are known to wear that the game data doesn't give with the livery: the Leonida Highway
+// Patrol's black and tan (as the Florida Highway Patrol's: tan body, black secondary).
+struct AgencyPaint
+{
+  const char* dept;
+  int primary[3], secondary[3];
+};
+const AgencyPaint kAgencyPaints[] = {
+    {"Highway_Patrol", {196, 170, 122}, {12, 12, 12}},
+};
+
 // The agency's builds of this model, as looks LPDFR's builder takes (the livery and light set by slot, then every
 // other part of the configuration with the game's own add). Made once and kept.
 std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
@@ -380,6 +421,30 @@ std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
       for (int i = 0; i < a.count; ++i)
         if (a.parts[i] != a.livery && a.parts[i] != a.lights)
           l.extra.push_back(a.parts[i]);
+      // Its own paint, where known: the model's closest paint parts by slot, and the template's paint left out.
+      for (const AgencyPaint& ap : kAgencyPaints)
+        if (std::string(ap.dept) == a.dept)
+        {
+          int c1[3] = {0, 0, 0}, c2[3] = {0, 0, 0};
+          const uint32_t p1 = paintNear(a.model, ap.primary[0], ap.primary[1], ap.primary[2], c1);
+          const uint32_t p2 = paintNear(a.model, ap.secondary[0], ap.secondary[1], ap.secondary[2], c2);
+          if (p1 || p2)
+          {
+            l.extra.erase(std::remove_if(l.extra.begin(), l.extra.end(),
+                                         [&](uint32_t x) {
+                                           return std::any_of(std::begin(kPaints), std::end(kPaints), [&](const PaintItem& pi) {
+                                             return pi.model == a.model && pi.item == x;
+                                           });
+                                         }),
+                          l.extra.end());
+            if (p1)
+              l.parts.push_back({kPrimaryPaintSlot, p1});
+            if (p2)
+              l.parts.push_back({kSecondaryPaintSlot, p2});
+          }
+          core::log("fleet: %s %s paint %08X (%d,%d,%d) and %08X (%d,%d,%d)", a.dept, a.name, p1, c1[0], c1[1], c1[2], p2,
+                    c2[0], c2[1], c2[2]);
+        }
       s_looks.push_back({&a, l});
     }
   std::vector<const Look*> out;

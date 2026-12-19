@@ -35,6 +35,7 @@ struct Station
   const char* code = "vb";
   bool bookable = true; // false: a jurisdiction centre with no known station building
   bool locker = false;  // a duty sergeant stands here (needs a known height)
+  bool area = true;     // has a jurisdiction (the Highway Patrol's headquarters doesn't: the roads are theirs)
   int blip = 0, mapBlip = 0;
   Ped sergeant;
   double nextSpawn = 0, nextTask = 0;
@@ -57,6 +58,11 @@ std::vector<Station> g_stations = {
     {"Port Gellhorn Police Department", -6598.f, 3742.f, 0.f, true, "pg", false},
     {"Lummox County Sheriff's Office", -3194.f, 7006.f, 0.f, true, "lx", false},
     {"Mariana County Sheriff's Office", -4356.f, -3791.f, 0.f, true, "mc", false},
+    // The agencies with no station above, at their buildings in the game's own location list (VISE's world POI
+    // catalog): the Vice-Dale Police Dept., Key Lento's police impound, the Highway Patrol's headquarters.
+    {"Vice-Dale Police Department", -793.5f, 804.2f, 5.6f, true, "vd"},
+    {"Key Lento Police Department", -2779.9f, -6201.7f, 3.4f, true, "kl"},
+    {"Leonida Highway Patrol", -2529.1f, 7934.0f, 25.1f, true, "hp", true, false, false},
 };
 // Every agency you can work for: the stations' departments, plus those with no station building of their own (you
 // book at the nearest station). code: their officers' model code (s_m_x_<code>_...). Officer codes and agencies,
@@ -70,11 +76,8 @@ struct Agency
   const char* name;
   const char* code;
 };
-const Agency kExtraAgencies[] = {
-    {"Vice-Dale Police Department", "vd"},
-    {"Key Lento Police Department", "kl"},
-    {"Leonida Highway Patrol", "hp"},
-};
+// (All of them have a station now; kept for an agency added without one.)
+const std::vector<Agency> kExtraAgencies = {};
 const char* const kDefaultDepartment = "Vice City Police Department";
 const std::pair<const char*, const char*> kShortNames[] = {
     {"Vice-Dale Police Department", "Vice-Dale PD"},
@@ -330,7 +333,7 @@ Station* nearest(float* distance, bool anyJurisdiction = false)
   float bestD = 1e9f;
   for (Station& s : g_stations)
   {
-    if (!s.bookable && !anyJurisdiction)
+    if ((!s.bookable && !anyJurisdiction) || (anyJurisdiction && !s.area))
       continue;
     const float d = anyJurisdiction ? game::dist2d(here, game::vec(s.x, s.y, 0.f)) : game::dist2d(here, contactPoint(s));
     if (d < bestD)

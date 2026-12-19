@@ -8,7 +8,8 @@ Open the menu (**M** / **LT + D-pad →**) and choose **Go on duty...**.
 - **Uniform:** that agency's officer, motorcycle, tactical or air unit, male or female. Highway Patrol troopers
   wear the state trooper uniform with the campaign hat.
 - **Patrol car:** any of the agency's cars (a different one each shift), or the one you pick.
-- **Start shift** takes you to their station (or the nearest one for an agency with no station building),
+- **Start shift** takes you to their station (the Highway Patrol's is its headquarters in the north, Vice-Dale's
+  and Key Lento's are at their own buildings),
   dressed and armed: a Klose K17 (the game's Glock) with its weapon light fitted, a taser, a baton and a
   flashlight. The K17's light comes on by itself while you aim.
 - **Your patrol car** is parked for you from the first shift (**Park a patrol car for me**): one of the agency's
