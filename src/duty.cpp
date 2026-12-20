@@ -55,12 +55,13 @@ std::vector<Station> g_stations = {
     {"Ambrosia Police Department", -2838.8f, 4266.2f, 0.f, true, "ab"},
     {"Watson Bay Police Department", -4989.0f, -3375.9f, 0.f, true, "wb"},
     {"Kelly County Sheriff (State Prison)", -5045.4f, 1822.2f, 0.f, true, "kc"},
-    // Port Gellhorn and Lummox had only a point on the map (the game found nowhere to stand near Lummox's): the Port
-    // Gellhorn Police impound, and in Lummox (no sheriff's building in the game's location list) the 247 in West
-    // Kalaga, the county's nearest named place.
-    {"Port Gellhorn Police Department", -6246.4f, 3168.4f, 6.7f, true, "pg", false},
-    {"Lummox County Sheriff's Office", -4045.0f, 7176.0f, 65.6f, true, "lx", false},
-    {"Mariana County Sheriff's Office", -4356.f, -3791.f, 0.f, true, "mc", false},
+    // Port Gellhorn, Lummox and Mariana had only the county's label on the map: GTADB's landmarks (map.gtadb.org,
+    // CC BY 4.0) give the buildings. Port Gellhorn's police department and Mariana's sheriff's office are there;
+    // Lummox has no sheriff's office in it (nor in VISE's list), and its one police building is the Highway Patrol's
+    // headquarters, where Lummox deputies start.
+    {"Port Gellhorn Police Department", -6239.0f, 3120.5f, 0.f, true, "pg", false},
+    {"Lummox County Sheriff (Highway Patrol HQ)", -2529.1f, 7934.0f, 25.1f, true, "lx", false},
+    {"Mariana County Sheriff's Office", -3980.7f, -2441.0f, 0.f, true, "mc", false},
     // The agencies with no station above, at their buildings in the game's own location list (VISE's world POI
     // catalog): the Vice-Dale Police Dept., Key Lento's police impound, the Highway Patrol's headquarters.
     {"Vice-Dale Police Department", -793.5f, 804.2f, 5.6f, true, "vd"},

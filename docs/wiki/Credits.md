@@ -8,6 +8,8 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
   comes from ScriptHook VI (CC BY 4.0). The release zip includes the official, unchanged `ViceHook.dll`, with its
   `LICENSE` and `NOTICE.md` (MinHook's BSD licence and the NativeDB's CC BY 4.0).
 - **MenyooVI**: the way duty weapons are handed over.
+- **GTADB** ([rolux/gtadb.org](https://github.com/rolux/gtadb.org), data CC BY 4.0): where the Port Gellhorn, Mariana
+  and Lummox stations are (`src/duty.cpp`).
 - **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, `licenses/VISE-LICENSE.txt`): native
   hashes and research on sirens, vehicle presets and parts, paint, speech and peds; its world POI catalog (the game's
   named places) is where calls happen (`src/places.inc`, `tools/gen_places.py`) and where the Highway Patrol,
