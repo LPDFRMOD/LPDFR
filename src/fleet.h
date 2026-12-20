@@ -25,7 +25,8 @@ Model helicopter();
 
 // Where a unit is made: a road point `near`..`far` metres from `around`, at least `minAway` from it and from you,
 // out of sight when it can be, not on another car, facing `around` (so it drives in). Best first: unseen, then
-// seen, then down to two thirds of minAway. FALSE when no road could be found.
+// unseen down to two thirds of minAway; a spot in sight only when there's no unseen one. FALSE when no road could
+// be found.
 bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* out, float* heading);
 // TRUE when the game's own police builds of this agency's cars are known (agencies.inc): its patrol car can be made
 // from the first shift, with its livery, lights and siren.
@@ -38,8 +39,9 @@ bool roadNear(Vector3 around, float distance, Vector3* out, float* heading);
 bool roadAt(Vector3 probe, Vector3* out, float* heading);
 // A spot for a person on foot near `around` (pavement, the game gives the height).
 bool footSpot(Vector3 around, Vector3* out);
-// A place to put a unit that couldn't get through: a road ~60 m away, else the curb beside you, else a
-// spot 30 m behind you at your height. Always gives somewhere.
+// A unit that couldn't get through is moved closer: to a road 40-80 m from `around` out of your sight (then
+// 80-140 m, still unseen), facing it so it drives the rest; the curb beside you (else 30 m behind you) only when no
+// road is out of sight. Does nothing while the car is still being built.
 void bringClose(const Vehicle& v, Vector3 around);
 // TRUE when the road at `node` looks like a highway: nowhere for a person to stand within 25 m (no pavement).
 bool onHighway(Vector3 node);
@@ -56,9 +58,14 @@ Ped spawnPed(const std::vector<std::string>& models, Vector3 at, float heading);
 
 // Every tick: rebuilt cars are checked for a few seconds and parts the game changed are fitted again.
 void upkeep(double now);
-// A car being built near you (your patrol car): hidden and held in place until its parts are all on (20 s at most),
-// so it appears finished.
+// Any car LPDFR builds (patrol car, units): hidden, without collision and frozen where it was made until its parts
+// are all on (20 s at most), so nobody sees it half built and it doesn't drive off unfinished. Whoever is seated in
+// it is hidden with it. Call right after spawnVehicle; give the crew their drive once held() is FALSE.
+void holdUntilBuilt(const Vehicle& v);
+// The same, under the name the patrol car uses.
 void buildHidden(const Vehicle& v);
+// TRUE while holdUntilBuilt still holds the car (hidden and frozen).
+bool held(const Vehicle& v);
 // TRUE while the car is still taking its parts (don't move it then).
 bool building(const Vehicle& v);
 // TRUE for a vehicle LPDFR made (your patrol car, units): police cars the game doesn't flag as police (a copy of a

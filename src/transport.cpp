@@ -186,6 +186,8 @@ bool spawnUnit(Vector3 around)
     core::log("transport: no patrol car model could be made");
     return false;
   }
+  // Hidden and held where it was made until its parts are all on: it doesn't drive off half built.
+  fleet::holdUntilBuilt(car);
   Ped officer = fleet::spawnPed(duty::streetOfficers(duty::departmentCode(), false),
                                       game::offset(car, -2.5f, 0.f, 0.f), heading);
   if (!game::exists(officer))
@@ -345,7 +347,8 @@ void request()
   }
   game::siren(g_car, true);
   elights::keep(g_car, true);
-  game::driveTo(g_driver, g_car, parkTarget(), kCode3Speed, game::drive::kRushed, 4.f);
+  if (!fleet::held(g_car)) // a car still being built gets its drive once it's whole (the Driving stage)
+    game::driveTo(g_driver, g_car, parkTarget(), kCode3Speed, game::drive::kRushed, 4.f);
   g_next = 0;
   g_bestDistance = 1e9f;
   g_progressAt = now;
@@ -421,6 +424,16 @@ void tick(double now)
   {
   case Stage::Driving:
   {
+    if (fleet::held(g_car))
+    {
+      // Still being built out of sight: no drive task yet, and the time it takes isn't counted against it.
+      g_requestedAt = now;
+      g_progressAt = now;
+      g_deadline = std::max(g_deadline, now + 40.0);
+      g_nextTask = now;
+      g_slowSince = 0;
+      break;
+    }
     const float d = game::dist(game::pos(g_car), parkTarget());
     const float dSuspects = game::dist(game::pos(g_car), loadCentre());
     if (d < g_bestDistance - 8.f)

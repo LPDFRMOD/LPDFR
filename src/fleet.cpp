@@ -69,6 +69,66 @@ std::vector<Look> g_looks;
 std::vector<Look> g_saved;
 std::vector<std::string> g_savedCleared; // departments whose saved cars were all deleted
 
+// The paint slots (primary, secondary, pearlescent and the fourth paint layer). They read empty through the slot
+// reader even while painted, so what's in them is found in the car's own part list.
+bool isPaintSlot(uint32_t slot)
+{
+  return slot == 0xFDB508CBu || slot == 0x96853611u || slot == 0x5A3D8325u || slot == 0x32A87BF6u;
+}
+
+// The slot a part goes in (_GET_VEHICLE_MOD_ITEM_SLOT), remembered: a part's slot never changes. 0: unknown.
+constexpr uint64_t kItemSlot = 0xAC7E989CA0303B7Aull;
+uint32_t slotOf(uint32_t item)
+{
+  static std::vector<std::pair<uint32_t, uint32_t>> s_known;
+  for (const auto& k : s_known)
+    if (k.first == item)
+      return k.second;
+  if (!game::has(kItemSlot))
+    return 0;
+  const uint32_t slot = uint32_t(vh::invoke<uint64_t>(kItemSlot, uint64_t(item)));
+  if (slot && slot != 0xFFFFFFFFu)
+  {
+    s_known.push_back({item, slot});
+    return slot;
+  }
+  return 0;
+}
+
+// A real car's paint is read from its part list (the slot reader says the paint slots are empty), so it lands
+// among the other parts, and those go on with the game's plain add: on top of the factory paint, which stays (the
+// cars came out in factory pearl blue or silver), and never checked. Moved into the look's slots instead, it's
+// fitted like a slot part (the old paint taken off first, then the new one) and checked, with another paint of the
+// same colour tried if the car won't take it. A second paint for a slot already filled is dropped.
+void paintsToSlots(Look& l)
+{
+  if (!game::has(kItemSlot))
+    return;
+  int moved = 0;
+  for (size_t i = 0; i < l.extra.size();)
+  {
+    const uint32_t slot = slotOf(l.extra[i]);
+    if (!isPaintSlot(slot))
+    {
+      ++i;
+      continue;
+    }
+    if (std::none_of(l.parts.begin(), l.parts.end(), [&](const auto& p) { return p.first == slot && p.second != 0; }))
+    {
+      bool placed = false;
+      for (auto& p : l.parts)
+        if (p.first == slot)
+          p.second = l.extra[i], placed = true; // the slot was listed as empty: it gets the paint
+      if (!placed)
+        l.parts.push_back({slot, l.extra[i]});
+      ++moved;
+    }
+    l.extra.erase(l.extra.begin() + long(i));
+  }
+  if (moved)
+    core::log("fleet: %d paint(s) of a %s look moved to its paint slots", moved, l.code.c_str());
+}
+
 Look parseLook(const std::string& code, const std::string& v)
 {
   Look l;
@@ -89,6 +149,7 @@ Look parseLook(const std::string& code, const std::string& v)
     for (size_t i = bar + 1; i + 8 <= v.size(); i += 9)
       if (const uint32_t x = uint32_t(std::strtoul(v.substr(i, 8).c_str(), nullptr, 16)))
         l.extra.push_back(x);
+  paintsToSlots(l); // looks saved before paint went in its slots
   return l;
 }
 
@@ -122,7 +183,7 @@ std::vector<uint32_t> g_liveries = {
     0xC2EB1A2B, 0xC3CAC7BF, 0xCCDE16F5, 0xDA815EA1, 0xDEC09781, 0xE509D6D6, 0xF5C4D7C1};
 bool g_liveriesChanged = false;
 std::vector<Vehicle> g_ours; // vehicles LPDFR made: never learned from
-constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull; // _ADD_MOD_ITEM_TO_VEHICLE (VISE)
+constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull; // _ADD_MOD_ITEM_TO_VEHICLE (VISE): (vehicle, item), nothing more
 
 bool isOurs(const Vehicle& v)
 {
@@ -175,7 +236,7 @@ void setLivery(const Vehicle& v, uint32_t part)
     return;
   if (have && game::has(kRemoveModItem))
     vh::invoke<void>(kRemoveModItem, v, have);
-  vh::invoke<void>(kAddModItem, v, uint64_t(part), uint64_t(0)); // (vehicle, item, FALSE): four cells
+  vh::invoke<void>(kAddModItem, v, uint64_t(part)); // (vehicle, item): the native takes two cells
 }
 
 
@@ -304,15 +365,14 @@ int partsOff(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
 // each part's slot asked of the game (_GET_VEHICLE_MOD_ITEM_SLOT). 0: nothing found.
 uint32_t occupantOf(const Vehicle& v, uint32_t slot, uint32_t except)
 {
-  constexpr uint64_t kItemSlot = 0xAC7E989CA0303B7Aull;
   // Only the paint slots read empty while holding something: any other slot that reads empty is empty (asking the
   // slot of every part on the car for each one was a lot of work for nothing).
-  if (slot != 0xFDB508CBu && slot != 0x96853611u && slot != 0x5A3D8325u && slot != 0x32A87BF6u)
+  if (!isPaintSlot(slot))
     return 0;
   if (!game::has(kItemSlot))
     return 0;
   for (uint32_t item : vparts::list(v))
-    if (item != except && uint32_t(vh::invoke<uint64_t>(kItemSlot, uint64_t(item))) == slot)
+    if (item != except && slotOf(item) == slot)
       return item;
   return 0;
 }
@@ -336,7 +396,7 @@ void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
     if (have && game::has(kRemoveModItem))
       vh::invoke<void>(kRemoveModItem, v, uint64_t(have));
     if (want)
-      vh::invoke<void>(kAddModItem, v, uint64_t(want), uint64_t(0)); // (vehicle, item, FALSE): four cells
+      vh::invoke<void>(kAddModItem, v, uint64_t(want)); // (vehicle, item): the native takes two cells
   }
 }
 
@@ -913,6 +973,7 @@ Look snapshot(const Vehicle& v, const std::string& code)
   for (uint32_t item : all)
     if (std::none_of(l.parts.begin(), l.parts.end(), [&](const auto& p) { return p.second == item; }))
       l.extra.push_back(item);
+  paintsToSlots(l); // its paint is in the part list, not the slot reader
   vparts::learnFrom(v);
   return l;
 }
@@ -973,7 +1034,7 @@ void labPaint(int number)
     WAIT(0);
   for (const PaintItem& p : kPaints)
     if (p.model == m && p.number == number)
-      vh::invoke<void>(kAddModItem, g_preview, uint64_t(p.item), uint64_t(0)); // (vehicle, item, FALSE): four cells
+      vh::invoke<void>(kAddModItem, g_preview, uint64_t(p.item)); // (vehicle, item): the native takes two cells
   for (int i = 0; i < 3; ++i)
     WAIT(0);
   core::log("livery lab: paint %d -> primary %08X, secondary %08X", number, partIn(g_preview, kPrimary),
@@ -1120,14 +1181,31 @@ struct HiddenBuild
 {
   Vehicle v;
   double since, until;
+  std::vector<Ped> crew; // people seated in it while hidden (hidden with it, or they'd sit in thin air)
 };
 std::vector<HiddenBuild> g_hidden;
 
-void reveal(const Vehicle& v)
+void reveal(HiddenBuild& h)
 {
-  ENTITY::SET_ENTITY_VISIBLE(v, TRUE);
-  ENTITY::SET_ENTITY_COLLISION(v, TRUE, TRUE, FALSE);
-  ENTITY::FREEZE_ENTITY_POSITION(v, FALSE);
+  ENTITY::SET_ENTITY_VISIBLE(h.v, TRUE);
+  ENTITY::SET_ENTITY_COLLISION(h.v, TRUE, TRUE, FALSE);
+  ENTITY::FREEZE_ENTITY_POSITION(h.v, FALSE);
+  for (const Ped& p : h.crew)
+    if (game::exists(p))
+      ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
+}
+
+// Whoever is in the car's seats now (driver and three passengers) is hidden with it.
+void hideCrew(HiddenBuild& h)
+{
+  for (int seat = -1; seat <= 2; ++seat)
+  {
+    const Ped p = VEHICLE::GET_PED_IN_VEHICLE_SEAT(h.v, seat);
+    if (!game::exists(p) || std::find(h.crew.begin(), h.crew.end(), p) != h.crew.end())
+      continue;
+    ENTITY::SET_ENTITY_VISIBLE(p, FALSE);
+    h.crew.push_back(p);
+  }
 }
 
 bool stillBuilding(const Vehicle& v)
@@ -1148,15 +1226,25 @@ bool building(const Vehicle& v)
   return stillBuilding(v);
 }
 
-void buildHidden(const Vehicle& v)
+void holdUntilBuilt(const Vehicle& v)
 {
-  if (!game::exists(v))
+  if (!game::exists(v) || held(v))
     return;
   ENTITY::SET_ENTITY_VISIBLE(v, FALSE);
   ENTITY::SET_ENTITY_COLLISION(v, FALSE, FALSE, FALSE);
   ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
   const double now = core::now();
-  g_hidden.push_back({v, now, now + 20.0});
+  g_hidden.push_back({v, now, now + 20.0, {}});
+}
+
+void buildHidden(const Vehicle& v)
+{
+  holdUntilBuilt(v);
+}
+
+bool held(const Vehicle& v)
+{
+  return std::any_of(g_hidden.begin(), g_hidden.end(), [&](const HiddenBuild& h) { return h.v == v; });
 }
 
 void upkeep(double now)
@@ -1169,9 +1257,10 @@ void upkeep(double now)
       g_hidden.erase(g_hidden.begin() + long(i));
       continue;
     }
+    hideCrew(h); // a crew seated after the car was made
     if ((now - h.since > 0.5 && !stillBuilding(h.v)) || now >= h.until)
     {
-      reveal(h.v);
+      reveal(h);
       core::log("fleet: a car built out of sight is ready after %.1f s", now - h.since);
       g_hidden.erase(g_hidden.begin() + long(i));
       continue;
@@ -1215,9 +1304,9 @@ void upkeep(double now)
         if (have && game::has(kRemoveModItem))
           vh::invoke<void>(kRemoveModItem, j.v, uint64_t(have));
         // The game's own add first (a preset's way, no wait on the part's model); the fit native only if it can't.
-        const bool paint = slot == 0xFDB508CBu || slot == 0x96853611u || slot == 0x5A3D8325u || slot == 0x32A87BF6u;
+        const bool paint = isPaintSlot(slot);
         if (want && (paint || !vparts::add(j.v, want)))
-          vh::invoke<void>(kAddModItem, j.v, uint64_t(want), uint64_t(0)); // (vehicle, item, FALSE): four cells
+          vh::invoke<void>(kAddModItem, j.v, uint64_t(want)); // (vehicle, item): the native takes two cells
         const double took = (core::now() - t0) * 1000.0;
         if (took > 80.0)
           core::log("fleet: slot %08X part %08X took %.0f ms", slot, want, took);
@@ -1237,7 +1326,7 @@ void upkeep(double now)
           continue;
         const double t0 = core::now();
         if (!vparts::add(j.v, x))
-          vh::invoke<void>(kAddModItem, j.v, uint64_t(x), uint64_t(0));
+          vh::invoke<void>(kAddModItem, j.v, uint64_t(x));
         const double took = (core::now() - t0) * 1000.0;
         if (took > 80.0)
           core::log("fleet: part %08X took %.0f ms", x, took);
@@ -1439,7 +1528,7 @@ void upkeep(double now)
     {
       const uint32_t slot = c.parts[k].first;
       auto ps = std::find_if(c.preset.begin(), c.preset.end(), [&](const auto& p) { return p.first == slot; });
-      const bool paintSlot = slot == 0xFDB508CBu || slot == 0x96853611u || slot == 0x5A3D8325u;
+      const bool paintSlot = isPaintSlot(slot);
       // A paint slot reads empty even while holding its paint: whether the paint took is read from the car's own
       // list of its parts (taking every "empty" reading for a refusal swapped a black that had taken for one that
       // didn't, and the car showed its factory silver).
@@ -1682,15 +1771,27 @@ bool agencyKnown(const std::string& dept)
   return false;
 }
 
-bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* out, float* heading)
+namespace
+{
+// A point on screen (in front of the camera, inside the frame).
+bool onScreen(Vector3 at)
+{
+  float sx = 0, sy = 0;
+  return game::screenPos(game::vec(at.x, at.y, at.z + 1.f), &sx, &sy) && sx > 0.f && sx < 1.f && sy > 0.f && sy < 1.f;
+}
+
+// awaySpot's search. Passes: out of sight at minAway, out of sight at two thirds of it, then (unless unseenOnly)
+// the same two in sight. A spot in view is only taken when there's no unseen one at any distance allowed.
+bool findAway(Vector3 around, float nearD, float farD, float minAway, bool unseenOnly, Vector3* out, float* heading)
 {
   const Vector3 me = game::pos(game::me());
   const std::vector<Vehicle> cars = game::nearbyVehicles(farD + 60.f, 48);
   const float start = core::randFloat(0.f, 360.f);
   const float dists[] = {(nearD + farD) * 0.5f, nearD, farD, nearD + (farD - nearD) * 0.25f};
-  for (int pass = 0; pass < 3; ++pass)
+  for (int pass = 0; pass < (unseenOnly ? 2 : 4); ++pass)
   {
-    const float minD = pass < 2 ? minAway : minAway * 0.66f;
+    const float minD = pass % 2 == 0 ? minAway : minAway * 0.66f;
+    const bool unseen = pass < 2;
     for (float dist : dists)
       for (int k = 0; k < 12; ++k)
       {
@@ -1702,10 +1803,8 @@ bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* o
           continue;
         if (game::dist2d(at, around) < minD || game::dist2d(at, me) < minD)
           continue;
-        float sx = 0, sy = 0;
-        if (pass == 0 && game::screenPos(game::vec(at.x, at.y, at.z + 1.f), &sx, &sy) && sx > 0.f && sx < 1.f &&
-            sy > 0.f && sy < 1.f)
-          continue; // in view: try for one out of sight first
+        if (unseen && onScreen(at))
+          continue; // in view: one out of sight first, at every distance allowed
         if (std::any_of(cars.begin(), cars.end(), [&](const Vehicle& v) { return game::dist(game::pos(v), at) < 7.f; }))
           continue;
         const float r = h * 0.0174533f;
@@ -1717,6 +1816,12 @@ bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* o
       }
   }
   return false;
+}
+} // namespace
+
+bool awaySpot(Vector3 around, float nearD, float farD, float minAway, Vector3* out, float* heading)
+{
+  return findAway(around, nearD, farD, minAway, false, out, heading);
 }
 
 bool roadNear(Vector3 around, float distance, Vector3* out, float* heading)
@@ -1853,18 +1958,27 @@ bool curbNear(Vector3 around, Vector3* out)
 
 void bringClose(const Vehicle& v, Vector3 around)
 {
-  if (!game::exists(v))
-    return;
+  if (!game::exists(v) || building(v))
+    return; // still taking its parts (held where it was made): moved once it's whole
   Vector3 at;
   float h = game::heading(game::me());
-  if (!curbNear(around, &at) && !roadNear(around, 30.f, &at, &h))
+  // A road out of your sight 40-80 m off, facing the scene, so it drives the last stretch in: popping up at the curb
+  // beside you was seen. Then 80-140 m, still unseen. The curb only when no road is out of sight.
+  const char* where = "out of sight";
+  if (!findAway(around, 40.f, 80.f, 35.f, true, &at, &h) && !findAway(around, 80.f, 140.f, 50.f, true, &at, &h))
   {
-    const Vector3 behind = game::offset(game::me(), 0.f, -30.f, 0.f);
-    at = game::vec(behind.x, behind.y, around.z);
+    where = "in sight (nowhere out of sight)";
+    h = game::heading(game::me());
+    if (!curbNear(around, &at) && !roadNear(around, 30.f, &at, &h))
+    {
+      const Vector3 behind = game::offset(game::me(), 0.f, -30.f, 0.f);
+      at = game::vec(behind.x, behind.y, around.z);
+    }
   }
   game::teleport(v, game::vec(at.x, at.y, at.z + 0.5f));
   game::setHeading(v, h);
-  core::log("fleet: a unit that couldn't get through was brought %.0f m from you", game::dist2d(at, around));
+  core::log("fleet: a unit that couldn't get through was brought %.0f m from the scene, %s", game::dist2d(at, around),
+            where);
 }
 
 Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading, const std::string& presetKey,
@@ -1905,6 +2019,15 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     s_roll = s_roll * 1664525u + 1013904223u;
     const size_t pickIndex = mine.empty() ? 0 : size_t(s_roll >> 8) % mine.size();
     const Look* pick = mine.empty() || skipSaved ? nullptr : mine[pickIndex];
+    // Built from a copy with its paint in the paint slots (a look kept from before, or one read while the game
+    // couldn't say a part's slot, may still have it among the other parts).
+    Look built;
+    if (pick)
+    {
+      built = *pick;
+      paintsToSlots(built);
+      pick = &built;
+    }
     if (pick)
       core::log("fleet: built from %s %d of %d for %s (%d parts, %d others)",
                 agencyBuild ? "the agency's own build" : "saved car", int(pickIndex) + 1, int(mine.size()),
