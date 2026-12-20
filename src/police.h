@@ -408,6 +408,9 @@ bool ready();
 // One part on with the game's own add (as a preset puts its parts on: no freeze waiting for the part's model, as the
 // fit native has). FALSE: not possible here (use the fit native).
 bool add(const Vehicle& v, uint32_t hash);
+// The part in a slot through the game's own reader (the slot native says paint slots are empty even when painted).
+// FALSE: can't be read here.
+bool slotItem(const Vehicle& v, uint32_t slot, uint32_t* out);
 } // namespace vparts
 
 // Traffic radar while you drive on duty (radar.cpp): front and rear antennas, patrol speed, lock, speed alert.

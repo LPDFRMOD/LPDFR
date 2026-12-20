@@ -330,7 +330,7 @@ struct WholeBuild
   // (the game may come back to a preset while a car's parts stream in, and a freed place is the next car's).
   uint32_t preset = 0;
   int looks = 0;
-  bool topped = false;
+  int rounds = 0; // rounds of making the car exactly the list
 };
 std::vector<WholeBuild> g_whole;
 void dressOld(const Vehicle& car, const Model& m, const Look* pick, const std::string& presetKey,
@@ -1415,10 +1415,19 @@ void upkeep(double now)
     for (const auto& sp : w.look.parts)
       if (sp.first == kLiverySlot)
         livery = sp.second;
+    // A part is on when the car's part list has it or the game's own slot reader finds it in its slot (paint isn't
+    // always in the list).
     std::vector<uint32_t> missing;
     for (uint32_t p : w.look.whole)
-      if (std::find(on.begin(), on.end(), p) == on.end())
-        missing.push_back(p);
+    {
+      if (std::find(on.begin(), on.end(), p) != on.end())
+        continue;
+      const uint32_t slot = slotOf(p);
+      uint32_t cur = 0;
+      if (slot && vparts::slotItem(w.v, slot, &cur) && cur == p)
+        continue;
+      missing.push_back(p);
+    }
     int others = 0;
     for (uint32_t p : on)
       if (std::find(w.look.whole.begin(), w.look.whole.end(), p) == w.look.whole.end())
@@ -1448,48 +1457,64 @@ void upkeep(double now)
       dressOld(keep.v, keep.model, &keep.look, keep.dept, keep.uniform);
       continue;
     }
-    else if (!missing.empty() && !w.topped)
+    else if (!missing.empty() && w.rounds < 3)
     {
-      // Most of it is on: what the game left out goes on, once, and the car is looked at again. A paint part goes on
-      // as Kerosene's respray and the mod shop put paint on: the paint in its slot off (found in the car's part list:
-      // the slot reader says paint slots are empty), then the fit native. The preset and the game's add leave paint
-      // off (Port Gellhorn's Stanier: every part on but its six paint parts, black). Anything else: the game's add.
-      int added = 0;
-      std::string swapped;
+      // Most of it is on: the car is made exactly the list, slot by slot. For each part left out, whatever is in its
+      // slot (read with the game's own reader: the slot native says a painted slot is empty, so the black paint was
+      // never taken off and the new paint was refused) comes off, then the part goes on: the fit native (the mod
+      // shop's, what Kerosene's respray uses), the game's add on the second round, the fit native again on the third.
+      // Looked at again a second later each time.
+      std::string did;
+      int put = 0;
       for (uint32_t p : missing)
       {
         const uint32_t slot = slotOf(p);
-        if (slot && isPaintSlot(slot) && game::has(kAddModItem))
-        {
-          for (uint32_t q : on)
-            if (q != p && slotOf(q) == slot)
-            {
-              if (game::has(kRemoveModItem))
-                vh::invoke<void>(kRemoveModItem, w.v, uint64_t(q));
-              char b[40];
-              std::snprintf(b, sizeof b, " %08X>%08X", q, p);
-              swapped += b;
-            }
+        uint32_t cur = 0;
+        const bool read = slot && vparts::slotItem(w.v, slot, &cur);
+        if (!read && slot)
+          cur = partIn(w.v, slot);
+        if (cur && cur != p && game::has(kRemoveModItem))
+          vh::invoke<void>(kRemoveModItem, w.v, uint64_t(cur));
+        const bool viaAdd = w.rounds == 1 && vparts::ready() && vparts::add(w.v, p);
+        if (!viaAdd && game::has(kAddModItem))
           fitItem(w.v, p);
-          ++added;
-        }
-        else if (vparts::ready())
-          added += vparts::add(w.v, p) ? 1 : 0;
+        ++put;
+        did += core::fmt(" %08X[%08X:%08X%s]", p, slot, cur, read ? "" : "?");
       }
-      if (!swapped.empty())
-        core::log("fleet: %s for %s: paint swapped (old>new):%s", w.model.name, w.dept.c_str(), swapped.c_str());
-      core::log("fleet: %s for %s: %d of %d parts on, livery on; %d left out, %d put on (paint with the fit native):%s",
-                w.model.name, w.dept.c_str(), int(w.look.whole.size() - missing.size()), int(w.look.whole.size()),
-                int(missing.size()), added, text.c_str());
-      w.topped = true;
+      core::log("fleet: %s for %s: round %d: %d of %d parts on, livery on; %d put on (part[slot:was there]) by %s:%s",
+                w.model.name, w.dept.c_str(), w.rounds + 1, int(w.look.whole.size() - missing.size()),
+                int(w.look.whole.size()), put, w.rounds == 1 ? "the game's add" : "the fit native", did.c_str());
+      ++w.rounds;
       w.at = now + 1.0;
       ++i;
       continue;
     }
     else
+    {
       core::log("fleet: %s for %s is the game's own build: %d of %d parts on, livery %08X on, %d other parts%s%s",
                 w.model.name, w.dept.c_str(), int(w.look.whole.size() - missing.size()), int(w.look.whole.size()), livery,
                 others, missing.empty() ? "" : "; still left out:", text.c_str());
+      // What's in the slot of each part that never went on, and both colours for a paint.
+      for (uint32_t p : missing)
+      {
+        const uint32_t slot = slotOf(p);
+        uint32_t cur = 0;
+        const bool read = slot && vparts::slotItem(w.v, slot, &cur);
+        int want[3] = {-1, -1, -1}, has[3] = {-1, -1, -1};
+        const bool paint = slot && isPaintSlot(slot);
+        if (paint)
+        {
+          paintRgb(p, want);
+          if (cur)
+            paintRgb(cur, has);
+        }
+        core::log("fleet:   %08X: slot %08X holds %08X%s%s", p, slot, cur, read ? "" : " (slot not readable)",
+                  paint ? core::fmt(" (paint: wanted %d,%d,%d; there %d,%d,%d)", want[0], want[1], want[2], has[0], has[1],
+                                    has[2])
+                              .c_str()
+                        : "");
+      }
+    }
     noteLivery(liveryOf(w.v));
     game::freePreset(w.preset);
     g_whole.erase(g_whole.begin() + long(i));

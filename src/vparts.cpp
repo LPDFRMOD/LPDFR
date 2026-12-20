@@ -22,6 +22,8 @@ constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint64_t kVehicleResolveRva = 0x00D35050; // CVehicle* (const guid16*)
 constexpr uint64_t kModCompC1ERva = 0x04E68150;     // CVehicleModComponent* (uint32 ecs handle)
 constexpr uint64_t kAddPartRva = 0x03D1E560;        // (comp, const item def*, uint32 flag, bool)
+constexpr uint64_t kPartGetRva = 0x01244DC0;        // void (uint32* out, uint32 ecs handle, uint32 slot hash): the part in
+                                                    // a slot, paint included (Kerosene vehmods.cpp, from VISE)
 constexpr uint64_t kItemDatabaseBaseRva = 0x0AB83EC0;
 constexpr uint64_t kModItemCatalogRva = 0x0AB83EB8;
 const uint8_t kAddPartSig[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55,
@@ -30,6 +32,7 @@ const uint8_t kResolveSig[] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8};
 using ResolveFn = uint64_t (*)(const void*);
 using CompFn = uint64_t (*)(uint32_t);
 using AddPartFn = void (*)(uint64_t comp, uint64_t def, uint32_t flag, uint8_t b);
+using PartGetFn = void (*)(uint32_t* out, uint32_t ecs, uint32_t slot);
 
 // The four parts every police preset shares: a siren with its lights and sound (Kerosene, siren.cpp).
 constexpr uint32_t kSirenParts[] = {0x4FD248B1u, 0xE98F6CA0u, 0xECEABCD5u, 0x8B99F1D5u};
@@ -329,6 +332,37 @@ void tick()
 bool ready()
 {
   return g_indexDone || g_indexFailed;
+}
+
+bool slotItem(const Vehicle& v, uint32_t slot, uint32_t* out)
+{
+  *out = 0;
+  if (!compOf(v)) // no mod component: the game's reader has nothing to read
+    return false;
+  static int s_ok = 0;
+  if (!s_ok)
+  {
+    uint8_t b = 0;
+    s_ok = executable(kPartGetRva) && readable(g_base + kPartGetRva, 1) &&
+                   (b = *reinterpret_cast<uint8_t*>(g_base + kPartGetRva)) != 0xCC && b != 0x00
+               ? 1
+               : -1;
+    if (s_ok < 0)
+      core::log("parts: the game's slot reader isn't code here");
+  }
+  if (s_ok < 0)
+    return false;
+  alignas(16) Vehicle cell = v;
+  const uint64_t veh = reinterpret_cast<ResolveFn>(g_base + kVehicleResolveRva)(&cell);
+  if (!readable(veh + 0x9C, 4))
+    return false;
+  const uint32_t ecs = *reinterpret_cast<uint32_t*>(veh + 0x9C);
+  if (!ecs)
+    return false;
+  uint32_t item = 0;
+  reinterpret_cast<PartGetFn>(g_base + kPartGetRva)(&item, ecs, slot);
+  *out = item == 0xFFFFFFFFu || item == slot ? 0u : item;
+  return true;
 }
 
 bool add(const Vehicle& v, uint32_t hash)
