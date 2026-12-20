@@ -2616,6 +2616,9 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
                   pick->spec);
       dressOld(car, m, pick, presetKey, uniform);
     }
+    // The parts the car already had aren't in its light table after the preset (the chassis: headlights, brake
+    // lights, indicators): elights looks at the car while its parts settle and has the game register them again.
+    elights::watch(car);
     noteLivery(liveryOf(car));
     return car;
   }

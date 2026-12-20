@@ -251,10 +251,13 @@ void drawLights(const Vehicle& v, double now)
 
 int g_drawn = -1; // lpdfr.ini drawn_unit_lights, read once
 std::vector<Vehicle> g_ownLights; // kept cars whose own light set has a pattern
+void forgetWatched();
 int lightBar(const Vehicle& v);
+void watchTick(double now);
 
 void tick(double now)
 {
+  watchTick(now);
   if (g_keep.empty())
     return;
   if (g_drawn < 0)
@@ -289,6 +292,7 @@ void clear()
 {
   g_keep.clear();
   g_cars.clear();
+  forgetWatched();
 }
 
 int lightBar(const Vehicle& v)
@@ -417,10 +421,9 @@ int headlights(const Vehicle& v, std::string* text)
   {
     static const char* const kSwitch[] = {"automatic", "off", "on", "parking lights"};
     const bool night = (key >> 3) & 1, high = (key >> 7) & 1;
-    *text = core::fmt("switch %s, %s (bytes %02X %02X %02X %02X);%s%s%s; %u light flags, on %016llX, locked %016llX",
-                      sw < 4 ? kSwitch[sw] : "?", high ? "high beams lit" : night ? "low beams lit" : "dark", b[0],
-                      b[1], b[2], b[3], flags.c_str(), none.empty() ? "" : "; not on this car:", none.c_str(), l.n,
-                      l.on(), l.locks());
+    *text = core::fmt("switch %s, %s; %u light flags:%s%s%s", sw < 4 ? kSwitch[sw] : "?",
+                      high ? "high beams lit" : night ? "low beams lit" : "dark", l.n, flags.c_str(),
+                      none.empty() ? "" : "; not on this car:", none.c_str());
   }
   return key;
 }
@@ -448,5 +451,165 @@ bool setHeadlights(const Vehicle& v, bool on, int* unlocked)
   }
   vh::invoke<void>(kLightSwitch, v, int32_t(on ? 2 : 1), int32_t(0), int32_t(0));
   return true;
+}
+// ---- A car's lights registered again ----
+// Read from the game's code (build 1.0.2.1). A car's light flags (the table at +0x6C / +0x70 of the component above)
+// are put there part by part: when a part is fitted, the animations of its light set are added, one entry a light
+// channel (0x03D435D0 -> 0x05362830 -> 0x05362DC0; an entry is found by its channel, 0x0006BD30), and taken out again
+// when the part comes off (0x03818960 -> 0x05DB0030 -> 0x03D40690). The headlights, the brake, reversing and indicator
+// lights are channels of the chassis part's light set and of no other part. On a car LPDFR built, the table held the
+// channels of the parts the police preset had added and nothing else (13 flags on a Highway Patrol Buffalo, 14 on a
+// Vice City one: the count of their emergency parts' channels in the game's data; the chassis has 20 more): the
+// parts the car already had when the preset came were not in it, the chassis among them, so the car had no
+// headlights to switch on. The game has a routine that goes through every part on the car and adds the light set of
+// each (0x03D40780: it's what the game runs after it takes an entry out, an entry that is there already is left
+// alone). It is called here, on the car's light component, when the low beams aren't among the flags. Its first 31
+// bytes and the first 24 of the routine it calls for each part are checked first, and it is never called again once
+// a call leaves a car with fewer flags than before.
+namespace
+{
+constexpr uint64_t kRegisterLights = 0x143d40780; // void (light component): every fitted part's light set, added
+constexpr uint64_t kAddLightSet = 0x145362830;    // (light component, part, bool): what it calls for each part
+constexpr uint64_t kLightsOn = 0x14763b94a;       // a byte the add tests first (0x053633E0): it must not be 0
+constexpr uint32_t kLowBeams = 0xC6A2C4F2u, kHighBeams = 0xE3A0BAC9u, kBrake = 0x6D5BC0DCu;
+const uint8_t kRegisterSig[] = {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B,
+                                0x41, 0x08, 0x48, 0x89, 0xCE, 0x48, 0x83, 0xE0, 0xF0, 0x8B, 0x88,
+                                0x9C, 0x00, 0x00, 0x00, 0xE8, 0xB1, 0x79, 0x12, 0x01};
+const uint8_t kAddLightSetSig[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
+                                   0x48, 0x81, 0xEC, 0x98, 0x02, 0x00, 0x00, 0x48, 0x8D, 0x7C, 0x24, 0x58};
+int g_register = 0; // 0 not checked, 1 usable, -1 not
+
+bool canRegister()
+{
+  if (g_register)
+    return g_register > 0;
+  if (!usable())
+    return false;
+  g_register = -1;
+  const auto is = [](uint64_t va, const uint8_t* sig, size_t n) {
+    return executable(at(va)) && readable(at(va), n) && std::memcmp(reinterpret_cast<void*>(at(va)), sig, n) == 0;
+  };
+  if (!is(kRegisterLights, kRegisterSig, sizeof kRegisterSig) || !is(kAddLightSet, kAddLightSetSig, sizeof kAddLightSetSig))
+  {
+    core::log("lights: the game's light registration isn't what 1.0.2.1 has: a car's missing lights are left alone");
+    return false;
+  }
+  g_register = 1;
+  return true;
+}
+
+struct Watched
+{
+  Vehicle v;
+  double made = 0, at = 0;
+  int looks = 0;
+  bool said = false;
+  int flags0 = -1, low0 = -1; // the light flags and the low beams when the car was handed over (just dressed)
+};
+std::vector<Watched> g_watch;
+} // namespace
+
+void forgetWatched()
+{
+  g_watch.clear();
+}
+
+int registerLights(const Vehicle& v, std::string* text)
+{
+  std::string dummy;
+  std::string& say = text ? *text : dummy;
+  LightSet l = lightSet(v);
+  if (!l.e)
+  {
+    say = "its light flags can't be read here";
+    return -1;
+  }
+  if (ownLight(l, kLowBeams) >= 0)
+  {
+    say = core::fmt("%u light flags, the low beams among them", l.n);
+    return 1;
+  }
+  const unsigned before = l.n;
+  const char* why = nullptr;
+  if (!canRegister())
+    why = "the game's light registration can't be used here";
+  else if (vparts::list(v).empty())
+    why = "its parts can't be read";
+  else if (!readable(at(kLightsOn), 1) || !*reinterpret_cast<const uint8_t*>(at(kLightsOn)))
+    why = "the game's lights aren't up";
+  if (why)
+  {
+    say = core::fmt("%u light flags and no low beams; %s", before, why);
+    return 0;
+  }
+  reinterpret_cast<void (*)(char*)>(at(kRegisterLights))(l.e);
+  l = lightSet(v);
+  if (!l.e || l.n < before)
+  {
+    g_register = -1;
+    core::log("lights: the game's light registration left %s with %u light flags (%u before): not used again",
+              game::ref(v).c_str(), l.n, before);
+  }
+  const bool low = ownLight(l, kLowBeams) >= 0;
+  say = core::fmt("%u light flags and no low beams: every part's lights registered again, now %u light flags, low "
+                  "beams %s, high beams %s, brake lights %s",
+                  before, l.n, low ? "yes" : "NO", ownLight(l, kHighBeams) >= 0 ? "yes" : "NO",
+                  ownLight(l, kBrake) >= 0 ? "yes" : "NO");
+  return low ? 1 : 0;
+}
+
+void watch(const Vehicle& v)
+{
+  if (!game::exists(v) ||
+      std::any_of(g_watch.begin(), g_watch.end(), [&](const Watched& w) { return w.v == v; }))
+    return;
+  Watched w;
+  w.v = v;
+  w.made = core::now();
+  w.at = w.made + 1.5;
+  const LightSet l = lightSet(v);
+  if (l.e)
+    w.flags0 = int(l.n), w.low0 = ownLight(l, kLowBeams) >= 0 ? 1 : 0;
+  g_watch.push_back(w);
+}
+
+// Each car LPDFR built is looked at 1.5, 4, 8 and 15 s after it was made (its parts go on over the first seconds):
+// one line says whether the low beams are among its light flags (and how the flags were in the frame the car was
+// dressed, the preset just given), and one more each time they had to be registered.
+void watchTick(double now)
+{
+  static const double kNext[] = {2.5, 4.0, 7.0};
+  for (size_t i = 0; i < g_watch.size();)
+  {
+    Watched& w = g_watch[i];
+    if (!game::exists(w.v))
+    {
+      g_watch.erase(g_watch.begin() + long(i));
+      continue;
+    }
+    if (now < w.at)
+    {
+      ++i;
+      continue;
+    }
+    const LightSet l = lightSet(w.v);
+    const bool had = l.e && ownLight(l, kLowBeams) >= 0;
+    std::string text;
+    const int r = registerLights(w.v, &text);
+    if (!had || !w.said)
+      core::log("headlights: %s, %.1f s after it was made: %s%s", game::ref(w.v).c_str(), now - w.made, text.c_str(),
+                w.said || w.flags0 < 0 ? ""
+                                       : core::fmt(" (%d light flags %s the low beams in the frame it was dressed)",
+                                                   w.flags0, w.low0 ? "with" : "without")
+                                             .c_str());
+    w.said = true;
+    if (r < 0 || (!had && r == 0) || w.looks >= 3)
+    {
+      g_watch.erase(g_watch.begin() + long(i));
+      continue;
+    }
+    w.at = now + kNext[w.looks++];
+    ++i;
+  }
 }
 } // namespace elights

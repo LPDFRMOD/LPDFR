@@ -253,9 +253,9 @@ bool ready()
 
 // ---- Headlights of a car LPDFR built ----
 // The headlight button (INPUT_VEH_HEADLIGHT: a tap of B on a pad, holding it ducks) switches a car's lights. On a car
-// LPDFR built, one line goes to the log when you get in (the light switch, the flags behind the lamps and their
-// locks, and what the car's light slots hold), one after each tap (what it changed) and one when the lights change
-// by themselves. A tap the game answers with no change at all is answered here (lpdfr.ini headlight_fix = 0 leaves
+// LPDFR built, one line goes to the log when you get in (the light switch and the flags behind the lamps with their
+// locks; when the low beams aren't among the flags they are registered again, and a second line says so with what
+// the car's light slots hold), one after each tap (what it changed) and one when the lights change by themselves. A tap the game answers with no change at all is answered here (lpdfr.ini headlight_fix = 0 leaves
 // it to the game): the lights go on, or off when they were lit, through the game's own switch (elights.cpp has how
 // the switch works).
 constexpr uint64_t kJustPressed = 0xE224B6D0A7FBE8EFull; // IS_CONTROL_JUST_PRESSED
@@ -320,8 +320,16 @@ void watchHeadlights(double now)
       return;
     std::string text;
     h.key = elights::headlights(v, &text);
-    core::log("headlights: you drive %s: %s; slots:%s", game::ref(v).c_str(), text.c_str(), lightSlots(v).c_str());
+    core::log("headlights: you drive %s: %s", game::ref(v).c_str(), text.c_str());
     h.lines = 1;
+    if (h.key >= 0 && !((h.key >> 13) & 1))
+    {
+      // No low beams among the car's light flags: its parts' lights are registered again (elights.cpp has why).
+      elights::registerLights(v, &text);
+      h.key = elights::headlights(v);
+      core::log("headlights: %s; slots:%s", text.c_str(), lightSlots(v).c_str());
+      h.lines = 2;
+    }
     return;
   }
   if (!game::exists(v) || !game::has(kJustPressed) || !game::has(kPressed))
@@ -352,6 +360,12 @@ void watchHeadlights(double now)
   {
     h.upAt = -1;
     std::string text;
+    if (h.before >= 0 && !((h.before >> 13) & 1) && elights::registerLights(v, &text) == 1)
+    {
+      h.before |= 1 << 13;
+      if (h.lines < kHeadLines && ++h.lines)
+        core::log("headlights: %s", text.c_str());
+    }
     int after = elights::headlights(v, &text);
     if (after < 0 || h.before < 0)
       return; // not readable here: said once, when you got in
