@@ -64,6 +64,11 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `lightbar_off_key` | `O` | Key that switches everything off (`none` for no key). |
 | `lightbar_stick_blip` | `0` | `1`: pushing the left stick up blips the siren again. |
 | `lightbar_police_only` | `0` | `1`: stages on police vehicles only (ambulances and fire trucks keep the game's siren). |
+| `light_wash` | `1` | Red and blue light thrown onto the street around your car when its lights are on (adapted from VIbrant). |
+| `light_wash_units` | `1` | The same around up to four police cars near you with their lights on. |
+| `light_wash_intensity` | `800` | How bright, in percent (0-1200). |
+| `light_wash_range` | `38` | How far your car's wash reaches, in metres. `light_wash_unit_range` (`32`) is the units'. |
+| `lights_only_pattern` | `2` | The car's factory flash pattern for lights only (1-4; `0` leaves the game's). Lights and siren is always pattern 1. |
 
 ## Voice commands
 | Setting | Default | What it does |

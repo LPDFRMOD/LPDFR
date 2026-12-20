@@ -486,6 +486,13 @@ void openSettings()
               };
               items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
               items.push_back(ui::section("World"));
+              items.push_back(ui::toggle("Light wash", &wash::enabled,
+                                         "Red and blue light thrown onto the street around your car when its lights "
+                                         "are on (adapted from VIbrant).",
+                                         [] { wash::saveSettings(); }));
+              items.push_back(ui::toggle("Light wash on nearby units", &wash::nearby,
+                                         "The same around up to four police cars near you with their lights on.",
+                                         [] { wash::saveSettings(); }));
               items.push_back(ui::link("Department vehicles", "The real police cars LPDFR copied: your patrol car and "
                                        "units are built like them.", openVehicles));
               items.push_back(ui::action(core::fmt("Use this vehicle as patrol car (%d on file)", motorpool::modelCount()),
@@ -1281,6 +1288,7 @@ void scriptMain()
       PERF("voice", voice::tick(now));
       PERF("fleet", fleet::upkeep(now));
       PERF("elights", elights::tick(now));
+      PERF("wash", wash::tick(now));
       PERF("vparts", vparts::tick());
       PERF("backup", backup::tick(now));
       PERF("discord", discord::tick(now));

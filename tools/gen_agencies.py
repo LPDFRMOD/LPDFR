@@ -107,10 +107,11 @@ def main(kit_path, var_path):
                 parts = list(base['parts'])
                 exact = bool(own)
                 if not exact:
-                    parts = [p for p in parts if p not in liveries and p not in all_lights]
-                    parts.append(livery)
-                    if lights:
-                        parts.append(lights)
+                    # No configuration of the game's own carries this livery (a mod shop livery: Port Gellhorn's,
+                    # say). Another agency's whole configuration with the livery swapped kept that agency's paint and
+                    # trim ("very wrong"): the car is the model's factory police preset with the agency's livery and
+                    # light set on it, as the game's own police builds are (ItsMK1/florinida-fr, ViceNET).
+                    parts = [livery] + ([lights] if lights else [])
                 elif lights and NOOSE_LIGHTS in parts:
                     # The game's own configuration carries another light set (Lummox's Stanier has the NOOSE set, which
                     # lights nothing on it): the agency's own set from the kit goes in its place.

@@ -464,7 +464,20 @@ void tick(double now);
 // TRUE when the stages are on: the car's siren mute is this module's to set.
 bool active();
 void reload();
+// The emergency vehicle you're driving (or left with its lights on), and its stage: 0 off, 1 lights, 2 lights and siren.
+Vehicle car();
+int stage();
 } // namespace lightbar
+
+// The light wash (wash.cpp, adapted from VIbrant by Proper, GPL-3.0): red and blue light thrown onto the street around
+// police cars with their lights on, and the factory flash pattern for each stage of yours.
+namespace wash
+{
+extern bool enabled, nearby;
+void tick(double now);
+void reload();
+void saveSettings();
+} // namespace wash
 
 // Police holster animations for your sidearm while on duty (holster.cpp).
 namespace holster

@@ -13,6 +13,7 @@
 
 namespace tow
 {
+bool dispatchTruck(); // makes the truck (spawnTruck) and sends it in
 namespace
 {
 enum class Stage
@@ -396,7 +397,6 @@ int deckScore(const Vehicle& truck, float* deckHeight)
 // truck through its presets, which crashed the game: now each truck is made with one preset and measured once.
 std::vector<uint32_t> g_notFlatbed;
 bool g_notLoaded = false;
-uint32_t g_trying = 0;
 
 std::vector<uint32_t>& notFlatbed()
 {
@@ -424,34 +424,113 @@ std::vector<uint32_t>& notFlatbed()
   return g_notFlatbed;
 }
 
-void calibrateTick(double now)
+// Which Yankee it is, read from its own parts once its preset is on (not guessed from its shape): a box truck has
+// a cargo box and the stickers on its back; a tow truck has the tow hook. Kerosene's part names (data/
+// vehicle_parts.txt, from the game files).
+const uint32_t kBoxParts[] = {0x222B78DD, 0x096E4763,                         // Cargo 6, 7
+                              0x26394F70, 0x85E1B35B,                         // Propset Cargo
+                              0x68A0F7A2, 0xD4330172, 0xC5B4142F,             // Sticker Truckback Graffiti
+                              0x8AEE22EE, 0x40D98EC2, 0x7E56F2CC, 0xF4B32989, // Truck Back Stickers
+                              0xE910FB6D, 0x5C9CF7CE, 0x6A1B92CB, 0xD9625C10};
+constexpr uint32_t kTowHook = 0xBC0D74CB; // Towhook Medium 1
+uint32_t g_checkPreset = 0;               // the preset of the truck on its way, to check once it's built
+int g_checks = 0, g_swaps = 0;
+
+std::vector<uint32_t> presetList(const char* key)
 {
-  if (!g_cal.on || now < g_cal.next)
-    return;
-  g_cal.on = false;
-  if (!game::exists(g_truck) || !g_trying)
-    return;
-  float deck = 0.f;
-  const int score = deckScore(g_truck, &deck);
-  core::log("tow: Yankee preset %08X: %d%% of the back is flat deck (at %.2f m)", g_trying, score, deck);
   core::Ini ini;
   ini.load(core::iniPath());
-  if (score >= 45)
+  std::vector<uint32_t> out;
+  std::string v = ini.get(key);
+  for (char& c : v)
+    if (c == ',')
+      c = ' ';
+  for (const char* c = v.c_str(); *c;)
   {
-    g_towPreset = g_trying;
-    g_flatbed = true;
-    ini.set("tow_flatbed_preset", core::fmt("%08X", g_trying));
-    core::log("tow: the flatbed is preset %08X (kept)", g_trying);
+    char* end = nullptr;
+    const unsigned long h = std::strtoul(c, &end, 16);
+    if (end == c)
+      break;
+    out.push_back(uint32_t(h));
+    c = end;
   }
-  else
+  return out;
+}
+
+// The preset to send: the one that last checked out as a tow truck (first time: C9BD063C, seen as the hook truck),
+// else the next one not found to be a box truck.
+uint32_t pickTowPreset(const std::vector<uint32_t>& all)
+{
+  const std::vector<uint32_t> box = presetList("tow_box_presets");
+  auto ok = [&](uint32_t h) { return h && std::find(box.begin(), box.end(), h) == box.end(); };
+  const std::vector<uint32_t> good = presetList("tow_good_preset");
+  if (!good.empty() && ok(good[0]))
+    return good[0];
+  if (ok(0xC9BD063Cu) && std::find(all.begin(), all.end(), 0xC9BD063Cu) != all.end())
+    return 0xC9BD063Cu;
+  for (uint32_t h : all)
+    if (ok(h))
+      return h;
+  return all.empty() ? 0 : all[0];
+}
+
+void checkTruck(double now)
+{
+  if (!g_checkPreset || now < g_cal.next || g_stage == Stage::None || !game::exists(g_truck))
+    return;
+  const std::vector<uint32_t> on = vparts::list(g_truck);
+  if (on.empty() && ++g_checks < 5)
   {
-    notFlatbed().push_back(g_trying);
-    std::string list;
-    for (uint32_t h : notFlatbed())
-      list += (list.empty() ? "" : ",") + core::fmt("%08X", h);
-    ini.set("tow_not_flatbed", list);
+    g_cal.next = now + 2.0; // its parts aren't readable yet
+    return;
   }
+  const bool box = std::any_of(on.begin(), on.end(), [](uint32_t p) {
+    return std::find(std::begin(kBoxParts), std::end(kBoxParts), p) != std::end(kBoxParts);
+  });
+  const bool hook = std::find(on.begin(), on.end(), kTowHook) != on.end();
+  const uint32_t preset = g_checkPreset;
+  g_checkPreset = 0;
+  core::log("tow: Yankee preset %08X: %s (%d parts)", preset, box ? "a box truck" : hook ? "a tow truck (hook)" : "no box",
+            int(on.size()));
+  core::Ini ini;
+  ini.load(core::iniPath());
+  if (!box)
+  {
+    ini.set("tow_good_preset", core::fmt("%08X", preset));
+    ini.save(core::iniPath());
+    return;
+  }
+  std::vector<uint32_t> bad = presetList("tow_box_presets");
+  if (std::find(bad.begin(), bad.end(), preset) == bad.end())
+    bad.push_back(preset);
+  std::string list;
+  for (uint32_t h : bad)
+    list += (list.empty() ? "" : ",") + core::fmt("%08X", h);
+  ini.set("tow_box_presets", list);
+  if (presetList("tow_good_preset").size() && presetList("tow_good_preset")[0] == preset)
+    ini.set("tow_good_preset", "");
   ini.save(core::iniPath());
+  // A box truck never arrives: while it's still on its way and out of sight, it's swapped for another.
+  float sx = 0, sy = 0;
+  const bool seen = game::screenPos(game::pos(g_truck), &sx, &sy) && sx > 0.f && sx < 1.f && sy > 0.f && sy < 1.f &&
+                    game::distTo(g_truck) < 150.f;
+  if (g_stage == Stage::Driving && !seen && g_swaps < 3)
+  {
+    ++g_swaps;
+    game::blipRemove(g_blip);
+    game::unclaim(g_driver);
+    game::removePed(g_driver);
+    game::removeVehicle(g_trailer);
+    game::removeVehicle(g_truck);
+    g_driver = Ped{};
+    g_truck = g_trailer = Vehicle{};
+    core::log("tow: the box truck was swapped for another before it arrived");
+    if (!dispatchTruck())
+    {
+      core::notify("Dispatch: no tow truck available right now.");
+      release();
+    }
+  }
 }
 
 // Where the truck is made: on a road well away from the scene and from you (it drives in, never appears on top of
@@ -516,28 +595,21 @@ bool spawnTruck(const Vehicle& target)
   {
     if (m == "towtruck")
     {
-      // Made with one preset only, applied once: the flatbed if it's known, else the next one not yet ruled out.
+      // Made with one preset only, applied once (never left to the game, which rolls box trucks too): the one that
+      // checked out as a tow truck before, else the next one not found to be a box truck. Its parts are checked
+      // once it's built (checkTruck).
       fleet::Model tm = fleet::towTruck();
-      uint32_t pick = towPreset();
-      g_trying = 0;
-      if (!pick)
-        for (uint32_t h : tm.presets)
-          if (std::find(notFlatbed().begin(), notFlatbed().end(), h) == notFlatbed().end())
-          {
-            pick = g_trying = h;
-            break;
-          }
+      const uint32_t pick = pickTowPreset(tm.presets);
       if (pick)
         tm.presets = {pick};
       truck = fleet::spawnVehicle({tm}, at, heading, "Tow_Truck");
       if (game::exists(truck))
       {
-        g_flatbed = towPreset() != 0;
-        if (g_trying)
-        {
-          g_cal = Calibration{true, 0, core::now() + 6.0}; // measured once it's settled
-          core::log("tow: trying Yankee preset %08X for the flatbed", g_trying);
-        }
+        g_flatbed = false; // a hook truck: the car goes behind it
+        g_checkPreset = pick;
+        g_checks = 0;
+        g_cal.next = core::now() + 3.0;
+        core::log("tow: Yankee preset %08X", pick);
       }
     }
     else
@@ -617,15 +689,29 @@ void request(const Vehicle& v)
     return core::notify("Someone is still at the wheel. Get them out first.");
   loadSettings();
   g_target = v;
-  if (!spawnTruck(v))
+  g_swaps = 0;
+  if (!dispatchTruck())
   {
     g_target = Vehicle{};
     core::notify("Dispatch: no tow truck available right now.");
     radio::say(core::fmt("%s, negative, no tow available at this time.", radio::callsignSpoken().c_str()));
     return;
   }
-  const double now = core::now();
   game::keep(g_target);
+  g_targetBlip = game::blipAdd(game::pos(g_target), "blip_style_objective_minor", "blip_car");
+  radio::chirp();
+  const float dist = game::distTo(g_truck);
+  core::notify("Dispatch: a tow truck is on its way, %.0f m out.", dist);
+  const int minutes = std::max(1, int(dist / 600.f));
+  radio::say(core::fmt("Copy %s, tow truck en route to %s, E T A %d minute%s.", radio::callsignSpoken().c_str(),
+                       radio::district(game::pos(g_target)).c_str(), minutes, minutes == 1 ? "" : "s"));
+}
+
+bool dispatchTruck()
+{
+  if (!spawnTruck(g_target))
+    return false;
+  const double now = core::now();
   game::keep(g_truck);
   if (game::exists(g_trailer))
     game::keep(g_trailer);
@@ -635,18 +721,12 @@ void request(const Vehicle& v)
   g_blip = game::blipAdd(game::pos(g_truck), "blip_style_friendly", "blip_car");
   game::blipColour(g_blip, {"color_orange", "color_yellow"}); // tow truck: orange
   game::blipScale(g_blip, 1.3f);
-  g_targetBlip = game::blipAdd(game::pos(g_target), "blip_style_objective_minor", "blip_car");
   game::driveTo(g_driver, g_truck, truckGoal(), 20.f, game::drive::kNormal, 3.f);
   g_requestedAt = now;
   g_progressAt = now;
   g_bestDistance = 1e9f;
   setStage(Stage::Driving, now, 140.0);
-  radio::chirp();
-  const float dist = game::distTo(g_truck);
-  core::notify("Dispatch: a tow truck is on its way, %.0f m out.", dist);
-  const int minutes = std::max(1, int(dist / 600.f));
-  radio::say(core::fmt("Copy %s, tow truck en route to %s, E T A %d minute%s.", radio::callsignSpoken().c_str(),
-                       radio::district(game::pos(g_target)).c_str(), minutes, minutes == 1 ? "" : "s"));
+  return true;
 }
 
 void requestLooking()
@@ -710,8 +790,8 @@ void openPicker()
 void tick(double now)
 {
   drawPicker();
-  calibrateTick(now);
-  g_flatbedFwd = g_flatbed && !g_cal.on;
+  checkTruck(now);
+  g_flatbedFwd = g_flatbed;
   if (g_stage == Stage::None)
     return;
   if (!game::exists(g_truck) || !game::exists(g_driver) || game::dead(g_driver))

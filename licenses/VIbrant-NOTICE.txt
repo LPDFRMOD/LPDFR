@@ -1,0 +1,10 @@
+src/wash.cpp is adapted from VIbrant, Emergency Lighting Enhancement by Proper
+https://github.com/properrrr/VIbrant (main, December 2026)
+Licensed under the GNU General Public License v3.0, the same licence as LPDFR (see LICENSE).
+
+Adapted: the emitter layout beyond each side of the body from the model's dimensions, the red/blue colours,
+the continuous alternating flash, intensity (800%, blue x1.04, capped at 1200%) and range, the nearby
+emergency vehicles' wash with its classification memo and scan cadence, and the factory pattern request after
+a stage settles. VIbrant credits ViceNativeELS (MIT, see ViceNativeELS-LICENSE.txt) for the pattern hashes and
+availability check, and Lightbar by keiranross (GPL-3.0). Not used: VIbrant's standalone hooks, its code patch
+for the horn branch and its audio.

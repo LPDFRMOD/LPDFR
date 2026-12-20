@@ -66,6 +66,7 @@ bool g_loaded = false;
 Vehicle g_car;
 bool g_inCar = false;
 int g_stage = 0;
+double g_stageAt = 0; // when the stage last changed
 int g_restoring = 0;
 double g_sirenAt = -1;
 unsigned g_ticks = 0;
@@ -168,6 +169,7 @@ void setLights(const Vehicle& v, bool on)
 void setStage(int n, const char* why)
 {
   g_stage = n;
+  g_stageAt = core::now();
   core::log("lightbar: stage %d, %s (%s)", n, kNames[n], why);
 }
 
@@ -356,5 +358,14 @@ void tick(double now)
 void reload()
 {
   g_loaded = false;
+}
+Vehicle car()
+{
+  return game::exists(g_car) ? g_car : Vehicle{};
+}
+
+int stage()
+{
+  return game::exists(g_car) ? g_stage : 0;
 }
 } // namespace lightbar

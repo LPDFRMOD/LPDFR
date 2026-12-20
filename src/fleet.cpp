@@ -289,6 +289,43 @@ std::vector<PendingLook> g_pending;
 
 // Cars whose parts went on with the game's add: checked again a little later (the add takes effect a few frames on),
 // and what's still missing added again.
+// The slots that only decorate a car (Kerosene's slot names, from the game's modtypes): stickers, decals, window
+// stickers, sun strips, a second livery layer. A spawned car comes with whatever the game rolled in them (bumper
+// stickers, dealer stickers, graffiti); an agency's car has only what its own build lists.
+const uint32_t kDecorSlots[] = {
+    0x46268FEE, // Livery Layer 2
+    0xCA4AD6F8, 0x22C10B34, 0xD1588A4A, // Stickers, Sticker, Sticker Pack
+    0xFA976E8F, // Partner Tags
+    0x87367F06, 0x6C5A65DF, 0x0E13A5CB, // Dealer Window Banner, Dealer Price Sticker, Dealer Window Sticker
+    0xA8729566, 0x655AFDAE, 0x573F2FF0, // Headlight, Truck Back, Warning Stickers
+    0xB341236F, 0xAE6293FD, 0x574AC2CD, // Side Window, Windscreen, Rear Window Stickers
+    0x6AE72F96, // Sun Strip
+    0x9128A436, 0x12E67559, 0x9D8534A4, 0x90F3C780, 0x24976C6B, // Rear Window Decals
+    0x32E44EFB, 0x2B768E01, 0x97B2584C, // Aero Cover, Badge, Spoiler Stickers
+    0x9A861297, 0xDDB76582, 0x6EFC5677, // Rim Cap, Caliper, Steering Wheel Stickers
+};
+
+// Takes off every decoration the build doesn't list (what the game rolled when the car was made).
+void clearDecorations(const Vehicle& v, const std::vector<uint32_t>& wanted)
+{
+  if (!game::exists(v) || !game::has(kRemoveModItem))
+    return;
+  int removed = 0;
+  for (uint32_t item : vparts::list(v))
+  {
+    if (std::find(wanted.begin(), wanted.end(), item) != wanted.end())
+      continue;
+    const uint32_t slot = slotOf(item);
+    if (slot && std::find(std::begin(kDecorSlots), std::end(kDecorSlots), slot) != std::end(kDecorSlots))
+    {
+      vh::invoke<void>(kRemoveModItem, v, uint64_t(item));
+      ++removed;
+    }
+  }
+  if (removed)
+    core::log("fleet: %d sticker(s) or decal(s) the build doesn't have taken off", removed);
+}
+
 struct Recheck
 {
   Vehicle v;
@@ -508,10 +545,14 @@ uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr, uint
 struct AgencyPaint
 {
   const char* dept;
+  uint64_t model; // 0: every car of the agency
   int primary[3], secondary[3];
 };
 const AgencyPaint kAgencyPaints[] = {
-    {"Highway_Patrol", {12, 12, 12}, {12, 12, 12}},
+    {"Highway_Patrol", 0, {12, 12, 12}, {12, 12, 12}},
+    // Watson Bay's Bison 900 is no build of the game's own (it has none for Watson Bay but the Blast) and lists no
+    // paint, so it came out in whatever colour the game rolled: white, every time.
+    {"Watson_Bay_PD", 0x9F29DF31FB88898Full, {235, 235, 235}, {235, 235, 235}},
 };
 
 // The agency's builds of this model, as looks LPDFR's builder takes (the livery and light set by slot, then every
@@ -533,7 +574,7 @@ std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
           l.extra.push_back(a.parts[i]);
       // Its own paint, where known: the model's closest paint parts by slot, and the template's paint left out.
       for (const AgencyPaint& ap : kAgencyPaints)
-        if (std::string(ap.dept) == a.dept)
+        if (std::string(ap.dept) == a.dept && (!ap.model || ap.model == a.model))
         {
           int c1[3] = {0, 0, 0}, c2[3] = {0, 0, 0};
           const uint32_t p1 = paintNear(a.model, ap.primary[0], ap.primary[1], ap.primary[2], c1, kPrimaryPaintSlot);
@@ -593,11 +634,12 @@ const Model kLowline = {0xE72C86983FEF4C16ull,
 const Model kBison = {0x090032E09079F6FEull, {0x272B583Fu, 0x916E4C03u}, "Police Bison 1800"};
 const Model kLandstalker = {0x0969E976D376E60Bull, {0x82D4A58Cu}, "Police Landstalker"};
 const Model kGauntlet = {0x1E4C5B339626C217ull, {0x087D0BC4u, 0x829DF565u}, "Police Gauntlet"};
+const Model kBlast = {0xFDA9BEA1D416F987ull, {0x825481B7u}, "Police Blast"};
 
 std::vector<Model> choices()
 {
   std::vector<Model> m = cruisers(false);
-  for (const Model& x : {kMontagne, kLowline, kBison, kLandstalker, kGauntlet})
+  for (const Model& x : {kMontagne, kLowline, kBison, kLandstalker, kGauntlet, kBlast})
     m.push_back(x);
   m.push_back(riotVan());
   m.push_back(towTruck());
@@ -1382,6 +1424,8 @@ void upkeep(double now)
     {
       core::log("fleet: parts done (%d pass(es) left); light bar %d%s%s", r.left, elights::lightBar(r.v),
                 n > 0 ? "; still missing:" : "", n > 0 ? missing.c_str() : "");
+      if (!r.wanted.empty())
+        clearDecorations(r.v, r.wanted);
       g_recheck.erase(g_recheck.begin() + long(i));
       continue;
     }

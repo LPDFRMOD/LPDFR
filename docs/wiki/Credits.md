@@ -8,6 +8,8 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
   comes from ScriptHook VI (CC BY 4.0). The release zip includes the official, unchanged `ViceHook.dll`, with its
   `LICENSE` and `NOTICE.md` (MinHook's BSD licence and the NativeDB's CC BY 4.0).
 - **MenyooVI**: the way duty weapons are handed over.
+- **VIbrant** by Proper ([properrrr/VIbrant](https://github.com/properrrr/VIbrant), GPL-3.0): the light wash around
+  police cars with their lights on and the factory flash pattern for each stage (`src/wash.cpp`).
 - **GTADB** ([rolux/gtadb.org](https://github.com/rolux/gtadb.org), data CC BY 4.0): where the Port Gellhorn, Mariana
   and Lummox stations are (`src/duty.cpp`).
 - **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, `licenses/VISE-LICENSE.txt`): native
