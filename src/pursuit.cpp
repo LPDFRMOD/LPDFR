@@ -30,6 +30,10 @@ struct Runner
   Vector3 lastTaskAt{}; // where they were when last given a task (didn't move from there: the task didn't work)
   double carSince = 0;  // got into the car they're fleeing in at (a car just got into isn't "stuck")
   double bailedAt = -100; // told to bail out at (still climbing out: not "back in a vehicle")
+  // The car they got out of (crashed, stuck, bailed): locked once they're clear of it, as a high-risk stop locks the
+  // driver's car, so the flee task doesn't walk them straight back into it (in, out, in, out). Unlocked at the end.
+  Vehicle abandoned;
+  bool abandonedLocked = false;
   double stallSince = 0;
   // Out of sight too long: an air unit searches before they count as escaped.
   bool searching = false, spotted = false;
@@ -187,9 +191,18 @@ bool forceSurrender(const Ped& p)
 
 namespace
 {
+void unlockAbandoned(Runner& r)
+{
+  if (r.abandonedLocked && game::exists(r.abandoned))
+    VEHICLE::SET_VEHICLE_DOORS_LOCKED(r.abandoned, 1);
+  r.abandonedLocked = false;
+}
+
 void bailOut(Runner& r, double now)
 {
   r.onFoot = true;
+  if (game::exists(r.vehicle))
+    r.abandoned = r.vehicle;
   r.bailedAt = now;
   game::leaveVehicle(r.ped);
   r.nextTask = now + 2.0; // the flee task once they are out
@@ -220,6 +233,9 @@ void start(const Ped& suspect, const char* reason)
     if (!old->resolved)
       return;
     // Ran again after giving up earlier in this pursuit: chase them afresh.
+    for (Runner& r : g_runners)
+      if (r.ped == suspect)
+        unlockAbandoned(r);
     g_runners.erase(std::remove_if(g_runners.begin(), g_runners.end(),
                                    [&](const Runner& r) {
                                      return r.ped == suspect;
@@ -533,8 +549,20 @@ void tick(double now)
       }
     }
 
-    // Ran and got back into a car (theirs or another): fleeing by car again, not driving off like anyone else.
-    if (r.onFoot && !r.fighting && game::inVehicle(r.ped) && now - r.bailedAt > 5.0)
+    // Climbed back into the car they left (before it was locked behind them): out again and running on foot.
+    if (r.onFoot && !r.fighting && game::inVehicle(r.ped) && game::exists(r.abandoned) &&
+        game::vehicleOf(r.ped) == r.abandoned)
+    {
+      if (now - r.bailedAt > 1.5)
+      {
+        r.bailedAt = now;
+        game::leaveVehicle(r.ped);
+        r.nextTask = now + 1.5;
+        core::log("pursuit %s: back in the car they left: out again, on foot", game::ref(r.ped).c_str());
+      }
+    }
+    // Ran and got back into a car (another one): fleeing by car again, not driving off like anyone else.
+    else if (r.onFoot && !r.fighting && game::inVehicle(r.ped) && now - r.bailedAt > 5.0)
     {
       r.onFoot = false;
       r.vehicle = game::vehicleOf(r.ped);
@@ -550,6 +578,8 @@ void tick(double now)
     if (!r.onFoot && !game::inVehicle(r.ped))
     {
       r.onFoot = true;
+      if (game::exists(r.vehicle))
+        r.abandoned = r.vehicle;
       r.nextTask = now + 0.5;
       game::blipRemove(r.blip);
       r.blip = game::blipAdd(at, "blip_style_enemy", "blip_npc_target");
@@ -583,6 +613,8 @@ void tick(double now)
           game::leaveVehicle(r.ped);
           game::fight(r.ped, self);
           r.onFoot = true;
+          if (game::exists(r.vehicle))
+            r.abandoned = r.vehicle;
           r.nextTask = now + 10.0;
           core::notify("The suspect is getting out to fight!");
           radio::react(r.ped, radio::Line::Fighting);
@@ -610,6 +642,14 @@ void tick(double now)
 
     // Keep a runner running flat out; a new spot only when they reach theirs or stall (not every few seconds:
     // re-routing them that often ran them round in circles).
+    if (r.onFoot && !game::inVehicle(r.ped) && !r.abandonedLocked && game::exists(r.abandoned) &&
+        game::dist(game::pos(r.ped), game::pos(r.abandoned)) > 2.5f)
+    {
+      // Clear of the car they left: locked behind them.
+      VEHICLE::SET_VEHICLE_DOORS_LOCKED(r.abandoned, 2);
+      r.abandonedLocked = true;
+      core::log("pursuit %s: the car they left is locked behind them", game::ref(r.ped).c_str());
+    }
     if (r.onFoot && !r.fighting && !game::inVehicle(r.ped))
     {
       if (game::speed(r.ped) > 0.5f)
@@ -707,6 +747,7 @@ void end(const char* how)
   for (Runner& r : g_runners)
   {
     game::blipRemove(r.blip);
+    unlockAbandoned(r);
     const bool held = game::exists(r.ped) && (contacts::inCustody(r.ped) || contacts::isStopped(r.ped));
     if (game::exists(r.ped) && !held)
     {
@@ -734,6 +775,7 @@ void clear()
   for (Runner& r : g_runners)
   {
     game::blipRemove(r.blip);
+    unlockAbandoned(r);
     if (game::exists(r.ped))
     {
       game::ignoreWorld(r.ped, false);
