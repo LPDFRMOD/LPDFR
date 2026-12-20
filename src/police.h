@@ -411,6 +411,18 @@ bool add(const Vehicle& v, uint32_t hash);
 // The part in a slot through the game's own reader (the slot native says paint slots are empty even when painted).
 // FALSE: can't be read here.
 bool slotItem(const Vehicle& v, uint32_t slot, uint32_t* out);
+// Closed slots (vparts.cpp has how they work): a car keeps a bit per slot, and the game never fits a part in a slot
+// whose bit is set. Parts open slots as they are fitted; a change of spec (a preset on a car made plain) closes them
+// all again while the parts that opened them stay on, so what the preset adds for those slots (the paint) is dropped.
+// A part that is only a set of other parts: the game puts those on, never the set itself.
+bool isSet(uint32_t part);
+// The slots these parts open between them (and none of them closes), by the game's own rules.
+std::vector<uint32_t> opened(const std::vector<uint32_t>& parts);
+// For each slot, 1: closed on this car, 0: open, -1: can't be read here.
+std::vector<int> slotsClosed(const Vehicle& v, const std::vector<uint32_t>& slots);
+// Opens every slot these parts open that is closed on the car, with the game's own opener. How many it opened (which
+// gets them), -1 when the car's slots can't be read here.
+int openSlots(const Vehicle& v, const std::vector<uint32_t>& parts, std::string* which = nullptr);
 } // namespace vparts
 
 // Traffic radar while you drive on duty (radar.cpp): front and rear antennas, patrol speed, lock, speed alert.

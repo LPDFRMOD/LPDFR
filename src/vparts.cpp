@@ -365,6 +365,169 @@ bool slotItem(const Vehicle& v, uint32_t slot, uint32_t* out)
   return true;
 }
 
+// ---- Closed slots ----
+// A car's part component holds a bit per slot (+0x3D0, 0x84 bytes): set, the slot is closed. A part for a closed slot
+// is never fitted (the game's part update, 0x012A9930: 0x0031A5D0 puts it off while the bit is set, 0x051D6B50 drops
+// it once nothing else changes) and a part already in a slot that closes is taken off. Fitting a part runs its rules
+// (0x05292F40): a rule of type 3 opens a slot (0x00468C20), type 2 closes one (0x00468E40); taking the part off does
+// the reverse. The bits are copied whole from the spec's record whenever the car's spec changes (0x03D452C0, called
+// by the preset routine 0x03815BE0), and the parts that stay on through the change are not fitted again: the slots
+// they had opened are closed again and stay closed. The paint type parts every car has open the paint slots, so a
+// car made plain and then given a police preset drops the preset's paint (and its rim colours): it came out black.
+// The rules are in slot_locks.inc (tools/gen_slot_locks.py, from the game's vehicle data).
+#include "slot_locks.inc"
+namespace
+{
+constexpr uint64_t kSlotCatalogRva = 0x093F35B8; // the slots, in the order of the bits: +0x14 count, +0x18 offsets
+constexpr uint64_t kOpenSlotRva = 0x00468C20;    // void (comp, uint32 slot): one closing less, the bit off at the last
+const uint8_t kOpenSlotSig[] = {0x56, 0x57, 0x48, 0x8B, 0x05, 0x8F, 0xA9, 0xF8,
+                                0x08, 0x48, 0x85, 0xC0, 0x41, 0x0F, 0x94, 0xC0};
+constexpr uint32_t kSlotBits = 0x420;
+using OpenSlotFn = void (*)(uint64_t comp, uint32_t slot);
+
+// Each slot's bit, read once from the game's slot catalog (the place of the slot in it, as 0x00468C20 finds it).
+std::unordered_map<uint32_t, uint32_t> g_slotBit;
+int g_slotBits = 0; // 0 not read, 1 read, -1 can't be
+
+bool slotBitsRead()
+{
+  if (g_slotBits)
+    return g_slotBits > 0;
+  if (!check())
+    return false;
+  g_slotBits = -1;
+  const char* why = "the game's slot list can't be read";
+  if (readable(g_base + kSlotCatalogRva, 8) && readable(g_base + kItemDatabaseBaseRva, 8))
+  {
+    const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kSlotCatalogRva);
+    const uint64_t db = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
+    if (readable(cat + 0x14, 0xC) && pointerLike(db))
+    {
+      const uint32_t count = *reinterpret_cast<const uint32_t*>(cat + 0x14);
+      const uint64_t offsetsAt = *reinterpret_cast<const uint64_t*>(cat + 0x18);
+      if (count && count <= 65536 && readable(offsetsAt, size_t(count) * 4))
+      {
+        const auto* offsets = reinterpret_cast<const uint32_t*>(offsetsAt);
+        for (uint32_t i = 0; i < count; ++i)
+          if (offsets[i] && readableFast(db + offsets[i], 0x24))
+            g_slotBit.emplace(*reinterpret_cast<const uint32_t*>(db + offsets[i] + 0x20), i);
+      }
+    }
+  }
+  if (!g_slotBit.empty())
+    why = bytesAre(kOpenSlotRva, kOpenSlotSig, sizeof kOpenSlotSig) ? nullptr
+                                                                    : "the game's slot opener isn't what 1.0.2.1 has";
+  if (why)
+  {
+    core::log("parts: %s: closed slots are left closed", why);
+    return false;
+  }
+  g_slotBits = 1;
+  core::log("parts: the game's slot list read (%d slots)", int(g_slotBit.size()));
+  return true;
+}
+
+// Checked once, on the first car: the game tests a part's slot by the number the part's definition carries (+0x6C,
+// 0x0031A5D0 and 0x03819090), and opens a slot by its place in the slot catalog (0x00468C20). They must be the same
+// number for every part on the car, or the bits aren't what they're taken for here and nothing is read or opened
+// (nor before a car with parts has been looked at).
+bool slotBitsAgree(uint64_t comp)
+{
+  static int s_agree = 0;
+  if (s_agree)
+    return s_agree > 0;
+  std::vector<Part> ps;
+  if (!partsOf(comp, &ps))
+    return false;
+  int same = 0, all = 0;
+  for (const Part& p : ps)
+  {
+    if (!readableFast(p.def + 0x6C, 2) || !readableFast(p.def + 0x10, 8))
+      continue;
+    const uint64_t meta = *reinterpret_cast<const uint64_t*>(p.def + 0x10);
+    if (!readableFast(meta + 0x0C, 4))
+      continue;
+    const auto it = g_slotBit.find(*reinterpret_cast<const uint32_t*>(meta + 0x0C));
+    ++all;
+    same += it != g_slotBit.end() && it->second == *reinterpret_cast<const uint16_t*>(p.def + 0x6C) ? 1 : 0;
+  }
+  if (all < 8)
+    return false;
+  s_agree = same * 10 >= all * 9 ? 1 : -1;
+  core::log("parts: %d of %d parts on a car carry their slot's place in the game's slot list: closed slots %s", same, all,
+            s_agree > 0 ? "can be read and opened" : "are left alone");
+  return s_agree > 0;
+}
+
+// 1 closed, 0 open (or a slot that can't be closed), -1 can't be read.
+int closedOn(uint64_t comp, uint32_t slot)
+{
+  if (!comp || !slotBitsRead() || !readableFast(comp + 0x3D0, 0x84) || !slotBitsAgree(comp))
+    return -1;
+  const auto it = g_slotBit.find(slot);
+  if (it == g_slotBit.end() || it->second >= kSlotBits)
+    return 0;
+  return (reinterpret_cast<const uint32_t*>(comp + 0x3D0)[it->second >> 5] >> (it->second & 31)) & 1;
+}
+} // namespace
+
+bool isSet(uint32_t part)
+{
+  return std::binary_search(std::begin(kPartSets), std::end(kPartSets), part);
+}
+
+std::vector<uint32_t> opened(const std::vector<uint32_t>& parts)
+{
+  std::vector<uint32_t> out, shut;
+  for (uint32_t p : parts)
+  {
+    const SlotRule key{p, 0};
+    const auto byPart = [](const SlotRule& a, const SlotRule& b) { return a.part < b.part; };
+    for (auto r = std::equal_range(std::begin(kSlotOpeners), std::end(kSlotOpeners), key, byPart); r.first != r.second;
+         ++r.first)
+      if (std::find(out.begin(), out.end(), r.first->slot) == out.end())
+        out.push_back(r.first->slot);
+    for (auto r = std::equal_range(std::begin(kSlotClosers), std::end(kSlotClosers), key, byPart); r.first != r.second;
+         ++r.first)
+      shut.push_back(r.first->slot);
+  }
+  out.erase(std::remove_if(out.begin(), out.end(),
+                           [&](uint32_t s) { return std::find(shut.begin(), shut.end(), s) != shut.end(); }),
+            out.end());
+  return out;
+}
+
+std::vector<int> slotsClosed(const Vehicle& v, const std::vector<uint32_t>& slots)
+{
+  std::vector<int> out;
+  const uint64_t comp = slots.empty() ? 0 : compOf(v);
+  for (uint32_t slot : slots)
+    out.push_back(slot ? closedOn(comp, slot) : -1);
+  return out;
+}
+
+int openSlots(const Vehicle& v, const std::vector<uint32_t>& parts, std::string* which)
+{
+  const uint64_t comp = compOf(v);
+  if (!comp || !slotBitsRead() || !slotBitsAgree(comp))
+    return -1;
+  int n = 0;
+  for (uint32_t slot : opened(parts))
+  {
+    if (closedOn(comp, slot) != 1)
+      continue;
+    // The game's own opener, as fitting the part would have called it: once for each closing of the slot (a part
+    // taken off while the slot was closed counts as one more), at most 8.
+    for (int k = 0; k < 8 && closedOn(comp, slot) == 1; ++k)
+      reinterpret_cast<OpenSlotFn>(g_base + kOpenSlotRva)(comp, slot);
+    const bool open = closedOn(comp, slot) == 0;
+    n += open ? 1 : 0;
+    if (which)
+      *which += core::fmt(" %08X%s", slot, open ? "" : "(still closed)");
+  }
+  return n;
+}
+
 bool add(const Vehicle& v, uint32_t hash)
 {
   if (!ready())
