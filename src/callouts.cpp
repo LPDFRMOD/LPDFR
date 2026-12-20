@@ -75,6 +75,9 @@ struct Def
   std::vector<Event> events;
   bool eventsSet = false; // any event= line (event=none clears): without one, a replacement keeps the old twists
   std::string source; // where it came from (built-in, callouts.ini, a pack, a mod)
+  // Title and details are still LPDFR's own (callouts.ini starts as a copy of them): at a named place they're swapped
+  // for text that fits the place. Someone's own text is left as they wrote it.
+  bool stockText = false;
 };
 
 const char* const kDefaults = R"(# LPDFR callouts. Each [section] is one call dispatch can send you.
@@ -100,7 +103,7 @@ const char* const kDefaults = R"(# LPDFR callouts. Each [section] is one call di
 #   enabled   0 turns the call off
 #   suspects  how many people (single and group calls), like 2 or 1-3
 #   title / details / on_scene can hold variants: Burglary|Break-in  (one is picked each time), and
-#             {district} {direction} {distance} {desc} {callsign} are filled in
+#             {district} {direction} {distance} {desc} {callsign} {place} are filled in
 #   event     a twist, as many lines as you like:  event=<when> [chance%] -> <what>[:<text>]
 #             when:  arrive | after:<seconds> | near:<metres> | stopped
 #             what:  flee | fight | surrender | comply | arm   (add :all for every suspect)
@@ -609,7 +612,18 @@ struct Call
   std::vector<std::pair<Ped, int>> asked;     // questions about the call already reacted to (person, topic)
   double onSceneAt = 0;
   std::string place; // the named place it happens at ("the 247 Gas in Belville"), "" on a street
+  PlaceKind placeKind = PlaceKind::Store; // what kind of place that is (when there is one)
+  bool attackNoticed = false;             // "The suspect is attacking!" was shown (once a call, not per suspect)
+  bool victimMade = false;                // the attacked officer was made for the call (not one of the game's own)
 };
+// Officers made for "officer needs assistance" calls that ended: they walk off and are taken away once out of sight
+// (not left wandering the streets with the call's guns).
+struct Leaving
+{
+  Ped ped;
+  double since = 0;
+};
+std::vector<Leaving> g_leaving;
 Call g;
 double g_nextOffer = 0;
 bool spawnActors(); // the people of a call away from you, made when you get close
@@ -876,6 +890,17 @@ void releaseAll()
     if (game::exists(s.car) && !owned && !contacts::ownerOf(s.car).valid())
       game::release(s.car);
   }
+  if (g.victimMade && game::exists(g.victim) && !game::dead(g.victim))
+  {
+    // The officer made for the call walks off (still claimed, so nobody else takes them over) and is taken away
+    // once out of sight: left to the game, they'd roam the streets with the call's loadout.
+    game::ignoreWorld(g.victim, false);
+    game::clearTasks(g.victim, false);
+    game::wander(g.victim);
+    g_leaving.push_back({g.victim, core::now()});
+    g = Call{};
+    return;
+  }
   if (g.victim.valid())
     game::unclaim(g.victim); // even if the game deleted them (the claim list would keep a stale handle)
   if (game::exists(g.victim))
@@ -1085,6 +1110,97 @@ const char* placeArticle(PlaceKind k)
   return k == PlaceKind::Home ? "a residence at" : "";
 }
 
+// What the caller reports at a named place: LPDFR's own text was written for a street (a homeowner hearing someone
+// downstairs, neighbours complaining), which reads wrong at a store, a bank or a bar. {place} is the place's name.
+// FALSE: no text for that call there (the definition's own is used).
+bool placeText(const std::string& id, PlaceKind k, std::string* title, std::string* details)
+{
+  using K = PlaceKind;
+  struct Row
+  {
+    const char* id;
+    int kind; // a PlaceKind, or -1 for any place
+    const char* title; // nullptr: the definition's own
+    const char* details;
+  };
+  static const Row rows[] = {
+      {"burglary", int(K::Home), nullptr,
+       "The resident at {place} hears someone breaking in downstairs.|Neighbours at {place} see people climbing "
+       "through a window.|An alarm company reports a forced entry at {place}, someone is still inside."},
+      {"burglary", int(K::Store), "Burglary in progress|Break-in in progress|Commercial burglary",
+       "The alarm at {place} went off after closing, someone is still inside.|The owner of {place} sees people "
+       "breaking in on the shop's camera."},
+      {"burglary", int(K::Bank), "Burglary in progress|Break-in in progress|Bank alarm",
+       "The alarm at {place} went off after hours, someone is still inside.|Security at {place} reports a forced "
+       "back door."},
+      {"noise", int(K::Bar), "Disturbance|Drunk patron causing a disturbance",
+       "Staff at {place} report a drunk customer shouting at people outside.|Callers complain about someone yelling "
+       "in the street outside {place}."},
+      {"noise", int(K::Venue), nullptr,
+       "Callers complain about loud music and shouting outside {place}.|A caller reports a crowd getting out of hand "
+       "outside {place}."},
+      {"noise", int(K::Home), nullptr,
+       "Neighbours at {place} complain about loud music and shouting.|A caller reports a party at {place} that's out "
+       "of control."},
+      {"trespass", int(K::Store), nullptr,
+       "Staff at {place} report someone who was told to leave and won't go.|The manager of {place} reports a person "
+       "who keeps coming back after being banned."},
+      {"trespass", int(K::Venue), nullptr,
+       "Security at {place} report someone who got in where they shouldn't and refuses to leave."},
+      {"trespass", int(K::Park), nullptr,
+       "Staff at {place} report someone in a closed-off area who refuses to leave.|A caller reports someone camping "
+       "at {place} who won't move on."},
+      {"vandalism", int(K::Park), nullptr,
+       "Someone is spray painting the walls at {place}.|A caller reports kids smashing things up at {place}."},
+      {"vandalism", -1, nullptr,
+       "Someone is spray painting the front of {place}.|Staff at {place} report a person kicking in the windows."},
+      {"drugdeal", int(K::Park), nullptr,
+       "A caller sees two people trading packages at {place}.|Residents report drug dealing at {place}."},
+      {"drugdeal", int(K::Venue), nullptr, "Security at {place} report two people dealing drugs outside."},
+      {"drugdeal", int(K::Gas), nullptr, "The clerk at {place} reports two people trading packages by the pumps."},
+      {"panhandler", int(K::Gas), nullptr,
+       "The clerk at {place} reports a person following customers at the pumps and demanding money."},
+      {"panhandler", int(K::Food), nullptr,
+       "Staff at {place} report a person going from table to table demanding money."},
+      {"panhandler", -1, nullptr,
+       "A person is following shoppers outside {place} and demanding money.|Staff at {place} report a man blocking "
+       "the entrance and yelling at customers."},
+      {"shoplifter", -1, nullptr,
+       "Security at {place} reports a shoplifter who just ran out.|Staff at {place} saw someone leave with goods they "
+       "didn't pay for."},
+      {"drunk", int(K::Food), nullptr, "Staff at {place} report a drunk customer shouting at diners."},
+      {"drunk", -1, nullptr,
+       "Staff at {place} report a drunk customer shouting at people.|An intoxicated person is shouting at "
+       "passers-by outside {place}."},
+      {"fight", int(K::Park), nullptr, "A group of people are fighting at {place}."},
+      {"fight", -1, nullptr,
+       "Staff at {place} report a group of people fighting outside.|Security at {place} report a brawl spilling "
+       "into the street."},
+      {"assault", -1, nullptr, "Two people are fighting at {place}. One of them is attacking the other."},
+      {"armed", -1, nullptr, "A caller reports a person with a gun at {place}. Approach with caution."},
+      {"brandishing", -1, nullptr,
+       "A man is waving a pistol outside {place}.|Callers report someone threatening people with a gun at {place}."},
+      {"suspicious", int(K::Bank), nullptr,
+       "Staff at {place} report a person watching the entrance and taking photos."},
+      {"suspicious", -1, nullptr, "A caller reports a person acting suspiciously at {place}."},
+      {"domestic", int(K::Home), nullptr,
+       "Neighbours at {place} report a couple screaming at each other. It may be getting physical."},
+      {"shots", -1, nullptr, "Several callers report gunshots at {place}. A person with a gun was seen leaving."},
+      {"warrant", -1, nullptr,
+       "A person with an outstanding warrant was seen at {place}.|Staff at {place} recognised a wanted person."},
+      {"officer", -1, nullptr, "An officer is being attacked at {place}. All available units respond."},
+  };
+  for (const Row& r : rows)
+    if (id == r.id && (r.kind < 0 || r.kind == int(k)))
+    {
+      if (r.title)
+        *title = r.title;
+      *details = r.details;
+      return true;
+    }
+  return false;
+}
+
 // A named place of one of those kinds in the call's distance band (the nearer ones a little likelier), with a spot
 // on the pavement in front of it. FALSE when there's none.
 bool placeScene(const Def& d, Call& c, float lo, float hi)
@@ -1115,6 +1231,7 @@ bool placeScene(const Def& d, Call& c, float lo, float hi)
     c.scene = spot;
     c.sceneHeading = core::randFloat(0.f, 360.f);
     c.place = p.name;
+    c.placeKind = p.kind;
     core::log("callout: at %s (%.0f m away)", p.name, game::dist2d(here, spot));
     return true;
   }
@@ -1247,7 +1364,8 @@ std::string fill(std::string text)
       {"{direction}", compass(game::pos(game::me()), at)},
       {"{distance}", core::fmt("%.0f m", focusDistance())},
       {"{desc}", desc},
-      {"{callsign}", radio::callsignSpoken()}};
+      {"{callsign}", radio::callsignSpoken()},
+      {"{place}", g.place.empty() ? std::string("the scene") : g.place}};
   for (const auto& k : keys)
     for (size_t p = text.find(k.first); p != std::string::npos; p = text.find(k.first, p + k.second.size()))
       text.replace(p, strlen(k.first), k.second);
@@ -1301,8 +1419,11 @@ bool offerIndex(int index)
   if (index < 0 || index >= int(g_defs.size()) || !build(index))
     return false;
   const Def& d = g_defs[size_t(index)];
-  g.title = fill(variant(d.title));
-  g.details = fill(variant(d.details));
+  std::string title = d.title, details = d.details;
+  if (!g.place.empty() && d.stockText)
+    placeText(d.id, g.placeKind, &title, &details);
+  g.title = fill(variant(title));
+  g.details = fill(variant(details));
   g.onScene = d.onScene.empty() ? std::string() : variant(d.onScene);
   g.fired.assign(d.events.size(), 0);
   const Vector3 at = focus();
@@ -1427,7 +1548,9 @@ void act(Suspect& s, Act a)
       game::leaveVehicle(s.ped);
     game::fight(s.ped, self);
     persona::conduct(s.ped).fought = true;
-    core::notify("The suspect is attacking!");
+    if (!g.attackNoticed)
+      core::notify(g.suspects.size() > 1 ? "The suspects are attacking!" : "The suspect is attacking!");
+    g.attackNoticed = true;
     radio::react(s.ped, radio::Line::Fighting);
     break;
   case Act::Waiting:
@@ -1514,7 +1637,13 @@ void doTo(Suspect& s, Action a)
     }
     break;
   case Action::Surrender:
-    if (!chased)
+    // Someone you already stopped has nothing to give up (and contacts has them); someone waiting for you just
+    // puts their hands up, without "gives up" over a person who never resisted.
+    if (chased || contacts::isStopped(s.ped))
+      break;
+    if (s.act == Act::Comply)
+      game::handsUp(s.ped, game::me(), 20000);
+    else
       surrender(s);
     break;
   case Action::Comply:
@@ -1534,26 +1663,56 @@ void doTo(Suspect& s, Action a)
   }
 }
 
-// Another suspect turns up near the first and does WHAT (fight, flee or comply).
+// You'd see it happen: on screen and within 120 m (game::inSight, for a spot rather than an entity).
+bool seen(Vector3 at)
+{
+  float x = 0, y = 0;
+  return game::dist(at, game::pos(game::me())) < 120.f && game::screenPos(at, &x, &y) && x > -0.05f && x < 1.05f &&
+         y > -0.05f && y < 1.05f;
+}
+
+// Another suspect turns up near the first and does WHAT (fight, flee or comply). Someone already around (a bystander
+// within 35 m of the suspect) if there is one; otherwise someone made 40-60 m off, out of your sight, who runs in.
+// Nobody appears out of thin air next to the suspect.
 void accomplice(const std::string& what)
 {
   const int t = targetIndex();
   const Vector3 around = t >= 0 ? game::pos(g.suspects[size_t(t)].ped) : focus();
-  if (g.pedModels.empty())
-    for (const Ped& p : game::nearbyPeds(120.f, 32))
-      if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p))
-        g.pedModels.push_back(game::model(p));
-  Vector3 spot;
-  const float a = core::randFloat(0.f, 6.283f);
-  const Vector3 probe = game::vec(around.x + std::cos(a) * 9.f, around.y + std::sin(a) * 9.f, around.z);
-  if (!fleet::footSpot(probe, &spot))
-    spot = probe;
-  const Ped p = spawnKey(anyOf(g.pedModels), spot, core::randFloat(0.f, 360.f));
+  Ped p;
+  float best = 35.f;
+  for (const Ped& c : game::nearbyPeds(game::dist(around, game::pos(game::me())) + 40.f, 64))
+  {
+    const float d = game::dist(game::pos(c), around);
+    bool involved = c == g.victim;
+    for (const Suspect& s : g.suspects)
+      involved = involved || c == s.ped;
+    if (d < best && d > 3.f && !involved && candidate(c) && !game::inVehicle(c) && game::distTo(c) > 6.f)
+      best = d, p = c;
+  }
+  const bool made = !p.valid();
+  if (made)
+  {
+    if (g.pedModels.empty())
+      for (const Ped& c : game::nearbyPeds(120.f, 32))
+        if (game::isHuman(c) && !game::isCop(c) && !game::isPlayer(c) && !game::dead(c))
+          g.pedModels.push_back(game::model(c));
+    for (int tries = 0; tries < 10 && !p.valid(); ++tries)
+    {
+      const float a = core::randFloat(0.f, 6.283f), r = core::randFloat(40.f, 60.f);
+      const Vector3 probe = game::vec(around.x + std::cos(a) * r, around.y + std::sin(a) * r, around.z);
+      Vector3 spot;
+      if (!fleet::footSpot(probe, &spot) || seen(spot) || game::dist(spot, game::pos(game::me())) < 30.f)
+        continue;
+      p = spawnKey(anyOf(g.pedModels), spot, core::randFloat(0.f, 360.f));
+    }
+  }
   if (!game::exists(p))
     return;
   Suspect ns;
   ns.ped = p;
   game::keep(p);
+  if (!made)
+    game::clearTasks(p, false); // a passer-by: out of whatever they were doing
   persona::Override o;
   o.attitude = 2;
   persona::setOverride(p, o);
@@ -1562,7 +1721,16 @@ void accomplice(const std::string& what)
   g.suspects.push_back(ns);
   core::notify("A second suspect has shown up!");
   const std::string w = lower(what);
-  act(g.suspects.back(), w == "flee" ? Act::Flee : w == "comply" ? Act::Comply : Act::Fight);
+  Suspect& s = g.suspects.back();
+  if (w == "comply" && made)
+  {
+    // Running in to see what's going on: they wait for you once there.
+    s.act = Act::Comply;
+    if (!game::runTo(p, around))
+      act(s, Act::Comply);
+  }
+  else
+    act(s, w == "flee" ? Act::Flee : w == "comply" ? Act::Comply : Act::Fight); // a fighter runs in to fight
 }
 
 void apply(const Event& e);
@@ -1979,6 +2147,8 @@ void load()
     {
       d.source = source;
       auto same = std::find_if(all.begin(), all.end(), [&d](const Def& o) { return o.id == d.id; });
+      d.stockText = source == "built-in" ||
+                    (same != all.end() && same->stockText && same->title == d.title && same->details == d.details);
       if (same != all.end())
       {
         if (!d.eventsSet)
@@ -2185,6 +2355,21 @@ void tick(double now)
     g_inbox.erase(g_inbox.begin());
     handleApi(m);
   }
+  for (size_t i = 0; i < g_leaving.size();)
+  {
+    Leaving& l = g_leaving[i];
+    if (game::exists(l.ped) && game::inSight(l.ped) && now - l.since < 240.0)
+    {
+      ++i;
+      continue;
+    }
+    // Out of sight: taken away. Still in view after four minutes (you stayed with them): left to the game rather
+    // than vanishing in front of you.
+    game::unclaim(l.ped);
+    if (game::exists(l.ped) && (game::inSight(l.ped) || !game::removePed(l.ped)))
+      game::release(l.ped);
+    g_leaving.erase(g_leaving.begin() + long(i));
+  }
   if (!onDuty)
     return;
 
@@ -2372,6 +2557,52 @@ void request()
 
 namespace
 {
+// The drivers do what the call says: asleep at the wheel stopped in the lane, the wrong way or weaving through
+// traffic, a drunk drifting along slowly, a getaway at full speed, racers one right behind the other.
+void driveScene(const Def& d)
+{
+  constexpr uint64_t kFollow = 0xF9D91C4903ABA560ull; // TASK_VEHICLE_FOLLOW (driver, car, target, speed, style, gap, ?)
+  constexpr uint64_t kAbility = 0xFBD03A3C4E6A0057ull; // SET_DRIVER_ABILITY
+  const bool flees = d.flee > d.comply;
+  for (size_t i = 0; i < g.suspects.size(); ++i)
+  {
+    const Ped p = g.suspects[i].ped;
+    if (!game::inVehicle(p))
+      continue;
+    const Vehicle car = game::vehicleOf(p);
+    if (d.id == "asleep")
+    {
+      game::haltVehicle(car, p); // stopped in the lane, as the callers said
+      continue;
+    }
+    if (d.kind == Kind::Racers || flees)
+      game::ignoreWorld(p, true);
+    if (d.kind == Kind::Racers)
+    {
+      // The first sets off, the others stay on its tail (two separate wanders went separate ways). Without the
+      // follow task they all rush off the same way they face.
+      const Ped lead = g.suspects[0].ped;
+      if (i > 0 && game::inVehicle(lead) && game::has(kFollow))
+        TASK::TASK_VEHICLE_FOLLOW(p, car, game::vehicleOf(lead), 32.f, Hash(game::drive::kRushed), 8, FALSE);
+      else
+        game::driveWander(p, car, 30.f, game::drive::kRushed);
+    }
+    else if (flees)
+      game::driveWander(p, car, 30.f, game::drive::kRushed);
+    else if (d.id == "wrongway" || d.id == "reckless")
+      game::driveWander(p, car, 24.f, game::drive::kReckless); // oncoming lanes, never stopping for anyone
+    else if (d.drunk)
+    {
+      // Drifting across lanes at a crawl: a poor driver who doesn't keep to the rules of the road.
+      if (game::has(kAbility))
+        PED::SET_DRIVER_ABILITY(p, 0.05f);
+      game::driveWander(p, car, 11.f, game::drive::kReckless);
+    }
+    else
+      game::driveWander(p, car, 14.f, game::drive::kNormal);
+  }
+}
+
 // The suspects get their blips and weapons, and whatever was going on starts (a fight, a getaway).
 void startScene()
 {
@@ -2408,13 +2639,8 @@ void startScene()
     game::fight(g.suspects[0].ped, g.victim);
     persona::conduct(g.suspects[0].ped).fought = true;
   }
-  else if (d.kind == Kind::Racers || (d.kind == Kind::Driver && d.flee > d.comply))
-    for (const Suspect& s : g.suspects)
-      if (game::inVehicle(s.ped))
-      {
-        game::ignoreWorld(s.ped, true);
-        game::driveWander(s.ped, game::vehicleOf(s.ped), 30.f, game::drive::kRushed);
-      }
+  else if (drivers(d.kind))
+    driveScene(d);
 }
 
 // You're close to the scene: the people of the call are made there.
@@ -2449,8 +2675,7 @@ bool spawnActors()
     }
     game::seatIn(p, car, -1);
     game::keep(car);
-    game::driveWander(p, car, 14.f, game::drive::kNormal);
-    return p;
+    return p; // how they drive is the call's (startScene)
   };
   switch (d.kind)
   {
@@ -2476,8 +2701,8 @@ bool spawnActors()
     g.suspects.push_back({driver(0.f)});
     break;
   case Kind::Racers:
+    g.suspects.push_back({driver(12.f)}); // the one in front leads, the other follows
     g.suspects.push_back({driver(0.f)});
-    g.suspects.push_back({driver(12.f)});
     break;
   case Kind::Officer:
   {
@@ -2486,7 +2711,13 @@ bool spawnActors()
     fleet::footSpot(game::vec(node.x + 2.f, node.y, node.z), &spot);
     g.victim = fleet::spawnPed({duty::officerModel(), "s_m_x_vb_policeambient_00"}, spot, 0.f);
     if (game::exists(g.victim))
+    {
+      // Armed to defend themselves, but a poor shot: with a full loadout and the game's aim they killed the
+      // suspect before you got there.
       game::armBasic(g.victim);
+      game::setAccuracy(g.victim, 8);
+      g.victimMade = true;
+    }
     break;
   }
   }
@@ -2496,6 +2727,24 @@ bool spawnActors()
   for (Suspect& s : g.suspects)
     if (game::inVehicle(s.ped))
       s.car = game::vehicleOf(s.ped); // made (and kept) for them: let go when the call ends
+  // People on foot doing something until you arrive (made with no task, they stood frozen): a few together face
+  // each other and talk, an armed one stands their ground, anyone else walks about.
+  if (d.kind == Kind::Single)
+    for (size_t i = 0; i < g.suspects.size(); ++i)
+    {
+      const Ped p = g.suspects[i].ped;
+      if (g.suspects.size() > 1)
+      {
+        game::turnToFace(p, g.suspects[(i + 1) % g.suspects.size()].ped);
+        game::standStill(p, 60000);
+      }
+      else if (d.armed >= 50)
+        game::standStill(p, 60000);
+      else
+        game::wander(p);
+    }
+  if (d.kind == Kind::Assault && game::exists(g.victim) && !g.suspects.empty())
+    game::turnToFace(g.victim, g.suspects[0].ped);
   g.spawned = true;
   game::blipRemove(g.sceneBlip);
   if (g.suspects.empty())
@@ -2543,12 +2792,17 @@ void finish(const char* how)
 {
   if (g.state == State::None)
     return;
-  const bool counted = g.state == State::EnRoute || g.state == State::OnScene;
+  // A call nobody dealt with (another unit took it, nothing was found) isn't one you handled: no code four, not
+  // counted.
+  const bool unhandled = strcmp(how, "Handled by another unit") == 0 || strcmp(how, "Nothing found") == 0;
+  const bool counted = (g.state == State::EnRoute || g.state == State::OnScene) && !unhandled;
   core::notify("Callout over (%s): %s.", g.title.c_str(), how);
   emit("lpdfr.callout.ended", core::fmt("{\"id\":%s,\"title\":%s,\"outcome\":%s}", jsonText(def().id).c_str(),
                                         jsonText(g.title).c_str(), jsonText(how).c_str()));
   if (counted)
     radio::say(core::fmt("Copy %s, code four, back in service.", radio::callsignSpoken().c_str()));
+  else if (unhandled)
+    radio::say(core::fmt("%s, disregard, that call is closed.", radio::callsignSpoken().c_str()));
   if (counted && strcmp(how, "Code 4") != 0)
     duty::countCallout();
   releaseAll();

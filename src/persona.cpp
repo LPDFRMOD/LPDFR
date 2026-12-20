@@ -45,6 +45,9 @@ const char* const kContraband[] = {
 const char* const kWeapons[] = {"Concealed pistol", "Switchblade", "Unregistered revolver", "Sawn-off shotgun",
                                 "Butterfly knife", "Compact 9mm with the serial filed off", "Taser (stolen)",
                                 "Extendable baton", "Hunting knife", "Ghost gun", "Machete", "Box cutter"};
+// The guns among them: what someone the game armed (a call's armed suspect) is found carrying.
+const char* const kGuns[] = {"Concealed pistol", "Unregistered revolver", "Sawn-off shotgun",
+                             "Compact 9mm with the serial filed off", "Ghost gun"};
 const char* const kTrunk[] = {
     "Spare tire", "Jumper cables", "Gym bag", "Groceries", "Toolbox", "Beach chairs", "Cooler", "Fishing rod",
     "Empty boxes", "Baby seat", "Umbrella", "Golf clubs", "Moving blankets", "Cases of water", "Surfboard",
@@ -165,9 +168,16 @@ Record of(const Ped& p)
       r.warrant = o->warrant;
     if (o->bac >= 0.f)
       r.bac = o->bac;
-    if (o->armed > 0 && !r.armed)
+    // Armed by a call: the game gave them a gun, so the pat-down finds a gun (not the machete a random pick could
+    // give), even if their own roll already had a knife on them.
+    if (o->armed > 0)
     {
-      r.pockets.push_back(pick(kWeapons, s));
+      bool gun = false;
+      for (const std::string& item : r.pockets)
+        for (const char* g : kGuns)
+          gun = gun || item == g;
+      if (!gun)
+        r.pockets.push_back(pick(kGuns, s));
       r.armed = r.contraband = true;
     }
     if (o->attitude >= 0)
