@@ -107,7 +107,7 @@ The tow unit is a flatbed: the game's Yankee with its car carrier body. The car 
 | `tow_load_animation` | `1` | The car is dragged behind the truck and drawn up onto the deck. `0`: it is put on the deck in one go. |
 | `tow_load_tilt` | `1` | The car tilts as it climbs onto the deck. `0`: it stays level (if it ever tilts the wrong way). |
 | `tow_bed_adjust` | `0` | Raises (or, below 0, lowers) the car on the deck or the trailer (m). |
-| `tow_deck_height` | | Height of the deck above the truck's middle (m). Empty: measured on the truck, else `0.13` from the game's data. |
+| `tow_deck_height` | | Height of the deck above the truck's middle (m). Empty: measured on the truck, else `0.28` from the game's data. |
 | `tow_flatbed_preset` | | Another Yankee preset to use as the flatbed (8 hex digits). Empty: `689467FE`, the only one with the car carrier body. |
 | `tow_truck_model` | `towtruck` | The truck's model (a list, the first that can be made). Another model than `towtruck` is not a flatbed: the car goes on its trailer or hangs behind it. |
 | `tow_trailer_model` | `none` | A car trailer for a truck that isn't the flatbed. |

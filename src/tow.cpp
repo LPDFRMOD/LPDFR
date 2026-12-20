@@ -184,18 +184,30 @@ Vehicle lookedAtVehicle()
   return best;
 }
 
-// The cars around you that a tow truck may take: no police car, no unit LPDFR sent, not yours, no one at the wheel
-// (unless in custody).
+// Why a tow truck won't take this vehicle (nullptr: it may): yours (the one you're in or got out of last, your patrol
+// car, the one whose light bar you work), a police car (a light bar or a siren on: the department's, not the tow
+// yard's), a unit LPDFR sent or keeps (backup, the ambulance, the transport, the K9 car, the tow truck itself), one
+// fixed to another vehicle (on a trailer or a carrier already), one with someone at the wheel (unless in custody).
+const char* keptFromTow(const Vehicle& v)
+{
+  if (ownedByPlayer(v))
+    return "That's your own vehicle.";
+  if (v == duty::patrolCar() || v == lightbar::car() || elights::lightBar(v) == 1 || game::sirenOn(v))
+    return "That's a police vehicle. The tow truck won't take it.";
+  if (fleet::madeHere(v) || game::claimed(v) || v == g_truck || v == g_trailer)
+    return "That's a unit's vehicle. The tow truck won't take it.";
+  if (game::attached(v))
+    return "That vehicle is fixed to another. The tow truck won't take it.";
+  const Ped d = game::driverOf(v);
+  if (game::exists(d) && !game::dead(d) && !contacts::inCustody(d))
+    return "Someone is still at the wheel. Get them out first.";
+  return nullptr;
+}
+
+// The cars around you that a tow truck may take.
 bool towable(const Vehicle& v)
 {
-  if (!game::exists(v) || !game::isVehicle(v) || ownedByPlayer(v) || v == duty::patrolCar())
-    return false;
-  if (fleet::madeHere(v)) // a unit LPDFR sent (backup, the ambulance, the transport): never towed
-    return false;
-  if (elights::lightBar(v) == 1 || game::sirenOn(v))
-    return false;
-  const Ped d = game::driverOf(v);
-  return !(game::exists(d) && !game::dead(d) && !contacts::inCustody(d));
+  return game::exists(v) && game::isVehicle(v) && !keptFromTow(v);
 }
 
 std::vector<Vehicle> g_pick; // the cars on the "Tow which vehicle?" page, numbered on screen while it's open
@@ -295,11 +307,14 @@ void drawPicker()
 // Truck Bed slot (1C9DD6FE); the bodies are models of their own (vehicles_mods_common.rpf) that the game puts on the
 // chassis bone cmnb_truckbed_attach: boxes, tippers, a garbage body, a landscaper's, the wrecker with its boom
 // (truckbeds_tow_01, part 1F527E9A) and one car carrier, truckbeds_cartransport_01 (part E5AD64B7): a flat deck 5.3 m
-// long and 2.4 m wide with a headboard, rope points (bones carrier_rope_attach_*) and a beacon. Of the Yankee's 13
-// presets only 689467FE has it (10 have the wrecker, 7CA87402 a box). Read from the game's files with vicerpf:
-// towtruck/vehicleinfo and common_vehicle (the presets, the parts and their models), the body's model, and the
-// game's own far-away model of the finished truck (towtruck_loader1_batchlod), which gives where the deck ends up.
+// long and 2.2 m wide between its side rails with a headboard, rope points (bones carrier_rope_attach_*) and a
+// beacon. Of the Yankee's 13 presets only 689467FE has it (11 have the wrecker, 7CA87402 a box: the box truck that
+// sometimes came). Read from the game's files with vicerpf: towtruck/vehicleinfo and common_vehicle (the presets,
+// the parts and their models) and the two models (the body's, and the Yankee's for where the bone is).
 // The truck is made with that preset and its body is then read back from the truck's own part list (checkTruck).
+// The body's model has bones for a tilting deck (cargo_bed, ctbc01m_cargobed_rotation) but no native of this build
+// moves them (none of ViceHook's 6829 is for a tow arm, a tipper or a deck), so the deck stays flat and the car is
+// drawn up a slope onto it.
 constexpr uint32_t kFlatbedPreset = 0x689467FEu; // the game's preset with the car carrier body
 constexpr uint32_t kTowSpec = 0xFC6A76CBu;       // the Yankee's kit (the preset's spec)
 constexpr uint32_t kCarBed = 0xE5AD64B7u;        // truckbeds_cartransport_01
@@ -421,10 +436,14 @@ const BedName kBeds[] = {
     {0xAD05BAF0u, "flatbed_07"},
     {0x3B1CC6F9u, "utility_spreader"},
 };
-// The deck in the truck's own frame (x right, y forward, z up, from the truck's middle), from the game's far-away
-// model of the Yankee with this body: flat at z 0.13 from the headboard (y 0.6) back to y -4.79, the ground 1.01 m
-// below the truck's middle. Measured again on the real truck with rays when it has stopped (measureDeck).
-constexpr float kDeckZ = 0.13f, kDeckFront = 0.45f, kDeckRear = -4.75f, kGroundZ = -1.01f;
+// The deck in the truck's own frame (x right, y forward, z up, from the truck's middle): the body's model put on the
+// Yankee's bone cmnb_truckbed_attach (the bone the part's record names, at y -3.33 z -0.04) is flat at z 0.26 from
+// y 0.15 (the headboard is at y 0.4) back to y -5.27, between side rails at x +-1.1; the wheels' middles are at
+// z -0.48, the ground about 1 m below the truck's middle. In game a ray found the wrecker's deck 3 cm or more above
+// where the same sum puts it (0.36 against 0.33), so 0.28. Measured again on the real truck with rays when it has
+// stopped (measureDeck). (The game's far-away model of this truck, towtruck_loader1_batchlod, has its deck at 0.13
+// and 0.45 m shorter: a rough stand-in, not used.)
+constexpr float kDeckZ = 0.28f, kDeckFront = 0.15f, kDeckRear = -5.25f, kGroundZ = -1.0f;
 
 std::string g_body = "flatbed";            // lpdfr.ini tow_body: flatbed, or hook (the wrecker, car hung behind)
 uint32_t g_flatbedPreset = kFlatbedPreset; // lpdfr.ini tow_flatbed_preset (another preset with the car carrier body)
@@ -478,7 +497,7 @@ struct Deck
 };
 
 // The deck of this truck: rays straight down along its middle from the cab to behind its tail. The level most of
-// them land on, within 10 cm, between -0.1 and 0.65 m (the chassis rails are at -0.27, the headboard's top at 1.5)
+// them land on, within 10 cm, between 0 and 0.55 m (the chassis rails are at -0.27, the headboard's top at 1.66)
 // is the deck, and where those rays start and stop is its length. Fewer than 8 on one level: the game's data.
 Deck measureDeck(const Vehicle& truck)
 {
@@ -494,7 +513,7 @@ Deck measureDeck(const Vehicle& truck)
     const float z = rayAt(truck, 0.f, y);
     if (z > -50.f)
       ++any;
-    if (z > -0.1f && z < 0.65f)
+    if (z > 0.f && z < 0.55f)
       hits.push_back({y, z});
   }
   int best = 0;
@@ -518,7 +537,7 @@ Deck measureDeck(const Vehicle& truck)
     d.z = sum / float(n);
     d.measured = true;
     if (front - rear > 3.f) // (a shorter run is not the whole deck: the data's ends)
-      d.front = front - 0.1f, d.rear = rear - 0.1f;
+      d.front = front, d.rear = rear - 0.1f; // (a ray every 20 cm: the ends are up to that much further out)
   }
   if (g_deckIni > -50.f)
     d.z = g_deckIni;
@@ -561,7 +580,7 @@ struct Load
   float lead0 = 0.f, lead1 = 0.f;       // the leading axle's y at the start and the end of the climb
   float ground = kGroundZ, run = 3.2f;  // under the car; the slope's length
   Deck deck{kDeckZ, kDeckFront, kDeckRear, kGroundZ, false};
-  Vector3 want{};                       // where the car was put last frame (world)
+  Vector3 want{}, first{};              // where the car was put last frame, and at the start (world)
   bool wantSet = false, reattach = false, tracked = false;
   float worst = 0.f;
 };
@@ -660,22 +679,23 @@ bool tickLoad(double now)
   if (!l.on)
     return true;
   // Did the car go where it was put last frame? (The game moves a fixed thing when it's fixed again somewhere else;
-  // should this build not, it is let go and fixed anew every frame from then on.)
-  if (l.wantSet && now - l.start > 0.4)
+  // should this build not, it is let go and fixed anew every frame from then on.) Settled once its place is 1 m
+  // from where it started: with it there, or left behind.
+  if (l.wantSet)
   {
     const float off = game::dist(game::pos(g_target), l.want);
-    l.worst = std::max(l.worst, off);
-    if (!l.tracked && off < 0.5f)
+    if (l.tracked || l.reattach)
+      l.worst = std::max(l.worst, off);
+    else if (game::dist(l.want, l.first) > 1.0f)
     {
-      l.tracked = true;
-      core::log("tow: loading: the car follows its place on the truck (%.2f m off)", off);
-    }
-    else if (!l.tracked && !l.reattach && off > 1.0f && now - l.start > 0.8)
-    {
-      l.reattach = true;
-      core::log("tow: loading: the car is %.1f m from where it was put (fixing it again doesn't move it here): let "
-                "go and fixed anew each frame",
-                off);
+      l.tracked = off < 0.4f;
+      l.reattach = !l.tracked;
+      if (l.tracked)
+        core::log("tow: loading: the car follows its place on the truck (%.2f m off after the first metre)", off);
+      else
+        core::log("tow: loading: the car is %.2f m from where it was put (fixing it again doesn't move it here): let "
+                  "go and fixed anew each frame",
+                  off);
     }
   }
   const float s = l.dur > 0.01 ? float((now - l.start) / l.dur) : 1.f;
@@ -733,6 +753,8 @@ bool tickLoad(double now)
   }
   fixTo(g_target, g_truck, at, pitch, yaw, first || l.reattach);
   l.want = game::offset(g_truck, at.x, at.y, at.z);
+  if (first)
+    l.first = l.want;
   l.wantSet = true;
   return false;
 }
@@ -761,10 +783,21 @@ void checkTruck(double now)
   }
   const BedName* bed = bedOn(on);
   const bool carrier = bed && std::strncmp(bed->model, "cartransport", 12) == 0;
+  if (!bed && g_bedStep == 0 && ++g_bedReads < 6)
+  {
+    // The game puts a preset on part by part over a few seconds: no body yet is not the wrong body.
+    core::log("tow: no body among the truck's %d parts yet: read again in 1.5 s", int(on.size()));
+    g_bedNext = now + 1.5;
+    return;
+  }
   if (carrier)
   {
-    core::log("tow: flatbed confirmed: body %s (part %08X) in the truck's %d parts%s", bed->model, bed->part,
-              int(on.size()),
+    int listed = 0;
+    for (uint32_t p : kFlatbedParts)
+      listed += std::find(on.begin(), on.end(), p) != on.end() ? 1 : 0;
+    core::log("tow: flatbed confirmed: body %s (part %08X) in the truck's %d parts, %d of preset %08X's %d among "
+              "them%s",
+              bed->model, bed->part, int(on.size()), listed, kFlatbedPreset, int(std::size(kFlatbedParts)),
               g_bedStep == 0   ? ""
               : g_bedStep == 1 ? ", after the preset's part list was put on as LPDFR's own preset"
                                : ", after the body was put on by itself");
@@ -1027,16 +1060,8 @@ void request(const Vehicle& v)
     return core::notify("A tow truck is already on its way.");
   if (!game::exists(v) || !game::isVehicle(v))
     return core::notify("Look at the vehicle to tow (within 30 m), then call the tow truck.");
-  if (ownedByPlayer(v))
-    return core::notify("That's your own vehicle.");
-  // Police cars stay: yours, backup's and any with a light bar (the department's, not the tow yard's).
-  if (v == duty::patrolCar() || elights::lightBar(v) == 1 || game::sirenOn(v))
-    return core::notify("That's a police vehicle. The tow truck won't take it.");
-  if (fleet::madeHere(v))
-    return core::notify("That's a unit's vehicle. The tow truck won't take it.");
-  const Ped d = game::driverOf(v);
-  if (game::exists(d) && !game::dead(d) && !contacts::inCustody(d))
-    return core::notify("Someone is still at the wheel. Get them out first.");
+  if (const char* why = keptFromTow(v))
+    return core::notify("%s", why);
   loadSettings();
   // What the deck can't carry stays (a bus, a lorry, a trailer): over 7.5 m.
   if (g_body != "hook" && g_trailerModels.empty() && 2.f * game::halfLength(v, 2.4f) > 7.5f)
