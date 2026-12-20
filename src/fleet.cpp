@@ -1450,12 +1450,35 @@ void upkeep(double now)
     }
     else if (!missing.empty() && !w.topped)
     {
-      // Most of it is on: what the game left out goes on with its own add, once, and the car is looked at again.
+      // Most of it is on: what the game left out goes on, once, and the car is looked at again. A paint part goes on
+      // as Kerosene's respray and the mod shop put paint on: the paint in its slot off (found in the car's part list:
+      // the slot reader says paint slots are empty), then the fit native. The preset and the game's add leave paint
+      // off (Port Gellhorn's Stanier: every part on but its six paint parts, black). Anything else: the game's add.
       int added = 0;
-      if (vparts::ready())
-        for (uint32_t p : missing)
+      std::string swapped;
+      for (uint32_t p : missing)
+      {
+        const uint32_t slot = slotOf(p);
+        if (slot && isPaintSlot(slot) && game::has(kAddModItem))
+        {
+          for (uint32_t q : on)
+            if (q != p && slotOf(q) == slot)
+            {
+              if (game::has(kRemoveModItem))
+                vh::invoke<void>(kRemoveModItem, w.v, uint64_t(q));
+              char b[40];
+              std::snprintf(b, sizeof b, " %08X>%08X", q, p);
+              swapped += b;
+            }
+          fitItem(w.v, p);
+          ++added;
+        }
+        else if (vparts::ready())
           added += vparts::add(w.v, p) ? 1 : 0;
-      core::log("fleet: %s for %s: %d of %d parts on, livery on; %d left out, %d added with the game's add:%s",
+      }
+      if (!swapped.empty())
+        core::log("fleet: %s for %s: paint swapped (old>new):%s", w.model.name, w.dept.c_str(), swapped.c_str());
+      core::log("fleet: %s for %s: %d of %d parts on, livery on; %d left out, %d put on (paint with the fit native):%s",
                 w.model.name, w.dept.c_str(), int(w.look.whole.size() - missing.size()), int(w.look.whole.size()),
                 int(missing.size()), added, text.c_str());
       w.topped = true;
@@ -2342,6 +2365,20 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     {
       built = *pick;
       paintsToSlots(built);
+      // No car the game built holds a paint stand-in (a factory paint, a paint type, a premix): the street cars read
+      // from saves carry only the paint parts they stand for. Fitted, Powder went on and the paint parts didn't.
+      built.parts.erase(std::remove_if(built.parts.begin(), built.parts.end(),
+                                       [](const std::pair<uint32_t, uint32_t>& sp) {
+                                         switch (sp.first)
+                                         {
+                                         case 0x45080836u: case 0x1B060A0Cu: case 0x6111A819u: case 0x0EE0D415u:
+                                         case 0xAF7C31ECu: case 0x6B7CD98Du: case 0xFCC27E2Bu:
+                                           return true;
+                                         default:
+                                           return false;
+                                         }
+                                       }),
+                        built.parts.end());
       pick = &built;
     }
     if (pick)
