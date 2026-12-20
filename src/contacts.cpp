@@ -1237,6 +1237,37 @@ void release(const Ped& p, bool cited)
   }
 }
 
+// A driver let go at the roadside: after `wait` seconds, once you're not standing at their car (up to ~20 s more),
+// the left signal, a moment, then away at a calm pace; the signal goes off and the game has them again.
+void leaveAfter(const Ped& who, const Vehicle& car, double wait, int tries)
+{
+  radio::later(wait, [who, car, tries] {
+    if (!game::exists(who) || !game::exists(car) || game::dead(who) || !game::inVehicle(who) ||
+        game::vehicleOf(who) != car)
+    {
+      game::release(who);
+      game::release(car);
+      return;
+    }
+    if (game::distTo(car) < 4.5f && tries < 10)
+    {
+      leaveAfter(who, car, 2.0, tries + 1); // you're at the car: they wait
+      return;
+    }
+    game::indicators(car, true, false);
+    radio::later(2.0, [who, car] {
+      if (game::exists(who) && game::exists(car))
+        game::resumeDriving(who, car);
+      radio::later(6.0, [who, car] {
+        if (game::exists(car))
+          game::indicators(car, false, false);
+        game::release(who);
+        game::release(car);
+      });
+    });
+  });
+}
+
 void releaseNow(const Ped& p, bool cited)
 {
   if (!g_quietRelease && game::exists(p))
@@ -1255,11 +1286,11 @@ void releaseNow(const Ped& p, bool cited)
       game::leaveVehicle(p);
     else if (game::exists(car) && seatedIn(p, car))
     {
-      game::resumeDriving(p, car);
-      const Vehicle signalled = car;
-      radio::later(4.0, [signalled] { game::indicators(signalled, false, false); });
-      game::release(p);
-      game::release(car);
+      // Not off the moment the ticket is handed over: they sit a while (reading it, putting it away; less for a
+      // warning), wait for you to step back from the car, signal and pull out gently. Theirs again only once moving.
+      const Ped who = p;
+      const Vehicle theirs = car;
+      leaveAfter(who, theirs, cited ? core::randFloat(9.f, 13.f) : core::randFloat(4.f, 7.f), 0);
       if (cited)
         duty::countCitation();
       core::notify(cited ? "%s was cited and released." : "%s was released.", persona::name(p).c_str());
