@@ -677,7 +677,7 @@ void tick(double now)
     {
       // This build's combat attributes (VISE): 7 always fight, 17 chase on foot, 43 never flee, 102 use cover.
       if (game::has(0xF86A1FE660886B8Cull))
-        for (int a : {7, 17, 43, 102})
+        for (int a : {7, 17, 43})
           PED::SET_PED_COMBAT_ATTRIBUTES(g_p, a, TRUE);
       game::fight(g_p, threat);
       g_doing = Doing::Fight, g_target = threat, g_retaskAt = now + 5.0;

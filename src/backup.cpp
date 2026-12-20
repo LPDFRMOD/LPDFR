@@ -454,7 +454,9 @@ void readyToFight(const Ped& p)
   // flee from combat, 102 use cover.
   constexpr int kAlwaysFight = 7, kCanCharge = 16, kChaseOnFoot = 17, kCanFightArmedWhenUnarmed = 23, kNoFlee = 43,
                 kUseCover = 102;
-  for (int a : {kAlwaysFight, kCanFightArmedWhenUnarmed, kUseCover, kChaseOnFoot, kCanCharge, kNoFlee})
+  // (102 use cover left out until it has run safely: config flag 801 crashed the game; ids up to 58 have run fine.)
+  (void)kUseCover;
+  for (int a : {kAlwaysFight, kCanFightArmedWhenUnarmed, kChaseOnFoot, kCanCharge, kNoFlee})
     PED::SET_PED_COMBAT_ATTRIBUTES(p, a, TRUE);
   PED::SET_PED_COMBAT_ABILITY(p, 2);
   PED::SET_PED_COMBAT_MOVEMENT(p, 2); // will advance

@@ -253,15 +253,28 @@ void start(const Ped& suspect, const char* reason)
   // This build's numbers (VISE's 1.0.2.1 tables): combat 65 flee whilst in a vehicle, 75 leave vehicles (off: they
   // stay in it until LPDFR bails them out); config 69 no panic in a vehicle, 801 no surrender of the game's own (the
   // chase decides when they give up).
-  if (game::has(0xF86A1FE660886B8Cull))
+  // Off unless lpdfr.ini has suspect_flags=1: the first chase with them on crashed the game (config flag 801 is
+  // likely past the end of this build's flag table).
+  static int s_flags = -1;
+  if (s_flags < 0)
   {
-    PED::SET_PED_COMBAT_ATTRIBUTES(suspect, 65, TRUE);
-    PED::SET_PED_COMBAT_ATTRIBUTES(suspect, 75, FALSE);
+    core::Ini ini;
+    ini.load(core::iniPath());
+    s_flags = ini.geti("suspect_flags", 0);
   }
-  if (game::has(0x40BE3B9CE6EC01B3ull))
+  if (s_flags == 1)
   {
-    PED::SET_PED_CONFIG_FLAG(suspect, 69, TRUE);
-    PED::SET_PED_CONFIG_FLAG(suspect, 801, TRUE);
+    core::log("pursuit: suspect flags on (experimental)");
+    if (game::has(0xF86A1FE660886B8Cull))
+    {
+      PED::SET_PED_COMBAT_ATTRIBUTES(suspect, 65, TRUE);
+      PED::SET_PED_COMBAT_ATTRIBUTES(suspect, 75, FALSE);
+    }
+    if (game::has(0x40BE3B9CE6EC01B3ull))
+    {
+      PED::SET_PED_CONFIG_FLAG(suspect, 69, TRUE);
+      PED::SET_PED_CONFIG_FLAG(suspect, 801, TRUE);
+    }
   }
   r.lastSeen = game::pos(suspect);
   r.blip = game::blipAdd(r.lastSeen, "blip_style_enemy", r.onFoot ? "blip_npc_target" : "blip_car");

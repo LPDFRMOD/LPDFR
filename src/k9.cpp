@@ -155,7 +155,7 @@ bool handlerFights(double now, bool dogFree)
   {
     // This build's combat attributes (VISE): 7 always fight, 17 chase on foot, 43 never flee, 102 use cover.
     if (game::has(0xF86A1FE660886B8Cull))
-      for (int a : {7, 17, 43, 102})
+      for (int a : {7, 17, 43})
         PED::SET_PED_COMBAT_ATTRIBUTES(g_handler, a, TRUE);
     game::fight(g_handler, threat);
     if (!g_fightTarget.valid())
