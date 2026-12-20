@@ -385,6 +385,13 @@ bool ensureLit(const Vehicle& v);
 bool lit(const Vehicle& v);
 // 1: the car has a light bar (a light pattern in its light set), 0: it hasn't, -1: can't tell (another build).
 int lightBar(const Vehicle& v);
+// The car's own lights: its light switch (automatic, off, on, parking) and the flags behind the low beams, the high
+// beams, day, off and parking, each with its lock, as text. Returns the switch and those flags as one number (it
+// changes when any of them does), -1 when they can't be read here.
+int headlights(const Vehicle& v, std::string* text = nullptr);
+// Switches the car's lights on (low beams) or off through the game's own switch, taking a lock off the flags first.
+// FALSE: not possible here.
+bool setHeadlights(const Vehicle& v, bool on, int* unlocked = nullptr);
 } // namespace elights
 
 // Vehicle parts through the game's own code (vparts.cpp, from Kerosene): the full part list and the game's add

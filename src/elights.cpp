@@ -349,4 +349,104 @@ bool ensureLit(const Vehicle& v)
   it->tries = ok ? 0 : -1;
   return ok;
 }
+// ---- The car's own lights (headlights) ----
+// Read from the game's code (build 1.0.2.1) and its vehicle data. A car's lights are flags in the same component as
+// the light bar's patterns, named by the light channels of the game's data: Nighttime C6A2C4F2 is the low beams (the
+// chassis part's light set has the lamps for it), HighBeam E3A0BAC9, "Lights Off" 964DEABD, Daytime 3EDD8F5C and
+// "Parking Lights" 82C20DEF. The switch is the low three bits of the component's byte +0x60: 0 automatic (the game
+// picks day or night each frame while the ignition is on, 0x04EC17D0), 1 off, 2 on, 3 parking lights. Everything that
+// moves the switch goes through 0x04EC4230 (component, who, switch, 0, 0), which sets the four flags with the flag
+// call above: the player's own switch (0x05D96750, who = 3: the only one that takes a flag's lock off), the
+// automatic update (who = 10) and the script native 4F5D183C846CFE99 (vehicle, switch, 0, 0; who = 4). A locked flag
+// (+0x28) is left alone by everyone but the player (0x0006C4F0: the lock test, and the lock itself, at +0x28).
+namespace
+{
+struct OwnLight
+{
+  uint32_t hash;
+  const char* name;
+};
+constexpr OwnLight kOwnLights[] = {{0xC6A2C4F2u, "night"},   {0x3EDD8F5Cu, "day"},  {0x964DEABDu, "off"},
+                                   {0x82C20DEFu, "parking"}, {0xE3A0BAC9u, "high"}, {0xDB343CA9u, "headlights"},
+                                   {0x9A7EC23Cu, "fog"}};
+constexpr uint64_t kLightSwitch = 0x4F5D183C846CFE99ull; // (vehicle, 0 automatic / 1 off / 2 on / 3 parking, 0, 0)
+
+// The place of a flag in the car's light set, -1 when the car hasn't got it.
+int ownLight(const LightSet& l, uint32_t hash)
+{
+  for (unsigned i = 0; i < l.n; ++i)
+  {
+    const char* d = l.def(i);
+    if (d && readable(reinterpret_cast<uint64_t>(d) + 0x10, 4) && *reinterpret_cast<const unsigned*>(d + 0x10) == hash)
+      return int(i);
+  }
+  return -1;
+}
+} // namespace
+
+int headlights(const Vehicle& v, std::string* text)
+{
+  const LightSet l = lightSet(v);
+  if (!l.e)
+  {
+    if (text)
+      *text = "can't be read here";
+    return -1;
+  }
+  const unsigned char* b = reinterpret_cast<const unsigned char*>(l.e) + 0x60;
+  const int sw = b[0] & 7;
+  int key = sw;
+  std::string flags, none;
+  for (size_t k = 0; k < sizeof kOwnLights / sizeof kOwnLights[0]; ++k)
+  {
+    const int i = ownLight(l, kOwnLights[k].hash);
+    const unsigned bit = i < 0 ? 64u : static_cast<unsigned char>(l.set[i * 0x28 + 0x24]);
+    if (bit > 63)
+    {
+      none += std::string(" ") + kOwnLights[k].name;
+      continue;
+    }
+    const bool on = (l.on() >> bit) & 1, locked = (l.locks() >> bit) & 1;
+    flags += core::fmt(" %s[%u] %s%s", kOwnLights[k].name, bit, on ? "ON" : "off", locked ? " LOCKED" : "");
+    if (k < 5)
+      key |= (on ? 1 : 0) << (3 + k) | (locked ? 1 : 0) << (8 + k);
+    if (k == 0)
+      key |= 1 << 13; // the car has low beams at all
+  }
+  if (text)
+  {
+    static const char* const kSwitch[] = {"automatic", "off", "on", "parking lights"};
+    const bool night = (key >> 3) & 1, high = (key >> 7) & 1;
+    *text = core::fmt("switch %s, %s (bytes %02X %02X %02X %02X);%s%s%s; %u light flags, on %016llX, locked %016llX",
+                      sw < 4 ? kSwitch[sw] : "?", high ? "high beams lit" : night ? "low beams lit" : "dark", b[0],
+                      b[1], b[2], b[3], flags.c_str(), none.empty() ? "" : "; not on this car:", none.c_str(), l.n,
+                      l.on(), l.locks());
+  }
+  return key;
+}
+
+bool setHeadlights(const Vehicle& v, bool on, int* unlocked)
+{
+  if (unlocked)
+    *unlocked = 0;
+  if (!game::exists(v) || !game::has(kLightSwitch))
+    return false;
+  // A locked flag doesn't move for a script: the lock comes off first, with the player's say (as for the light bar).
+  const LightSet l = lightSet(v);
+  for (size_t k = 0; l.e && k < 4; ++k)
+  {
+    const int i = ownLight(l, kOwnLights[k].hash);
+    const unsigned bit = i < 0 ? 64u : static_cast<unsigned char>(l.set[i * 0x28 + 0x24]);
+    if (bit > 63 || !((l.locks() >> bit) & 1))
+      continue;
+    alignas(16) char request[0x80] = {};
+    reinterpret_cast<void (*)(char*, const unsigned*, unsigned char, bool, bool, bool, int, int, char*, bool)>(
+        at(kSetFlag))(l.e, reinterpret_cast<const unsigned*>(l.def(unsigned(i)) + 0x10), 3, false, true, false, 0, 0,
+                      request, true);
+    if (unlocked)
+      ++*unlocked;
+  }
+  vh::invoke<void>(kLightSwitch, v, int32_t(on ? 2 : 1), int32_t(0), int32_t(0));
+  return true;
+}
 } // namespace elights
