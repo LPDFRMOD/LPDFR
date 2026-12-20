@@ -192,13 +192,19 @@ bool readFile(const std::wstring& path, std::string* out)
   return !out->empty();
 }
 
+// Written to a file of its own first, then moved into place in one step: two threads fetching the same line at
+// once (or one reading it while the other writes) never see half a clip.
 void writeFile(const std::wstring& path, const std::string& data)
 {
-  FILE* f = _wfopen(path.c_str(), L"wb");
+  wchar_t suffix[32];
+  swprintf(suffix, 32, L".%lu.tmp", static_cast<unsigned long>(GetCurrentThreadId()));
+  const std::wstring tmp = path + suffix;
+  FILE* f = _wfopen(tmp.c_str(), L"wb");
   if (!f)
     return;
-  fwrite(data.data(), 1, data.size(), f);
-  fclose(f);
+  const bool ok = fwrite(data.data(), 1, data.size(), f) == data.size();
+  if (fclose(f) != 0 || !ok || !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+    DeleteFileW(tmp.c_str());
 }
 
 std::vector<float> toSamples(const std::string& pcm)

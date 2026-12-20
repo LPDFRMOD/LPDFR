@@ -4,7 +4,8 @@
 // with the key-up chirp and squelch tail), menu sounds, ambient chatter, district names and your callsign.
 // GTA VI has no script sound natives, so everything plays through Windows audio, mixed with the game.
 //
-// Speech is rendered and played on short-lived background threads; nothing here blocks the game.
+// Speech is rendered and played on short-lived background threads; nothing here blocks the game. ElevenLabs
+// speech is fetched ahead, as soon as a line is queued, so a slow request never holds up the other voices.
 
 #include "game.h"
 

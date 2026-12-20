@@ -259,6 +259,8 @@ double g_plateAt = -100.0, g_plateFor = 0.0;
 // ---- ID card ----
 IdCard g_card;
 double g_cardAt = -100.0, g_cardFor = 0.0;
+float g_dialogueTop = 1.f; // the subtitle's top edge last frame (1: none showing)
+float g_radioX = 0.012f;   // the radio cards' left edge: beside the police menu while it's open
 
 // ===================================================================================================================
 void drawRadio(double now)
@@ -272,7 +274,12 @@ void drawRadio(double now)
     else
       break;
   }
-  const float x0 = 0.012f, w = 0.255f, size = 0.0158f, lineH = 0.0215f, headH = 0.026f;
+  // The police menu covers the left edge (x .015-.265): the cards slide over beside it while it's open.
+  const float wantX = ui::isOpen() ? 0.28f : 0.012f;
+  g_radioX += (wantX - g_radioX) * 0.2f;
+  if (std::fabs(wantX - g_radioX) < 0.001f)
+    g_radioX = wantX;
+  const float x0 = g_radioX, w = 0.255f, size = 0.0158f, lineH = 0.0215f, headH = 0.026f;
   float y = 0.085f;
   // Newest on top.
   for (auto it = g_radio.rbegin(); it != g_radio.rend(); ++it)
@@ -335,6 +342,7 @@ void drawRadio(double now)
 
 void drawDialogue(double now)
 {
+  g_dialogueTop = 1.f;
   if (g_line.at < 0.0)
     return;
   const float age = float(now - g_line.at);
@@ -349,6 +357,7 @@ void drawDialogue(double now)
   const float h = 0.012f + youH + 0.026f + lineH * float(lines.size()) + 0.018f * float(g_line.notes.size()) + 0.010f;
   const float x = 0.5f - w * 0.5f;
   const float y = 0.865f - h - (1.f - ease(age / 0.25f)) * 0.02f;
+  g_dialogueTop = 0.865f - h;
   const uint32_t moodColor = g_line.mood == 2 ? 0xFF5A4BFF : g_line.mood == 1 ? 0xFFC43DFF : g_line.mood < 0 ? 0x6FA8FFFF : 0x4BE38AFF;
   const char* moodTag = g_line.mood == 2 ? "HOSTILE" : g_line.mood == 1 ? "NERVOUS" : g_line.mood < 0 ? "OFFICER" : "CALM";
   drawRect(x + 0.003f, y + 0.005f, w, h, fade(0x00000060, a));
@@ -887,7 +896,9 @@ void drawReport(double now)
   if (lines.size() > 9)
     lines.resize(9);
   const float bodyH = lineH * float(lines.size()) + 0.020f, h = headH + bodyH;
-  const float x = 0.5f - w * 0.5f, y = 0.585f + (1.f - in) * 0.03f;
+  // Above the subtitle (a one or two line subtitle starts about .765 down; a taller one showing, above that).
+  const float bottom = std::min(0.755f, g_dialogueTop - 0.010f);
+  const float x = 0.5f - w * 0.5f, y = std::min(0.585f, bottom - h) + (1.f - in) * 0.03f;
   rounded(x + 0.003f, y + 0.006f, w, h, 0.008f, fade(0x00000070, a));
   rounded(x, y, w, h, 0.008f, fade(0x0B1220F0, a));
   // header: a dark band, a tag in the accent colour, the title
@@ -945,6 +956,12 @@ void report(const std::string& title, const std::vector<std::string>& lines, dou
   r.at = core::now();
   r.life = seconds;
   g_report = r;
+}
+
+bool cardShowing()
+{
+  const double now = core::now();
+  return now - g_cardAt < g_cardFor || now - g_plateAt < g_plateFor;
 }
 
 void draw(double now)

@@ -725,9 +725,12 @@ void drawHints()
 void commandPanel(const std::string& title, const std::string& status,
                   const std::vector<std::pair<std::string, std::string>>& rows, int selected)
 {
-  // The commands for the person you hold LT on: a card on the right, as the HUD looks.
-  constexpr float x = 0.775f, w = 0.205f, size = 0.0185f, rowH = 0.036f, headH = 0.062f;
-  float y = 0.54f;
+  // The commands for the person you hold LT on: a card on the right, as the HUD looks. The driver license and the
+  // plate take the right side (x .70-.975, y .30-.85): while one shows, the panel stands just left of them.
+  constexpr float w = 0.205f, size = 0.0185f, rowH = 0.036f, headH = 0.062f;
+  const bool card = hud::cardShowing();
+  const float x = card ? 0.70f - w - 0.012f : 0.775f;
+  float y = card ? 0.30f : 0.54f;
   const float h = headH + 0.006f + rowH * float(rows.size()) + 0.010f;
   rounded(x + 0.004f, y + 0.006f, w, h, 0.012f, 0x00000070);
   rounded(x, y, w, h, 0.012f, 0x0A1122EE);

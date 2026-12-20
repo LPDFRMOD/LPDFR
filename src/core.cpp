@@ -1,5 +1,6 @@
 #include "core.h"
 
+#include <mutex>
 #include <random>
 
 namespace core
@@ -29,6 +30,37 @@ std::string fmt(const char* f, ...)
   return s;
 }
 
+namespace
+{
+// The log file stays open (opening and closing it for every line cost the game thread a file open each time), and
+// worker threads log too: one lock around it. Lines are buffered and written out every 250 ms at most (flushLog
+// from the game's frame and at shutdown), so a crash loses a quarter of a second of log at worst.
+std::mutex g_logMx;
+FILE* g_logFile = nullptr;
+bool g_logClosed = false;
+double g_logFlushed = 0;
+
+void flushLocked()
+{
+  if (g_logFile)
+    fflush(g_logFile);
+  g_logFlushed = now();
+}
+
+// Closes the file when the plugin is unloaded (static objects go after every thread holding the module is done).
+struct LogCloser
+{
+  ~LogCloser()
+  {
+    std::lock_guard<std::mutex> lock(g_logMx);
+    if (g_logFile)
+      fclose(g_logFile);
+    g_logFile = nullptr;
+    g_logClosed = true;
+  }
+} g_logCloser;
+}
+
 void log(const char* f, ...)
 {
   va_list ap;
@@ -38,11 +70,25 @@ void log(const char* f, ...)
   logLine(("[" MOD_NAME "] " + s).c_str());
   SYSTEMTIME t;
   GetLocalTime(&t);
-  if (FILE* fp = _wfopen((dataDir() + L"lpdfr.log").c_str(), L"a"))
+  std::lock_guard<std::mutex> lock(g_logMx);
+  if (!g_logFile && !g_logClosed)
   {
-    fprintf(fp, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, s.c_str());
-    fclose(fp);
+    g_logFile = _wfopen((dataDir() + L"lpdfr.log").c_str(), L"a");
+    if (g_logFile)
+      setvbuf(g_logFile, nullptr, _IOFBF, 16384);
   }
+  if (!g_logFile)
+    return;
+  fprintf(g_logFile, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, s.c_str());
+  if (now() - g_logFlushed > 0.25)
+    flushLocked();
+}
+
+void flushLog(bool force)
+{
+  std::lock_guard<std::mutex> lock(g_logMx);
+  if (force || now() - g_logFlushed > 0.25)
+    flushLocked();
 }
 
 namespace

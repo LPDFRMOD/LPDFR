@@ -28,6 +28,8 @@ namespace core
 {
 std::string fmt(const char* f, ...);
 void log(const char* f, ...);
+// Writes buffered log lines out: at most every 250 ms (called each frame), or now with force (shutdown).
+void flushLog(bool force = false);
 void notify(const char* f, ...);
 // Where notifications go (LPDFR's own cards): set once; none, the game's notification feed.
 void setNotifySink(void (*sink)(const std::string&));
