@@ -1295,6 +1295,35 @@ bool applyPreset(const Vehicle& v, uint32_t preset)
   return true;
 }
 
+// The game's scripts dress a stored car this way (story scripts, read with vicerpf): they ask native
+// 0x07F708582FFBA237 for a number, hand it to the preset native above like any preset's hash, then give it back
+// (0xCB47A028930DA6E8, or the native that puts the stored car's state on). In the executable (1.0.2.1) the first
+// native's arguments are a stored car's key, or 0 with a spec and a script array of part hashes: it takes a place in
+// a small pool of presets, writes the spec and the parts in it and returns the place's number; the preset native
+// finds it like any preset, switches the car to that spec, takes off every part the list doesn't have and adds
+// what's missing with the game's own add. A script array as the native reads it: the count at +8, the size of an
+// element at +0x10, the elements from +0x28.
+uint32_t makePreset(uint32_t spec, const std::vector<uint32_t>& parts)
+{
+  constexpr uint64_t kMakePreset = 0x07F708582FFBA237ull;
+  if (!spec || parts.empty() || parts.size() > 1024 || !has(kMakePreset) || !has(0x6641A3E95C5A9BCFull))
+    return 0;
+  std::vector<uint64_t> block(6 + parts.size() / 2 + 1, 0);
+  uint8_t* b = reinterpret_cast<uint8_t*>(block.data());
+  const uint32_t count = uint32_t(parts.size()), size = 4;
+  std::memcpy(b + 0x08, &count, 4);
+  std::memcpy(b + 0x10, &size, 4);
+  std::memcpy(b + 0x28, parts.data(), parts.size() * 4);
+  return vh::invoke<uint32_t>(kMakePreset, uint64_t(0), uint64_t(spec), Any(reinterpret_cast<uintptr_t>(b)));
+}
+
+void freePreset(uint32_t preset)
+{
+  constexpr uint64_t kFreePreset = 0xCB47A028930DA6E8ull;
+  if (preset && has(kFreePreset))
+    vh::invoke<void>(kFreePreset, uint64_t(preset));
+}
+
 void indicators(const Vehicle& v, bool left, bool right)
 {
   if (!exists(v) || !has(kSetIndicators))

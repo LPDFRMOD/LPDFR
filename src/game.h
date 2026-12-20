@@ -209,6 +209,11 @@ bool screenPos(Vector3 at, float* x, float* y);
 bool inSight(const Entity& e);
 // Applies one of the model's own presets (a police preset fits the light bar, sirens and livery).
 bool applyPreset(const Vehicle& v, uint32_t preset);
+// A preset of LPDFR's own: the game makes one from a police spec (the model's kit) and a whole part list, and gives
+// back its number, which applyPreset takes like a preset's hash. 0: the game wouldn't. freePreset gives the game its
+// place back once it has been applied (the game keeps only a few).
+uint32_t makePreset(uint32_t spec, const std::vector<uint32_t>& parts);
+void freePreset(uint32_t preset);
 // A driver you held at the roadside drives on: the halt is lifted, the engine restarted, and the drive task
 // kept after the ped is let go.
 void resumeDriving(const Ped& driver, const Vehicle& v);
