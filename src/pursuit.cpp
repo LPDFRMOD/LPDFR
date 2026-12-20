@@ -33,21 +33,12 @@ struct Runner
   // Out of sight too long: an air unit searches before they count as escaped.
   bool searching = false, spotted = false;
   double searchUntil = 0, nextSpot = 0;
+  double searchFrom = 0; // the air unit began looking round where they were last seen at
 };
 constexpr double kSearchTime = 90.0;  // the air unit's search: no sighting for this long and they got away
-constexpr float kSpotRange = 170.f;   // the helicopter sees the suspect within this
-
-struct Unit
-{
-  Ped driver;
-  Vehicle vehicle;
-  int blip = 0;
-  double nextTask = 0;
-  bool onFoot = false;
-};
+constexpr float kSpotRange = 170.f;   // the helicopter sees the suspect within this (with nothing in between)
 
 std::vector<Runner> g_runners;
-std::vector<Unit> g_units;
 struct Lost
 {
   Ped ped;
@@ -62,7 +53,6 @@ bool g_airSearch = true; // pursuit_air_search in lpdfr.ini
 constexpr float kVisual = 140.f;    // closer than this you see the suspect: the blip follows them
 constexpr float kLoseRange = 480.f; // farther than this for kLoseTime and they got away
 constexpr double kLoseTime = 25.0;
-constexpr int kMaxUnits = 4;
 
 Runner* find(const Ped& p)
 {
@@ -70,14 +60,6 @@ Runner* find(const Ped& p)
     if (r.ped == p)
       return &r;
   return nullptr;
-}
-
-bool isUnit(const Ped& p)
-{
-  for (const Unit& u : g_units)
-    if (u.driver == p)
-      return true;
-  return false;
 }
 
 // A place to run to: a pavement spot 150-250 m off, away from you (straight away, else up to 90 degrees to either
@@ -211,82 +193,6 @@ void bailOut(Runner& r, double now)
   game::leaveVehicle(r.ped);
   r.nextTask = now + 2.0; // the flee task once they are out
   core::notify("The suspect bailed out of the vehicle and is running on foot!");
-}
-
-void releaseUnit(Unit& u)
-{
-  game::blipRemove(u.blip);
-  game::unclaim(u.driver);
-  if (game::exists(u.driver))
-  {
-    game::ignoreWorld(u.driver, false);
-    game::clearTasks(u.driver, false);
-    game::release(u.driver);
-  }
-  if (game::exists(u.vehicle))
-    game::release(u.vehicle);
-}
-
-Runner* nearestRunner(Vector3 from)
-{
-  Runner* best = nullptr;
-  float bestD = 1e9f;
-  for (Runner& r : g_runners)
-    if (!r.resolved && game::exists(r.ped))
-    {
-      const float d = game::dist(game::pos(r.ped), from);
-      if (d < bestD)
-        bestD = d, best = &r;
-    }
-  return best;
-}
-
-void tickUnits(double now)
-{
-  for (size_t i = 0; i < g_units.size();)
-  {
-    Unit& u = g_units[i];
-    if (!game::exists(u.driver) || game::dead(u.driver))
-    {
-      releaseUnit(u);
-      g_units.erase(g_units.begin() + long(i));
-      continue;
-    }
-    game::blipMove(u.blip, game::pos(u.driver));
-    if (now >= u.nextTask)
-    {
-      Runner* r = nearestRunner(game::pos(u.driver));
-      if (!r)
-      {
-        ++i;
-        continue;
-      }
-      const float d = game::dist(game::pos(u.driver), game::pos(r->ped));
-      if (r->fighting)
-        game::fight(u.driver, r->ped);
-      else if (game::inVehicle(r->ped) && !game::exists(u.vehicle) && !game::inVehicle(u.driver))
-        game::goTo(u.driver, r->ped, 2.0f, 3.f); // an officer on foot runs after the car
-      else if (game::inVehicle(r->ped))
-      {
-        if (!game::inVehicle(u.driver) && game::exists(u.vehicle))
-          game::enterVehicle(u.driver, u.vehicle, -1, 2.f);
-        else
-          game::driveChase(u.driver, game::vehicleOf(u.driver), r->ped);
-      }
-      else
-      {
-        // On foot: drive up close, then run the suspect down. Officers don't shoot a runner.
-        if (game::inVehicle(u.driver) && d < 30.f)
-          game::leaveVehicle(u.driver);
-        else if (game::inVehicle(u.driver))
-          game::driveTo(u.driver, game::vehicleOf(u.driver), game::pos(r->ped), 25.f, game::drive::kRushed, 10.f);
-        else
-          game::goTo(u.driver, r->ped, 1.0f, 3.f);
-      }
-      u.nextTask = now + 4.0;
-    }
-    ++i;
-  }
 }
 
 void finishIfDone()
@@ -520,22 +426,25 @@ void tick(double now)
 
     const Vector3 at = game::pos(r.ped);
     const float d = game::dist(at, here);
+    // How close the nearest of you and your units is: a unit right on the suspect keeps the chase going.
+    const float seenD = std::min(d, backup::nearestUnit(at));
 
-    // Blip: exact while you can see them, the last known position (every few seconds) when you can't.
-    if (d < kVisual || now >= r.nextBlip)
+    // Blip: exact while you or a unit can see them, the last known position (every few seconds) when you can't.
+    // While the air unit is still looking for them nobody knows where they are: it stays where they were last seen.
+    const bool hidden = r.searching && !r.spotted;
+    if (seenD < kVisual || (!hidden && now >= r.nextBlip))
     {
       game::blipMove(r.blip, at);
       r.lastSeen = at;
-      r.nextBlip = now + (d < kVisual ? 0.0 : 6.0);
+      r.nextBlip = now + (seenD < kVisual ? 0.0 : 6.0);
     }
 
-    // The air unit looking for them: within range of the helicopter they're spotted (not always at once:
-    // trees, roofs, tunnels), and the blip and your waypoint go to them.
+    // The air unit looking for them: close enough to the helicopter and in its line of sight they're spotted
+    // (not always at once), and the blip and your waypoint go to them.
     if (r.searching && now >= r.nextSpot)
     {
       r.nextSpot = now + 2.0;
-      Vector3 heli;
-      if (backup::airPosition(&heli) && game::dist2d(heli, at) < kSpotRange && core::chance(0.7f))
+      if (backup::airSees(r.ped, kSpotRange) && core::chance(0.8f))
       {
         if (!r.spotted)
         {
@@ -553,11 +462,12 @@ void tick(double now)
       else if (r.spotted && now - (r.searchUntil - kSearchTime) > 10.0)
       {
         r.spotted = false;
+        r.searchFrom = now; // round where they were last seen again, from close in
         radio::say("Air one, we've lost visual. Continuing the search.");
       }
     }
 
-    if (d > kLoseRange)
+    if (seenD > kLoseRange)
     {
       if (r.farSince == 0)
         r.farSince = now;
@@ -569,6 +479,7 @@ void tick(double now)
           r.searching = true;
           r.spotted = false;
           r.searchUntil = now + kSearchTime;
+          r.searchFrom = now;
           r.nextSpot = now + 4.0;
           core::notify("Dispatch: %s is out of sight. Air one is searching %s.", persona::name(r.ped).c_str(),
                        radio::district(r.lastSeen).c_str());
@@ -758,8 +669,17 @@ void tick(double now)
       }
     }
   }
-  tickUnits(now);
   finishIfDone();
+}
+
+bool airSearchFor(const Ped& runner, Vector3* lastSeen, double* searchingFor)
+{
+  const Runner* r = find(runner);
+  if (!r || r->resolved || !r->searching || r->spotted || r->searchUntil <= core::now())
+    return false;
+  *lastSeen = r->lastSeen;
+  *searchingFor = core::now() - r->searchFrom;
+  return true;
 }
 
 void end(const char* how)
@@ -783,12 +703,9 @@ void end(const char* how)
     if (game::exists(r.vehicle) && !stoppedInCar)
       game::release(r.vehicle);
   }
-  for (Unit& u : g_units)
-    releaseUnit(u);
   const int secs = int(core::now() - g_startedAt);
   core::notify("Pursuit over (%s) after %d:%02d. Units released.", how, secs / 60, secs % 60);
   g_runners.clear();
-  g_units.clear();
   g_active = false;
   if (!duty::on())
     game::storyPaused(false);
@@ -807,10 +724,7 @@ void clear()
     if (game::exists(r.vehicle))
       game::release(r.vehicle);
   }
-  for (Unit& u : g_units)
-    releaseUnit(u);
   g_runners.clear();
-  g_units.clear();
   g_lost.clear();
   g_active = false;
 }
