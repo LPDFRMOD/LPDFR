@@ -23,6 +23,17 @@ enum class Hold
   Stay
 };
 
+// A felony stop once the person is out: just out of the car (hands up a moment), walking back to you, holding
+// where they are with hands up, or on their knees.
+enum class Felony
+{
+  None,
+  Out,
+  WalkBack,
+  Hold,
+  Knees
+};
+
 struct Contact
 {
   Ped ped;
@@ -30,7 +41,10 @@ struct Contact
   Vehicle placedIn;      // a car you put them in (not yours): they stay there
   double boardUntil = 0; // walking to a car door; seated directly after this
   double walkInUntil = 0; // walking to your car to get in the back (seated after this if they haven't)
-  double nextDrag = 0;
+  double nextDrag = 0;   // when the drag walk is given again anyway (0: at once)
+  double dragAt = 0;     // when it was last given
+  float dragPace = 0.f;  // the pace it was given at
+  float dragOff = 0.f;   // how far from the spot beside you they were then
   Role role = Role::Stopped;
   bool idChecked = false, searched = false, cuffed = false, breathTested = false, vehicleChecked = false;
   bool vehicleSearched = false, engineOff = false, greeted = false;
@@ -47,6 +61,9 @@ struct Contact
   // A suspect who gave up in a car after a chase: a high-risk stop, not a traffic stop (no 10-11, no plate run, your
   // partner covers them with a gun out).
   bool highRisk = false;
+  Felony felony = Felony::None;
+  double felonyUntil = 0; // the current felony step ends by this time (0: not started)
+  bool turning = false;   // turned to face you last time (stand still next)
 };
 std::vector<Contact> g_list;
 bool g_quietRelease = false; // the caller already said something (a warning)
@@ -308,6 +325,78 @@ bool within(const Ped& p, float reach = 3.5f)
   return true;
 }
 
+// Degrees between where P faces and the way to TARGET (0..180).
+float offFacing(const Ped& p, const Entity& target)
+{
+  const Vector3 a = game::pos(p), b = game::pos(target);
+  const float want = std::atan2(-(b.x - a.x), b.y - a.y) * 57.29578f;
+  return std::fabs(std::fmod(want - game::heading(p) + 540.f, 360.f) - 180.f);
+}
+
+// Felony stop: how far from you they stop when walked back (between the cars, out of reach of their car).
+constexpr float kFelonyGap = 5.f;
+
+// Hold where they are, hands up and facing you. TASK_HANDS_UP keeps them on the spot, so it is the
+// "stand still" too (a stand-still task given with it would only replace it).
+void felonyStay(const Ped& p, bool quiet = false)
+{
+  Contact* c = find(p);
+  if (!c || game::inVehicle(p))
+    return;
+  game::clearTasks(p, false);
+  game::handsUp(p, game::me(), 8000);
+  c->felony = Felony::Hold;
+  c->felonyUntil = 0;
+  c->nextTask = core::now() + 6.0;
+  if (!quiet)
+    core::notify("\"Stop right there! Hands where I can see them!\"");
+}
+
+// Walk back toward you and stop a few metres short, then hands up again. TASK_GO_TO_ENTITY (game::goTo) is the
+// tried walk: the coordinate walk tasks have unverified arguments in this build.
+void felonyWalkBack(const Ped& p)
+{
+  Contact* c = find(p);
+  if (!c || !c->highRisk || c->role != Role::Stopped || game::inVehicle(p))
+    return;
+  if (game::distTo(p) <= kFelonyGap + 1.f)
+    return felonyStay(p, true); // already close enough
+  if (!game::goTo(p, game::me(), kFelonyGap, 1.f))
+  {
+    core::log("felony stop %s: no go-to task, held where they are", game::ref(p).c_str());
+    return felonyStay(p);
+  }
+  core::notify("\"Walk towards me, slowly! Keep your hands up!\"");
+  c->felony = Felony::WalkBack;
+  c->felonyUntil = core::now() + 15.0;
+  c->nextTask = core::now() + 0.5;
+}
+
+// On their knees: TASK_COWER is the nearest the game has (TASK_PLAY_ANIM isn't there). Its arguments in this build
+// are a guess (ped, ms, from whom, flags), so it is logged as an experiment; without it they hold with hands up.
+// AGAIN: the tick giving it again (no order shouted, not logged twice).
+void felonyKneel(const Ped& p, bool again = false)
+{
+  Contact* c = find(p);
+  if (!c || game::inVehicle(p))
+    return;
+  constexpr uint64_t kTaskCower = 0x716F71EAC14E0161ull;
+  if (!again)
+    core::notify("\"Get down on your knees!\"");
+  if (!game::has(kTaskCower))
+  {
+    core::log("felony stop %s: no TASK_COWER, hands up instead", game::ref(p).c_str());
+    return felonyStay(p, true);
+  }
+  game::clearTasks(p, false);
+  TASK::TASK_COWER(p, -1, game::me(), 0);
+  if (!again)
+    core::log("felony stop %s: experiment TASK_COWER(ped, -1, you, 0) for 'on your knees'", game::ref(p).c_str());
+  c->felony = Felony::Knees;
+  c->felonyUntil = 0;
+  c->nextTask = core::now() + 20.0;
+}
+
 void showId(const Ped& p, Contact& c)
 {
   if (!within(p, 4.f))
@@ -383,6 +472,7 @@ void runVehicle(const Ped& p, Contact* c)
   if (r.stolen)
     persona::conduct(p).stolenVehicle = true;
   // The plate as you read it off the car; dispatch's answer comes over the radio.
+  std::string plate;
   {
     uint64_t s = core::mix64(core::mix64(v.a) ^ v.b ^ 0x91A7E5EDull);
     auto roll = [&](int n) {
@@ -402,6 +492,7 @@ void runVehicle(const Ped& p, Contact* c)
     case 1: pc.text = N() + N() + N() + " " + L() + L() + L(); break;
     default: pc.text = L() + N() + N() + " " + N() + L() + L(); break;
     }
+    plate = pc.text;
     pc.county = kCounties[roll(6)];
     pc.month = kMonths[roll(12)];
     pc.expired = r.registration != "Valid";
@@ -411,8 +502,8 @@ void runVehicle(const Ped& p, Contact* c)
   radio::chirp();
   const Ped who = p;
   const Vehicle car = v;
-  radio::later(core::randFloat(2.5f, 4.0f), [who, car, r] {
-    records::addVehicleRecord(r);
+  radio::later(core::randFloat(2.5f, 4.0f), [who, car, r, plate] {
+    records::addVehicleRecord(r, car, plate);
     std::string spoken = core::fmt("%s, vehicle comes back registered to %s", radio::callsignSpoken().c_str(), r.owner.c_str());
     if (r.registration != "Valid")
       spoken += ", registration " + r.registration;
@@ -690,7 +781,9 @@ void idCheck(const Ped& p)
 
 void handsUpOrder(const Ped& p)
 {
-  ensure(p, Role::Stopped);
+  Contact& c0 = ensure(p, Role::Stopped);
+  if (c0.highRisk && !game::inVehicle(p))
+    c0.felony = Felony::Hold; // stops a walk back where they are
   game::keep(p);
   game::ignoreWorld(p, true);
   game::handsUp(p, game::me(), 15000);
@@ -729,7 +822,12 @@ void orderOut(const Ped& p)
   game::keep(p);
   game::ignoreWorld(p, true);
   if (cc.highRisk && game::exists(cc.vehicle))
+  {
     game::engine(cc.vehicle, false); // felony stop: engine off first
+    // Then out with hands up, and walked back to you (the tick does the steps).
+    cc.felony = Felony::Out;
+    cc.felonyUntil = 0;
+  }
   game::leaveVehicle(p);
   radio::react(p, radio::Line::OrderedOut);
   cc.nextTask = core::now() + 3.0;
@@ -808,6 +906,12 @@ std::vector<ContextAction> baseActions(const Ped& p)
     }
     else
     {
+      if (c->highRisk)
+      {
+        out.push_back({"Walk back to me", [p] { felonyWalkBack(p); }});
+        out.push_back({"Stay there", [p] { felonyStay(p); }});
+        out.push_back({"Get on your knees", [p] { felonyKneel(p); }});
+      }
       out.push_back({"Cuff", [p] { arrest(p); }});
       out.push_back({"Pat down", [p] {
                        ensure(p, Role::Stopped).searched = true;
@@ -1436,6 +1540,17 @@ void buildPerson(const Ped& p, ui::Items& items)
     return;
   }
 
+  if (stopped && c->highRisk && !inCar)
+  {
+    items.push_back(ui::section("Felony stop"));
+    items.push_back(ui::action("Walk back to me", "They walk towards you and stop a few metres short, hands up.",
+                               [p] { felonyWalkBack(p); }));
+    items.push_back(ui::action("Stay there", "They stop where they are, hands up and facing you.",
+                               [p] { felonyStay(p); }));
+    items.push_back(ui::action("Get on your knees", "They get down where they are (hands up if they can't).",
+                               [p] { felonyKneel(p); }));
+  }
+
   if (!custody)
   {
     items.push_back(ui::section(inCar || game::exists(car) ? "Traffic stop" : "Stop"));
@@ -1495,13 +1610,7 @@ void buildPerson(const Ped& p, ui::Items& items)
   }));
   if (!custody)
     items.push_back(ui::action("Hands up", "Order the person to raise their hands.", [p] {
-      ensure(p, Role::Stopped);
-      game::keep(p);
-      game::ignoreWorld(p, true);
-      game::handsUp(p, game::me(), 15000);
-      radio::react(p, radio::Line::HandsUp);
-      if (Contact* cc = find(p))
-        cc->nextTask = core::now() + 15.0;
+      handsUpOrder(p);
     }));
   if (!inCar)
     items.push_back(ui::action("Pat down", "Search the person for weapons and contraband.", [p] {
@@ -1844,13 +1953,24 @@ void tick(double now)
           game::setHeading(c.ped, game::heading(self));
           c.nextDrag = 0;
         }
-        if (now >= c.nextDrag && off > 0.5f)
+        if (off > 0.5f)
         {
-          // Keep pace: walk with you, jog when you hurry or they fall behind, run when you sprint.
+          // Keep pace: walk with you, jog when you hurry or they fall behind, run when you sprint. The follow
+          // task keeps going on its own; giving it again restarts it (a stutter), so only when the pace changes,
+          // when they drift further from your side than when it was given, or every 2 s anyway.
           const float sp = game::speed(self);
           const float pace = (sp > 5.f || off > 3.f) ? 3.f : (sp > 1.8f || off > 1.5f) ? 2.f : 1.f;
-          game::follow(c.ped, self, game::vec(0.45f, 0.55f, 0.f), pace);
-          c.nextDrag = now + 0.35;
+          const bool settled = now - c.dragAt > 0.75;
+          const bool paceChanged = pace != c.dragPace && settled;
+          const bool drifting = off > c.dragOff + 0.75f && off > 1.2f && settled;
+          if (c.nextDrag == 0 || now >= c.nextDrag || paceChanged || drifting)
+          {
+            game::follow(c.ped, self, game::vec(0.45f, 0.55f, 0.f), pace);
+            c.nextDrag = now + 2.0;
+            c.dragAt = now;
+            c.dragPace = pace;
+            c.dragOff = off;
+          }
         }
         ++i;
         continue;
@@ -1860,20 +1980,66 @@ void tick(double now)
     {
       if (c.role == Role::Stopped && !game::inVehicle(c.ped) && c.highRisk)
       {
-        // High-risk: out of the car, hands stay up facing you until you cuff them; their car is locked behind
-        // them (so they can't climb back in).
+        // High-risk: out of the car, walked back to you, hands up facing you until you cuff them; their car is
+        // locked behind them (so they can't climb back in).
         if (game::exists(c.vehicle) && !c.engineOff)
         {
           VEHICLE::SET_VEHICLE_DOORS_LOCKED(c.vehicle, 2);
           c.engineOff = true;
         }
-        game::handsUp(c.ped, self, 8000);
-        c.nextTask = now + 6.0;
+        switch (c.felony)
+        {
+        case Felony::Out:
+          // Just out of the car: hands up a moment beside it, then walked back to you.
+          if (c.felonyUntil == 0)
+          {
+            game::handsUp(c.ped, self, 3000);
+            c.felonyUntil = now + 2.5;
+            c.nextTask = c.felonyUntil;
+          }
+          else
+            felonyWalkBack(c.ped);
+          break;
+        case Felony::WalkBack:
+          // Stop a few metres short of you (or if the walk takes too long), hands up again.
+          if (d <= kFelonyGap + 0.8f || now >= c.felonyUntil)
+          {
+            core::log("felony stop %s: walked back, %.1f m from you", game::ref(c.ped).c_str(), d);
+            felonyStay(c.ped, true);
+          }
+          else
+            c.nextTask = now + 0.5;
+          break;
+        case Felony::Knees:
+          felonyKneel(c.ped, true);
+          break;
+        default:
+          game::handsUp(c.ped, self, 8000);
+          c.nextTask = now + 6.0;
+          break;
+        }
       }
       else if (c.role == Role::Stopped && !game::inVehicle(c.ped))
       {
-        game::standStill(c.ped, -1);
-        c.nextTask = now + 6.0;
+        // They face you while you deal with them: turned when you're close and they look away, then left
+        // standing (the turn task ends on its own and they'd otherwise stand idle).
+        if (c.turning)
+        {
+          c.turning = false;
+          game::standStill(c.ped, -1);
+          c.nextTask = now + 3.0;
+        }
+        else if (d < 8.f && !game::inVehicle(self) && offFacing(c.ped, self) > 35.f)
+        {
+          game::turnToFace(c.ped, self);
+          c.turning = true;
+          c.nextTask = now + 2.0;
+        }
+        else
+        {
+          game::standStill(c.ped, -1);
+          c.nextTask = now + (d < 8.f ? 3.0 : 6.0);
+        }
       }
       else if (c.role == Role::Custody)
       {

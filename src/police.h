@@ -456,8 +456,8 @@ namespace records
 {
 void addPerson(const Ped& p);
 void addVehicle(const Vehicle& v, const Ped& driver);
-// The record exactly as dispatch read it out.
-void addVehicleRecord(const persona::VehicleRecord& r);
+// The record exactly as dispatch read it out. Kept per car: by PLATE when given, else by the vehicle handle.
+void addVehicleRecord(const persona::VehicleRecord& r, const Vehicle& v = Vehicle{}, const std::string& plate = std::string());
 void open();
 }
 
