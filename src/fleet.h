@@ -75,6 +75,20 @@ bool madeHere(const Vehicle& v);
 // Lights on with the siren quiet (a unit on scene).
 void lightsOnly(const Vehicle& v);
 
+// ---- The builder: a second script fiber for work that waits ----
+// Making a car or a person waits a few frames for the game (so does handing over a weapon). While LPDFR's main
+// script waits, none of it runs: the HUD and the menu, drawn anew every frame, blink off and the game seems to hang.
+// Such work is handed to the builder instead, a script fiber of its own (ViceHook 0.11.0+): the main script goes on
+// ticking and drawing while the builder waits. Both fibers run on the game's script thread, one after the other, so
+// a job never runs at the same moment as the main script; but the main script does run between a job's waits, so a
+// job keeps what it is making to itself until it is whole.
+// The fiber's function (registered beside the main script in main.cpp).
+void builderMain();
+// TRUE once that fiber runs: work given to inBackground runs beside the main script (and may wait).
+bool builderRunning();
+// Runs JOB on the builder, after the jobs given before it. With no builder fiber here, at once (and waits as before).
+void inBackground(std::function<void()> job);
+
 // ---- Department cars ----
 // Each department (by its model code: "ha", "vb", "lc"...) drives its own car. LPDFR learns the model from
 // the police cars it sees in that department's area; you can pick the model and livery in Settings.

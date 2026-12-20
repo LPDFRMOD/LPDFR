@@ -2,6 +2,7 @@
 #include "hud.h"
 #include "radio.h"
 #include "fleet.h"
+#include "clearway.h"
 #include "api.h"
 
 HMODULE g_module = nullptr;
@@ -503,6 +504,11 @@ void openSettings()
                 items.push_back(ui::action("Forget patrol cars", "Clear the motor pool's list of car models.", [] {
                   motorpool::forgetModels();
                 }));
+              items.push_back(ui::toggle("Clear traffic for units", &clearway::enabled,
+                                         "Traffic in the way of a unit coming to you is taken off the road where you "
+                                         "aren't looking, so backup can get through. Never the car you stopped or "
+                                         "anyone involved.",
+                                         [] { clearway::saveSettings(); }));
               items.push_back(ui::action(core::fmt("Add a police station here (%d)", duty::stationCount()),
                                          "Stand where the duty sergeant should be. You can go on duty and book "
                                          "suspects there.",
@@ -1362,6 +1368,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
       uniform::bind(g_shared->uniform);
     }
     scriptRegister(module, scriptMain);
+    // ViceHook 0.11.0+: a second fiber, for making units without the main script (and the HUD it draws) waiting.
+    if (auto more = reinterpret_cast<void (*)(HMODULE, void (*)())>(
+            GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "scriptRegisterAdditionalThread")))
+      more(module, fleet::builderMain);
     // ViceHook 0.10.0+: a handler run just before a reload, outside the loader lock.
     if (auto reg = reinterpret_cast<void (*)(HMODULE, void (*)())>(
             GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "unloadHandlerRegister")))

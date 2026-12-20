@@ -2557,4 +2557,53 @@ void lightsOnly(const Vehicle& v)
   if (game::has(kMutedSirens))
     vh::invoke<void>(kMutedSirens, v, TRUE);
 }
+
+namespace
+{
+std::vector<std::function<void()>> g_background;
+bool g_builderUp = false;
+} // namespace
+
+void builderMain()
+{
+  for (;;)
+  {
+    if (!g_builderUp)
+    {
+      g_builderUp = true;
+      core::log("fleet: the builder fiber is running (units are made beside the main script, which keeps drawing)");
+    }
+    if (g_background.empty())
+    {
+      WAIT(0);
+      continue;
+    }
+    // Taken off the list before it runs: the main script adds to the list while this job waits.
+    const std::function<void()> job = std::move(g_background.front());
+    g_background.erase(g_background.begin());
+    job();
+    WAIT(0);
+  }
+}
+
+bool builderRunning()
+{
+  return g_builderUp;
+}
+
+void inBackground(std::function<void()> job)
+{
+  if (!job)
+    return;
+  if (!g_builderUp)
+  {
+    static bool s_told = false;
+    if (!s_told)
+      core::log("fleet: no builder fiber (ViceHook older than 0.11.0?): units are made on the main script, which waits");
+    s_told = true;
+    job();
+    return;
+  }
+  g_background.push_back(std::move(job));
+}
 }
