@@ -538,12 +538,127 @@ uint64_t fLocalPedModel()
 {
   std::vector<uint64_t> seen;
   for (const Ped& p : game::nearbyPeds(120.f, 48))
-    if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p))
+    if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p) && !game::storyPed(p))
     {
       const uint64_t m = game::model(p);
+      if (m && !game::storyModel(m) && std::find(seen.begin(), seen.end(), m) == seen.end())
+        seen.push_back(m);
+    }
+  return seen.empty() ? 0 : seen[size_t(core::randInt(0, int(seen.size()) - 1))];
+}
+
+// ---- What plugins make: removed when the plugin is unloaded or turned off ----
+struct Made
+{
+  HMODULE plugin = nullptr;
+  Entity e{};
+  bool vehicle = false;
+};
+std::vector<Made> g_made;
+
+void trackIt(HMODULE plugin, const Entity& e, bool vehicle)
+{
+  if (!plugin || !(e.a || e.b))
+    return;
+  for (const Made& m : g_made)
+    if (m.e == e)
+      return;
+  g_made.push_back({plugin, e, vehicle});
+}
+
+// Everything the plugin made goes: people first (out of LPDFR's hands: a stop, custody), then vehicles (not one the
+// player is in: that one is only let go).
+void cleanUp(HMODULE plugin)
+{
+  int people = 0, cars = 0;
+  const Vehicle mine = game::vehicleOf(game::me());
+  for (int pass = 0; pass < 2; ++pass)
+    for (size_t i = 0; i < g_made.size();)
+    {
+      Made& m = g_made[i];
+      if (m.plugin != plugin || m.vehicle != (pass == 1))
+      {
+        ++i;
+        continue;
+      }
+      if (game::exists(m.e))
+      {
+        if (!m.vehicle)
+        {
+          if (contacts::isStopped(m.e))
+            contacts::letGo(m.e);
+          if (contacts::known(m.e))
+            contacts::handOver(m.e);
+          contacts::dropSuspect(m.e);
+          Entity p = m.e;
+          if (game::removePed(p))
+            ++people;
+        }
+        else if (m.e == mine)
+          game::release(m.e);
+        else
+        {
+          Vehicle v = m.e;
+          if (game::removeVehicle(v))
+            ++cars;
+        }
+      }
+      g_made.erase(g_made.begin() + long(i));
+    }
+  if (people || cars)
+    core::log("plugin cleanup: %d person(s), %d vehicle(s) removed", people, cars);
+}
+
+LpdfrEntity fSpawnPed(HMODULE plugin, uint64_t model, LpdfrVec3 at, float heading)
+{
+  Ped p;
+  if (!model || !game::loadModel(model, 4000))
+    return LpdfrEntity{0, 0};
+  game::createPed(model, game::vec(at.x, at.y, at.z), heading, &p);
+  game::releaseModel(model);
+  if (!game::exists(p))
+    return LpdfrEntity{0, 0};
+  game::keep(p);
+  trackIt(plugin, p, false);
+  return lent(p);
+}
+LpdfrEntity fSpawnVehicle(HMODULE plugin, uint64_t model, LpdfrVec3 at, float heading)
+{
+  Vehicle v;
+  if (!model || !game::loadModel(model, 4000))
+    return LpdfrEntity{0, 0};
+  game::createVehicle(model, game::vec(at.x, at.y, at.z), heading, &v);
+  game::releaseModel(model);
+  if (!game::exists(v))
+    return LpdfrEntity{0, 0};
+  game::keep(v);
+  trackIt(plugin, v, true);
+  return lent(v);
+}
+void fTrack(HMODULE plugin, LpdfrEntity e)
+{
+  const Entity x = ent(e);
+  if (game::exists(x))
+    trackIt(plugin, x, !game::isPed(x));
+}
+void fUntrack(LpdfrEntity e)
+{
+  const Entity x = ent(e);
+  g_made.erase(std::remove_if(g_made.begin(), g_made.end(), [&x](const Made& m) { return m.e == x; }), g_made.end());
+}
+uint64_t fLocalVehicleModel()
+{
+  std::vector<uint64_t> seen;
+  for (const Vehicle& v : game::nearbyVehicles(160.f, 32))
+  {
+    const Ped dr = game::driverOf(v);
+    if (game::exists(dr) && !game::isCop(dr) && !game::isPlayer(dr))
+    {
+      const uint64_t m = game::model(v);
       if (m && std::find(seen.begin(), seen.end(), m) == seen.end())
         seen.push_back(m);
     }
+  }
   return seen.empty() ? 0 : seen[size_t(core::randInt(0, int(seen.size()) - 1))];
 }
 
@@ -597,50 +712,189 @@ const LpdfrApi kApi = {
     fAddMenuItem, fRemoveMenuItem,
     fModelKey, fLocalPedModel,
     fSubscribe, fUnsubscribe,
+    fSpawnPed, fSpawnVehicle, fTrack, fUntrack, fLocalVehicleModel,
 };
 
 // ---- Plugins: the DLLs in mods\lpdfr\plugins\ ----
 struct Plugin
 {
-  std::string file;   // "MyPlugin.dll"
+  std::wstring file;  // "MyPlugin.dll"
   HMODULE module = nullptr;
   LpdfrPluginUnloadFn unload = nullptr;
   std::string name, version, author, description;
-  std::string status; // "loaded", or why not
+  std::string status; // "loaded", "off", or why not
 };
 std::vector<Plugin> g_plugins;
+std::wstring g_pluginDir, g_copyDir;
 
 std::string narrow(const std::wstring& w)
 {
   return core::toUtf8(w);
 }
 
-// Loaded from a copy in %TEMP%\LPDFR\plugins (as ViceHook does with .asi files): the plugin's own file is never
-// locked, so it can be replaced while the game runs and the next load (Insert) takes the new one.
+std::string lowerName(const std::wstring& w)
+{
+  std::string s = narrow(w);
+  for (char& c : s)
+    c = char(tolower(static_cast<unsigned char>(c)));
+  return s;
+}
+
+// The plugins turned off in the menu: lpdfr.ini plugins_off=a.dll,b.dll
+std::vector<std::string> offList()
+{
+  core::Ini ini;
+  ini.load(core::iniPath());
+  std::vector<std::string> out;
+  std::string all = ini.get("plugins_off", "") + ",";
+  size_t at = 0, comma;
+  while ((comma = all.find(',', at)) != std::string::npos)
+  {
+    std::string n = all.substr(at, comma - at);
+    if (!n.empty())
+      out.push_back(n);
+    at = comma + 1;
+  }
+  return out;
+}
+
+void saveOff(const std::string& file, bool off)
+{
+  std::vector<std::string> list = offList();
+  list.erase(std::remove(list.begin(), list.end(), file), list.end());
+  if (off)
+    list.push_back(file);
+  std::string joined;
+  for (const std::string& n : list)
+    joined += (joined.empty() ? "" : ",") + n;
+  core::Ini ini;
+  ini.load(core::iniPath());
+  ini.set("plugins_off", joined);
+  ini.save(core::iniPath());
+}
+
+// Loads one plugin from a fresh copy (so its own file is never locked: it can be replaced while the game runs, and
+// the next load takes the new one) and calls its LpdfrPluginLoad.
+void loadOne(Plugin& pl)
+{
+  pl.status.clear();
+  const std::string fileName = narrow(pl.file);
+  const std::wstring copy = g_copyDir + std::to_wstring(GetTickCount64()) + L"-" + pl.file;
+  if (!CopyFileW((g_pluginDir + pl.file).c_str(), copy.c_str(), FALSE))
+  {
+    pl.status = core::fmt("couldn't copy it (Windows error %lu)", GetLastError());
+    core::log("plugin %s: %s", fileName.c_str(), pl.status.c_str());
+    return;
+  }
+  HMODULE m = LoadLibraryW(copy.c_str());
+  if (!m)
+  {
+    const DWORD err = GetLastError();
+    pl.status = err == ERROR_MOD_NOT_FOUND || err == ERROR_PROC_NOT_FOUND
+                    ? core::fmt("needs something that isn't here (Windows error %lu): a newer ViceHook?", err)
+                    : core::fmt("didn't load (Windows error %lu)", err);
+    core::log("plugin %s: %s", fileName.c_str(), pl.status.c_str());
+    return;
+  }
+  const auto load = reinterpret_cast<LpdfrPluginLoadFn>(GetProcAddress(m, "LpdfrPluginLoad"));
+  pl.unload = reinterpret_cast<LpdfrPluginUnloadFn>(GetProcAddress(m, "LpdfrPluginUnload"));
+  if (const auto about = reinterpret_cast<LpdfrPluginAboutFn>(GetProcAddress(m, "LpdfrPluginAbout")))
+  {
+    LpdfrPluginInfo info{};
+    info.size = sizeof(info);
+    about(&info);
+    if (info.name && *info.name)
+      pl.name = info.name;
+    pl.version = str(info.version), pl.author = str(info.author), pl.description = str(info.description);
+  }
+  pl.module = m;
+  if (!load)
+    pl.status = "not an LPDFR plugin (no LpdfrPluginLoad)";
+  else if (!load(&kApi, m))
+    pl.status = "turned itself off";
+  else
+    pl.status = "loaded";
+  if (pl.status != "loaded")
+  {
+    // Nothing of it runs: what it may have set up goes, and the copy is let go (nothing of it is running).
+    scriptUnregister(m);
+    for (const Sub& x : g_subs)
+      if (x.plugin == m)
+        dropSub(x.id);
+    g_subs.erase(std::remove_if(g_subs.begin(), g_subs.end(), [m](const Sub& x) { return x.plugin == m; }), g_subs.end());
+    g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(), [m](const MenuRow& r) { return r.plugin == m; }), g_rows.end());
+    cleanUp(m);
+    FreeLibrary(m);
+    pl.module = nullptr;
+    pl.unload = nullptr;
+  }
+  core::log("plugin %s (%s%s%s): %s", fileName.c_str(), pl.name.c_str(), pl.version.empty() ? "" : " ",
+            pl.version.c_str(), pl.status.c_str());
+}
+
+// Takes everything of a plugin away: its call (ended), its own unload, its scripts, events, menu rows and callouts,
+// and the people and vehicles it made. Its copy stays mapped (never FreeLibrary'd: ViceHook may still hold the fiber
+// of a script that just ended); turning it on again loads a fresh copy.
+void unloadOne(Plugin& pl, const char* why)
+{
+  if (!pl.module)
+    return;
+  const HMODULE m = pl.module;
+  {
+    callouts::Info call;
+    if (callouts::info(&call))
+      for (const Script& sc : g_scripts)
+        if (!sc.removed && sc.plugin == m && sc.id == call.id)
+        {
+          callouts::finish("Cancelled"); // its onEnded runs now, while it's all still there
+          break;
+        }
+  }
+  if (pl.unload)
+    pl.unload();
+  scriptUnregister(m);
+  for (const Sub& x : g_subs)
+    if (x.plugin == m)
+      dropSub(x.id);
+  g_subs.erase(std::remove_if(g_subs.begin(), g_subs.end(), [m](const Sub& x) { return x.plugin == m; }), g_subs.end());
+  g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(), [m](const MenuRow& r) { return r.plugin == m; }), g_rows.end());
+  for (Script& sc : g_scripts)
+    if (!sc.removed && sc.plugin == m)
+    {
+      sc.removed = true;
+      callouts::removeById(sc.id);
+    }
+  cleanUp(m);
+  core::log("plugin %s unloaded (%s)", narrow(pl.file).c_str(), why);
+  pl.module = nullptr;
+  pl.unload = nullptr;
+}
+
 void loadPlugins()
 {
-  const std::wstring dir = core::dataDir() + L"plugins";
-  CreateDirectoryW(dir.c_str(), nullptr);
+  g_pluginDir = core::dataDir() + L"plugins\\";
+  CreateDirectoryW(g_pluginDir.c_str(), nullptr);
   wchar_t tmp[MAX_PATH] = {};
   GetTempPathW(MAX_PATH, tmp);
-  const std::wstring copies = std::wstring(tmp) + L"LPDFR";
-  CreateDirectoryW(copies.c_str(), nullptr);
-  CreateDirectoryW((copies + L"\\plugins").c_str(), nullptr);
+  g_copyDir = std::wstring(tmp) + L"LPDFR\\";
+  CreateDirectoryW(g_copyDir.c_str(), nullptr);
+  g_copyDir += L"plugins\\";
+  CreateDirectoryW(g_copyDir.c_str(), nullptr);
   {
     // Copies left from earlier loads (the ones still mapped can't be deleted, and that's fine).
     WIN32_FIND_DATAW fd;
-    HANDLE h = FindFirstFileW((copies + L"\\plugins\\*.dll").c_str(), &fd);
+    HANDLE h = FindFirstFileW((g_copyDir + L"*.dll").c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE)
     {
       do
-        DeleteFileW((copies + L"\\plugins\\" + fd.cFileName).c_str());
+        DeleteFileW((g_copyDir + fd.cFileName).c_str());
       while (FindNextFileW(h, &fd));
       FindClose(h);
     }
   }
   std::vector<std::wstring> files;
   WIN32_FIND_DATAW fd;
-  HANDLE h = FindFirstFileW((dir + L"\\*.dll").c_str(), &fd);
+  HANDLE h = FindFirstFileW((g_pluginDir + L"*.dll").c_str(), &fd);
   if (h != INVALID_HANDLE_VALUE)
   {
     do
@@ -650,70 +904,45 @@ void loadPlugins()
     FindClose(h);
   }
   std::sort(files.begin(), files.end());
+  const std::vector<std::string> off = offList();
   for (const std::wstring& f : files)
   {
     Plugin pl;
-    pl.file = narrow(f);
-    pl.name = pl.file;
-    const std::wstring copy = copies + L"\\plugins\\" + std::to_wstring(GetTickCount64()) + L"-" + f;
-    if (!CopyFileW((dir + L"\\" + f).c_str(), copy.c_str(), FALSE))
+    pl.file = f;
+    pl.name = narrow(f.substr(0, f.size() > 4 ? f.size() - 4 : f.size()));
+    if (std::find(off.begin(), off.end(), lowerName(f)) != off.end())
     {
-      pl.status = core::fmt("couldn't copy it (Windows error %lu)", GetLastError());
-      core::log("plugin %s: %s", pl.file.c_str(), pl.status.c_str());
-      g_plugins.push_back(pl);
-      continue;
-    }
-    HMODULE m = LoadLibraryW(copy.c_str());
-    if (!m)
-    {
-      const DWORD err = GetLastError();
-      pl.status = err == ERROR_MOD_NOT_FOUND || err == ERROR_PROC_NOT_FOUND
-                      ? core::fmt("needs something that isn't here (Windows error %lu): a newer ViceHook?", err)
-                      : core::fmt("didn't load (Windows error %lu)", err);
-      core::log("plugin %s: %s", pl.file.c_str(), pl.status.c_str());
-      g_plugins.push_back(pl);
-      continue;
-    }
-    pl.module = m;
-    const auto load = reinterpret_cast<LpdfrPluginLoadFn>(GetProcAddress(m, "LpdfrPluginLoad"));
-    pl.unload = reinterpret_cast<LpdfrPluginUnloadFn>(GetProcAddress(m, "LpdfrPluginUnload"));
-    if (const auto about = reinterpret_cast<LpdfrPluginAboutFn>(GetProcAddress(m, "LpdfrPluginAbout")))
-    {
-      LpdfrPluginInfo info{};
-      info.size = sizeof(info);
-      about(&info);
-      if (info.name && *info.name)
-        pl.name = info.name;
-      pl.version = str(info.version), pl.author = str(info.author), pl.description = str(info.description);
-    }
-    if (!load)
-    {
-      pl.status = "not an LPDFR plugin (no LpdfrPluginLoad)";
-      pl.unload = nullptr;
-    }
-    else if (!load(&kApi, m))
-    {
-      pl.status = "turned itself off";
-      pl.unload = nullptr;
+      pl.status = "off";
+      core::log("plugin %s: off (turned off in the menu)", narrow(f).c_str());
     }
     else
-      pl.status = "loaded";
-    if (pl.status != "loaded")
-    {
-      // Nothing of it runs: its scripts (if it registered any) end, and it's let go.
-      scriptUnregister(m);
-      for (const Sub& x : g_subs)
-        if (x.plugin == m)
-          dropSub(x.id);
-      FreeLibrary(m);
-      pl.module = nullptr;
-    }
-    core::log("plugin %s (%s%s%s): %s", pl.file.c_str(), pl.name.c_str(), pl.version.empty() ? "" : " ",
-              pl.version.c_str(), pl.status.c_str());
+      loadOne(pl);
     g_plugins.push_back(pl);
   }
   if (!files.empty())
-    core::log("plugins: %d in mods\\lpdfr\\plugins", int(files.size()));
+    core::log("plugins: %d in mods\\lpdfr\\plugins, %d loaded", int(files.size()),
+              int(std::count_if(g_plugins.begin(), g_plugins.end(), [](const Plugin& p) { return p.module != nullptr; })));
+}
+
+void setPluginOn(size_t i, bool on)
+{
+  if (i >= g_plugins.size())
+    return;
+  Plugin& pl = g_plugins[i];
+  saveOff(lowerName(pl.file), !on);
+  if (on && !pl.module)
+  {
+    loadOne(pl);
+    core::notify(pl.module ? "%s is on." : "%s couldn't be turned on: %s.", pl.name.c_str(), pl.status.c_str());
+  }
+  else if (!on && pl.module)
+  {
+    unloadOne(pl, "turned off in the menu");
+    pl.status = "off";
+    core::notify("%s is off. Everything it added has been removed.", pl.name.c_str());
+  }
+  else if (!on)
+    pl.status = "off";
 }
 
 // ---- Requests over the event bus (Lua and JS mods; plugins may use them too) ----
@@ -927,22 +1156,9 @@ void tick(double now)
 
 void unloadPlugins()
 {
-  // Just before a reload unloads LPDFR. Each plugin undoes what it set up, its scripts end and its events stop. Its
-  // copy stays mapped (never FreeLibrary'd here): ViceHook may still hold the fiber of a script that just ended, and
-  // the next load uses a fresh copy anyway.
+  // Just before a reload unloads LPDFR: every plugin is taken away with all it added and made.
   for (Plugin& pl : g_plugins)
-  {
-    if (!pl.module)
-      continue;
-    if (pl.unload)
-      pl.unload();
-    scriptUnregister(pl.module);
-    for (const Sub& x : g_subs)
-      if (x.plugin == pl.module)
-        dropSub(x.id);
-    core::log("plugin %s unloaded", pl.file.c_str());
-    pl.module = nullptr;
-  }
+    unloadOne(pl, "reload");
   g_subs.clear();
   g_rows.clear();
 }
@@ -955,16 +1171,25 @@ void addPluginRows(ui::Items& items)
                              "Put LPDFR plugins (.dll) in mods\\lpdfr\\plugins and reload (Insert)."));
     return;
   }
-  for (const Plugin& pl : g_plugins)
+  for (size_t i = 0; i < g_plugins.size(); ++i)
   {
+    const Plugin& pl = g_plugins[i];
     std::string desc = pl.description;
     if (!pl.author.empty())
       desc += (desc.empty() ? "By " : " By ") + pl.author + ".";
-    desc += (desc.empty() ? "" : " ") + pl.file;
+    desc += (desc.empty() ? "" : " ") + narrow(pl.file) + ". Select to turn it ";
+    desc += pl.module ? "off: everything it added and made is removed." : "on.";
+    if (!pl.module && pl.status != "off")
+      desc = "Didn't load: " + pl.status + ". " + desc;
     const std::string label = pl.name + (pl.version.empty() ? "" : " " + pl.version);
-    const std::string status = pl.status;
-    items.push_back(ui::colored(ui::info(label, [status] { return status == "loaded" ? std::string("ON") : status; }, desc),
-                                pl.status == "loaded" ? ui::kGreen : ui::kAmber));
+    items.push_back(ui::colored(ui::action(label, desc, [i] {
+                                  setPluginOn(i, !g_plugins[i].module);
+                                }),
+                                pl.module ? ui::kGreen : pl.status == "off" ? 0u : ui::kAmber));
+    items.back().value = [i] {
+      const Plugin& p = g_plugins[i];
+      return std::string(p.module ? "ON" : p.status == "off" ? "OFF" : "ERROR");
+    };
   }
 }
 

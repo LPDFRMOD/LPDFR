@@ -870,6 +870,7 @@ const char* compass(Vector3 from, Vector3 to)
 bool candidate(const Ped& p)
 {
   return game::isPed(p) && !game::dead(p) && !game::isPlayer(p) && game::isHuman(p) && !game::isCop(p) &&
+         !game::storyPed(p) &&
          !contacts::known(p) && !pursuit::involves(p) && !pursuit::lost(p) && !game::claimed(p);
 }
 
@@ -1325,10 +1326,10 @@ bool buildScene(int index)
   if (!found)
     return false;
   for (const Ped& p : game::nearbyPeds(120.f, 48))
-    if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p))
+    if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p) && !game::storyPed(p))
     {
       const uint64_t m = game::model(p);
-      if (m && std::find(c.pedModels.begin(), c.pedModels.end(), m) == c.pedModels.end())
+      if (m && !game::storyModel(m) && std::find(c.pedModels.begin(), c.pedModels.end(), m) == c.pedModels.end())
         c.pedModels.push_back(m);
     }
   for (const Vehicle& v : game::nearbyVehicles(160.f, 32))
@@ -1748,7 +1749,7 @@ void accomplice(const std::string& what)
   {
     if (g.pedModels.empty())
       for (const Ped& c : game::nearbyPeds(120.f, 32))
-        if (game::isHuman(c) && !game::isCop(c) && !game::isPlayer(c) && !game::dead(c))
+        if (game::isHuman(c) && !game::isCop(c) && !game::isPlayer(c) && !game::dead(c) && !game::storyPed(c))
           g.pedModels.push_back(game::model(c));
     for (int tries = 0; tries < 10 && !p.valid(); ++tries)
     {

@@ -22,8 +22,10 @@
  * Plugins. An LPDFR plugin is a DLL in mods\lpdfr\plugins\. LPDFR loads every one once it's ready and calls its
  * LpdfrPluginLoad (below): register your callouts and menu rows there. For code of your own every frame, call
  * ViceHook's scriptRegister(self, main) in it: ViceHook runs that script and stops it (not the game) if it faults.
- * On a reload (Insert) LPDFR calls LpdfrPluginUnload, ends your scripts and drops your subscribe()d events, and the
- * new LPDFR loads a fresh copy of your DLL (the file is never locked: you can replace it while the game runs).
+ * On a reload (Insert), or when the player turns your plugin off in Settings > Plugins, LPDFR cleans up after you:
+ * your callout in progress ends, LpdfrPluginUnload is called, your scripts end, your events, menu rows and callouts
+ * go, and the people and vehicles you made with spawnPed / spawnVehicle (or track()ed) are removed. A reload then
+ * loads a fresh copy of your DLL (the file is never locked: you can replace it while the game runs).
  *
  * A ViceHook plugin (.asi in the mods folder) can use this API too: it loads in any order, so it gets the table when
  * LPDFR emits "lpdfr.ready" (and again after every one: a reload loads a new LPDFR). lpdfrApi() looks LPDFR up each
@@ -262,6 +264,19 @@ typedef struct LpdfrApi
   int (*subscribe)(HMODULE plugin, const char* event, void (*handler)(const char* name, const char* json, void* ctx),
                    void* ctx);
   void (*unsubscribe)(int id);
+
+  /* ---- People and vehicles you make (LPDFR cleans them up) ---- */
+  /* Made where you say, kept by the game, and removed by LPDFR when your plugin is reloaded or turned off. They wait
+   * a few frames (the model loads): call them from your script or one of LPDFR's callbacks, not an event handler.
+   * {0,0} when the game couldn't make it. */
+  LpdfrEntity (*spawnPed)(HMODULE plugin, uint64_t model, LpdfrVec3 at, float heading);
+  LpdfrEntity (*spawnVehicle)(HMODULE plugin, uint64_t model, LpdfrVec3 at, float heading);
+  /* Something you made another way (ViceHook's spawnPed, a native): removed with the rest. */
+  void (*track)(HMODULE plugin, LpdfrEntity entity);
+  /* No longer yours to clean up (you deleted it, or it's to stay in the world). */
+  void (*untrack)(LpdfrEntity entity);
+  /* A vehicle model of the traffic around the player (0 when there's none): cars you make look like the area's. */
+  uint64_t (*localVehicleModel)(void);
 } LpdfrApi;
 
 typedef const LpdfrApi* (*LpdfrGetApiFn)(uint32_t version);

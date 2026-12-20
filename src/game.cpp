@@ -374,6 +374,25 @@ bool isHuman(const Ped& p)
   return PED::IS_PED_HUMAN(p) != FALSE;
 }
 
+bool storyModel(uint64_t model)
+{
+  static const uint64_t lucia = modelKey("player_story000_00"), jason = modelKey("player_story000_01");
+  return model && (model == lucia || model == jason);
+}
+
+bool storyPed(const Ped& p)
+{
+  if (!exists(p))
+    return false;
+  if (storyModel(model(p)))
+    return true;
+  // A mission entity of another script (a story mission's people, the companion): not LPDFR's to use. LPDFR's own
+  // (and another mod's) are mission entities too, but of their script: only another script's count.
+  constexpr uint64_t kIsMission = 0xB24B442EEC7E6F09ull, kOurs = 0x341ECCCD9DD4E67Full;
+  return has(kIsMission) && has(kOurs) && ENTITY::IS_ENTITY_A_MISSION_ENTITY(p) &&
+         !ENTITY::DOES_ENTITY_BELONG_TO_THIS_SCRIPT(p) && !claimed(p);
+}
+
 bool isPlayer(const Ped& p)
 {
   return PED::IS_PED_A_PLAYER(p) != FALSE;

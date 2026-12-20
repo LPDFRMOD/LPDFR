@@ -38,6 +38,9 @@ for ex in sdk/lpdfr/examples/*/; do
   mkdir -p "$OUT/sdk/lpdfr/examples/$name"
   find "$ex" -maxdepth 1 -type f -exec cp {} "$OUT/sdk/lpdfr/examples/$name/" \;
 done
+# The sample plugin, built, so players can try it: copy it into mods\lpdfr\plugins.
+bash sdk/lpdfr/examples/sample-plugin/build.sh >/dev/null
+cp sdk/lpdfr/examples/sample-plugin/build/SamplePlugin.dll "$OUT/sdk/lpdfr/examples/sample-plugin/"
 # The C++ example builds against ViceHook's SDK headers: those (and their licence) go with it.
 mkdir -p "$OUT/sdk/vicehook"
 cp -r sdk/vicehook/inc sdk/vicehook/ViceHook.def sdk/vicehook/LICENSE sdk/vicehook/NOTICE.md "$OUT/sdk/vicehook/"

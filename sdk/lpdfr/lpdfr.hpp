@@ -407,6 +407,30 @@ inline void removeMenuItem(int id)
     a->removeMenuItem(id);
 }
 
+// ---- People and vehicles you make: LPDFR removes them when your plugin is reloaded or turned off ----
+// They wait a few frames: call them from your script or one of LPDFR's callbacks (onApproach...), not an event handler.
+template <class E>
+inline E spawnPed(HMODULE plugin, uint64_t model, float x, float y, float z, float heading = 0.f)
+{
+  const LpdfrApi* a = api();
+  return fromLpdfr<E>(a ? a->spawnPed(plugin, model, LpdfrVec3{x, y, z}, heading) : LpdfrEntity{0, 0});
+}
+template <class E>
+inline E spawnVehicle(HMODULE plugin, uint64_t model, float x, float y, float z, float heading = 0.f)
+{
+  const LpdfrApi* a = api();
+  return fromLpdfr<E>(a ? a->spawnVehicle(plugin, model, LpdfrVec3{x, y, z}, heading) : LpdfrEntity{0, 0});
+}
+// Something you made another way: cleaned up with the rest.
+template <class E> inline void track(HMODULE plugin, const E& e) { if (const LpdfrApi* a = api()) a->track(plugin, toLpdfr(e)); }
+template <class E> inline void untrack(const E& e) { if (const LpdfrApi* a = api()) a->untrack(toLpdfr(e)); }
+template <class E> inline bool valid(const E& e) { return lpdfrEntityValid(toLpdfr(e)) != 0; }
+inline uint64_t localVehicleModel()
+{
+  const LpdfrApi* a = api();
+  return a ? a->localVehicleModel() : 0;
+}
+
 // ---- Events ----
 // LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*"): fn gets the event's JSON at the start of the next frame.
 inline int subscribe(HMODULE plugin, const std::string& event, std::function<void(const std::string& json)> fn)

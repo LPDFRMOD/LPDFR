@@ -51,6 +51,11 @@ void keep(const Entity& e);
 void release(const Entity& e);
 
 bool isHuman(const Ped& p);
+// The story's own people: Lucia and Jason (the protagonist models, player_story000_00 / _01, wherever they are) and
+// anyone another script owns (a mission's people, the companion). The story protects them: never a call's suspect,
+// a crime on patrol or a model for someone made.
+bool storyModel(uint64_t model);
+bool storyPed(const Ped& p);
 bool isPlayer(const Ped& p);
 bool isCop(const Ped& p);
 bool inVehicle(const Ped& p);

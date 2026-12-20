@@ -43,7 +43,7 @@ double g_next = 0;
 bool candidate(const Ped& p)
 {
   return game::isPed(p) && !game::dead(p) && !game::isPlayer(p) && game::isHuman(p) && !game::isCop(p) &&
-         !contacts::known(p) && !pursuit::involves(p) && !pursuit::lost(p) && !game::claimed(p);
+         !game::storyPed(p) && !contacts::known(p) && !pursuit::involves(p) && !pursuit::lost(p) && !game::claimed(p);
 }
 
 // Somewhere you can see it: in front of the camera if possible.

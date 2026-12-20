@@ -14,14 +14,20 @@ Callouts written as text (the `callouts.ini` format) are described in [CALLOUTS.
 register those as well.
 
 Examples, ready to build or copy:
+- [sdk/lpdfr/examples/sample-plugin](../sdk/lpdfr/examples/sample-plugin): **the sample plugin**. It uses every
+  part of the SDK: a robbery call with a getaway car and two armed robbers who run when you arrive, people and a car
+  that LPDFR cleans up, a switch and an action in the police menu, a script of its own that draws on screen, and an
+  event.
 - [sdk/lpdfr/examples/cpp-plugin](../sdk/lpdfr/examples/cpp-plugin): a C++ plugin for `mods\lpdfr\plugins\`,
   with its own callout, a menu row and an event handler. Run `build.sh` with MinGW.
 - [sdk/lpdfr/examples/lua-plugin](../sdk/lpdfr/examples/lua-plugin): a Lua mod that uses only events.
 
 ## Getting started (C++)
 
-An LPDFR plugin is a DLL in **`mods\lpdfr\plugins\`**. LPDFR loads every one once it's ready, and lists them in
-**Settings > Plugins** with whether each one loaded.
+An LPDFR plugin is a DLL in **`mods\lpdfr\plugins\`**. LPDFR loads every one once it's ready. **Settings >
+Plugins** lists them, shows whether each one loaded, and turns each one **on or off** at once, with no reload. The
+choice is kept in `lpdfr.ini`. A plugin that's turned off is taken away with everything it added and made, the same
+as on a reload.
 
 1. Start from the example, [sdk/lpdfr/examples/cpp-plugin](../sdk/lpdfr/examples/cpp-plugin), which builds with
    MinGW (`build.sh`). For Visual Studio, make a DLL project with ViceHook's SDK (`sdk/vicehook/inc`, link
@@ -78,9 +84,13 @@ for LPDFR.
 - **LPDFR's callbacks may wait.** They run on LPDFR's script, so you may make peds and vehicles there with ViceHook's
   `spawnPed` / `spawnVehicle`, which wait a few frames. Keep it short: LPDFR does nothing else meanwhile. These
   callbacks aren't guarded the way ViceHook guards scripts, so a crash in one takes the game down. Test them.
-- **Reloads.** Insert reloads LPDFR and its plugins. LPDFR first calls your `LpdfrPluginUnload`, then:
-  - ends your scripts;
-  - drops your `subscribe`d events, callouts and menu rows.
+- **Reloads and turning off.** Insert reloads LPDFR and its plugins, and the player can turn a plugin off in
+  Settings > Plugins. Either way LPDFR cleans up after you:
+  - your callout in progress ends, and your `onEnded` runs;
+  - LPDFR calls your `LpdfrPluginUnload`;
+  - your scripts end;
+  - your `subscribe`d events, callouts and menu rows go;
+  - **the people and vehicles you made with `spawnPed` / `spawnVehicle`, or `track`ed, are removed.**
 
   The new LPDFR then loads your DLL again from a fresh copy: plugins are loaded from copies in
   `%TEMP%\LPDFR\plugins`, so you can replace the file while the game runs. Undo anything else you set up in
@@ -261,6 +271,9 @@ callbacks run on LPDFR's script.
 |---|---|
 | `modelKey("a_m_y_beach_01")` | a model's 64-bit key, for ViceHook's `spawnPed` / `spawnVehicle` |
 | `localPedModel()` | the model of someone around the player (0 when nobody's near), so the people you make look local |
+| `spawnPed(plugin, model, at, heading)`, `spawnVehicle(...)` | makes a person or vehicle that LPDFR removes when your plugin is reloaded or turned off. These wait a few frames, so call them from your script or LPDFR's callbacks. C++: `lpdfr::spawnPed<Ped>(self, model, x, y, z, heading)` |
+| `track(plugin, entity)`, `untrack(entity)` | something you made another way is cleaned up with the rest, or no longer is |
+| `localVehicleModel()` | a car model from the traffic around the player |
 | `subscribe(plugin, event, handler, ctx)` | LPDFR's events (below), or `"lpdfr.*"` for all of them, at the start of the next frame. LPDFR drops them when it unloads your plugin. C++: `lpdfr::subscribe(self, event, [](const std::string& json) {...})`, and `lpdfr::field(json, "name")` reads a field |
 | `unsubscribe(id)` | |
 
