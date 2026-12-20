@@ -60,6 +60,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `backup_style_code2` | `001040BF` | The same for Code 2: drives with the traffic, steers round what stands in its lane. |
 | `backup_chase_manners` | `1` | Pursuit units don't ram, spin out or cut in on the suspect's car. `0`: the game's own chase. |
 | `backup_hold_until_built` | `0` | `1`: a unit's car stays hidden and still where it was made until every part is on (as your patrol car does), then sets off. |
+| `backup_builder` | `1` | `0`: backup cars and crews are made on LPDFR's main script, as before (the HUD may flash while a unit is made). |
 
 ## Lights and siren
 | Setting | Default | What it does |

@@ -2595,6 +2595,21 @@ void inBackground(std::function<void()> job)
 {
   if (!job)
     return;
+  // lpdfr.ini backup_builder = 0: everything on the main script, as before (should the builder fiber ever misbehave).
+  static int s_use = -1;
+  if (s_use < 0)
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    s_use = ini.geti("backup_builder", 1) != 0 ? 1 : 0;
+    if (!s_use)
+      core::log("fleet: backup_builder = 0: units are made on the main script");
+  }
+  if (!s_use)
+  {
+    job();
+    return;
+  }
   if (!g_builderUp)
   {
     static bool s_told = false;
