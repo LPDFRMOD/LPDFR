@@ -445,7 +445,7 @@ bool paintRgb(uint32_t item, int* rgb)
 // Another paint of the model as close as can be to this one's colour, none of `skip` (a car that wouldn't take a
 // paint gets the next one of the same colour: paints belong to kits, and a build on the model's own kit refuses
 // some). 0: none within about 30 a channel.
-uint32_t samePaint(uint64_t model, uint32_t item, const std::vector<uint32_t>& skip)
+uint32_t samePaint(uint64_t model, uint32_t item, const std::vector<uint32_t>& skip, uint32_t slot = 0)
 {
   int want[3];
   if (!paintRgb(item, want))
@@ -458,6 +458,8 @@ uint32_t samePaint(uint64_t model, uint32_t item, const std::vector<uint32_t>& s
     if (p.model != model || p.item == item || std::find(skip.begin(), skip.end(), p.item) != skip.end() ||
         !paintRgb(p.item, c))
       continue;
+    if (slot && slotOf(p.item) && slotOf(p.item) != slot)
+      continue; // a paint of another slot (trim, the fourth layer) would leave the body as it was
     const long d = long(c[0] - want[0]) * (c[0] - want[0]) + long(c[1] - want[1]) * (c[1] - want[1]) +
                    long(c[2] - want[2]) * (c[2] - want[2]);
     if (d < bestD)
@@ -466,7 +468,9 @@ uint32_t samePaint(uint64_t model, uint32_t item, const std::vector<uint32_t>& s
   return best;
 }
 
-uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr)
+// slot: only paints that go in that slot (the game says each part's slot): a black "Paint 1" every police Buffalo
+// carries goes in another slot than the body's, and picked for the body it left the factory silver.
+uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr, uint32_t slot = 0)
 {
   if (!game::has(kPaintRgb))
     return 0;
@@ -480,6 +484,8 @@ uint32_t paintNear(uint64_t model, int r, int g, int b, int* got = nullptr)
                                       : std::vector<PaintItem>(std::begin(kPaintCandidates), std::end(kPaintCandidates)))
   {
     if (pass < 2 && p.model != model)
+      continue;
+    if (slot && slotOf(p.item) && slotOf(p.item) != slot)
       continue;
     alignas(16) int pr[4] = {-1, 0, 0, 0}, pg[4] = {-1, 0, 0, 0}, pb[4] = {-1, 0, 0, 0};
     vh::invoke<void>(kPaintRgb, uint64_t(p.item), reinterpret_cast<Any>(pr), reinterpret_cast<Any>(pg),
@@ -530,12 +536,15 @@ std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
         if (std::string(ap.dept) == a.dept)
         {
           int c1[3] = {0, 0, 0}, c2[3] = {0, 0, 0};
-          const uint32_t p1 = paintNear(a.model, ap.primary[0], ap.primary[1], ap.primary[2], c1);
-          const uint32_t p2 = paintNear(a.model, ap.secondary[0], ap.secondary[1], ap.secondary[2], c2);
+          const uint32_t p1 = paintNear(a.model, ap.primary[0], ap.primary[1], ap.primary[2], c1, kPrimaryPaintSlot);
+          const uint32_t p2 = paintNear(a.model, ap.secondary[0], ap.secondary[1], ap.secondary[2], c2, kSecondaryPaintSlot);
           if (p1 || p2)
           {
             l.extra.erase(std::remove_if(l.extra.begin(), l.extra.end(),
                                          [&](uint32_t x) {
+                                           const uint32_t xs = slotOf(x);
+                                           if (xs && xs != kPrimaryPaintSlot && xs != kSecondaryPaintSlot)
+                                             return false; // trim and other layers stay as the agency has them
                                            auto isPaint = [&](const PaintItem& pi) { return pi.model == a.model && pi.item == x; };
                                            return std::any_of(std::begin(kPaints), std::end(kPaints), isPaint) ||
                                                   std::any_of(std::begin(kPaintCandidates), std::end(kPaintCandidates), isPaint);
@@ -546,8 +555,8 @@ std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
             if (p2)
               l.parts.push_back({kSecondaryPaintSlot, p2});
           }
-          core::log("fleet: %s %s paint %08X (%d,%d,%d) and %08X (%d,%d,%d)", a.dept, a.name, p1, c1[0], c1[1], c1[2], p2,
-                    c2[0], c2[1], c2[2]);
+          core::log("fleet: %s %s paint %08X (%d,%d,%d, slot %08X) and %08X (%d,%d,%d, slot %08X)", a.dept, a.name, p1,
+                    c1[0], c1[1], c1[2], slotOf(p1), p2, c2[0], c2[1], c2[2], slotOf(p2));
         }
       s_looks.push_back({&a, l});
     }
@@ -1532,21 +1541,28 @@ void upkeep(double now)
       // A paint slot reads empty even while holding its paint: whether the paint took is read from the car's own
       // list of its parts (taking every "empty" reading for a refusal swapped a black that had taken for one that
       // didn't, and the car showed its factory silver).
+      // What counts is the paint in that slot (the part list, each part's slot asked of the game) and its colour:
+      // the wanted part merely being on the car somewhere isn't enough.
       if (paintSlot && c.parts[k].second != 0)
       {
-        const std::vector<uint32_t> on = vparts::list(c.v);
-        if (std::find(on.begin(), on.end(), c.parts[k].second) != on.end())
+        const uint32_t inSlot = occupantOf(c.v, slot, 0);
+        int want[3], has[3];
+        const bool same = inSlot == c.parts[k].second ||
+                          (inSlot && paintRgb(c.parts[k].second, want) && paintRgb(inSlot, has) &&
+                           std::abs(want[0] - has[0]) + std::abs(want[1] - has[1]) + std::abs(want[2] - has[2]) < 45);
+        if (same || (!inSlot && !game::has(kItemSlot)))
         {
-          c.parts.erase(c.parts.begin() + long(k)); // it's on: nothing more to do in that slot
+          c.parts.erase(c.parts.begin() + long(k)); // its colour is on: nothing more to do in that slot
           continue;
         }
+        core::log("fleet: slot %08X holds %08X, not the paint %08X", slot, inSlot, c.parts[k].second);
       }
       if (paintSlot && c.parts[k].second != 0 && partIn(c.v, slot) != c.parts[k].second && c.refused.size() < 16 &&
           c.tries <= 4)
       {
         // A paint it won't take: the next of the same colour (black stays black), before giving the slot back.
         c.refused.push_back(c.parts[k].second);
-        const uint32_t alt = samePaint(c.model, c.parts[k].second, c.refused);
+        const uint32_t alt = samePaint(c.model, c.parts[k].second, c.refused, slot);
         if (alt)
         {
           core::log("fleet: slot %08X won't take %08X: trying %08X (the same colour)", slot, c.parts[k].second, alt);
