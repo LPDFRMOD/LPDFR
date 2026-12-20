@@ -4,7 +4,9 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
 
 - **VCPDFR**: the police mod LPDFR is forked from (duty, uniforms, armory, motor pool, callouts, stops,
   arrests, backup). GPL-3.0.
-- **ViceHook** and its SDK. Its native database comes from ScriptHook VI (CC BY 4.0).
+- **ViceHook** ([0x000NULL/vicehook](https://github.com/0x000NULL/vicehook), MIT) and its SDK. Its native database
+  comes from ScriptHook VI (CC BY 4.0). The release zip includes the official, unchanged `ViceHook.dll`, with its
+  `LICENSE` and `NOTICE.md` (MinHook's BSD licence and the NativeDB's CC BY 4.0).
 - **MenyooVI**: the way duty weapons are handed over.
 - **VISE** ([letilav0/VISE](https://github.com/letilav0/VISE), MIT, `licenses/VISE-LICENSE.txt`): native
   hashes and research on sirens, vehicle presets and parts, paint, speech and peds; its world POI catalog (the game's

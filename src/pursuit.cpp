@@ -3,6 +3,7 @@
 //
 // The chase and flee tasks come from the native names (not checked in game yet), so every task is
 // watched: a suspect who doesn't move gets a simpler task, and the log says which one worked.
+#include "api.h"
 #include "police.h"
 #include "radio.h"
 #include "fleet.h"
@@ -287,6 +288,9 @@ void start(const Ped& suspect, const char* reason)
                r.onFoot ? "is running on foot" : "is fleeing in a vehicle",
                input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Radio).c_str());
   core::log("pursuit started: %s (%s)", game::ref(suspect).c_str(), g_reason.c_str());
+  api::emit("lpdfr.pursuit.started", core::fmt("{\"ped\":%s,\"reason\":%s,\"in_vehicle\":%s}",
+                                               api::entity(suspect).c_str(), api::json(g_reason).c_str(),
+                                               game::inVehicle(suspect) ? "true" : "false"));
   const Vector3 at = game::pos(suspect);
   radio::say(core::fmt("All units, %s in pursuit of %s %s, heading %s in %s.", radio::callsignSpoken().c_str(),
                        r.onFoot ? "a suspect on foot," : "a vehicle,",
@@ -699,6 +703,7 @@ void end(const char* how)
 {
   if (!g_active)
     return;
+  api::emit("lpdfr.pursuit.ended", core::fmt("{\"outcome\":%s}", api::json(how ? how : "").c_str()));
   for (Runner& r : g_runners)
   {
     game::blipRemove(r.blip);

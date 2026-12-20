@@ -2,12 +2,23 @@
 
 ## What you need
 - GTA VI **Xbox Series build 1.0.2.1**, running on PC through a port such as **VODKA** or **larp**.
-- **ViceHook** (0.15 or newer) installed in the port's mods folder (the folder with `ViceHook.dll`).
+- **ViceHook** 0.15 or newer. The release zip includes ViceHook, and its installer puts it in when it's missing.
 - Windows 10 or 11. Voice commands use Windows' own English (US) speech recognition, which Windows includes.
 
 ## Install
-1. Download `LPDFR.asi` from the [latest release](https://github.com/LPDFRMOD/LPDFR/releases/latest).
-2. Put it in the mods folder, next to `ViceHook.dll`.
+1. Download `LPDFR-<version>.zip` from the [latest release](https://github.com/LPDFRMOD/LPDFR/releases/latest)
+   and unpack it anywhere.
+2. Run `install.bat` and pick the port's mods folder. If you unpack the zip inside the mods folder, it finds the
+   folder by itself. It copies `LPDFR.asi` there and deals with ViceHook:
+   - **No `ViceHook.dll` there:** it installs the official ViceHook in the zip, with its licence files.
+   - **An older official ViceHook:** it updates it. The old one is kept in `ViceHook-backup\`.
+   - **The same or a newer official ViceHook:** kept.
+   - **A ViceHook that isn't an official release**, such as another mod's own build: kept, and the installer says
+     so. Other mods may need that copy. If LPDFR doesn't start with it, copy `ViceHook\ViceHook.dll` from the zip
+     over it.
+
+   To install by hand instead, copy `mods\LPDFR.asi` into the mods folder, and `ViceHook\ViceHook.dll` if you have
+   no ViceHook.
 3. If you have **VCPDFR**, remove `VCPDFR.asi`: two police mods fight over the same world. LPDFR carries
    your VCPDFR career stats over the first time it runs.
 4. Start the game and load story mode. LPDFR starts by itself and shows how to open its menu.

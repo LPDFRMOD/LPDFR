@@ -1,0 +1,887 @@
+// LPDFR's plugin API: the function table of sdk/lpdfr/lpdfr.h (LpdfrGetApi), LPDFR's events on ViceHook's event
+// bus, the same requests over the bus for Lua and JS mods, plugins' rows in the police menu and their own callouts.
+// docs/SDK.md is the reference.
+#include "api.h"
+
+#include "core.h"
+#include "hud.h"
+#include "police.h"
+#include "radio.h"
+
+#include "../sdk/lpdfr/lpdfr.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstring>
+#include <functional>
+#include <vector>
+
+extern HMODULE g_module;
+
+namespace api
+{
+namespace
+{
+// ---- Who's calling ----
+// Plugins run their own scripts as fibers on the same thread as LPDFR's: a call from LPDFR's own fiber (one of its
+// callbacks) can act at once; one from another plugin's script is queued, so it never runs in the middle of
+// something LPDFR's script was doing when it last waited.
+void* g_fiber = nullptr;
+
+bool onLpdfr()
+{
+  return g_fiber && GetCurrentFiber() == g_fiber;
+}
+
+std::vector<std::function<void()>> g_queue;
+
+void run(std::function<void()> fn)
+{
+  if (onLpdfr())
+    fn();
+  else if (g_queue.size() < 256)
+    g_queue.push_back(std::move(fn));
+}
+
+// A plugin's callback may only be called while the plugin that registered it is still loaded.
+bool alive(HMODULE plugin, const void* fn)
+{
+  if (!fn)
+    return false;
+  HMODULE h = nullptr;
+  return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(fn), &h) &&
+         h == plugin;
+}
+
+// The plugin is still loaded (its base address is still a module's).
+bool loaded(HMODULE plugin)
+{
+  HMODULE h = nullptr;
+  return plugin &&
+         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(plugin), &h) &&
+         h == plugin;
+}
+
+std::string moduleName(HMODULE m)
+{
+  wchar_t path[MAX_PATH] = {};
+  if (!m || !GetModuleFileNameW(m, path, MAX_PATH))
+    return "a plugin";
+  const wchar_t* name = wcsrchr(path, L'\\');
+  name = name ? name + 1 : path;
+  std::string out;
+  for (const wchar_t* c = name; *c; ++c)
+    out += *c < 128 ? char(*c) : '?';
+  return out;
+}
+
+int copyOut(const std::string& s, char* buf, int cap)
+{
+  if (buf && cap > 0)
+  {
+    const size_t n = std::min(s.size(), size_t(cap - 1));
+    memcpy(buf, s.data(), n);
+    buf[n] = 0;
+  }
+  return int(s.size());
+}
+
+std::string str(const char* s)
+{
+  return s ? std::string(s) : std::string();
+}
+
+Entity ent(LpdfrEntity e)
+{
+  Entity out;
+  out.a = e.a, out.b = e.b;
+  return out;
+}
+
+LpdfrEntity lent(const Entity& e)
+{
+  LpdfrEntity out;
+  out.a = e.a, out.b = e.b;
+  return out;
+}
+
+// ---- The player's status (what the status bar shows) ----
+int status()
+{
+  if (!duty::on())
+    return LPDFR_STATUS_OFF_DUTY;
+  if (pursuit::active())
+    return LPDFR_STATUS_PURSUIT;
+  if (callouts::in1099())
+    return LPDFR_STATUS_EMERGENCY;
+  std::string title, where;
+  float dist = 0.f;
+  bool code3 = false;
+  const int call = callouts::status(&title, &dist, &where, &code3);
+  if (call == 1)
+    return LPDFR_STATUS_DISPATCHED;
+  if (call >= 2)
+    return call == 3 ? LPDFR_STATUS_ON_SCENE : LPDFR_STATUS_EN_ROUTE;
+  bool traffic = false;
+  if (contacts::stoppedCount(&traffic) > 0)
+  {
+    const Ped driver = contacts::stoppedDriverNear(150.f);
+    if (driver.valid() && contacts::highRisk(driver))
+      return LPDFR_STATUS_FELONY_STOP;
+    return traffic ? LPDFR_STATUS_TRAFFIC_STOP : LPDFR_STATUS_DETAINED;
+  }
+  if (contacts::custodyCount() > 0 && !transport::busy())
+    return LPDFR_STATUS_CUSTODY;
+  if (callouts::busy())
+    return LPDFR_STATUS_BUSY;
+  return LPDFR_STATUS_PATROL;
+}
+
+const char* statusName(int s)
+{
+  static const char* const k[] = {"off_duty", "patrol",   "busy",    "dispatched", "en_route", "on_scene",
+                                  "traffic_stop", "felony_stop", "detained", "custody", "pursuit", "emergency"};
+  return s >= 0 && s < int(sizeof(k) / sizeof(k[0])) ? k[s] : "unknown";
+}
+
+std::string statusJson()
+{
+  const Vector3 here = game::pos(game::me());
+  const int s = status();
+  return core::fmt("{\"status\":%d,\"name\":\"%s\",\"on_duty\":%s,\"available\":%s,\"callsign\":%s,"
+                   "\"department\":%s,\"department_key\":%s,\"district\":%s,\"backup\":%d,\"custody\":%d}",
+                   s, statusName(s), duty::on() ? "true" : "false", callouts::available() ? "true" : "false",
+                   json(radio::callsign()).c_str(), json(duty::department()).c_str(),
+                   json(duty::departmentKey()).c_str(), json(radio::district(here)).c_str(), backup::count(),
+                   contacts::custodyCount());
+}
+
+// ---- Menu rows ----
+struct MenuRow
+{
+  int id = 0;
+  HMODULE plugin = nullptr;
+  std::string label, description;
+  LpdfrMenuItem item{};
+};
+std::vector<MenuRow> g_rows;
+int g_nextRow = 1;
+
+// ---- Plugin callouts ----
+struct Script
+{
+  HMODULE plugin = nullptr;
+  std::string id;
+  LpdfrCallout cb{}; // the strings in it aren't used after registration (copied into the definition)
+  bool removed = false;
+};
+std::vector<Script> g_scripts;
+
+// The info a callback gets: kept alive here while it runs.
+callouts::Info g_info;
+LpdfrCalloutInfo g_cinfo;
+
+const LpdfrCalloutInfo* fillInfo()
+{
+  g_info = callouts::Info{};
+  callouts::info(&g_info);
+  g_cinfo = LpdfrCalloutInfo{};
+  g_cinfo.size = sizeof(g_cinfo);
+  g_cinfo.id = g_info.id.c_str();
+  g_cinfo.title = g_info.title.c_str();
+  g_cinfo.details = g_info.details.c_str();
+  g_cinfo.state = g_info.state;
+  g_cinfo.code = g_info.code;
+  g_cinfo.scene = {g_info.scene.x, g_info.scene.y, g_info.scene.z};
+  g_cinfo.heading = g_info.heading;
+  g_cinfo.suspects = g_info.suspects;
+  g_cinfo.suspectsLeft = g_info.left;
+  return &g_cinfo;
+}
+
+Script* script(int i)
+{
+  if (i < 0 || i >= int(g_scripts.size()) || g_scripts[size_t(i)].removed)
+    return nullptr;
+  return &g_scripts[size_t(i)];
+}
+
+// ---- The table's functions ----
+const char* fModVersion()
+{
+  return MOD_VERSION;
+}
+int fIsOnDuty()
+{
+  return duty::on() ? 1 : 0;
+}
+int fGetStatus()
+{
+  return status();
+}
+int fGetCallsign(char* buf, int cap)
+{
+  return copyOut(radio::callsign(), buf, cap);
+}
+int fGetDepartment(char* buf, int cap)
+{
+  return copyOut(duty::department(), buf, cap);
+}
+int fGetDepartmentKey(char* buf, int cap)
+{
+  return copyOut(duty::departmentKey(), buf, cap);
+}
+int fGetDistrict(LpdfrVec3 at, char* buf, int cap)
+{
+  return copyOut(radio::district(game::vec(at.x, at.y, at.z)), buf, cap);
+}
+LpdfrEntity fGetPatrolCar()
+{
+  const Vehicle v = duty::patrolCar();
+  return game::exists(v) ? lent(v) : LpdfrEntity{0, 0};
+}
+LpdfrEntity fGetPartner()
+{
+  const Ped p = partner::present() ? partner::ped() : Ped{};
+  return game::exists(p) ? lent(p) : LpdfrEntity{0, 0};
+}
+int fIsAvailable()
+{
+  return callouts::available() ? 1 : 0;
+}
+
+void fNotify(const char* text)
+{
+  const std::string t = str(text);
+  if (!t.empty())
+    run([t] { core::notify("%s", t.c_str()); });
+}
+void fShowReport(const char* tag, const char* title, const char* body, uint32_t accent)
+{
+  std::string head = str(title);
+  if (tag && *tag)
+    head = str(tag) + ": " + head;
+  std::vector<std::string> lines;
+  std::string b = str(body);
+  size_t at = 0;
+  while (at <= b.size() && lines.size() < 8)
+  {
+    const size_t nl = b.find('\n', at);
+    lines.push_back(b.substr(at, nl == std::string::npos ? std::string::npos : nl - at));
+    if (nl == std::string::npos)
+      break;
+    at = nl + 1;
+  }
+  run([head, lines, accent] { hud::report(head, lines, 8.0, accent); });
+}
+void fRadio(const char* text)
+{
+  const std::string t = str(text);
+  if (!t.empty())
+    run([t] { radio::say(t); });
+}
+void fLog(HMODULE plugin, const char* text)
+{
+  core::log("plugin %s: %s", moduleName(plugin).c_str(), text ? text : "");
+}
+
+int fIsStopped(LpdfrEntity p)
+{
+  return contacts::isStopped(ent(p)) ? 1 : 0;
+}
+int fIsInCustody(LpdfrEntity p)
+{
+  return contacts::inCustody(ent(p)) ? 1 : 0;
+}
+int fIsSuspect(LpdfrEntity p)
+{
+  return contacts::isSuspect(ent(p)) ? 1 : 0;
+}
+void fStopPed(LpdfrEntity p)
+{
+  const Ped ped = ent(p);
+  run([ped] {
+    if (game::exists(ped) && !game::dead(ped) && !contacts::isStopped(ped) && !contacts::inCustody(ped))
+      contacts::stop(ped);
+  });
+}
+void fArrestPed(LpdfrEntity p)
+{
+  const Ped ped = ent(p);
+  run([ped] {
+    if (game::exists(ped) && !game::dead(ped) && !contacts::inCustody(ped))
+      contacts::arrest(ped);
+  });
+}
+void fReleasePed(LpdfrEntity p, int cited)
+{
+  const Ped ped = ent(p);
+  run([ped, cited] {
+    if (game::exists(ped) && (contacts::isStopped(ped) || contacts::inCustody(ped)))
+      contacts::release(ped, cited != 0);
+  });
+}
+void fMarkSuspect(LpdfrEntity p, int suspect)
+{
+  const Ped ped = ent(p);
+  run([ped, suspect] {
+    if (suspect)
+      contacts::addSuspect(ped);
+    else
+      contacts::dropSuspect(ped);
+  });
+}
+void fSetPersonRecord(LpdfrEntity p, const LpdfrPersonRecord* r)
+{
+  if (!r || r->size < sizeof(uint32_t))
+    return;
+  persona::Override o;
+  // Only the fields the plugin's struct has (an older, smaller one leaves the rest unset).
+  auto has = [r](size_t end) { return r->size >= end; };
+  if (has(offsetof(LpdfrPersonRecord, lastName) + sizeof(char*)))
+    o.first = str(r->firstName), o.last = str(r->lastName);
+  if (has(offsetof(LpdfrPersonRecord, warrant) + sizeof(char*)) && r->warrant)
+  {
+    o.warrant = r->warrant;
+    o.noWarrant = !*r->warrant;
+  }
+  if (has(offsetof(LpdfrPersonRecord, bloodAlcohol) + sizeof(float)))
+    o.bac = r->bloodAlcohol;
+  if (has(offsetof(LpdfrPersonRecord, armed) + sizeof(int)))
+    o.armed = r->armed;
+  if (has(offsetof(LpdfrPersonRecord, attitude) + sizeof(int)))
+    o.attitude = r->attitude;
+  if (has(offsetof(LpdfrPersonRecord, licence) + sizeof(int)) && r->licence >= 0 && r->licence <= 3)
+  {
+    static const char* const kLicence[] = {"Valid", "Suspended", "Expired", "None"};
+    o.license = kLicence[r->licence];
+  }
+  persona::setOverride(ent(p), o); // a record, no game state: safe at once
+}
+void fAddCharge(LpdfrEntity p, const char* charge)
+{
+  if (charge && *charge)
+    persona::conduct(ent(p)).extra.push_back(charge);
+}
+int fGetPersonName(LpdfrEntity p, char* buf, int cap)
+{
+  const Ped ped = ent(p);
+  return game::exists(ped) ? copyOut(persona::realName(ped), buf, cap) : copyOut("", buf, cap);
+}
+void fSetVehicleRecord(LpdfrEntity v, int stolen, int contraband)
+{
+  persona::setVehicleOverride(ent(v), {stolen != 0, contraband != 0});
+}
+
+void fStartPursuit(LpdfrEntity p, const char* reason)
+{
+  const Ped ped = ent(p);
+  const std::string why = reason && *reason ? reason : "Fleeing suspect";
+  run([ped, why] { pursuit::start(ped, why.c_str()); });
+}
+int fIsPursuitActive()
+{
+  return pursuit::active() ? 1 : 0;
+}
+int fIsInPursuit(LpdfrEntity p)
+{
+  return pursuit::involves(ent(p)) ? 1 : 0;
+}
+void fEndPursuit(const char* outcome)
+{
+  const std::string how = outcome && *outcome ? outcome : "Pursuit called off";
+  run([how] {
+    static std::string s_how; // pursuit::end may keep the text
+    s_how = how;
+    pursuit::end(s_how.c_str());
+  });
+}
+
+void fRequestBackup(int type)
+{
+  run([type] {
+    switch (type)
+    {
+    case LPDFR_BACKUP_PATROL_CODE2: backup::request(backup::Type::Patrol2); break;
+    case LPDFR_BACKUP_PATROL_CODE3: backup::request(backup::Type::Patrol3); break;
+    case LPDFR_BACKUP_SWAT: backup::request(backup::Type::Swat); break;
+    case LPDFR_BACKUP_AIR: backup::request(backup::Type::Air); break;
+    case LPDFR_BACKUP_EMS: backup::request(backup::Type::Ems); break;
+    case LPDFR_BACKUP_TRANSPORT: transport::request(); break;
+    case LPDFR_BACKUP_K9: k9::request(); break;
+    case LPDFR_BACKUP_TOW: tow::requestLooking(); break;
+    default: break;
+    }
+  });
+}
+int fGetBackupCount()
+{
+  return backup::count();
+}
+
+int fRegisterCalloutsIni(const char* ini, const char* source)
+{
+  if (!ini)
+    return 0;
+  return callouts::registerIni(ini, source && *source ? source : "a plugin");
+}
+
+int fRegisterCallout(HMODULE plugin, const LpdfrCallout* c)
+{
+  if (!c || c->size < offsetof(LpdfrCallout, onEnded) + sizeof(void*) || !c->id || !*c->id || !c->title || !*c->title)
+    return 0;
+  // Registering an id again replaces its callbacks (the old entry stays, marked removed: indices don't move).
+  for (Script& s : g_scripts)
+    if (s.id == c->id)
+      s.removed = true;
+  Script s;
+  s.plugin = plugin;
+  s.id = c->id;
+  s.cb = *c;
+  g_scripts.push_back(s);
+  const int index = int(g_scripts.size()) - 1;
+  const bool ok = callouts::addScripted(c->id, c->title, str(c->details), str(c->onSceneText), c->code, c->weight, index,
+                                        moduleName(plugin));
+  if (!ok)
+    g_scripts.back().removed = true;
+  return ok ? 1 : 0;
+}
+void fRemoveCallout(const char* id)
+{
+  if (!id)
+    return;
+  const std::string i = id;
+  for (Script& s : g_scripts)
+    if (s.id == i)
+      s.removed = true;
+  callouts::removeById(i);
+}
+int fOfferCallout(const char* id, char* why, int cap)
+{
+  if (!id)
+    return copyOut("unknown id", why, cap), 0;
+  if (!onLpdfr())
+  {
+    // Offering builds the scene (it can wait): done on LPDFR's script; the answer comes as an event.
+    const std::string i = id;
+    run([i] { callouts::offerById(i); });
+    copyOut("", why, cap);
+    return 1;
+  }
+  const char* no = callouts::offerById(id);
+  copyOut(no ? no : "", why, cap);
+  return no ? 0 : 1;
+}
+void fEndCallout(const char* outcome)
+{
+  const std::string how = outcome && *outcome ? outcome : "Code 4";
+  run([how] {
+    static std::string s_how;
+    s_how = how;
+    callouts::finish(s_how.c_str());
+  });
+}
+int fGetCallout(LpdfrCalloutInfo* out)
+{
+  if (!out || out->size < sizeof(LpdfrCalloutInfo))
+    return 0;
+  static callouts::Info s_info; // the strings stay valid until the next call
+  s_info = callouts::Info{};
+  if (!callouts::info(&s_info))
+  {
+    *out = LpdfrCalloutInfo{};
+    out->size = sizeof(LpdfrCalloutInfo);
+    return 0;
+  }
+  out->id = s_info.id.c_str();
+  out->title = s_info.title.c_str();
+  out->details = s_info.details.c_str();
+  out->state = s_info.state;
+  out->code = s_info.code;
+  out->scene = {s_info.scene.x, s_info.scene.y, s_info.scene.z};
+  out->heading = s_info.heading;
+  out->suspects = s_info.suspects;
+  out->suspectsLeft = s_info.left;
+  return 1;
+}
+int fAddCalloutSuspect(LpdfrEntity p)
+{
+  return callouts::addSuspect(ent(p)) ? 1 : 0; // only bookkeeping (and a blip on the next frame): safe at once
+}
+
+int fAddMenuItem(HMODULE plugin, const LpdfrMenuItem* item)
+{
+  if (!item || item->size < offsetof(LpdfrMenuItem, visible) + sizeof(void*) || !item->label || !item->onSelect)
+    return 0;
+  MenuRow r;
+  r.id = g_nextRow++;
+  r.plugin = plugin;
+  r.label = item->label;
+  r.description = str(item->description);
+  r.item = *item;
+  g_rows.push_back(r);
+  return r.id;
+}
+void fRemoveMenuItem(int id)
+{
+  g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(), [id](const MenuRow& r) { return r.id == id; }),
+               g_rows.end());
+}
+
+uint64_t fModelKey(const char* name)
+{
+  return name && *name ? game::modelKey(name) : 0;
+}
+uint64_t fLocalPedModel()
+{
+  std::vector<uint64_t> seen;
+  for (const Ped& p : game::nearbyPeds(120.f, 48))
+    if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p))
+    {
+      const uint64_t m = game::model(p);
+      if (m && std::find(seen.begin(), seen.end(), m) == seen.end())
+        seen.push_back(m);
+    }
+  return seen.empty() ? 0 : seen[size_t(core::randInt(0, int(seen.size()) - 1))];
+}
+
+const LpdfrApi kApi = {
+    sizeof(LpdfrApi), LPDFR_API_VERSION,
+    fModVersion, fIsOnDuty, fGetStatus, fGetCallsign, fGetDepartment, fGetDepartmentKey, fGetDistrict, fGetPatrolCar,
+    fGetPartner, fIsAvailable,
+    fNotify, fShowReport, fRadio, fLog,
+    fIsStopped, fIsInCustody, fIsSuspect, fStopPed, fArrestPed, fReleasePed, fMarkSuspect, fSetPersonRecord,
+    fAddCharge, fGetPersonName, fSetVehicleRecord,
+    fStartPursuit, fIsPursuitActive, fIsInPursuit, fEndPursuit,
+    fRequestBackup, fGetBackupCount,
+    fRegisterCalloutsIni, fRegisterCallout, fRemoveCallout, fOfferCallout, fEndCallout, fGetCallout,
+    fAddCalloutSuspect,
+    fAddMenuItem, fRemoveMenuItem,
+    fModelKey, fLocalPedModel,
+};
+
+// ---- Requests over the event bus (Lua and JS mods; plugins may use them too) ----
+std::string field(const std::string& j, const char* key)
+{
+  const std::string k = std::string("\"") + key + "\"";
+  size_t at = j.find(k);
+  if (at == std::string::npos)
+    return std::string();
+  at = j.find(':', at + k.size());
+  if (at == std::string::npos)
+    return std::string();
+  at = j.find_first_not_of(" \t\r\n", at + 1);
+  if (at == std::string::npos)
+    return std::string();
+  if (j[at] != '"')
+  {
+    const size_t end = j.find_first_of(",}", at);
+    std::string v = j.substr(at, end == std::string::npos ? std::string::npos : end - at);
+    while (!v.empty() && (v.back() == ' ' || v.back() == '\r' || v.back() == '\n'))
+      v.pop_back();
+    return v;
+  }
+  std::string out;
+  for (size_t i = at + 1; i < j.size() && j[i] != '"'; ++i)
+  {
+    if (j[i] == '\\' && i + 1 < j.size())
+    {
+      const char e = j[++i];
+      out += e == 'n' ? '\n' : e == 't' ? '\t' : e;
+    }
+    else
+      out += j[i];
+  }
+  return out;
+}
+
+struct Request
+{
+  std::string name, json;
+};
+std::vector<Request> g_requests;
+
+void onRequest(const char* name, const char* json, void*)
+{
+  if (g_requests.size() < 64)
+    g_requests.push_back({name ? name : "", json ? json : ""});
+}
+
+int backupType(const std::string& t)
+{
+  static const char* const k[] = {"code2", "code3", "swat", "air", "ems", "transport", "k9", "tow"};
+  for (int i = 0; i < 8; ++i)
+    if (t == k[i])
+      return i;
+  if (t == "patrol" || t.empty())
+    return LPDFR_BACKUP_PATROL_CODE3;
+  return atoi(t.c_str());
+}
+
+void handle(const Request& r)
+{
+  const std::string& j = r.json;
+  Entity e{};
+  const bool hasPed = parseEntity(field(j, "ped"), &e);
+  if (r.name == "lpdfr.notify")
+    fNotify(field(j, "text").c_str());
+  else if (r.name == "lpdfr.radio")
+    fRadio(field(j, "text").c_str());
+  else if (r.name == "lpdfr.report")
+    fShowReport(field(j, "tag").c_str(), field(j, "title").c_str(), field(j, "body").c_str(),
+                uint32_t(strtoul(field(j, "accent").c_str(), nullptr, 0)));
+  else if (r.name == "lpdfr.status.get")
+    emit("lpdfr.status", statusJson());
+  else if (r.name == "lpdfr.backup.request")
+    fRequestBackup(backupType(field(j, "type")));
+  else if (r.name == "lpdfr.ped.stop" && hasPed)
+    fStopPed(lent(e));
+  else if (r.name == "lpdfr.ped.arrest" && hasPed)
+    fArrestPed(lent(e));
+  else if (r.name == "lpdfr.ped.release" && hasPed)
+    fReleasePed(lent(e), field(j, "cited") == "true" || field(j, "cited") == "1");
+  else if (r.name == "lpdfr.ped.suspect" && hasPed)
+    fMarkSuspect(lent(e), field(j, "suspect") != "false" && field(j, "suspect") != "0");
+  else if (r.name == "lpdfr.ped.charge" && hasPed)
+    fAddCharge(lent(e), field(j, "charge").c_str());
+  else if (r.name == "lpdfr.pursuit.start" && hasPed)
+    fStartPursuit(lent(e), field(j, "reason").c_str());
+  else if (r.name == "lpdfr.pursuit.end")
+    fEndPursuit(field(j, "outcome").c_str());
+  else if (r.name == "lpdfr.callout.add_suspect" && hasPed)
+    fAddCalloutSuspect(lent(e));
+}
+
+void subscribe()
+{
+  using Fn = int (*)(HMODULE, const char*, void (*)(const char*, const char*, void*), void*);
+  const Fn sub = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "eventSubscribe"));
+  if (!sub)
+    return;
+  for (const char* n : {"lpdfr.notify", "lpdfr.radio", "lpdfr.report", "lpdfr.status.get", "lpdfr.backup.request",
+                        "lpdfr.ped.stop", "lpdfr.ped.arrest", "lpdfr.ped.release", "lpdfr.ped.suspect",
+                        "lpdfr.ped.charge", "lpdfr.pursuit.start", "lpdfr.pursuit.end", "lpdfr.callout.add_suspect"})
+    sub(g_module, n, onRequest, nullptr);
+}
+
+bool g_ready = false;
+int g_lastStatus = -1;
+bool g_wasOnDuty = false;
+double g_nextPrune = 0;
+} // namespace
+
+void bindScript()
+{
+  g_fiber = GetCurrentFiber();
+}
+
+std::string json(const std::string& s)
+{
+  std::string out = "\"";
+  for (unsigned char c : s)
+  {
+    if (c == '"' || c == '\\')
+      out += '\\', out += char(c);
+    else if (c == '\n')
+      out += "\\n";
+    else if (c < 0x20)
+      out += ' ';
+    else
+      out += char(c);
+  }
+  return out + "\"";
+}
+
+std::string entity(const Entity& e)
+{
+  return "\"" + game::ref(e) + "\"";
+}
+
+bool parseEntity(const std::string& text, Entity* out)
+{
+  LpdfrEntity e{};
+  if (text.empty() || !lpdfrEntityParse(text.c_str(), &e))
+    return false;
+  *out = ent(e);
+  return true;
+}
+
+void emit(const char* name, const std::string& j)
+{
+  using Fn = BOOL (*)(const char*, const char*);
+  static Fn fn = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "eventEmit"));
+  if (fn)
+    fn(name, j.empty() ? "{}" : j.c_str());
+}
+
+void tick(double now)
+{
+  if (!g_ready)
+  {
+    g_ready = true;
+    subscribe();
+    emit("lpdfr.ready", core::fmt("{\"version\":%s,\"api\":%d}", json(MOD_VERSION).c_str(), LPDFR_API_VERSION));
+    core::log("plugin API %d ready (LpdfrGetApi; events on the bus as lpdfr.*)", LPDFR_API_VERSION);
+  }
+  // Requests over the bus, then what plugins' scripts asked for since the last frame.
+  std::vector<Request> reqs;
+  reqs.swap(g_requests);
+  for (const Request& r : reqs)
+    handle(r);
+  std::vector<std::function<void()>> q;
+  q.swap(g_queue);
+  for (auto& fn : q)
+    fn();
+
+  const bool onDuty = duty::on();
+  if (onDuty != g_wasOnDuty)
+  {
+    g_wasOnDuty = onDuty;
+    if (onDuty)
+      emit("lpdfr.duty.on", core::fmt("{\"department\":%s,\"department_key\":%s,\"callsign\":%s}",
+                                      json(duty::department()).c_str(), json(duty::departmentKey()).c_str(),
+                                      json(radio::callsign()).c_str()));
+    else
+      emit("lpdfr.duty.off", "{}");
+  }
+  const int s = status();
+  if (s != g_lastStatus)
+  {
+    g_lastStatus = s;
+    emit("lpdfr.status", statusJson());
+  }
+
+  // Plugins that were unloaded: their rows and calls go (their code is gone).
+  if (now >= g_nextPrune)
+  {
+    g_nextPrune = now + 1.0;
+    g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(),
+                                [](const MenuRow& r) { return !alive(r.plugin, reinterpret_cast<const void*>(r.item.onSelect)); }),
+                 g_rows.end());
+    for (Script& sc : g_scripts)
+      if (!sc.removed && !loaded(sc.plugin))
+      {
+        core::log("plugin API: the plugin of the call %s is gone; the call is removed", sc.id.c_str());
+        sc.removed = true;
+        callouts::removeById(sc.id);
+      }
+  }
+}
+
+void addRows(ui::Items& items)
+{
+  bool header = false;
+  for (const MenuRow& r : g_rows)
+  {
+    const LpdfrMenuItem it = r.item;
+    const HMODULE plugin = r.plugin;
+    if (!alive(plugin, reinterpret_cast<const void*>(it.onSelect)))
+      continue;
+    if (it.visible && alive(plugin, reinterpret_cast<const void*>(it.visible)) && !it.visible(it.ctx))
+      continue;
+    if (!header)
+    {
+      items.push_back(ui::section("Plugins"));
+      header = true;
+    }
+    items.push_back(ui::action(r.label, r.description, [plugin, it] {
+      if (alive(plugin, reinterpret_cast<const void*>(it.onSelect)))
+        it.onSelect(it.ctx);
+    }));
+    if (it.value)
+      items.back().value = [plugin, it] {
+        char buf[64] = {};
+        if (!alive(plugin, reinterpret_cast<const void*>(it.value)) || it.value(buf, int(sizeof(buf)), it.ctx) <= 0)
+          return std::string();
+        buf[sizeof(buf) - 1] = 0;
+        return std::string(buf);
+      };
+  }
+}
+
+// ---- Plugin callouts ----
+bool calloutCan(int i)
+{
+  const Script* s = script(i);
+  if (!s)
+    return false;
+  if (!s->cb.canOffer)
+    return loaded(s->plugin);
+  if (!alive(s->plugin, reinterpret_cast<const void*>(s->cb.canOffer)))
+    return false;
+  return s->cb.canOffer(s->cb.ctx) != 0;
+}
+
+bool calloutPick(int i, Vector3* at, float* heading)
+{
+  const Script* s = script(i);
+  if (!s || !alive(s->plugin, reinterpret_cast<const void*>(s->cb.pickScene)))
+    return false;
+  LpdfrVec3 v{0, 0, 0};
+  float h = 0.f;
+  if (!s->cb.pickScene(&v, &h, s->cb.ctx))
+    return false;
+  *at = game::vec(v.x, v.y, v.z);
+  *heading = h;
+  return true;
+}
+
+bool calloutApproach(int i)
+{
+  const Script* s = script(i);
+  if (!s)
+    return false;
+  if (!s->cb.onApproach)
+    return true; // nothing to make: the call is the scene itself
+  if (!alive(s->plugin, reinterpret_cast<const void*>(s->cb.onApproach)))
+    return false;
+  const LpdfrCallout cb = s->cb; // the callback may register calls (g_scripts may move)
+  return cb.onApproach(fillInfo(), cb.ctx) != 0;
+}
+
+void calloutEvent(int i, CalloutStep step)
+{
+  const Script* s = script(i);
+  if (!s)
+    return;
+  const LpdfrCallout cb = s->cb;
+  void (*fn)(const LpdfrCalloutInfo*, void*) =
+      step == CalloutStep::Offered ? cb.onOffered : step == CalloutStep::Accepted ? cb.onAccepted : cb.onScene;
+  if (alive(s->plugin, reinterpret_cast<const void*>(fn)))
+    fn(fillInfo(), cb.ctx);
+}
+
+void calloutTick(int i)
+{
+  const Script* s = script(i);
+  if (!s || !alive(s->plugin, reinterpret_cast<const void*>(s->cb.onTick)))
+    return;
+  const LpdfrCallout cb = s->cb;
+  cb.onTick(fillInfo(), cb.ctx);
+}
+
+void calloutEnded(int i, const char* outcome)
+{
+  if (i < 0 || i >= int(g_scripts.size()))
+    return;
+  const Script& s = g_scripts[size_t(i)]; // even if removed meanwhile: it still has to clean up
+  if (!alive(s.plugin, reinterpret_cast<const void*>(s.cb.onEnded)))
+    return;
+  const LpdfrCallout cb = s.cb;
+  cb.onEnded(fillInfo(), outcome ? outcome : "Cancelled", cb.ctx);
+}
+
+bool calloutAutoEnd(int i)
+{
+  const Script* s = script(i);
+  return !s || s->cb.autoEnd != 0;
+}
+} // namespace api
+
+// The one export plugins look up: GetProcAddress(GetModuleHandleW(L"LPDFR.asi"), "LpdfrGetApi").
+extern "C" __declspec(dllexport) const LpdfrApi* LpdfrGetApi(uint32_t version)
+{
+  return version <= LPDFR_API_VERSION ? &api::kApi : nullptr;
+}

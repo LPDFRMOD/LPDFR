@@ -21,4 +21,5 @@ mode. New here? Start with the [README](../../README.md), then come back for the
 - [Troubleshooting](Troubleshooting.md): known issues, crashes, lag, what to send with a bug report.
 - [Building from source](Building.md)
 - [Callouts format and API](../CALLOUTS.md)
+- [The SDK: plugins for LPDFR](../SDK.md): callouts in code, menu rows, events, the Lua and C++ examples.
 - [Credits and licences](Credits.md)

@@ -3,6 +3,7 @@
 // a road out of sight (an officer of your department in a patrol car). Every step has a time limit: a step
 // that doesn't happen in game (a blocked door, a ped that won't walk) is done for them, so a transport
 // always finishes.
+#include "api.h"
 #include "police.h"
 #include "radio.h"
 #include "fleet.h"
@@ -68,6 +69,13 @@ void collect(const char* how)
     const std::string who = persona::name(p);
     core::log("transport: %s collected (%s), %d charge(s)", who.c_str(), how, int(persona::charges(p).size()));
     court::file(who, persona::charges(p), persona::of(p).priorArrests);
+    {
+      std::string charges;
+      for (const std::string& ch : persona::charges(p))
+        charges += (charges.empty() ? "" : ",") + api::json(ch);
+      api::emit("lpdfr.ped.booked", core::fmt("{\"name\":%s,\"charges\":[%s],\"how\":\"transport\"}",
+                                              api::json(who).c_str(), charges.c_str()));
+    }
     contacts::handOver(p);
     game::removePed(p);
     duty::countArrest();

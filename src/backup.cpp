@@ -2,6 +2,7 @@
 // Code 3), a SWAT team, an air unit and EMS. Ground units follow you, fight hostile suspects, run down
 // runners, get back in their car and follow you when you drive off, and chase in pursuits. Released units
 // drive away and are taken out of the world once out of sight.
+#include "api.h"
 #include "police.h"
 #include "radio.h"
 #include "fleet.h"
@@ -1265,6 +1266,10 @@ void request(Type t)
     return core::notify("Dispatch: %d medic unit%s already on the way to you.", kMaxEms, kMaxEms == 1 ? " is" : "s are");
   if (t != Type::Ems && policeUnits() >= kMaxUnits)
     return core::notify("Dispatch: %d units are already assigned to you. Release some first.", kMaxUnits);
+  {
+    static const char* const kTypes[] = {"code2", "code3", "swat", "air", "ems"};
+    api::emit("lpdfr.backup.requested", core::fmt("{\"type\":\"%s\"}", kTypes[int(t)]));
+  }
   radio::chirp();
   const std::string where = radio::district(game::pos(game::me()));
   if (!spawn(t, false))

@@ -2,6 +2,7 @@
 #include "hud.h"
 #include "radio.h"
 #include "fleet.h"
+#include "api.h"
 
 HMODULE g_module = nullptr;
 
@@ -640,6 +641,7 @@ void buildRoot(ui::Items& items)
     items.push_back(ui::link("Shift report", "Your career statistics.", openReport));
     items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
     items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
+    api::addRows(items);
     return;
   }
 
@@ -696,6 +698,7 @@ void buildRoot(ui::Items& items)
   items.push_back(ui::link("Shift report", "Arrests, citations, calls and pursuits.", openReport));
   items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
   items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
+  api::addRows(items); // plugins' rows
   items.push_back(ui::action("Go off duty", "End your shift and change back into your own clothes.", [] {
     duty::clockOut();
   }));
@@ -1147,6 +1150,7 @@ void stopWorld()
 
 void scriptMain()
 {
+  api::bindScript();
   if (!g_shared && !attach())
   {
     core::log("could not create the shared block: this copy does nothing");
@@ -1261,6 +1265,7 @@ void scriptMain()
       PERF("duty", duty::tick(now));
       PERF("motorpool", motorpool::tick(now));
       PERF("contacts", contacts::tick(now));
+      PERF("api", api::tick(now));
       PERF("callouts", callouts::tick(now));
       PERF("pursuit", pursuit::tick(now));
       PERF("transport", transport::tick(now));

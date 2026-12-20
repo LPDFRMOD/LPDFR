@@ -8,6 +8,7 @@
 //    on scene take them on, and being shot at calls the 10-99 like firing yourself.
 //  - Traffic control: from the radio page, stop all traffic within a radius of where you stand (shown on the
 //    map); drivers wait until you open the road again or walk well away.
+#include "api.h"
 #include "police.h"
 #include "radio.h"
 
@@ -175,6 +176,7 @@ void shotsFired()
   const Ped me = game::me();
   const std::string where = radio::district(game::pos(me));
   core::log("shots fired: 10-99 called");
+  api::emit("lpdfr.shots_fired", core::fmt("{\"district\":%s}", api::json(where).c_str()));
   callouts::set1099();
   core::notify("Shots fired! Dispatch is sending Code 3 units to you.");
   radio::say(core::fmt("Shots fired, shots fired! %s, ten ninety nine, officer needs assistance in %s!",

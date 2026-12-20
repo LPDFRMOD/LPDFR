@@ -43,9 +43,12 @@ std::string randomWarrant();
 struct Override
 {
   std::string warrant;
+  bool noWarrant = false; // clears a warrant they'd otherwise have (plugins)
   float bac = -1.f;
   int armed = -1;
   int attitude = -1;
+  std::string first, last; // their name (plugins); empty: their own
+  std::string license;     // "Valid", "Suspended", "Expired", "None"; empty: their own
 };
 void setOverride(const Ped& p, const Override& o);
 
@@ -299,6 +302,28 @@ int definitionCount();
 std::string reasonFor(const Ped& p);
 // The charge for what a call was about ("Burglary"), "" for calls that aren't a crime.
 std::string chargeFor(const std::string& id);
+
+// ---- For other mods and plugins (api.cpp) ----
+// Calls in the callouts.ini format: how many were added.
+int registerIni(const std::string& ini, const std::string& source);
+// A plugin's own call: api.cpp runs its callbacks, `script` is its index there.
+bool addScripted(const std::string& id, const std::string& title, const std::string& details,
+                 const std::string& onScene, int code, int weight, int script, const std::string& source);
+void removeById(const std::string& id);
+// Offers that call now: nullptr when offered, else why not.
+const char* offerById(const std::string& id);
+// Someone made for the call in progress is one of its suspects.
+bool addSuspect(const Ped& p);
+struct Info
+{
+  std::string id, title, details;
+  int state = 0; // 1 offered, 2 en route, 3 on scene
+  int code = 2;
+  Vector3 scene{};
+  float heading = 0.f;
+  int suspects = 0, left = 0;
+};
+bool info(Info* out);
 // How far away calls happen: 0 near, 1 medium (default), 2 far.
 extern int distance;
 }

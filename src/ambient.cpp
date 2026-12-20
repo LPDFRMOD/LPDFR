@@ -4,6 +4,7 @@
 // chase and the arrest are the mod's own. Made from people and cars already around you, nothing appears.
 //
 // lpdfr.ini: patrol_events=0 turns them off; patrol_event_minutes=N roughly how often (default 4).
+#include "api.h"
 #include "police.h"
 #include "radio.h"
 
@@ -340,6 +341,8 @@ void tick(double now)
     {
       static const char* names[] = {"", "speeder", "drunk driver", "fight", "bag snatch", "carjacking"};
       core::log("patrol event: %s (%s)", names[int(k)], game::ref(g_ev.suspect).c_str());
+      api::emit("lpdfr.patrol_crime", core::fmt("{\"kind\":%s,\"suspect\":%s}", api::json(names[int(k)]).c_str(),
+                                                api::entity(g_ev.suspect).c_str()));
       return;
     }
   }

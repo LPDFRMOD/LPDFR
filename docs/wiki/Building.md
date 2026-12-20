@@ -7,6 +7,9 @@
 
 Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
 
+`tools/package.sh` makes the release zip, `build/LPDFR-<version>.zip`. It holds the installer, `LPDFR.asi`, the
+pinned official ViceHook (downloaded once and checked against the release's SHA-256), the SDK and the licences.
+
 ## Source layout
 | File | What it does |
 | --- | --- |
@@ -16,6 +19,7 @@ Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
 | `armory.cpp`, `weaponparts.cpp`, `holster.cpp` | Duty weapons, the K17's weapon light, holster animations. |
 | `contacts.cpp`, `persona.cpp`, `questions.cpp`, `records.cpp` | Stops, people, questions, records, arrests and booking. |
 | `callouts.cpp` | Calls and the callouts API. |
+| `api.cpp` | The plugin API (`sdk/lpdfr/lpdfr.h`, [SDK](../SDK.md)): the function table, events, plugins' menu rows and callouts. |
 | `pursuit.cpp` | Pursuits. |
 | `backup.cpp`, `transport.cpp`, `tow.cpp` | Units. |
 | `fleet.cpp`, `vparts.cpp`, `elights.cpp`, `lightbar.cpp` | Police vehicles: models, looks, parts, lights. |

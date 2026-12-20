@@ -120,6 +120,9 @@ the file.
 
 ## The callout API
 
+Plugins can also run callouts in code, add menu rows and react to everything LPDFR does: see the
+[SDK](SDK.md). This section covers the text format over the event bus.
+
 LPDFR listens on ViceHook's event bus. Every event carries JSON text. Lua mods use `vh.emit` and
 `vh.on`; plugins use `eventEmit` and `eventSubscribe` from ViceHook's SDK. Lua mods need ViceMenu.
 
@@ -137,7 +140,7 @@ LPDFR listens on ViceHook's event bus. Every event carries JSON text. Lua mods u
 
 | Event | JSON |
 |---|---|
-| `lpdfr.ready` | `{"version"}` (when LPDFR loads: register your calls when you hear it) |
+| `lpdfr.ready` | `{"version", "api"}` (when LPDFR loads: register your calls when you hear it) |
 | `lpdfr.callouts.registered` | `{"source", "count"}` |
 | `lpdfr.callouts` | `{"ids": [...]}` |
 | `lpdfr.callout.offered` | `{"id", "title", "district", "distance", "code"}` |

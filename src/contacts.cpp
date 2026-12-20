@@ -1,4 +1,5 @@
 // People you deal with: stops on foot, traffic stops, questioning, searches, citations, arrests and booking.
+#include "api.h"
 #include "police.h"
 #include "radio.h"
 #include "hud.h"
@@ -602,6 +603,13 @@ void book(const Ped& p)
   court::file(who, list, persona::of(p).priorArrests);
   ui::toast("Booked: " + who, list, 10.0);
   core::log("booked %s: %d charge(s)", who.c_str(), int(list.size()));
+  {
+    std::string charges;
+    for (const std::string& ch : list)
+      charges += (charges.empty() ? "" : ",") + api::json(ch);
+    api::emit("lpdfr.ped.booked", core::fmt("{\"name\":%s,\"charges\":[%s],\"how\":\"station\"}",
+                                            api::json(who).c_str(), charges.c_str()));
+  }
   forget(p);
   persona::forget(p);
   game::removePed(copy);
@@ -1201,6 +1209,8 @@ void stop(const Ped& p, bool mayFlee, bool parked)
   // Someone stopped or detained (on foot too): a call that was waiting for you goes to another unit.
   if (callouts::pending())
     callouts::decline();
+  api::emit("lpdfr.ped.stopped", core::fmt("{\"ped\":%s,\"name\":%s,\"traffic\":%s}", api::entity(p).c_str(),
+                                           api::json(persona::name(p)).c_str(), game::inVehicle(p) ? "true" : "false"));
 }
 
 void releaseNow(const Ped& p, bool cited);
@@ -1209,6 +1219,8 @@ void release(const Ped& p, bool cited)
 {
   const Contact* c = find(p);
   const bool trafficStop = c && c->role == Role::Stopped && game::exists(c->vehicle);
+  api::emit("lpdfr.ped.released", core::fmt("{\"ped\":%s,\"name\":%s,\"cited\":%s}", api::entity(p).c_str(),
+                                            api::json(persona::name(p)).c_str(), cited ? "true" : "false"));
   releaseNow(p, cited);
   // The last person of a traffic stop let go, and nothing else on (no one else stopped or in custody, no call,
   // no chase): the units who came for it go back to patrol, the K9 too.
@@ -1288,6 +1300,8 @@ void arrest(const Ped& p, bool byOfficer)
 {
   if (!game::exists(p) || game::dead(p))
     return;
+  api::emit("lpdfr.ped.arrested", core::fmt("{\"ped\":%s,\"name\":%s,\"by_officer\":%s}", api::entity(p).c_str(),
+                                            api::json(persona::name(p)).c_str(), byOfficer ? "true" : "false"));
   // A suspect of the call you're on: charged with what the call was about (a shoplifter with theft, not "no charges").
   {
     const std::string charge = callouts::chargeFor(callouts::reasonFor(p));

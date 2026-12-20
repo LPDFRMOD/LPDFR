@@ -151,13 +151,18 @@ police computer, shift reports, career stats and a radio that sounds like the re
 
 👉 Every feature in detail is in the **[Wiki](docs/wiki/Home.md)**.
 
+**Make your own plugins.** The [LPDFR SDK](docs/SDK.md) lets C++ plugins and Lua mods add callouts that run in
+their own code, add rows to the police menu, stop, arrest and chase people, call backup, and react to every stop,
+arrest, booking, pursuit and verdict. Examples are in [sdk/lpdfr/examples](sdk/lpdfr/examples).
+
 ---
 
 ## Install
 
-1. Install **ViceHook** in your game's mods folder.
-2. Download **`LPDFR.asi`** from the [latest release](https://github.com/LPDFRMOD/LPDFR/releases/latest)
-   and drop it in the same folder.
+1. Download **`LPDFR-<version>.zip`** from the [latest release](https://github.com/LPDFRMOD/LPDFR/releases/latest)
+   and unpack it anywhere.
+2. Run **`install.bat`** and pick your game's mods folder. It installs LPDFR, and also **ViceHook** (included) if
+   you don't have it or have an older one. A newer ViceHook, or another mod's own build, is left as it is.
 3. Start the game and load story mode. LPDFR starts by itself.
 
 Using VCPDFR? Remove it first: two police mods fight over the world. Your career stats carry over.

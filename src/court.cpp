@@ -1,6 +1,7 @@
 // Court: what happens after booking. Everyone you book (or a transport takes to jail) goes before a judge a few
 // minutes later, and you hear how it went: charges dropped, a plea deal, a fine, probation, jail or prison, by
 // how serious the charges are and the person's record. The cases of this game are on the police computer.
+#include "api.h"
 #include "police.h"
 
 #include <algorithm>
@@ -139,6 +140,9 @@ void tick(double now)
     {
       decide(c);
       core::log("court: %s: %s. %s", c.name.c_str(), c.outcome.c_str(), c.detail.c_str());
+      api::emit("lpdfr.court.verdict", core::fmt("{\"name\":%s,\"outcome\":%s,\"detail\":%s}",
+                                                 api::json(c.name).c_str(), api::json(c.outcome).c_str(),
+                                                 api::json(c.detail).c_str()));
       ui::toast("Court: " + c.name, {c.outcome + ".", c.detail}, 9.0);
       break; // one at a time
     }

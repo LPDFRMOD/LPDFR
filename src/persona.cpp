@@ -166,6 +166,14 @@ Record of(const Ped& p)
   {
     if (!o->warrant.empty())
       r.warrant = o->warrant;
+    else if (o->noWarrant)
+      r.warrant.clear();
+    if (!o->first.empty())
+      r.first = o->first;
+    if (!o->last.empty())
+      r.last = o->last;
+    if (!o->license.empty())
+      r.license = o->license;
     if (o->bac >= 0.f)
       r.bac = o->bac;
     // Armed by a call: the game gave them a gun, so the pat-down finds a gun (not the machete a random pick could
@@ -220,7 +228,15 @@ void setOverride(const Ped& p, const Override& o)
 {
   Override& cur = g_overrides.get(p);
   if (!o.warrant.empty())
-    cur.warrant = o.warrant;
+    cur.warrant = o.warrant, cur.noWarrant = false;
+  else if (o.noWarrant)
+    cur.warrant.clear(), cur.noWarrant = true;
+  if (!o.first.empty())
+    cur.first = o.first;
+  if (!o.last.empty())
+    cur.last = o.last;
+  if (!o.license.empty())
+    cur.license = o.license;
   if (o.bac >= 0.f)
     cur.bac = o.bac;
   if (o.armed >= 0)

@@ -9,6 +9,7 @@
 #include "radio.h"
 #include "fleet.h"
 #include "places.inc"
+#include "api.h"
 
 #include <cctype>
 #include <cstring>
@@ -26,7 +27,8 @@ enum class Kind
   Group,   // two or three people fighting each other
   Driver,  // a driver
   Racers,  // two drivers
-  Officer  // someone attacking a police officer
+  Officer, // someone attacking a police officer
+  Script   // a plugin's own call (api.cpp runs its callbacks): it makes the scene and its suspects
 };
 
 // A twist: when TRIGGER happens (once per call), with CHANCE percent, do ACTION.
@@ -75,6 +77,7 @@ struct Def
   std::vector<Event> events;
   bool eventsSet = false; // any event= line (event=none clears): without one, a replacement keeps the old twists
   std::string source; // where it came from (built-in, callouts.ini, a pack, a mod)
+  int script = -1;    // Kind::Script: the plugin call's index in api.cpp
   // Title and details are still LPDFR's own (callouts.ini starts as a copy of them): at a named place they're swapped
   // for text that fits the place. Someone's own text is left as they wrote it.
   bool stockText = false;
@@ -649,6 +652,7 @@ double g_nextOffer = 0;
 bool spawnActors(); // the people of a call away from you, made when you get close
 void startScene();
 bool g_waypoint = false; // LPDFR set the map waypoint for this call
+std::string g_endHow;    // how the call ended, for a plugin call's onEnded ("Cancelled" when it was just dropped)
 Vector3 g_waypointAt{};
 double g_nextWaypoint = 0;
 
@@ -663,6 +667,11 @@ bool g_wasOnDuty = false;
 const Def& def()
 {
   return g_defs[size_t(g.def)];
+}
+
+bool scripted()
+{
+  return g.state != State::None && def().kind == Kind::Script;
 }
 
 bool drivers(Kind k)
@@ -869,7 +878,7 @@ Vector3 focus()
   for (const Suspect& s : g.suspects)
     if (!s.resolved && game::exists(s.ped))
       return game::pos(s.ped);
-  if (g.atScene && !g.spawned)
+  if (g.atScene && (!g.spawned || def().kind == Kind::Script))
     return g.scene;
   return game::pos(game::me());
 }
@@ -887,6 +896,14 @@ void scheduleNext(double now)
 
 void releaseAll()
 {
+  if (scripted())
+  {
+    const int script = def().script;
+    const std::string how = g_endHow.empty() ? "Cancelled" : g_endHow;
+    g_endHow.clear();
+    api::calloutEnded(script, how.c_str()); // before the call is cleared: getCallout still sees it
+  }
+  g_endHow.clear();
   dropWaypoint();
   game::blipRemove(g.sceneBlip);
   for (Suspect& s : g.suspects)
@@ -986,6 +1003,8 @@ bool buildNear(int index)
   c.def = index;
   switch (d.kind)
   {
+  case Kind::Script:
+    return false; // a plugin's call is made at a scene, never from people around you
   case Kind::Single:
   {
     std::vector<Ped> pool = footPool(40.f, 180.f);
@@ -1267,7 +1286,20 @@ bool buildScene(int index)
   const Vector3 here = game::pos(game::me());
   float lo = 0, hi = 0;
   distanceBand(&lo, &hi);
-  bool found = placeScene(g_defs[size_t(index)], c, lo, hi);
+  const Def& sd = g_defs[size_t(index)];
+  bool found = false;
+  if (sd.kind == Kind::Script)
+  {
+    // A plugin's call: may it be offered now, and does it pick its own spot?
+    if (!api::calloutCan(sd.script))
+      return false;
+    Vector3 at{};
+    float h = 0.f;
+    if (api::calloutPick(sd.script, &at, &h))
+      c.scene = at, c.sceneHeading = h, found = true;
+  }
+  else
+    found = placeScene(sd, c, lo, hi);
   int highways = 0;
   for (int tries = 0; tries < 32 && !found; ++tries)
   {
@@ -1318,7 +1350,7 @@ bool buildScene(int index)
           std::find(c.carModels.begin(), c.carModels.end(), m) == c.carModels.end())
         c.carModels.push_back(m);
     }
-  if (c.pedModels.empty() || (drivers(g_defs[size_t(index)].kind) && c.carModels.empty()))
+  if (sd.kind != Kind::Script && (c.pedModels.empty() || (drivers(sd.kind) && c.carModels.empty())))
     return false;
   c.atScene = true;
   c.state = State::Pending;
@@ -1333,7 +1365,7 @@ bool build(int index)
   // when no spot in the band could be found).
   if (buildScene(index))
     return true;
-  if (distance != 0)
+  if (distance != 0 || g_defs[size_t(index)].kind == Kind::Script)
   {
     core::log("callout: no spot %s away found for this call; dispatch will try again", distance == 2 ? "far" : "medium");
     return false;
@@ -1483,6 +1515,8 @@ bool offerIndex(int index)
   emit("lpdfr.callout.offered", core::fmt("{\"id\":%s,\"title\":%s,\"district\":%s,\"distance\":%.0f,\"code\":%d}",
                                           jsonText(d.id).c_str(), jsonText(g.title).c_str(), jsonText(where).c_str(),
                                           focusDistance(), d.code));
+  if (d.kind == Kind::Script)
+    api::calloutEvent(d.script, api::CalloutStep::Offered);
   return true;
 }
 
@@ -2037,10 +2071,7 @@ std::string jsonField(const std::string& json, const char* key)
 
 void emit(const char* name, const std::string& json)
 {
-  using Fn = BOOL (*)(const char*, const char*);
-  static Fn fn = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleA("ViceHook.dll"), "eventEmit"));
-  if (fn)
-    fn(name, json.c_str());
+  api::emit(name, json);
 }
 
 void onApiEvent(const char* name, const char* json, void*)
@@ -2066,7 +2097,6 @@ void subscribeApi()
                         "lpdfr.callouts.end", "lpdfr.callouts.list"})
     sub(g_module, n, onApiEvent, nullptr);
   core::log("callout API: listening on the event bus");
-  emit("lpdfr.ready", core::fmt("{\"version\":%s}", jsonText(MOD_VERSION).c_str()));
 }
 
 int indexOf(const std::string& id)
@@ -2083,56 +2113,13 @@ void handleApi(const Inbox& m)
   const bool object = !m.json.empty() && m.json[0] == '{';
   if (m.name == "lpdfr.callouts.register")
   {
-    const std::string ini = object ? jsonField(m.json, "ini") : m.json;
     std::string source = object ? jsonField(m.json, "source") : std::string();
-    if (source.empty())
-      source = "a mod";
-    int added = 0;
-    for (Def d : parse(ini))
-    {
-      d.source = source;
-      auto same = std::find_if(g_apiDefs.begin(), g_apiDefs.end(), [&d](const Def& o) { return o.id == d.id; });
-      if (same != g_apiDefs.end())
-        *same = d;
-      else
-        g_apiDefs.push_back(d);
-      const int at = indexOf(d.id);
-      if (!usable(d))
-        continue;
-      if (at >= 0)
-        g_defs[size_t(at)] = d;
-      else
-        g_defs.push_back(d);
-      ++added;
-    }
-    core::log("callout API: %s registered %d call(s)", source.c_str(), added);
-    emit("lpdfr.callouts.registered", core::fmt("{\"source\":%s,\"count\":%d}", jsonText(source).c_str(), added));
+    registerIni(object ? jsonField(m.json, "ini") : m.json, source.empty() ? "a mod" : source);
   }
   else if (m.name == "lpdfr.callouts.remove")
-  {
-    const std::string id = object ? jsonField(m.json, "id") : m.json;
-    g_apiDefs.erase(std::remove_if(g_apiDefs.begin(), g_apiDefs.end(), [&id](const Def& d) { return d.id == id; }),
-                    g_apiDefs.end());
-    const int at = indexOf(id);
-    if (at >= 0 && !(g.state != State::None && g.def == at))
-    {
-      g_defs.erase(g_defs.begin() + at);
-      if (g.state != State::None && g.def > at)
-        --g.def;
-    }
-  }
+    removeById(object ? jsonField(m.json, "id") : m.json);
   else if (m.name == "lpdfr.callouts.offer")
-  {
-    const std::string id = object ? jsonField(m.json, "id") : m.json;
-    const int at = indexOf(id);
-    const char* why = !duty::on() ? "off duty" : g.state != State::None ? "busy" : at < 0 ? "unknown id" : holdReason();
-    if (!why && !offerIndex(at))
-      why = "no place for it here";
-    if (why)
-      emit("lpdfr.callout.refused", core::fmt("{\"id\":%s,\"why\":%s}", jsonText(id).c_str(), jsonText(why).c_str()));
-    else
-      g_nextOffer = 1e18;
-  }
+    offerById(object ? jsonField(m.json, "id") : m.json);
   else if (m.name == "lpdfr.callouts.end")
   {
     static std::string s_how;
@@ -2149,6 +2136,126 @@ void handleApi(const Inbox& m)
     emit("lpdfr.callouts", "{\"ids\":[" + ids + "]}");
   }
 }
+}
+
+// Calls from other mods and plugins: kept in g_apiDefs (so a reload of the files keeps them) and put in g_defs.
+void addApiDef(const Def& d)
+{
+  auto same = std::find_if(g_apiDefs.begin(), g_apiDefs.end(), [&d](const Def& o) { return o.id == d.id; });
+  if (same != g_apiDefs.end())
+    *same = d;
+  else
+    g_apiDefs.push_back(d);
+  const int at = indexOf(d.id);
+  if (at >= 0 && g.state != State::None && g.def == at)
+  {
+    // The call in progress keeps its old definition until it ends; the new one goes in after it.
+    g_defs.push_back(d);
+    return;
+  }
+  if (at >= 0)
+    g_defs[size_t(at)] = d;
+  else
+    g_defs.push_back(d);
+}
+
+int registerIni(const std::string& ini, const std::string& source)
+{
+  int added = 0;
+  for (Def d : parse(ini))
+  {
+    d.source = source;
+    if (!usable(d))
+      continue;
+    addApiDef(d);
+    ++added;
+  }
+  core::log("callout API: %s registered %d call(s)", source.c_str(), added);
+  emit("lpdfr.callouts.registered", core::fmt("{\"source\":%s,\"count\":%d}", jsonText(source).c_str(), added));
+  return added;
+}
+
+bool addScripted(const std::string& id, const std::string& title, const std::string& details,
+                 const std::string& onScene, int code, int weight, int script, const std::string& source)
+{
+  if (id.empty() || title.empty())
+    return false;
+  Def d;
+  d.id = id, d.title = title, d.details = details, d.onScene = onScene;
+  d.kind = Kind::Script, d.script = script, d.source = source;
+  d.code = code == 3 ? 3 : 2;
+  d.weight = std::max(0, weight);
+  d.comply = 1, d.flee = 0, d.fight = 0;
+  d.eventsSet = true; // no twists: the plugin decides what happens
+  addApiDef(d);
+  core::log("callout API: %s registered the call %s", source.c_str(), id.c_str());
+  return true;
+}
+
+void removeById(const std::string& id)
+{
+  g_apiDefs.erase(std::remove_if(g_apiDefs.begin(), g_apiDefs.end(), [&id](const Def& d) { return d.id == id; }),
+                  g_apiDefs.end());
+  for (int at = int(g_defs.size()) - 1; at >= 0; --at)
+  {
+    if (g_defs[size_t(at)].id != id || (g.state != State::None && g.def == at))
+      continue;
+    g_defs.erase(g_defs.begin() + at);
+    if (g.state != State::None && g.def > at)
+      --g.def;
+  }
+}
+
+const char* offerById(const std::string& id)
+{
+  // The last definition with that id (a replacement added while the old one was in progress comes after it).
+  int at = -1;
+  for (int i = 0; i < int(g_defs.size()); ++i)
+    if (g_defs[size_t(i)].id == id)
+      at = i;
+  const char* why = !duty::on() ? "off duty" : g.state != State::None ? "busy with a call" : at < 0 ? "unknown id" : holdReason();
+  if (!why && !offerIndex(at))
+    why = "no place for it here";
+  if (why)
+    emit("lpdfr.callout.refused", core::fmt("{\"id\":%s,\"why\":%s}", jsonText(id).c_str(), jsonText(why).c_str()));
+  else
+    g_nextOffer = 1e18;
+  return why;
+}
+
+bool addSuspect(const Ped& p)
+{
+  if (g.state == State::None || !game::exists(p))
+    return false;
+  for (const Suspect& s : g.suspects)
+    if (s.ped == p)
+      return true;
+  Suspect s;
+  s.ped = p;
+  s.act = Act::Comply; // what they do is up to whoever made them
+  game::keep(p);
+  g.suspects.push_back(s);
+  game::blipRemove(g.sceneBlip); // the suspects have blips of their own now
+  return true;
+}
+
+bool info(Info* out)
+{
+  if (g.state == State::None)
+    return false;
+  const Def& d = def();
+  out->id = d.id;
+  out->title = g.title;
+  out->details = g.details;
+  out->state = g.state == State::Pending ? 1 : g.state == State::EnRoute ? 2 : 3;
+  out->code = d.code;
+  out->scene = g.atScene ? g.scene : focus();
+  out->heading = g.sceneHeading;
+  out->suspects = int(g.suspects.size());
+  out->left = 0;
+  for (const Suspect& s : g.suspects)
+    out->left += s.resolved ? 0 : 1;
+  return true;
 }
 
 void load()
@@ -2456,12 +2563,18 @@ void tick(double now)
     // On the way: the people appear when you're close enough for the game to have the area loaded.
     if (g_waypoint && now >= g_nextWaypoint)
       g_nextWaypoint = now + 10.0;
-    if (game::dist2d(g.scene, here) < 170.f && !spawnActors())
+    if (game::dist2d(g.scene, here) < 170.f && !spawnActors() && g.state != State::None)
     {
       core::notify("Dispatch: the caller hung up. Nothing found at the location.");
       finish("Nothing found");
     }
     return;
+  }
+  if (scripted())
+  {
+    api::calloutTick(def().script);
+    if (g.state == State::None)
+      return; // the plugin ended it
   }
   for (Suspect& s : g.suspects)
   {
@@ -2551,10 +2664,17 @@ void tick(double now)
     }
     if (!g.onScene.empty())
       core::notify("%s", g.onScene.c_str());
-    // The fight stops when you arrive: everyone reacts to you instead.
-    for (Suspect& s : g.suspects)
-      if (!s.resolved && !pursuit::involves(s.ped))
-        act(s, roll(def()));
+    if (def().kind == Kind::Script)
+    {
+      api::calloutEvent(def().script, api::CalloutStep::OnScene);
+      if (g.state == State::None)
+        return;
+    }
+    else
+      // The fight stops when you arrive: everyone reacts to you instead.
+      for (Suspect& s : g.suspects)
+        if (!s.resolved && !pursuit::involves(s.ped))
+          act(s, roll(def()));
     if (game::exists(g.victim) && !game::isCop(g.victim))
     {
       game::ignoreWorld(g.victim, false);
@@ -2562,6 +2682,16 @@ void tick(double now)
     }
   }
 
+  if (def().kind == Kind::Script)
+  {
+    // A plugin's call ends when it says so, or (autoEnd) once every suspect it added is dealt with.
+    bool all = !g.suspects.empty();
+    for (const Suspect& s : g.suspects)
+      all = all && s.resolved;
+    if (all && api::calloutAutoEnd(def().script))
+      complete();
+    return;
+  }
   fireEvents(now);
   if (g.state == State::None)
     return; // a twist ended the call
@@ -2686,6 +2816,18 @@ void startScene()
 bool spawnActors()
 {
   const Def& d = def();
+  if (d.kind == Kind::Script)
+  {
+    g.spawned = true;
+    game::blipRemove(g.sceneBlip);
+    g.sceneBlip = game::blipAdd(g.scene, "blip_style_heat_vehicle", "blip_npc_target"); // till it has suspects
+    const bool made = api::calloutApproach(d.script);
+    if (g.state == State::None)
+      return true; // the plugin ended the call itself
+    core::log("callout scene (plugin %s): %s, %d suspect(s)", d.id.c_str(), made ? "made" : "not made",
+              int(g.suspects.size()));
+    return made;
+  }
   const Vector3 node = g.scene;
   const float h = g.sceneHeading;
   auto onFoot = [&](float dx, float dy) {
@@ -2743,6 +2885,8 @@ bool spawnActors()
     g.suspects.push_back({driver(12.f)}); // the one in front leads, the other follows
     g.suspects.push_back({driver(0.f)});
     break;
+  case Kind::Script:
+    break; // made by the plugin (above)
   case Kind::Officer:
   {
     g.suspects.push_back({onFoot(0.f, 0.f)});
@@ -2814,6 +2958,8 @@ void accept()
   radio::chirp();
   radio::say(core::fmt("Copy %s, show you en route%s.", radio::callsignSpoken().c_str(), d.code == 3 ? ", code three" : ""));
   emit("lpdfr.callout.accepted", core::fmt("{\"id\":%s,\"title\":%s}", jsonText(d.id).c_str(), jsonText(g.title).c_str()));
+  if (d.kind == Kind::Script)
+    api::calloutEvent(d.script, api::CalloutStep::Accepted);
   ui::close();
 }
 
@@ -2835,6 +2981,7 @@ void finish(const char* how)
   // counted.
   const bool unhandled = strcmp(how, "Handled by another unit") == 0 || strcmp(how, "Nothing found") == 0;
   const bool counted = (g.state == State::EnRoute || g.state == State::OnScene) && !unhandled;
+  g_endHow = how;
   core::notify("Callout over (%s): %s.", g.title.c_str(), how);
   emit("lpdfr.callout.ended", core::fmt("{\"id\":%s,\"title\":%s,\"outcome\":%s}", jsonText(def().id).c_str(),
                                         jsonText(g.title).c_str(), jsonText(how).c_str()));
