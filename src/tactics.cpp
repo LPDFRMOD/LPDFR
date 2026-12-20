@@ -366,7 +366,7 @@ void tick(double now)
       {
         ENTITY::SET_ENTITY_ANGULAR_VELOCITY(v, game::vec(0.f, 0.f, side > 0.f ? 2.6f : -2.6f));
         if (game::has(kEngineHealth))
-          VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 200.f);
+          VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 0.15f); // 0..1 in this build (200 meant "like new")
         core::notify("PIT! The suspect's car spins out.");
         radio::say(core::fmt("%s, PIT successful.", radio::callsignSpoken().c_str()));
         core::log("tactics: PIT on %s", game::ref(v).c_str());

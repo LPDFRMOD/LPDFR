@@ -28,6 +28,7 @@ struct Runner
   bool hasEscape = false;
   Vector3 lastTaskAt{}; // where they were when last given a task (didn't move from there: the task didn't work)
   double carSince = 0;  // got into the car they're fleeing in at (a car just got into isn't "stuck")
+  double bailedAt = -100; // told to bail out at (still climbing out: not "back in a vehicle")
   double stallSince = 0;
   // Out of sight too long: an air unit searches before they count as escaped.
   bool searching = false, spotted = false;
@@ -206,6 +207,7 @@ namespace
 void bailOut(Runner& r, double now)
 {
   r.onFoot = true;
+  r.bailedAt = now;
   game::leaveVehicle(r.ped);
   r.nextTask = now + 2.0; // the flee task once they are out
   core::notify("The suspect bailed out of the vehicle and is running on foot!");
@@ -342,6 +344,19 @@ void start(const Ped& suspect, const char* reason)
   persona::conduct(suspect).fled = true;
   game::keep(suspect);
   game::ignoreWorld(suspect, true);
+  // This build's numbers (VISE's 1.0.2.1 tables): combat 65 flee whilst in a vehicle, 75 leave vehicles (off: they
+  // stay in it until LPDFR bails them out); config 69 no panic in a vehicle, 801 no surrender of the game's own (the
+  // chase decides when they give up).
+  if (game::has(0xF86A1FE660886B8Cull))
+  {
+    PED::SET_PED_COMBAT_ATTRIBUTES(suspect, 65, TRUE);
+    PED::SET_PED_COMBAT_ATTRIBUTES(suspect, 75, FALSE);
+  }
+  if (game::has(0x40BE3B9CE6EC01B3ull))
+  {
+    PED::SET_PED_CONFIG_FLAG(suspect, 69, TRUE);
+    PED::SET_PED_CONFIG_FLAG(suspect, 801, TRUE);
+  }
   r.lastSeen = game::pos(suspect);
   r.blip = game::blipAdd(r.lastSeen, "blip_style_enemy", r.onFoot ? "blip_npc_target" : "blip_car");
   r.nextSurrender = now + 6.0;
@@ -591,7 +606,7 @@ void tick(double now)
     }
 
     // Ran and got back into a car (theirs or another): fleeing by car again, not driving off like anyone else.
-    if (r.onFoot && !r.fighting && game::inVehicle(r.ped))
+    if (r.onFoot && !r.fighting && game::inVehicle(r.ped) && now - r.bailedAt > 5.0)
     {
       r.onFoot = false;
       r.vehicle = game::vehicleOf(r.ped);
@@ -651,6 +666,14 @@ void tick(double now)
           surrender(r);
           continue;
         }
+        r.slowSince = 0;
+      }
+      else if (d >= 45.f && (wrecked || (game::has(0xF09D8C864792D64Eull) &&
+                                         !VEHICLE::IS_VEHICLE_DRIVEABLE(r.vehicle, FALSE, FALSE)) ||
+                             (r.slowSince != 0 && now - r.slowSince > 6.0 && now - r.carSince > 8.0)))
+      {
+        // Wrecked, on its rims, or stuck for good, however far from you: out and running.
+        bailOut(r, now);
         r.slowSince = 0;
       }
       else if (now >= r.nextTask && d >= 45.f && (stuck || sp < 8.f))

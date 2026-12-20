@@ -14,7 +14,10 @@ bool isPed(const Entity& e);
 bool isVehicle(const Entity& e);
 bool dead(const Entity& e);
 Vector3 pos(const Entity& e);
-float heading(const Entity& e);
+float heading(const Entity& e); // degrees, 0 north, 90 west
+// A heading from the game (radians in this build) to degrees, and back.
+float headingFromGame(float raw);
+float headingToGame(float deg);
 float speed(const Entity& e);
 Vector3 offset(const Entity& e, float right, float forward, float up);
 uint64_t model(const Entity& e);
@@ -173,9 +176,12 @@ bool has(uint64_t id);
 // checks that the native is there and the pursuit code watches whether the ped really moves.
 namespace drive
 {
-constexpr int kNormal = 786603;      // obeys lights, avoids cars
-constexpr int kRushed = 1074528293;  // fast, passes cars, ignores lights
-constexpr int kReckless = 786468;    // avoids cars, ignores lights
+// GTA VI's driving flags (VISE's research on 1.0.2.1; not GTA V's numbering): bit 0 stop for cars, 1 stop for peds,
+// 7 stop at lights, 8 go off-road to get round, 9 drive into oncoming traffic, 19 use shortcuts, 20 change lanes,
+// 30 force join in the road's direction.
+constexpr int kNormal = 0x00104083;   // the game's own default: stops for cars, peds and lights
+constexpr int kRushed = 0x40180300;   // Code 3: never stops, changes lanes, oncoming and off-road to get round
+constexpr int kReckless = 0x00180300; // fleeing: the same, any direction
 }
 bool driveTo(const Ped& driver, const Vehicle& v, Vector3 at, float speed, int style, float stopRange);
 bool driveWander(const Ped& driver, const Vehicle& v, float speed, int style);

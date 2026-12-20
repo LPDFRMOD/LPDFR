@@ -1412,7 +1412,7 @@ void act(Suspect& s, Act a)
 void surrender(Suspect& s)
 {
   game::clearTasks(s.ped, !game::inVehicle(s.ped));
-  contacts::stop(s.ped, false);
+  contacts::stop(s.ped, false, true); // gave up: a high-risk contact
   game::handsUp(s.ped, game::me(), 20000);
   contacts::hold(s.ped, 20.0);
   s.act = Act::Comply;

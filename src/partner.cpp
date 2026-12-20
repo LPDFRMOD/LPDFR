@@ -521,7 +521,7 @@ void tick(double now)
     if (game::dist(game::pos(g_p), game::pos(fists)) < 1.8f)
     {
       game::clearTasks(fists, true);
-      contacts::stop(fists, false);
+      contacts::stop(fists, false, true); // pinned after swinging at you: high risk
       game::handsUp(fists, g_p, 15000);
       contacts::hold(fists, 15.0);
       persona::conduct(fists).fought = true;
@@ -548,14 +548,25 @@ void tick(double now)
     return;
   }
 
-  // 1. Someone fighting or shooting near: take them on (out of the car first).
+  // 1. Someone fighting or shooting near: take them on (out of the car first, and only once it has stopped: not
+  // pulled out of a moving car and left behind).
   const Ped threat = nearestThreat(45.f);
-  if (threat.valid())
+  const bool carMoving = inCar && game::speed(game::vehicleOf(g_p)) > 5.f;
+  if (threat.valid() && !carMoving)
   {
+    if (inCar)
+    {
+      if (g_doing != Doing::Fight)
+        game::leaveVehicle(g_p);
+      g_doing = Doing::Fight, g_target = threat, g_retaskAt = now + 1.5; // out first, then the fight
+      return;
+    }
     if (g_doing != Doing::Fight || g_target != threat || now >= g_retaskAt)
     {
-      if (inCar)
-        game::leaveVehicle(g_p);
+      // This build's combat attributes (VISE): 7 always fight, 17 chase on foot, 43 never flee, 102 use cover.
+      if (game::has(0xF86A1FE660886B8Cull))
+        for (int a : {7, 17, 43, 102})
+          PED::SET_PED_COMBAT_ATTRIBUTES(g_p, a, TRUE);
       game::fight(g_p, threat);
       g_doing = Doing::Fight, g_target = threat, g_retaskAt = now + 5.0;
       static const char* const l[] = {"Drop it! Drop it now!", "Get on the ground!", "Police! Don't move!",

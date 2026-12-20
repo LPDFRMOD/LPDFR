@@ -115,9 +115,32 @@ Vector3 pos(const Entity& e)
   return ENTITY::GET_ENTITY_COORDS(e, FALSE);
 }
 
+// Headings: the game takes and gives radians in this build (0 north, turning anticlockwise; a value past 2 pi is
+// ignored), as the natives audit found and the radio confirmed (every "heading ..." it ever said was "north").
+// LPDFR works in degrees (0 north, 90 west): converted here, at the game. A value past 2 pi from the game (a build
+// in degrees) switches the conversion off.
+bool g_headingDegrees = false;
+
+float headingFromGame(float raw)
+{
+  if (std::fabs(raw) > 6.3f)
+    g_headingDegrees = true;
+  float d = g_headingDegrees ? raw : raw * 57.29578f;
+  d = std::fmod(d, 360.f);
+  return d < 0.f ? d + 360.f : d;
+}
+
+float headingToGame(float deg)
+{
+  deg = std::fmod(deg, 360.f);
+  if (deg < 0.f)
+    deg += 360.f;
+  return g_headingDegrees ? deg : deg * 0.01745329f;
+}
+
 float heading(const Entity& e)
 {
-  return ENTITY::GET_ENTITY_HEADING(e);
+  return headingFromGame(ENTITY::GET_ENTITY_HEADING(e));
 }
 
 float speed(const Entity& e)
@@ -240,7 +263,7 @@ void releaseModel(uint64_t key)
 bool createPed(uint64_t key, Vector3 at, float heading, Ped* out)
 {
   *out = Ped{};
-  if (!spawnPed(key, at, heading, out) || !out->valid() || !exists(*out))
+  if (!spawnPed(key, at, headingToGame(heading), out) || !out->valid() || !exists(*out))
     return false;
   // Peds made through ViceHook start out invisible.
   show(*out);
@@ -250,7 +273,7 @@ bool createPed(uint64_t key, Vector3 at, float heading, Ped* out)
 bool createVehicle(uint64_t key, Vector3 at, float heading, Vehicle* out)
 {
   *out = Vehicle{};
-  if (!spawnVehicle(key, at, heading, out) || !out->valid() || !exists(*out))
+  if (!spawnVehicle(key, at, headingToGame(heading), out) || !out->valid() || !exists(*out))
     return false;
   show(*out);
   VEHICLE::SET_VEHICLE_ON_GROUND_PROPERLY(*out, FALSE, 0, FALSE);
@@ -289,7 +312,7 @@ void setInvincible(const Entity& e, bool on)
 
 void setHeading(const Entity& e, float h)
 {
-  ENTITY::SET_ENTITY_HEADING(e, h);
+  ENTITY::SET_ENTITY_HEADING(e, headingToGame(h));
 }
 
 void teleport(const Entity& e, Vector3 at)
@@ -426,9 +449,9 @@ void turnToFace(const Ped& p, const Entity& target)
   float want = std::atan2(-(b.x - a.x), b.y - a.y) * 57.29578f;
   if (want < 0.f)
     want += 360.f;
-  PED::SET_PED_DESIRED_HEADING(p, want);
-  ENTITY::SET_ENTITY_HEADING(p, want);
-  TASK::TASK_ACHIEVE_HEADING(p, want, 2000);
+  PED::SET_PED_DESIRED_HEADING(p, headingToGame(want));
+  ENTITY::SET_ENTITY_HEADING(p, headingToGame(want));
+  TASK::TASK_ACHIEVE_HEADING(p, headingToGame(want), 2000);
 }
 
 bool inScenario(const Ped& p)
@@ -443,7 +466,7 @@ void standStill(const Ped& p, int ms)
 
 void fight(const Ped& p, const Ped& target)
 {
-  TASK::TASK_COMBAT_PED(p, target, 0, 0, 0, 0);
+  TASK::TASK_COMBAT_PED(p, target, 0, 16, 0, 0); // 16: the standard threat response (VISE's and GTA V's)
 }
 
 void follow(const Ped& p, const Ped& leader, Vector3 off, float pace)
@@ -458,14 +481,16 @@ void leaveVehicle(const Ped& p)
 
 void flee(const Ped& p, const Ped& from)
 {
-  TASK::TASK_FLEE_PED(p, from, 1000, -1); // far enough that the game does not call it done after a block
+  // This build's layout is (ped, from, flee style, 64-bit flags): style 0 and no flags (as VISE and Kerosene's
+  // tested calls). It used to be given 1000 and -1 (GTA V's distance and time), read as a style and every flag.
+  TASK::TASK_FLEE_PED(p, from, 0, 0);
 }
 
 void fleeFrom(const Ped& p, Vector3 from)
 {
   constexpr uint64_t kFleeCoord = 0x40B49B1BA7BD7DB7ull;
   if (has(kFleeCoord))
-    TASK::TASK_FLEE_COORD(p, from, 1000, -1);
+    TASK::TASK_FLEE_COORD(p, from, 0, 0);
   else
     flee(p, me());
 }
@@ -561,7 +586,7 @@ void haltVehicle(const Vehicle& v, const Ped& driver)
 {
   VEHICLE::BRING_VEHICLE_TO_HALT(v, 8.f, 20000, FALSE, FALSE);
   if (exists(driver))
-    TASK::TASK_VEHICLE_TEMP_ACTION(driver, v, 6, 20000);
+    TASK::TASK_VEHICLE_TEMP_ACTION(driver, v, 27, 20000); // 27: brake to a stop (VISE: the car stopped within 0.5 m)
 }
 
 Vector3 camPos()
@@ -1085,7 +1110,7 @@ bool driveFlee(const Ped& driver, const Vehicle& v, const Ped& from, float speed
       PED::SET_DRIVER_ABILITY(driver, 1.0f);
     if (has(kAggression))
       PED::SET_DRIVER_AGGRESSIVENESS(driver, 1.0f);
-    TASK::TASK_VEHICLE_MISSION_PED_TARGET(driver, v, from, 8, speed, Hash(drive::kRushed), 100000.f, -1.f, TRUE);
+    TASK::TASK_VEHICLE_MISSION_PED_TARGET(driver, v, from, 8, speed, Hash(drive::kReckless), 100000.f, -1.f, TRUE);
     return true;
   }
   return driveWander(driver, v, speed, drive::kRushed);

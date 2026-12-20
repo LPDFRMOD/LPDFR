@@ -415,9 +415,12 @@ bool arrestStep(Member& m, double now)
 // flees), with a gun in hand.
 void readyToFight(const Ped& p)
 {
-  constexpr int kCanUseCover = 0, kCanFightArmedWhenUnarmed = 5, kAggressive = 13, kChaseOnFoot = 21,
-                kAlwaysFight = 46, kCanCharge = 50, kNoFlee = 58;
-  for (int a : {kAlwaysFight, kCanFightArmedWhenUnarmed, kCanUseCover, kAggressive, kChaseOnFoot, kCanCharge, kNoFlee})
+  // This build's combat attribute numbers (VISE's eCombatAttributes for 1.0.2.1, not GTA V's: those set "can
+  // arrest" and the like): 7 always fight, 16 can charge, 17 chase on foot, 23 fight armed peds unarmed, 43 never
+  // flee from combat, 102 use cover.
+  constexpr int kAlwaysFight = 7, kCanCharge = 16, kChaseOnFoot = 17, kCanFightArmedWhenUnarmed = 23, kNoFlee = 43,
+                kUseCover = 102;
+  for (int a : {kAlwaysFight, kCanFightArmedWhenUnarmed, kUseCover, kChaseOnFoot, kCanCharge, kNoFlee})
     PED::SET_PED_COMBAT_ATTRIBUTES(p, a, TRUE);
   PED::SET_PED_COMBAT_ABILITY(p, 2);
   PED::SET_PED_COMBAT_MOVEMENT(p, 2); // will advance

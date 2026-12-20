@@ -1739,14 +1739,14 @@ bool roadNear(Vector3 around, float distance, Vector3* out, float* heading)
     if ((at.x == 0.f && at.y == 0.f) || d < distance * 0.4f || d > distance * 2.5f)
       continue;
     *out = at;
-    *heading = h[0];
+    *heading = game::headingFromGame(h[0]);
     // A unit coming in is turned to face where it's going: put down facing away, it drives off looking for a
     // place to turn round (on a divided road that can be a long way) and never gets closer.
     if (distance >= 50.f)
     {
-      const float r = h[0] * 0.0174533f;
+      const float r = game::headingFromGame(h[0]) * 0.0174533f;
       if (-std::sin(r) * (around.x - at.x) + std::cos(r) * (around.y - at.y) < 0.f)
-        *heading = std::fmod(h[0] + 180.f, 360.f);
+        *heading = std::fmod(game::headingFromGame(h[0]) + 180.f, 360.f);
     }
     return true;
   }
@@ -1766,8 +1766,24 @@ bool roadAt(Vector3 probe, Vector3* out, float* heading)
     return false;
   *out = game::vec(pos[0], pos[1], pos[2]);
   if (heading)
-    *heading = h[0];
+    *heading = game::headingFromGame(h[0]);
   return true;
+}
+
+// On the ground: the height of the ground just under a point (GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD, VISE; the plain
+// GET_GROUND_Z_FOR_3D_COORD isn't in this build), kept only if it's near the height given (not a roof or a cave).
+Vector3 onGround(Vector3 at)
+{
+  constexpr uint64_t kGroundZ = 0x9CE61954D5D63565ull;
+  if (!game::has(kGroundZ))
+    return at;
+  alignas(16) float z[4] = {0, 0, 0, 0};
+  alignas(16) float n[4] = {0, 0, 0, 0};
+  if (MISC::GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD(game::vec(at.x, at.y, at.z + 1.5f), Any(reinterpret_cast<uintptr_t>(z)),
+                                                 Any(reinterpret_cast<uintptr_t>(n))) &&
+      z[0] != 0.f && std::fabs(z[0] - at.z) < 2.5f)
+    at.z = z[0];
+  return at;
 }
 
 bool footSpot(Vector3 around, Vector3* out)
@@ -1778,13 +1794,13 @@ bool footSpot(Vector3 around, Vector3* out)
       PATHFIND::GET_SAFE_COORD_FOR_PED(around, TRUE, Any(reinterpret_cast<uintptr_t>(o)), 16) && o[2] != 0.f &&
       game::dist2d(game::vec(o[0], o[1], 0.f), around) < 60.f)
   {
-    *out = game::vec(o[0], o[1], o[2]);
+    *out = onGround(game::vec(o[0], o[1], o[2]));
     return true;
   }
   if (game::has(kSideOfRoad) && PATHFIND::GET_POSITION_BY_SIDE_OF_ROAD(around, -1, Any(reinterpret_cast<uintptr_t>(o))) &&
       o[2] != 0.f && game::dist2d(game::vec(o[0], o[1], 0.f), around) < 60.f)
   {
-    *out = game::vec(o[0], o[1], o[2]);
+    *out = onGround(game::vec(o[0], o[1], o[2]));
     return true;
   }
   return false;
@@ -1830,7 +1846,7 @@ bool curbNear(Vector3 around, Vector3* out)
   if ((node.x == 0.f && node.y == 0.f) || game::dist2d(node, around) > 40.f)
     return false;
   // Heading 0 is north and turns anticlockwise: the right-hand side is (cos h, sin h).
-  const float a = h[0] * 0.0174533f;
+  const float a = game::headingFromGame(h[0]) * 0.0174533f;
   *out = game::vec(node.x + std::cos(a) * 3.5f, node.y + std::sin(a) * 3.5f, node.z);
   return true;
 }
