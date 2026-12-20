@@ -27,6 +27,7 @@ struct Runner
   Vector3 escapeTo{};
   bool hasEscape = false;
   Vector3 lastTaskAt{}; // where they were when last given a task (didn't move from there: the task didn't work)
+  double carSince = 0;  // got into the car they're fleeing in at (a car just got into isn't "stuck")
   double stallSince = 0;
   // Out of sight too long: an air unit searches before they count as escaped.
   bool searching = false, spotted = false;
@@ -335,6 +336,7 @@ void start(const Ped& suspect, const char* reason)
   {
     r.vehicle = game::vehicleOf(suspect);
     game::keep(r.vehicle);
+    r.carSince = now; // the chase starts in this car (it may be standing still)
     persona::conduct(suspect).fledVehicle = true;
   }
   persona::conduct(suspect).fled = true;
@@ -595,6 +597,7 @@ void tick(double now)
       r.vehicle = game::vehicleOf(r.ped);
       game::keep(r.vehicle);
       r.slowSince = 0;
+      r.carSince = now;
       game::blipRemove(r.blip);
       r.blip = game::blipAdd(at, "blip_style_enemy", "blip_car");
       core::notify("The suspect is back in a vehicle!");
@@ -622,7 +625,9 @@ void tick(double now)
       // GTA VI reports engine health 0..1 (VISE's notes); older-style 0..1000 is handled too.
       const float eh = game::engineHealth(r.vehicle);
       const bool wrecked = eh <= 1.f ? eh < 0.15f : eh < 150.f;
-      const bool stuck = r.slowSince != 0 && now - r.slowSince > 3.0;
+      // Not "stuck" in the first seconds in a car (pulling away from a standstill): a suspect who had just got into
+      // a car was taken for cornered and gave up on the spot.
+      const bool stuck = r.slowSince != 0 && now - r.slowSince > 3.0 && now - r.carSince > 8.0;
       if ((wrecked || stuck) && d < 45.f)
       {
         // Cornered: bail out and run, give up, or (armed and hostile) fight.

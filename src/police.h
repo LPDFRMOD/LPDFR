@@ -202,6 +202,8 @@ void handOver(const Ped& p);
 // Leave this person's current task alone for a while (hands up after a surrender).
 void hold(const Ped& p, double seconds);
 int custodyCount();
+// A suspect who gave up in a car after a chase: a high-risk stop (not a traffic stop).
+bool highRisk(const Ped& p);
 // TRUE once the plate of the car this person was stopped in has been run.
 bool plateRun(const Ped& p);
 // The person you stopped in this car (none: an empty handle).

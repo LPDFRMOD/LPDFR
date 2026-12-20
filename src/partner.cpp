@@ -293,6 +293,14 @@ void informTick(double now)
       g_stopDriver = who, g_stopSeen = now;
     const persona::Record r = persona::of(who);
     const bool inCar = game::inVehicle(who);
+    // A suspect who gave up in a car after a chase: no plate run, no small talk. Gun on them, orders out loud.
+    if (contacts::highRisk(who))
+    {
+      tell(kHostile, who, pick({"Driver! Hands out the window, now!", "Show me your hands! Don't you move!",
+                                "Engine off, keys out the window!"}),
+           now, true);
+      return;
+    }
     // Runs the plate for you a few seconds into a traffic stop.
     if (inCar && now - g_stopSeen > 5.0 && !contacts::plateRun(who) && !told(kPlate, who))
     {

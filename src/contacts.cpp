@@ -43,6 +43,9 @@ struct Contact
   bool mayBolt = false;
   double boltAfter = 0;
   bool refusedOut = false; // refused the first order out of the car
+  // A suspect who gave up in a car after a chase: a high-risk stop, not a traffic stop (no 10-11, no plate run, your
+  // partner covers them with a gun out).
+  bool highRisk = false;
 };
 std::vector<Contact> g_list;
 bool g_quietRelease = false; // the caller already said something (a warning)
@@ -977,6 +980,7 @@ void stop(const Ped& p, bool mayFlee, bool parked)
   if (game::inVehicle(p) && parked)
   {
     const Vehicle v = game::vehicleOf(p);
+    c.highRisk = true;
     c.vehicle = v;
     game::keep(v);
     game::haltVehicle(v, p);
@@ -1164,6 +1168,12 @@ void handOver(const Ped& p)
   persona::forget(p);
 }
 
+bool highRisk(const Ped& p)
+{
+  const Contact* c = find(p);
+  return c && c->highRisk;
+}
+
 bool plateRun(const Ped& p)
 {
   const Contact* c = find(p);
@@ -1188,7 +1198,7 @@ int stoppedCount(bool* traffic)
     if (c.role == Role::Stopped && game::exists(c.ped) && !game::dead(c.ped) && game::distTo(c.ped) < 150.f)
     {
       ++n;
-      if (traffic && game::exists(c.vehicle))
+      if (traffic && game::exists(c.vehicle) && !c.highRisk)
         *traffic = true;
     }
   return n;
