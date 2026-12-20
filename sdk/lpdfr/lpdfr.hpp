@@ -425,6 +425,13 @@ inline E spawnVehicle(HMODULE plugin, uint64_t model, float x, float y, float z,
 template <class E> inline void track(HMODULE plugin, const E& e) { if (const LpdfrApi* a = api()) a->track(plugin, toLpdfr(e)); }
 template <class E> inline void untrack(const E& e) { if (const LpdfrApi* a = api()) a->untrack(toLpdfr(e)); }
 template <class E> inline bool valid(const E& e) { return lpdfrEntityValid(toLpdfr(e)) != 0; }
+// The plugins folder (mods\lpdfr\plugins\): keep your settings there.
+inline std::string pluginDir()
+{
+  const LpdfrApi* a = api();
+  return a ? detail::text(a->getPluginDir) : "";
+}
+
 inline uint64_t localVehicleModel()
 {
   const LpdfrApi* a = api();

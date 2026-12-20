@@ -14,10 +14,10 @@ Callouts written as text (the `callouts.ini` format) are described in [CALLOUTS.
 register those as well.
 
 Examples, ready to build or copy:
-- [sdk/lpdfr/examples/sample-plugin](../sdk/lpdfr/examples/sample-plugin): **the sample plugin**. It uses every
-  part of the SDK: a robbery call with a getaway car and two armed robbers who run when you arrive, people and a car
-  that LPDFR cleans up, a switch and an action in the police menu, a script of its own that draws on screen, and an
-  event.
+- [sdk/lpdfr/examples/bodycam](../sdk/lpdfr/examples/bodycam): **Bodycam**, a complete plugin. It puts an
+  Axon-style body camera stamp on screen: REC, date and time, serial and unit. It records on calls, stops, pursuits
+  and custody, and buffers on patrol. It has switches in the police menu, settings saved in the plugins folder, and a
+  script of its own that draws every frame.
 - [sdk/lpdfr/examples/cpp-plugin](../sdk/lpdfr/examples/cpp-plugin): a C++ plugin for `mods\lpdfr\plugins\`,
   with its own callout, a menu row and an event handler. Run `build.sh` with MinGW.
 - [sdk/lpdfr/examples/lua-plugin](../sdk/lpdfr/examples/lua-plugin): a Lua mod that uses only events.

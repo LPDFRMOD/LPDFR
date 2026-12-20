@@ -277,6 +277,10 @@ typedef struct LpdfrApi
   void (*untrack)(LpdfrEntity entity);
   /* A vehicle model of the traffic around the player (0 when there's none): cars you make look like the area's. */
   uint64_t (*localVehicleModel)(void);
+
+  /* The plugins folder, mods\lpdfr\plugins\ (UTF-8, ending in a backslash): keep your settings there. Your DLL runs
+   * from a copy elsewhere, so don't look next to it. */
+  int (*getPluginDir)(char* buf, int cap);
 } LpdfrApi;
 
 typedef const LpdfrApi* (*LpdfrGetApiFn)(uint32_t version);

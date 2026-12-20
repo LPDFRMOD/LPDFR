@@ -151,7 +151,9 @@ police computer, shift reports, career stats and a radio that sounds like the re
 
 👉 Every feature in detail is in the **[Wiki](docs/wiki/Home.md)**.
 
-**Plugins.** Drop LPDFR plugins (`.dll`) in `mods\lpdfr\plugins\`. To make one, use the [LPDFR SDK](docs/SDK.md).
+**Plugins.** LPDFR comes with **Bodycam**: an Axon-style body camera stamp that starts recording on calls, stops
+and pursuits. Drop more LPDFR plugins (`.dll`) in `mods\lpdfr\plugins\`, and turn each one on or off in
+Settings > Plugins. To make one, use the [LPDFR SDK](docs/SDK.md).
 Plugins can add callouts that run in their own code, add rows to the police menu, stop, arrest and chase people,
 call backup, and react to every stop, arrest, booking, pursuit and verdict. Lua mods can use LPDFR's events too.
 Examples are in [sdk/lpdfr/examples](sdk/lpdfr/examples).

@@ -72,6 +72,14 @@ Write-Host "Mods folder: $ModsDir"
 # LPDFR itself
 Copy-Item (Join-Path $here 'mods\LPDFR.asi') (Join-Path $ModsDir 'LPDFR.asi') -Force
 Write-Host 'LPDFR.asi installed.'
+
+# The plugins that come with LPDFR (Bodycam), into mods\lpdfr\plugins (turn them off in Settings > Plugins)
+$plugins = Join-Path $ModsDir 'lpdfr\plugins'
+New-Item -ItemType Directory -Force $plugins | Out-Null
+Get-ChildItem (Join-Path $here 'plugins') -Filter *.dll -ErrorAction SilentlyContinue | ForEach-Object {
+    Copy-Item $_.FullName (Join-Path $plugins $_.Name) -Force
+    Write-Host "Plugin $($_.BaseName) installed."
+}
 if (Test-Path (Join-Path $ModsDir 'LPDFR.asi.disabled')) {
     Write-Host 'Note: LPDFR.asi.disabled is there too (a copy you turned off before). You can delete it.'
 }

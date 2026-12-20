@@ -662,6 +662,11 @@ uint64_t fLocalVehicleModel()
   return seen.empty() ? 0 : seen[size_t(core::randInt(0, int(seen.size()) - 1))];
 }
 
+int fGetPluginDir(char* buf, int cap)
+{
+  return copyOut(core::toUtf8(core::dataDir() + L"plugins\\"), buf, cap);
+}
+
 // Event subscriptions made for plugins: kept, so they can be dropped when the plugin is unloaded.
 struct Sub
 {
@@ -713,6 +718,7 @@ const LpdfrApi kApi = {
     fModelKey, fLocalPedModel,
     fSubscribe, fUnsubscribe,
     fSpawnPed, fSpawnVehicle, fTrack, fUntrack, fLocalVehicleModel,
+    fGetPluginDir,
 };
 
 // ---- Plugins: the DLLs in mods\lpdfr\plugins\ ----
