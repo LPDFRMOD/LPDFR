@@ -99,13 +99,23 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `elevenlabs_key` and others | | See [Radio and voices](Radio-and-Voices.md). |
 
 ## Tow truck
+The tow unit is a flatbed: the game's Yankee with its car carrier body. The car is drawn up onto the deck and goes with the truck.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `tow_gap` | `0.4` | Gap between the truck and the towed car (m). |
-| `tow_lift` | `0.35` | How high the towed car is lifted (m). |
-| `tow_pitch` | `7` | How much the towed car tilts (degrees). |
-| `tow_flatbed_preset` | | Which version of the Yankee is the flatbed. Found by LPDFR, one tow at a time; delete it to look again. |
-| `tow_not_flatbed` | | Versions LPDFR found aren't the flatbed. |
+| `tow_body` | `flatbed` | `flatbed`: the Yankee with the car carrier body, the car loaded onto its deck. `hook`: the Yankee as the wrecker, the car hung behind it (as before). |
+| `tow_load_animation` | `1` | The car is dragged behind the truck and drawn up onto the deck. `0`: it is put on the deck in one go. |
+| `tow_load_tilt` | `1` | The car tilts as it climbs onto the deck. `0`: it stays level (if it ever tilts the wrong way). |
+| `tow_bed_adjust` | `0` | Raises (or, below 0, lowers) the car on the deck or the trailer (m). |
+| `tow_deck_height` | | Height of the deck above the truck's middle (m). Empty: measured on the truck, else `0.13` from the game's data. |
+| `tow_flatbed_preset` | | Another Yankee preset to use as the flatbed (8 hex digits). Empty: `689467FE`, the only one with the car carrier body. |
+| `tow_truck_model` | `towtruck` | The truck's model (a list, the first that can be made). Another model than `towtruck` is not a flatbed: the car goes on its trailer or hangs behind it. |
+| `tow_trailer_model` | `none` | A car trailer for a truck that isn't the flatbed. |
+| `tow_gap` | `0.4` | `tow_body = hook`: gap between the truck and the towed car (m). |
+| `tow_lift` | `0.35` | `tow_body = hook`: how high the towed car is lifted (m). |
+| `tow_pitch` | `7` | `tow_body = hook`: how much the towed car tilts (degrees). |
+
+`tow_good_preset`, `tow_box_presets`, `tow_not_flatbed` and `tow_preset` are no longer used: the flatbed is known from the game's own vehicle data.
 
 ## Partner and patrol crimes
 | Setting | Default | What it does |

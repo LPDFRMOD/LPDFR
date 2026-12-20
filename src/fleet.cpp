@@ -2476,7 +2476,7 @@ void dressOld(const Vehicle& car, const Model& m, const Look* pick, const std::s
   }
   // The light bar hunt is for police cars only: an ambulance or the tow truck keeps the preset it was given
   // (trying their other presets for a light bar turned the tow truck into a box truck).
-  else if (waitForPreset && (pick || (presetKey != "EMS" && presetKey != "Tow_Truck")))
+  else if (waitForPreset && (pick || (presetKey != "EMS" && presetKey != "Tow_Truck" && presetKey != "Tow_Flatbed")))
   {
     // Checked once the preset is on: a light bar, or the next preset; then the saved look (if any).
     PendingLook pl{car, pick ? pick->parts : std::vector<std::pair<uint32_t, uint32_t>>{}, {}, {}, core::now(),
