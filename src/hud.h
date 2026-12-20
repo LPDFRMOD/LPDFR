@@ -71,6 +71,8 @@ struct PlateCard
   bool expired = false;
 };
 void plateCard(const PlateCard& p, double seconds = 9.0);
+// The driver license or the plate is on screen (they take the right side: other panels move out of their way).
+bool cardShowing();
 
 // A report: the result of something you did (a search, a breathalyzer, a booking, a K9 sniff, a court case),
 // on a card in the HUD's style: a header with a coloured tag and the title, then the lines. accent 0: picked from

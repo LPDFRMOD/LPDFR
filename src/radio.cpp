@@ -8,6 +8,8 @@
 #include <sapi.h>
 
 #include <deque>
+#include <memory>
+#include <mutex>
 
 namespace radio
 {
@@ -26,8 +28,23 @@ const GUID kClsidSpStream = {0x715D9C59, 0x4442, 0x11D2, {0x96, 0x05, 0x00, 0xC0
 const GUID kIidSpStream = {0x12E3CCA9, 0x7518, 0x44C5, {0xA5, 0xE7, 0xBA, 0x5A, 0x79, 0xCB, 0x92, 0x9E}};
 const GUID kWaveFormatEx = {0xC31ADBAE, 0x527F, 0x4FF5, {0xA2, 0x30, 0xF6, 0x2B, 0xB6, 0x1F, 0xF7, 0x0C}};
 
+// ElevenLabs speech for a queued line, fetched ahead on its own thread as soon as the line is queued (a request
+// can take seconds: fetching it while holding the one audio channel kept every other voice waiting). The line
+// plays it when its turn comes; still not there 2 s later, the Windows voice says it instead.
+struct Fetch
+{
+  std::string text;
+  uint64_t seed = 0;
+  bool male = false, dispatcher = false;
+  volatile LONG done = 0;    // words are filled in (empty: ElevenLabs couldn't); read with isDone
+  volatile LONG dropped = 0; // the line went stale or was played without it: no need to fetch
+  std::vector<float> words;
+};
+using FetchPtr = std::shared_ptr<Fetch>;
+
 std::deque<std::string> g_queue;
 std::deque<double> g_queueAt; // when each radio line was queued (one audio channel: the oldest line goes first)
+std::deque<FetchPtr> g_queueFetch; // its ElevenLabs speech being fetched (null: none)
 struct PedLine
 {
   std::string xml, text; // SAPI markup (pitch, pace), and the plain words for ElevenLabs
@@ -37,6 +54,7 @@ struct PedLine
   double at = 0;  // when it was queued
   std::string who; // their subtitle (shown when the voice starts): name, mood (-1 an officer); "" none (too far)
   int mood = 0;
+  FetchPtr fetch;
 };
 // Lately said, to drop repeats: radio lines (30 s) and a person's lines (20 s, by who and what).
 std::deque<std::pair<std::string, double>> g_recentSaid;
@@ -279,6 +297,95 @@ template <typename Fn> bool runDetached(Fn fn)
   return true;
 }
 
+// ---- ElevenLabs prefetch ----
+std::mutex g_fetchMx;
+std::deque<FetchPtr> g_fetchJobs; // under g_fetchMx
+int g_fetchWorkers = 0;           // under g_fetchMx
+constexpr int kMaxFetchWorkers = 2; // two at once: one slow request doesn't hold up the next line's
+
+bool isDone(const FetchPtr& f)
+{
+  // A full barrier: the words written before done was set are seen once it reads 1.
+  return InterlockedCompareExchange(&f->done, 0, 0) != 0;
+}
+
+void dropFetch(const FetchPtr& f)
+{
+  if (f)
+    InterlockedExchange(&f->dropped, 1);
+}
+
+void fetchWorker()
+{
+  for (;;)
+  {
+    FetchPtr f;
+    {
+      std::lock_guard<std::mutex> lock(g_fetchMx);
+      if (g_fetchJobs.empty() || g_stop)
+      {
+        --g_fetchWorkers;
+        return;
+      }
+      f = g_fetchJobs.front();
+      g_fetchJobs.pop_front();
+    }
+    if (!f->dropped && !g_stop && eleven::enabled())
+    {
+      const std::string id = f->dispatcher ? eleven::dispatcherVoice() : eleven::voiceFor(f->seed, f->male);
+      f->words = eleven::speak(f->text, id);
+    }
+    InterlockedExchange(&f->done, 1);
+  }
+}
+
+// Starts fetching a line's ElevenLabs speech; null when ElevenLabs is off (the Windows voice says it).
+FetchPtr prefetch(const std::string& text, bool dispatcher, uint64_t seed = 0, bool male = false)
+{
+  if (g_stop || !eleven::enabled())
+    return nullptr;
+  FetchPtr f = std::make_shared<Fetch>();
+  f->text = text;
+  f->dispatcher = dispatcher;
+  f->seed = seed;
+  f->male = male;
+  bool start = false;
+  {
+    std::lock_guard<std::mutex> lock(g_fetchMx);
+    // A backlog (the network is down): the oldest jobs are given up, their lines get the Windows voice.
+    while (g_fetchJobs.size() >= 8)
+    {
+      InterlockedExchange(&g_fetchJobs.front()->done, 1);
+      g_fetchJobs.pop_front();
+    }
+    g_fetchJobs.push_back(f);
+    if (g_fetchWorkers < kMaxFetchWorkers && g_fetchWorkers < int(g_fetchJobs.size()))
+      ++g_fetchWorkers, start = true;
+  }
+  if (start && !runDetached([] { fetchWorker(); }))
+  {
+    std::lock_guard<std::mutex> lock(g_fetchMx);
+    --g_fetchWorkers;
+  }
+  return f;
+}
+
+// On a play thread when the line's turn has come: its ElevenLabs words, waiting up to 2 s for them; empty when
+// there were none (or not in time: the Windows voice then).
+std::vector<float> awaitFetch(const FetchPtr& f)
+{
+  if (!f)
+    return {};
+  for (int waited = 0; !isDone(f) && !g_stop && waited < 2000; waited += 10)
+    Sleep(10);
+  if (!isDone(f))
+  {
+    dropFetch(f);
+    return {};
+  }
+  return f->words;
+}
+
 std::string xmlEscape(const std::string& s)
 {
   std::string out;
@@ -302,10 +409,9 @@ void startPed(const PedLine& line)
   const float gain = line.gain * float(volume) / 100.f;
   const PedLine l = line;
   if (!runDetached([l, gain] {
-        // ElevenLabs first (their own voice from your account), the Windows voice when it can't.
-        std::vector<float> words;
-        if (eleven::enabled() && !g_stop)
-          words = eleven::speak(l.text, eleven::voiceFor(l.seed, l.male));
+        // ElevenLabs first (their own voice from your account, fetched when the line was queued), the Windows
+        // voice when it can't.
+        std::vector<float> words = awaitFetch(l.fetch);
         if (words.empty() && g_ttsFails < 3 && !g_stop)
         {
           const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -320,17 +426,17 @@ void startPed(const PedLine& line)
     InterlockedExchange(&g_pedBusy, 0);
 }
 
-void startVoice(const std::string& text)
+void startVoice(const std::string& text, const FetchPtr& fetch)
 {
   const float gain = float(volume) / 100.f;
   const bool tts = voice;
-  if (!runDetached([text, gain, tts] {
+  if (!runDetached([text, gain, tts, fetch] {
         Rng rng;
         rng.s ^= GetTickCount();
         std::vector<float> s = keyUp(rng);
         std::vector<float> words;
-        if (tts && eleven::enabled() && !g_stop)
-          words = eleven::speak(text, eleven::dispatcherVoice());
+        if (tts)
+          words = awaitFetch(fetch);
         if (tts && words.empty() && g_ttsFails < 3 && !g_stop)
         {
           const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -501,6 +607,7 @@ void shutdown(bool)
   // Under the loader lock: never wait here. Running sounds stop within 10 ms; the threads keep the module
   // loaded until they are done.
   InterlockedExchange(&g_stop, 1);
+  core::flushLog(true);
 }
 
 void drain()
@@ -509,6 +616,7 @@ void drain()
   InterlockedExchange(&g_stop, 1);
   for (int waited = 0; g_workers > 0 && waited < 1500; waited += 5)
     Sleep(5);
+  core::flushLog(true);
 }
 
 void pedSay(const Ped& p, const std::string& line, bool fallback)
@@ -552,8 +660,9 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
   l.at = now;
   l.who = who;
   l.mood = mood;
+  l.fetch = prefetch(line, false, seed, male);
   if (g_pedQueue.size() >= 3)
-    g_pedQueue.pop_front();
+    dropFetch(g_pedQueue.front().fetch), g_pedQueue.pop_front();
   g_pedQueue.push_back(l);
 }
 
@@ -579,9 +688,10 @@ void say(const std::string& spoken, bool force)
     return;
   }
   if (g_queue.size() >= 4)
-    g_queue.pop_front(), g_queueAt.pop_front();
+    dropFetch(g_queueFetch.front()), g_queue.pop_front(), g_queueAt.pop_front(), g_queueFetch.pop_front();
   g_queue.push_back(spoken);
   g_queueAt.push_back(now);
+  g_queueFetch.push_back(voice ? prefetch(spoken, true) : nullptr);
 }
 
 void chirp()
@@ -647,6 +757,7 @@ void sfx(Sfx kind)
 
 void tick(double now)
 {
+  core::flushLog();
   for (size_t i = 0; i < g_later.size();)
   {
     if (now >= g_later[i].at)
@@ -669,9 +780,9 @@ void tick(double now)
     g_gapUntil = std::max(g_gapUntil, now + 0.8);
   // Lines that waited too long are stale: dispatch after 20 s, a person after 8 s.
   while (!g_queue.empty() && now - g_queueAt.front() > 20.0)
-    g_queue.pop_front(), g_queueAt.pop_front();
+    dropFetch(g_queueFetch.front()), g_queue.pop_front(), g_queueAt.pop_front(), g_queueFetch.pop_front();
   while (!g_pedQueue.empty() && now - g_pedQueue.front().at > 8.0)
-    g_pedQueue.pop_front();
+    dropFetch(g_pedQueue.front().fetch), g_pedQueue.pop_front();
   if (talking || now < g_gapUntil)
     return;
   const bool radioReady = !g_queue.empty() && now >= g_quietUntil;
@@ -684,14 +795,16 @@ void tick(double now)
     if (InterlockedCompareExchange(&g_voiceBusy, 1, 0) != 0)
       return;
     const std::string text = g_queue.front();
+    const FetchPtr fetch = g_queueFetch.front();
     g_queue.pop_front();
     g_queueAt.pop_front();
+    g_queueFetch.pop_front();
     g_wasTalking = true;
     hud::radio("DISPATCH", text); // the card comes up as the voice starts
     if (voice || sounds)
-      startVoice(text);
+      startVoice(text, fetch);
     else
-      InterlockedExchange(&g_voiceBusy, 0);
+      dropFetch(fetch), InterlockedExchange(&g_voiceBusy, 0);
   }
   else if (InterlockedCompareExchange(&g_pedBusy, 1, 0) == 0)
   {

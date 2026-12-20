@@ -405,7 +405,8 @@ void openSettings()
                                          }));
               items.push_back(ui::section("Radio & sound"));
               items.push_back(ui::toggle("Dispatcher voice", &radio::voice,
-                                         "Dispatch speaks over the radio (Windows text-to-speech, radio filtered).", [] {
+                                         "Dispatch speaks over the radio, radio filtered: your ElevenLabs voice when "
+                                         "elevenlabs_key is set in lpdfr.ini, the Windows voice otherwise.", [] {
                                            radio::resetVoice();
                                            duty::save();
                                          }));
@@ -413,18 +414,20 @@ void openSettings()
                                          "Other calls in the county every few minutes while you're free.", [] {
                                            duty::save();
                                          }));
-              items.push_back(ui::action("People talk", "Drivers, suspects and officers say their lines out loud (Windows "
-                                                         "voices, a voice of their own each).",
+              // Voices on or off (it used to cycle three states, two of them shown as "On"). Off is ped_voices=off;
+              // switching on goes back to the default, game (ped_voices=windows from lpdfr.ini also shows as on).
+              items.push_back(ui::action("People talk", "Drivers, suspects and officers say their lines out loud: the game's "
+                                                         "own voice lines, and a voice of their own each (ElevenLabs or "
+                                                         "Windows) where the game has none. OFF: subtitles only.",
                                          [] {
-                                           radio::pedVoices = (radio::pedVoices + 1) % 3;
+                                           radio::pedVoices = radio::pedVoices == 2 ? 0 : 2;
                                            duty::save();
                                          }));
               items.back().value = [] {
-                const char* k[] = {"On", "On", "Off"};
-                return "< " + std::string(k[radio::pedVoices % 3]) + " >";
+                return std::string(radio::pedVoices == 2 ? "OFF" : "ON");
               };
-              items.back().adjust = [](int dir) {
-                radio::pedVoices = (radio::pedVoices + dir + 3) % 3;
+              items.back().adjust = [](int) {
+                radio::pedVoices = radio::pedVoices == 2 ? 0 : 2;
                 duty::save();
               };
               items.push_back(ui::section("Voice commands"));
@@ -936,38 +939,39 @@ void keepLightBar(double now)
 
 void addHints()
 {
+  // Only what isn't on screen already: the status bar shows the respond key for a waiting call and where to book
+  // prisoners, so neither is repeated here, and the menu key isn't shown all the time (only when it has something
+  // for you here). One hint per key.
   if (!duty::showPrompts || ui::isOpen())
     return;
   if (!duty::on())
     return;
   const Ped self = game::me();
-  if (callouts::pending())
-    ui::hint(input::Action::Radio, "Respond to the call");
-  if (pursuit::active() && pursuit::unitCount() < 4)
+  if (pursuit::active() && pursuit::unitCount() < 4 && !callouts::pending())
     ui::hint(input::Action::Radio, "Pursuit units");
   const Ped target = contacts::interactionTarget();
+  bool trafficHint = false;
   if (game::inVehicle(self))
   {
     if (target.valid() && game::inVehicle(target) && !contacts::known(target) && !pursuit::involves(target))
+    {
       ui::hint(input::Action::Traffic, "Pull over " + persona::name(target));
+      trafficHint = true;
+    }
   }
-  else if (target.valid() && !pursuit::involves(target))
+  else if (target.valid() && !pursuit::involves(target) && game::distTo(target) < 20.f)
   {
     if (input::contextHeld())
       return; // the command panel is showing
+    // The panel opens within 20 m (handleContext): no hint for someone it wouldn't open for.
     ui::hintRaw(input::device() == input::Device::Pad ? input::padLabel("Hold LT") : "Hold right mouse", "Commands: " + persona::name(target));
   }
   const Ped driver = contacts::stoppedDriverNear(25.f);
-  if (driver.valid() && driver != target)
+  if (!trafficHint && driver.valid() && driver != target)
     ui::hint(input::Action::Traffic, "Traffic stop");
-  if (contacts::custodyCount() > 0 && duty::canBook())
-    ui::hint(input::Action::Menu, "Book suspects");
-  else
-  {
-    Vehicle car;
-    ui::hint(input::Action::Menu, contacts::vehicleToSearch(&car).valid() ? "Police menu: search the vehicle"
-                                                                          : "Police menu");
-  }
+  Vehicle car;
+  if (!(contacts::custodyCount() > 0 && duty::canBook()) && contacts::vehicleToSearch(&car).valid())
+    ui::hint(input::Action::Menu, "Police menu: search the vehicle");
 }
 
 // The status bar along the top (hud.cpp): who you are, what you're doing, the call or chase, your shift.
