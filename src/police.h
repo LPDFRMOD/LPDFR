@@ -323,6 +323,9 @@ void addRows(ui::Items& items);
 // ("Suspect in sight, 39 m ahead · 2 units with you"). FALSE when there's no chase.
 bool status(std::string* title, std::string* detail);
 std::string hudLine(uint32_t* color);
+// The air unit's search for this runner: TRUE while it's looking and hasn't spotted them, with where they were
+// last seen and how long it's been looking there.
+bool airSearchFor(const Ped& runner, Vector3* lastSeen, double* searchingFor);
 }
 
 namespace transport
@@ -529,6 +532,10 @@ int requestPursuit(int cars);
 bool requestAirSearch();
 // Where your air unit is (FALSE when none is up and working).
 bool airPosition(Vector3* out);
+// TRUE when your air unit sees this person: within RANGE m of the helicopter and nothing in between.
+bool airSees(const Ped& p, float range);
+// How far the nearest of your police units (its car or one of its officers) is from AT; 1e9 when there's none.
+float nearestUnit(Vector3 at);
 void dismiss();
 int count();
 // Officers of your units on the ground (for catching runners).

@@ -64,6 +64,13 @@ struct Unit
   Vector3 taskedTo{};      // where the drive task last sent it, and when
   double taskedAt = -1e9;
   Vector3 leaveFrom{};
+  // The chase task: who it was given for, and the closest it has got to them since (it's given again only for a
+  // new target or when it stops closing in: every new chase task re-plans the route and the car brakes).
+  Ped chaseTarget;
+  float chaseBest = 1e9f;
+  double chaseProgressAt = 0;
+  // Air: where it is searching (orbiting the last sighting, wider as time goes on).
+  float sweepAngle = 0.f;
   // EMS: who needs them, and what each medic is doing
   std::vector<Ped> patients, treated;
   double nextScan = 0, idleSince = 0;
@@ -163,11 +170,17 @@ bool onScreen(const Entity& e)
   return game::screenPos(game::pos(e), &x, &y) && x > 0.f && x < 1.f && y > 0.f && y < 1.f;
 }
 
-void sirenUpkeep(Unit& u, double now)
+// SOUND: the siren sounds (responding Code 3, or after a runner); otherwise lights only.
+void sirenUpkeep(Unit& u, double now, bool sound)
 {
   if (!u.code3 || now < u.nextSiren || !game::exists(u.car))
     return;
   u.nextSiren = now + 2.0;
+  if (!sound)
+  {
+    fleet::lightsOnly(u.car);
+    return;
+  }
   game::siren(u.car, true); // AI driving can switch it off: keep it on while responding
   // The sound is a separate "muted" flag on the car: when the lights are on but it's silent, unmute again.
   constexpr uint64_t kSirenAudioOn = 0xC32047AEEAF9E21Bull, kMutedSirens = 0xA8F21F3C1960BF50ull;
@@ -215,6 +228,27 @@ bool relocateOutOfView(const Vehicle& car, Vector3 target, float lo, float hi, f
     return true;
   }
   return false;
+}
+
+// After a runner in a car. The chase task is given once for each target and kept: given again only when the unit
+// hasn't closed in on them for 10 s (and isn't already right behind them).
+void chase(Unit& u, const Ped& driver, const Ped& runner, double now)
+{
+  const float d = game::dist(game::pos(u.car), game::pos(runner));
+  const bool fresh = u.chaseTarget != runner;
+  if (!fresh && d < u.chaseBest - 5.f)
+    u.chaseBest = d, u.chaseProgressAt = now;
+  if (!fresh && (now - u.chaseProgressAt < 10.0 || d < 35.f))
+    return;
+  if (!game::driveChase(driver, u.car, runner))
+    return;
+  if (game::has(0x5341B1229C649BD0ull))
+    TASK::SET_TASK_VEHICLE_CHASE_IDEAL_PURSUIT_DISTANCE(driver, 20.f);
+  if (!fresh)
+    core::log("backup: %s not closing in on the suspect (%.0f m): chase given again", kNames[int(u.type)], d);
+  u.chaseTarget = runner;
+  u.chaseBest = d;
+  u.chaseProgressAt = now;
 }
 
 bool repositionForPursuit(const Vehicle& car, Vector3 suspect)
@@ -753,10 +787,27 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     }
     if (now >= u.nextTask && game::exists(driver) && game::has(kHeliChase))
     {
-      // The runner nearest the helicopter, however far from you: it goes looking for them.
+      // The runner nearest the helicopter, however far from you.
       const Ped target = nearestRunner(game::exists(u.car) ? game::pos(u.car) : game::pos(self), 8000.f);
-      TASK::TASK_HELI_CHASE(driver, target.valid() ? target : self, game::vec(0.f, 0.f, 45.f));
-      u.nextTask = now + 6.0;
+      Vector3 seen;
+      double looking = 0;
+      if (target.valid() && pursuit::airSearchFor(target, &seen, &looking))
+      {
+        // Not spotted yet: it doesn't know where they are. It circles where they were last seen, wider as the
+        // search goes on (40 m, out to 250 m). The chase task follows an entity, so it's given on you with the
+        // offset from you to the point on the circle, every 3 s.
+        const float radius = std::min(250.f, 40.f + 3.f * float(looking));
+        u.sweepAngle += std::min(1.2f, 3.f * 22.f / radius); // about 22 m/s round the circle
+        const Vector3 me = game::pos(self);
+        const Vector3 at = game::vec(seen.x + radius * std::cos(u.sweepAngle), seen.y + radius * std::sin(u.sweepAngle), seen.z);
+        TASK::TASK_HELI_CHASE(driver, self, game::vec(at.x - me.x, at.y - me.y, at.z - me.z + 50.f));
+        u.nextTask = now + 3.0;
+      }
+      else
+      {
+        TASK::TASK_HELI_CHASE(driver, target.valid() ? target : self, game::vec(0.f, 0.f, 45.f));
+        u.nextTask = now + 6.0;
+      }
       u.stage = Stage::OnScene;
     }
     return;
@@ -771,7 +822,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
   }
   if (u.stage == Stage::Responding)
   {
-    sirenUpkeep(u, now);
+    sirenUpkeep(u, now, true);
     if (!game::exists(driver) || !game::exists(u.car))
       return;
     // Pursuit units go after the suspect, everyone else comes to you.
@@ -818,6 +869,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     if (arrived)
     {
       game::haltVehicle(u.car, driver);
+      u.chaseTarget = Ped{};
       if (u.code3)
         fleet::lightsOnly(u.car);
       for (Member& m : u.crew)
@@ -838,6 +890,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
       u.deadline = now + 45.0;
       if (d > 300.f && repositionForPursuit(u.car, goal))
       {
+        u.chaseTarget = Ped{}; // somewhere else now: the chase is given afresh
         ++u.broughtClose;
         u.nextTask = now;
       }
@@ -856,6 +909,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
         ++u.broughtClose;
         u.movedAt = now;
         u.taskedAt = -1e9;
+        u.chaseTarget = Ped{};
         core::log("backup: %s moved closer, out of sight (%d)", kNames[int(u.type)], u.broughtClose);
       }
       u.progressAt = now;
@@ -866,9 +920,10 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     if (now >= u.nextTask)
     {
       if (chasingCar)
-        game::driveChase(driver, u.car, runner);
+        chase(u, driver, runner, now);
       else
       {
+        u.chaseTarget = Ped{};
         // Drive to the road beside the goal: the game finds no route to a point off the road (a car park, a
         // lawn, a station lot) and the car just sits there.
         if (behindStop)
@@ -1090,23 +1145,28 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
   else if (u.mounted && !youDrive && carD < 35.f)
   {
     u.mounted = false;
+    u.chaseTarget = Ped{};
     game::haltVehicle(u.car, driverOf(u));
     for (Member& m : u.crew)
       game::leaveVehicle(m.ped);
   }
   if (u.mounted)
   {
-    sirenUpkeep(u, now);
+    // Following you back to the car: lights only; the siren only while after a runner.
+    const Ped runner = game::exists(u.car) ? nearestRunner(game::pos(u.car), 1500.f) : Ped{};
+    const bool chasing = runner.valid() && game::inVehicle(runner);
+    if (chasing && !(u.chaseTarget == runner))
+      u.nextSiren = 0; // on at once
+    sirenUpkeep(u, now, chasing);
     if (now >= u.nextTask && game::inVehicle(driverOf(u)))
     {
-      const Ped runner = nearestRunner(game::pos(u.car), 1500.f);
-      if (runner.valid() && game::inVehicle(runner))
-      {
-        game::siren(u.car, true);
-        game::driveChase(driverOf(u), u.car, runner);
-      }
+      if (chasing)
+        chase(u, driverOf(u), runner, now);
       else
+      {
+        u.chaseTarget = Ped{};
         game::driveTo(driverOf(u), u.car, game::pos(self), 30.f, game::drive::kRushed, 15.f);
+      }
       u.nextTask = now + 4.0;
     }
     return;
@@ -1225,6 +1285,32 @@ bool airPosition(Vector3* out)
       return true;
     }
   return false;
+}
+
+bool airSees(const Ped& p, float range)
+{
+  if (!game::exists(p))
+    return false;
+  for (const Unit& u : g_units)
+    if (u.type == Type::Air && u.stage != Stage::Leaving && game::exists(u.car) && !game::dead(u.car))
+      return game::dist(game::pos(u.car), game::pos(p)) < range && game::clearLos(u.car, p);
+  return false;
+}
+
+float nearestUnit(Vector3 at)
+{
+  float best = 1e9f;
+  for (const Unit& u : g_units)
+  {
+    if (!police(u.type) || u.stage == Stage::Leaving)
+      continue;
+    if (game::exists(u.car))
+      best = std::min(best, game::dist(game::pos(u.car), at));
+    for (const Member& m : u.crew)
+      if (game::exists(m.ped) && !game::dead(m.ped))
+        best = std::min(best, game::dist(game::pos(m.ped), at));
+  }
+  return best;
 }
 
 bool requestAirSearch()
