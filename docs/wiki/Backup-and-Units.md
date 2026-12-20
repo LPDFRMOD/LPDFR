@@ -15,14 +15,31 @@ Call for help from the radio page (**T** / **LT + D-pad ↓**), or say it: "I ne
 
 Up to six units at a time.
 
-## How fast they come
-Backup is there within **about 30 seconds**:
-- units start on a road about 110 m from you, facing your way, out of sight;
-- a unit that isn't getting closer is moved nearer, still out of your view;
-- a unit that's close but stuck stops, and the crew come the rest of the way on foot;
-- at 30 seconds every unit stops, and one that's still far is moved to the nearest road 25-60 m from you.
+## How they get to you
+Units are made out of sight and drive in; how depends on what you're doing.
 
-Units are never dropped right on top of you.
+- **On a traffic stop** the cover unit comes up your road from behind and **parks right behind your patrol car**,
+  in your lane and facing your way, a car's length back, lights on. One officer covers the passenger side of the
+  stopped car, the other stands by the right-hand side of your car. A second unit parks behind the first.
+- **At a call** units line up behind your car the same way when it's parked along a road; otherwise they stop at
+  the roadside a few car lengths short of you. Code 3 units overtake and don't wait at lights, but brake for what
+  they can't get round; Code 2 units drive with the traffic.
+- **In a pursuit** units go after the suspect, not you. They join from ahead: on the suspect's road in front of
+  them, already moving, so the suspect passes them and they fall in behind, holding about 25 m back. A unit left
+  far behind joins again the same way, out of your view.
+
+**Traffic is cleared for them** (Settings > World > Clear traffic for units, `backup_clear_traffic`): the game's
+own cars between a unit and where it's going, on the road where it arrives and queueing behind your car are taken
+off the road where you aren't looking. Never the car you stopped, anyone involved in a stop, a chase or a call,
+parked or empty cars, police, or anything a mission owns.
+
+A unit that still can't get through is helped, out of your view:
+- one that isn't getting closer is moved to a road nearer you (onto your own road behind your car when it's to
+  pull up there), and drives in from there;
+- one that's close but stuck stops, and the crew come the rest of the way on foot.
+
+Units are never dropped right on top of you. `lpdfr.log` says how each unit came: `backup: ... sets off`,
+`in line behind your car`, `parked behind your car`, `on scene ... s after setting off`.
 
 ## What they do on scene
 - **Patrol and SWAT** fight anyone attacking you or them: they advance on shooters from cover, and if they
