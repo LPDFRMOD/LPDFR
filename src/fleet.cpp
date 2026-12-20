@@ -331,6 +331,7 @@ struct WholeBuild
   uint32_t preset = 0;
   int looks = 0;
   int rounds = 0; // rounds of making the car exactly the list
+  std::vector<uint32_t> tried; // what the last round put on: the same parts left out again, and it was the last
 };
 std::vector<WholeBuild> g_whole;
 void dressOld(const Vehicle& car, const Model& m, const Look* pick, const std::string& presetKey,
@@ -1416,18 +1417,49 @@ void upkeep(double now)
       if (sp.first == kLiverySlot)
         livery = sp.second;
     // A part is on when the car's part list has it or the game's own slot reader finds it in its slot (paint isn't
-    // always in the list).
-    std::vector<uint32_t> missing;
+    // always in the list). Two kinds of part the game leaves off its own cars too aren't missing: a part that is
+    // only a set of other parts (the game puts those on, never the set), and a part whose slot is closed with
+    // nothing on the list to open it.
+    std::vector<uint32_t> missing, notOn, notOnSlots;
+    std::vector<int> missingClosed; // each missing part's slot: 1 closed, 0 open, -1 can't be read
+    const std::vector<uint32_t> opens = vparts::opened(w.look.whole);
+    int sets = 0, shut = 0, wanted = 0;
+    std::string shutText;
     for (uint32_t p : w.look.whole)
     {
+      if (vparts::isSet(p))
+      {
+        ++sets;
+        continue;
+      }
+      ++wanted;
       if (std::find(on.begin(), on.end(), p) != on.end())
         continue;
       const uint32_t slot = slotOf(p);
       uint32_t cur = 0;
       if (slot && vparts::slotItem(w.v, slot, &cur) && cur == p)
         continue;
-      missing.push_back(p);
+      notOn.push_back(p);
+      notOnSlots.push_back(slot);
     }
+    const std::vector<int> closed = vparts::slotsClosed(w.v, notOnSlots);
+    for (size_t k = 0; k < notOn.size(); ++k)
+    {
+      if (closed[k] == 1 && std::find(opens.begin(), opens.end(), notOnSlots[k]) == opens.end())
+      {
+        if (++shut <= 8)
+          shutText += core::fmt(" %08X", notOn[k]);
+        --wanted;
+        continue;
+      }
+      missing.push_back(notOn[k]);
+      missingClosed.push_back(closed[k]);
+    }
+    const std::string leftOut =
+        sets || shut ? core::fmt(" (not counted, the game leaves them off too: %d set(s) of parts, %d part(s) for a "
+                                 "closed slot the list doesn't open%s%s)",
+                                 sets, shut, shut ? ":" : "", shutText.c_str())
+                     : std::string();
     int others = 0;
     for (uint32_t p : on)
       if (std::find(w.look.whole.begin(), w.look.whole.end(), p) == w.look.whole.end())
@@ -1449,7 +1481,7 @@ void upkeep(double now)
       // Not the department's car: the game didn't take the list. The older way, from the model's preset.
       core::log("fleet: %s for %s: the preset of LPDFR's own didn't take (%d of %d parts on, livery %08X %s, %d other "
                 "parts): the model's preset and its slots instead",
-                w.model.name, w.dept.c_str(), int(w.look.whole.size() - missing.size()), int(w.look.whole.size()), livery,
+                w.model.name, w.dept.c_str(), int(wanted - int(missing.size())), wanted, livery,
                 liveryOn ? "on" : "not on", others);
       const WholeBuild keep = w;
       game::freePreset(keep.preset);
@@ -1457,18 +1489,27 @@ void upkeep(double now)
       dressOld(keep.v, keep.model, &keep.look, keep.dept, keep.uniform);
       continue;
     }
-    else if (!missing.empty() && w.rounds < 3)
+    else if (!missing.empty() && w.rounds < 3 && missing != w.tried)
     {
       // Most of it is on: the car is made exactly the list, slot by slot. For each part left out, whatever is in its
       // slot (read with the game's own reader: the slot native says a painted slot is empty, so the black paint was
       // never taken off and the new paint was refused) comes off, then the part goes on: the fit native (the mod
       // shop's, what Kerosene's respray uses), the game's add on the second round, the fit native again on the third.
-      // Looked at again a second later each time.
-      std::string did;
+      // Looked at again a second later each time. First, every slot the list's parts open that is closed on the car
+      // is opened: a closed slot is why a part is refused whatever puts it on (in the executable the fit native is
+      // the game's add and nothing more, 0x04ABE000 -> 0x03D1E490 -> 0x03D1E560, the routine a preset uses too; none
+      // of them checks a kit). Each part says how its slot was. A round that leaves the same parts out is the last.
+      std::string did, slots;
       int put = 0;
+      const int reopened = vparts::openSlots(w.v, w.look.whole, &slots);
+      std::vector<uint32_t> missingSlots;
       for (uint32_t p : missing)
+        missingSlots.push_back(slotOf(p));
+      const std::vector<int> now2 = vparts::slotsClosed(w.v, missingSlots);
+      for (size_t k = 0; k < missing.size(); ++k)
       {
-        const uint32_t slot = slotOf(p);
+        const uint32_t p = missing[k];
+        const uint32_t slot = missingSlots[k];
         uint32_t cur = 0;
         const bool read = slot && vparts::slotItem(w.v, slot, &cur);
         if (!read && slot)
@@ -1479,24 +1520,46 @@ void upkeep(double now)
         if (!viaAdd && game::has(kAddModItem))
           fitItem(w.v, p);
         ++put;
-        did += core::fmt(" %08X[%08X:%08X%s]", p, slot, cur, read ? "" : "?");
+        did += core::fmt(" %08X[%08X:%08X%s,%s]", p, slot, cur, read ? "" : "?",
+                         missingClosed[k] < 0    ? "slot unread"
+                         : missingClosed[k] == 0 ? "open"
+                         : now2[k] == 0          ? "closed, opened"
+                                                 : "closed");
       }
-      core::log("fleet: %s for %s: round %d: %d of %d parts on, livery on; %d put on (part[slot:was there]) by %s:%s",
-                w.model.name, w.dept.c_str(), w.rounds + 1, int(w.look.whole.size() - missing.size()),
-                int(w.look.whole.size()), put, w.rounds == 1 ? "the game's add" : "the fit native", did.c_str());
+      core::log("fleet: %s for %s: round %d: %d of %d parts on, livery on%s; %d closed slot(s) opened:%s; %d put on "
+                "(part[slot:was there,its slot]) by %s:%s",
+                w.model.name, w.dept.c_str(), w.rounds + 1, wanted - int(missing.size()), wanted, leftOut.c_str(),
+                reopened < 0 ? 0 : reopened, reopened < 0 ? " (the car's slots can't be read)" : slots.c_str(), put,
+                w.rounds == 1 ? "the game's add" : "the fit native", did.c_str());
       ++w.rounds;
+      w.tried = missing;
       w.at = now + 1.0;
       ++i;
       continue;
     }
     else
     {
-      core::log("fleet: %s for %s is the game's own build: %d of %d parts on, livery %08X on, %d other parts%s%s",
-                w.model.name, w.dept.c_str(), int(w.look.whole.size() - missing.size()), int(w.look.whole.size()), livery,
-                others, missing.empty() ? "" : "; still left out:", text.c_str());
-      // What's in the slot of each part that never went on, and both colours for a paint.
-      for (uint32_t p : missing)
+      // The paint the car ends up with, by the game's own colour of the part in its first paint slot (from the
+      // car's part list: the slot natives say a painted slot is empty).
+      std::string paintText = "; no paint part in its first paint slot";
+      for (uint32_t p : on)
+        if (slotOf(p) == kPrimaryPaintSlot)
+        {
+          int rgb[3] = {-1, -1, -1};
+          paintRgb(p, rgb);
+          const bool listed = std::find(w.look.whole.begin(), w.look.whole.end(), p) != w.look.whole.end();
+          paintText = core::fmt("; paint %08X (%d,%d,%d)%s", p, rgb[0], rgb[1], rgb[2],
+                                listed ? ", the list's" : ", NOT the list's");
+          break;
+        }
+      core::log("fleet: %s for %s is the game's own build after %d round(s): %d of %d parts on, livery %08X on, %d other "
+                "parts%s%s%s%s",
+                w.model.name, w.dept.c_str(), w.rounds, wanted - int(missing.size()), wanted, livery, others,
+                paintText.c_str(), leftOut.c_str(), missing.empty() ? "" : "; still left out:", text.c_str());
+      // What's in the slot of each part that never went on, whether its slot is closed, and both colours for a paint.
+      for (size_t k = 0; k < missing.size(); ++k)
       {
+        const uint32_t p = missing[k];
         const uint32_t slot = slotOf(p);
         uint32_t cur = 0;
         const bool read = slot && vparts::slotItem(w.v, slot, &cur);
@@ -1508,7 +1571,9 @@ void upkeep(double now)
           if (cur)
             paintRgb(cur, has);
         }
-        core::log("fleet:   %08X: slot %08X holds %08X%s%s", p, slot, cur, read ? "" : " (slot not readable)",
+        const int shutNow = missingClosed[k];
+        core::log("fleet:   %08X: slot %08X holds %08X%s, the slot is %s%s", p, slot, cur,
+                  read ? "" : " (slot not readable)", shutNow < 0 ? "unread" : shutNow ? "closed" : "open",
                   paint ? core::fmt(" (paint: wanted %d,%d,%d; there %d,%d,%d)", want[0], want[1], want[2], has[0], has[1],
                                     has[2])
                               .c_str()
@@ -1748,6 +1813,16 @@ void upkeep(double now)
       for (uint32_t x : pl.extra)
         job.wanted.push_back(x);
       job.verify = {pl.v, fit, 0.0, 2, preset, bar == 1 ? current : 0u, pl.model};
+      // A preset changes the car's spec, and the game then closes every slot again, the paint slots among them: the
+      // parts that had opened them stay on and are never fitted again, so the look's paint was refused whatever put
+      // it on. Every slot the car's parts and the look's open between them is opened again before the look goes on.
+      std::vector<uint32_t> all = vparts::list(pl.v);
+      all.insert(all.end(), job.wanted.begin(), job.wanted.end());
+      std::string slots;
+      const int reopened = vparts::openSlots(pl.v, all, &slots);
+      if (reopened > 0)
+        core::log("fleet: %d slot(s) the car's parts open were closed (the preset's change of spec) and are open again:%s",
+                  reopened, slots.c_str());
       g_jobs.push_back(job);
     }
     core::log("fleet: preset on after %.1f s; the saved look fitted (%d of the preset's parts kept where the saved car had none)",
@@ -2428,8 +2503,20 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     if (own)
     {
       game::applyPreset(car, own);
-      core::log("fleet: %s for %s as one preset of the game's own records (spec %08X, %d parts, number %08X)", m.name,
-                presetKey.c_str(), pick->spec, int(pick->whole.size()), own);
+      // The preset changed the car's spec, and the game closes every slot again when it does: the paint slots among
+      // them, opened by the paint type parts the car already had. Those parts stay on and are never fitted again, so
+      // the slots stayed closed and the game dropped the preset's paint (the car came out black). Every slot the
+      // list's own parts open is opened again here, before the game's next part update puts the list on.
+      std::string slots;
+      const int reopened = vparts::openSlots(car, pick->whole, &slots);
+      core::log("fleet: %s for %s as one preset of the game's own records (spec %08X, %d parts, number %08X); %s%s",
+                m.name, presetKey.c_str(), pick->spec, int(pick->whole.size()), own,
+                reopened < 0    ? "its closed slots can't be read yet (they are when the car is looked at)"
+                : reopened == 0 ? "no slot its parts open was closed"
+                                : core::fmt("%d slot(s) its parts open were closed by the change of spec and are open again:",
+                                            reopened)
+                                      .c_str(),
+                slots.c_str());
       g_whole.push_back({car, m, *pick, presetKey, uniform, core::now() + 1.0, own});
     }
     else
