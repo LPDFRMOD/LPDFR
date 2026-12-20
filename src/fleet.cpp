@@ -1383,8 +1383,96 @@ bool held(const Vehicle& v)
   return std::any_of(g_hidden.begin(), g_hidden.end(), [&](const HiddenBuild& h) { return h.v == v; });
 }
 
+// No key needed: a car the game didn't sell you asks you to hotwire it or clone its key, and its engine won't start
+// till you do. What stops it is the car itself: its lock state and two immobilizer bits (Kerosene's No Key Needed,
+// nokey.cpp, from oakboat/gta6master and VISE, all MIT; checked in game on 1.0.2.1). LPDFR's cars are unlocked when
+// made and again 1 s and 4 s later (the game may lock them in their first frames), and on duty any police car or car
+// of LPDFR's within a few metres of you is unlocked before you get in.
+constexpr uint64_t kSetLockState = 0xF8A2AA2669087595ull; // SET_VEHICLE_DOORS_LOCKED (vehicle, state)
+constexpr uint64_t kImmobilizerA = 0xE0EF4FFB6A7C23C7ull; // (vehicle, BOOL): FALSE clears bit 13
+constexpr uint64_t kImmobilizerB = 0xEF7185CF3B34C7C6ull; // (vehicle, BOOL): FALSE clears bit 12
+constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull;   // _IS_LAW_ENFORCEMENT_VEHICLE
+struct KeyJob
+{
+  Vehicle v;
+  double at;
+  int step;
+};
+std::vector<KeyJob> g_keyJobs;
+std::vector<Vehicle> g_keyless; // unlocked near you already (not again)
+
+bool unlockCar(const Vehicle& v)
+{
+  if (!game::exists(v) || !game::has(kSetLockState) || !game::has(kImmobilizerA) || !game::has(kImmobilizerB))
+    return false;
+  vh::invoke<void>(kSetLockState, v, 1);
+  vh::invoke<void>(kImmobilizerA, v, FALSE);
+  vh::invoke<void>(kImmobilizerB, v, FALSE);
+  return true;
+}
+
+void keyless(const Vehicle& v)
+{
+  if (!game::exists(v))
+    return;
+  if (g_keyJobs.size() >= 64)
+    g_keyJobs.erase(g_keyJobs.begin());
+  g_keyJobs.push_back({v, core::now(), 0});
+}
+
+void keysTick(double now)
+{
+  static bool s_said = false;
+  for (size_t i = 0; i < g_keyJobs.size();)
+  {
+    KeyJob& j = g_keyJobs[i];
+    static const double kAgain[] = {0.0, 1.0, 4.0};
+    bool done = !game::exists(j.v);
+    if (!done && now >= j.at + kAgain[j.step])
+    {
+      const bool ok = unlockCar(j.v);
+      if (!s_said)
+      {
+        s_said = true;
+        core::log("keys: LPDFR's cars %s", ok ? "need no key (unlocked, immobilizer cleared)"
+                                              : "can't be unlocked here (the natives are missing)");
+      }
+      done = !ok || ++j.step >= 3;
+    }
+    if (done)
+      g_keyJobs.erase(g_keyJobs.begin() + long(i));
+    else
+      ++i;
+  }
+  // On duty: the police car (or one of LPDFR's) you walk up to.
+  static double s_next = 0;
+  if (now < s_next || !duty::on())
+    return;
+  s_next = now + 0.4;
+  const Ped me = game::me();
+  if (game::inVehicle(me))
+    return;
+  g_keyless.erase(std::remove_if(g_keyless.begin(), g_keyless.end(), [](const Vehicle& v) { return !game::exists(v); }),
+                  g_keyless.end());
+  for (const Vehicle& v : game::nearbyVehicles(7.f, 8))
+  {
+    if (std::find(g_keyless.begin(), g_keyless.end(), v) != g_keyless.end())
+      continue;
+    const bool police = game::has(kLawVehicle) && vh::invoke<BOOL>(kLawVehicle, v) != FALSE;
+    if (!police && !madeHere(v) && !isOurs(v))
+      continue;
+    if (unlockCar(v))
+    {
+      g_keyless.push_back(v);
+      if (g_keyless.size() > 32)
+        g_keyless.erase(g_keyless.begin());
+    }
+  }
+}
+
 void upkeep(double now)
 {
+  keysTick(now);
   // Cars given a whole part list as one preset: is it on? The car's own part list says (the game's list, else the
   // native's). The livery tells the department's car from the model's default (what the preset native falls back
   // to when it doesn't know a number).
@@ -2430,6 +2518,8 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
       continue;
     const bool made = game::createVehicle(m.key, game::vec(at.x, at.y, at.z + 0.5f), heading, &car);
     game::releaseModel(m.key);
+    if (made)
+      keyless(car);
     if (!made)
       continue;
     g_ours.push_back(car);

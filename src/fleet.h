@@ -58,6 +58,8 @@ Ped spawnPed(const std::vector<std::string>& models, Vector3 at, float heading);
 
 // Every tick: rebuilt cars are checked for a few seconds and parts the game changed are fitted again.
 void upkeep(double now);
+// No key needed: unlocks the car and clears its immobilizer now and again 1 s and 4 s later (no hotwire, no key clone).
+void keyless(const Vehicle& v);
 // Any car LPDFR builds (patrol car, units): hidden, without collision and frozen where it was made until its parts
 // are all on (20 s at most), so nobody sees it half built and it doesn't drive off unfinished. Whoever is seated in
 // it is hidden with it. Call right after spawnVehicle; give the crew their drive once held() is FALSE.

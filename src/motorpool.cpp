@@ -2,6 +2,7 @@
 // GTA VI's police car model names are not known, so you show the mod one: sit in a police car and
 // pick Settings, Use this vehicle as patrol car.
 #include "police.h"
+#include "fleet.h"
 
 namespace motorpool
 {
@@ -165,6 +166,7 @@ void issueCar()
   g_car = best;
   game::keep(g_car);
   VEHICLE::SET_VEHICLE_DOORS_LOCKED(g_car, 1);
+  fleet::keyless(g_car);
   game::blipRemove(g_carBlip);
   g_carBlip = game::blipAdd(game::pos(g_car), "blip_style_personal_vehicle", "blip_car");
   core::log("motor pool: assigned parked car %s, %.0f m from the desk", game::ref(g_car).c_str(), bestD);

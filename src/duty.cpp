@@ -166,6 +166,7 @@ void spawnPatrolCar()
   // Built like the backup cars (the real car's look, light bar, sirens), out of sight until it's whole.
   fleet::buildHidden(g_patrolCar);
   VEHICLE::SET_VEHICLE_DOORS_LOCKED(g_patrolCar, 1);
+  fleet::keyless(g_patrolCar);
   g_patrolBlip = game::blipAdd(game::pos(g_patrolCar), "blip_style_personal_vehicle", "blip_car");
   core::notify("Your patrol car is being parked %s away (marked on the map): ready in a few seconds.",
                core::distance(game::distTo(g_patrolCar)).c_str());
