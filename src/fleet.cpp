@@ -194,7 +194,15 @@ std::vector<uint32_t> g_liveries = {
     0xC2EB1A2B, 0xC3CAC7BF, 0xCCDE16F5, 0xDA815EA1, 0xDEC09781, 0xE509D6D6, 0xF5C4D7C1};
 bool g_liveriesChanged = false;
 std::vector<Vehicle> g_ours; // vehicles LPDFR made: never learned from
-constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull; // _ADD_MOD_ITEM_TO_VEHICLE (VISE): (vehicle, item), nothing more
+constexpr uint64_t kAddModItem = 0xF8D9720AB9633C40ull; // _ADD_MOD_ITEM_TO_VEHICLE (VISE): (vehicle, item, false)
+
+// Fits an item as the mod shop does: (vehicle, item, false), four cells. Called with two, the native read its third
+// argument from whatever the last call left in that cell, and paints and some parts were refused (Kerosene's tested
+// form, vehcustom.cpp: "fit with 0xF8D9720AB9633C40 (vehicle, item, false: four cells)").
+void fitItem(const Vehicle& v, uint32_t item)
+{
+  vh::invoke<void>(kAddModItem, v, uint64_t(item), uint64_t(0));
+}
 
 bool isOurs(const Vehicle& v)
 {
@@ -219,7 +227,8 @@ uint32_t partIn(const Vehicle& v, uint32_t slot)
   if (!game::has(kModInSlot))
     return 0u;
   const uint32_t item = vh::invoke<uint32_t>(kModInSlot, v, slot);
-  return item == 0xFFFFFFFFu ? 0u : item;
+  // It answers with the slot itself when it can't tell (Kerosene, vehcustom.cpp): that's no item.
+  return item == 0xFFFFFFFFu || item == slot ? 0u : item;
 }
 
 uint32_t liveryOf(const Vehicle& v)
@@ -247,7 +256,7 @@ void setLivery(const Vehicle& v, uint32_t part)
     return;
   if (have && game::has(kRemoveModItem))
     vh::invoke<void>(kRemoveModItem, v, have);
-  vh::invoke<void>(kAddModItem, v, uint64_t(part)); // (vehicle, item): the native takes two cells
+  fitItem(v, part);
 }
 
 
@@ -443,8 +452,10 @@ void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
       have = occupantOf(v, slot, want);
     if (have && game::has(kRemoveModItem))
       vh::invoke<void>(kRemoveModItem, v, uint64_t(have));
+    // The mod shop's way (Kerosene's Mod Shop fits every slot so): what's there off, the new one on. This is the
+    // retry for what the first pass's add didn't land (the game's add says it's done either way).
     if (want)
-      vh::invoke<void>(kAddModItem, v, uint64_t(want)); // (vehicle, item): the native takes two cells
+      fitItem(v, want);
   }
 }
 
@@ -1122,7 +1133,7 @@ void labPaint(int number)
     WAIT(0);
   for (const PaintItem& p : kPaints)
     if (p.model == m && p.number == number)
-      vh::invoke<void>(kAddModItem, g_preview, uint64_t(p.item)); // (vehicle, item): the native takes two cells
+      fitItem(g_preview, p.item);
   for (int i = 0; i < 3; ++i)
     WAIT(0);
   core::log("livery lab: paint %d -> primary %08X, secondary %08X", number, partIn(g_preview, kPrimary),
@@ -1391,10 +1402,11 @@ void upkeep(double now)
         const double t0 = core::now();
         if (have && game::has(kRemoveModItem))
           vh::invoke<void>(kRemoveModItem, j.v, uint64_t(have));
-        // The game's own add first (a preset's way, no wait on the part's model); the fit native only if it can't.
-        const bool paint = isPaintSlot(slot);
-        if (want && (paint || !vparts::add(j.v, want)))
-          vh::invoke<void>(kAddModItem, j.v, uint64_t(want)); // (vehicle, item): the native takes two cells
+        // Paint (and a factory paint, premix, finish, paint type) with the fit native, as the mod shop and Kerosene's
+        // respray do (the game's add took it as done and nothing showed); any other part with the game's own add
+        // first (no kit check: a police kit part goes on a model whose own kit lacks it), the fit native if it can't.
+        if (want && (isPaintSlot(slot) || !vparts::add(j.v, want)))
+          fitItem(j.v, want);
         const double took = (core::now() - t0) * 1000.0;
         if (took > 80.0)
           core::log("fleet: slot %08X part %08X took %.0f ms", slot, want, took);
@@ -1414,7 +1426,7 @@ void upkeep(double now)
           continue;
         const double t0 = core::now();
         if (!vparts::add(j.v, x))
-          vh::invoke<void>(kAddModItem, j.v, uint64_t(x));
+          fitItem(j.v, x);
         const double took = (core::now() - t0) * 1000.0;
         if (took > 80.0)
           core::log("fleet: part %08X took %.0f ms", x, took);

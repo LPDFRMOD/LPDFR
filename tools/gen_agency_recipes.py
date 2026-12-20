@@ -142,7 +142,8 @@ def main():
             fp = got.get(FACTORY_PAINT)
             if fp:
                 got.update(paint_parts(fp, feats, parts))
-            got.pop(FACTORY_PAINT, None)  # the paint parts are what a car holds (as the presets do)
+            # The factory paint part stays too: it's what the department record puts on, and what colours a model
+            # whose own kit has none of the paint parts (the Bison 1800 refuses Powder's: it came out black).
             got.pop(0, None)  # slots named in text (CHASSIS, CARGO...): the preset's own internals
             # The preset to build it on: of the model's police presets (this spec), the one with the fewest parts in
             # slots the recipe leaves alone that a department's look shows (Livery Control, the fourth and fifth
