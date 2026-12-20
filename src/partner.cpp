@@ -250,8 +250,8 @@ void informTick(double now)
   if (call == 2 && dist > 150.f)
   {
     const std::string place = where.empty() ? std::string() : " in " + where;
-    if (tell(kCall, Entity{}, core::fmt("%s%s, about %.0f metres out. %s", title.c_str(), place.c_str(),
-                                         std::round(dist / 50.f) * 50.f,
+    if (tell(kCall, Entity{}, core::fmt("%s%s, %s out. %s", title.c_str(), place.c_str(),
+                                         core::spokenDistance(dist).c_str(),
                                          code3 ? "Lights and siren, let's go." : "No rush, but let's not dawdle."),
              now))
       return;

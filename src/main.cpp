@@ -484,6 +484,12 @@ void openSettings()
                 input::cyclePromptMode();
                 duty::save();
               };
+              items.push_back(ui::action("Units", "Speeds and distances everywhere LPDFR shows or says them: miles "
+                                                  "per hour, feet and miles, or kilometres per hour, metres and "
+                                                  "kilometres. The radar follows it too.",
+                                         [] { core::setMetric(!core::metric()); }));
+              items.back().value = [] { return std::string(core::metric() ? "< KM/H >" : "< MPH >"); };
+              items.back().adjust = [](int) { core::setMetric(!core::metric()); };
               items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
               items.push_back(ui::section("World"));
               items.push_back(ui::toggle("Light wash", &wash::enabled,
@@ -576,7 +582,7 @@ void openRadio()
                                            [] { radar::lock(); }));
               items.push_back(ui::section("Traffic control"));
               if (scene::trafficStopped())
-                items.push_back(ui::colored(ui::action(core::fmt("Open the road (%.0f m held)", scene::trafficRadius()),
+                items.push_back(ui::colored(ui::action(core::fmt("Open the road (%s held)", core::distance(scene::trafficRadius()).c_str()),
                                                        "Let the stopped traffic drive on.",
                                                        [] { scene::stopTraffic(false); }),
                                             ui::kGreen));
@@ -1022,7 +1028,7 @@ void drawStatusBar()
   {
     s.state = hud::State::Dispatch;
     s.title = title;
-    s.where = core::fmt("%s  \xC2\xB7  %.0f m", where.c_str(), dist);
+    s.where = core::fmt("%s  \xC2\xB7  %s", where.c_str(), core::distance(dist).c_str());
     s.key = input::prompt(input::Action::Radio);
     s.code3 = code3;
   }
@@ -1030,7 +1036,7 @@ void drawStatusBar()
   {
     s.state = call == 3 ? hud::State::OnScene : hud::State::EnRoute;
     s.title = title;
-    s.where = core::fmt("%s  \xC2\xB7  %.0f m", where.c_str(), dist);
+    s.where = core::fmt("%s  \xC2\xB7  %s", where.c_str(), core::distance(dist).c_str());
     s.code3 = code3;
   }
   else if (bool traffic = false; contacts::stoppedCount(&traffic) > 0)

@@ -167,8 +167,8 @@ void spawnPatrolCar()
   fleet::buildHidden(g_patrolCar);
   VEHICLE::SET_VEHICLE_DOORS_LOCKED(g_patrolCar, 1);
   g_patrolBlip = game::blipAdd(game::pos(g_patrolCar), "blip_style_personal_vehicle", "blip_car");
-  core::notify("Your patrol car is being parked %.0f m away (marked on the map): ready in a few seconds.",
-               game::distTo(g_patrolCar));
+  core::notify("Your patrol car is being parked %s away (marked on the map): ready in a few seconds.",
+               core::distance(game::distTo(g_patrolCar)).c_str());
   if (fleet::savedCount(code) == 0 && fleet::chosenLivery(code) == 0)
     core::notify("Not your department's livery? Settings > World > Department vehicles: pick it once, it's remembered.");
 }
@@ -642,7 +642,7 @@ std::string stationDistance()
   float d = 0;
   if (!nearest(&d))
     return "-";
-  return d < 1000.f ? core::fmt("%.0f m", d) : core::fmt("%.1f km", d / 1000.f);
+  return core::distance(d);
 }
 
 int stationCount()

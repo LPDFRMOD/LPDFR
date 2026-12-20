@@ -229,7 +229,7 @@ void request()
   g_progressAt = core::now();
   g_best = 1e9f;
   radio::chirp();
-  core::notify("Dispatch: a K9 unit is on its way, %.0f m out.", game::distTo(g_car));
+  core::notify("Dispatch: a K9 unit is on its way, %s out.", core::distance(game::distTo(g_car)).c_str());
   say(core::fmt("Copy %s, K9 unit en route to your location.", radio::callsignSpoken().c_str()));
 }
 

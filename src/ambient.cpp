@@ -3,8 +3,11 @@
 // driver is pulled out of their car. You see it (a notice and a blip) and decide what to do: the stop, the
 // chase and the arrest are the mod's own. Made from people and cars already around you, nothing appears.
 //
-// lpdfr.ini: patrol_events=0 turns them off; patrol_event_minutes=N roughly how often (default 4).
+// lpdfr.ini: patrol_events=0 turns them off; patrol_event_minutes=N roughly how often (default 10). None starts until
+// you've been back 10-8 with nothing going on for three minutes (patrol_event_quiet_minutes), so one never lands on top
+// of a call, a stop or a chase, or straight after one.
 #include "api.h"
+#include "hud.h"
 #include "police.h"
 #include "radio.h"
 
@@ -14,7 +17,7 @@
 namespace ambient
 {
 bool enabled = true;
-int minutes = 4;
+int minutes = 10;
 
 namespace
 {
@@ -39,6 +42,8 @@ struct Event
 };
 Event g_ev;
 double g_next = 0;
+double g_busyAt = 0;    // the last moment anything was going on (a call, a stop, a chase, a prisoner, a 10-6)
+double g_quiet = 180.0; // how long it has to be quiet before one starts
 
 bool candidate(const Ped& p)
 {
@@ -132,6 +137,9 @@ bool startSpeeder(bool drunk)
     persona::Override o;
     if (drunk || core::chance(0.25f))
       o.bac = core::randFloat(0.09f, 0.19f);
+    // Someone you saw drive badly: most pull over. No warrant from the dice on top (a warrant is the likeliest reason
+    // to run, and these turned into a chase too often).
+    o.noWarrant = true;
     persona::setOverride(d, o);
     markSuspect(d, nullptr);
     if (drunk)
@@ -225,10 +233,30 @@ bool startCarjack()
   return false;
 }
 
-bool canStart()
+bool canStart(double now)
 {
-  // Only when you're back 10-8: nothing on your hands for a minute (not straight after a call, a chase, a 10-99).
-  return callouts::available();
+  // Only when you're back 10-8 and it has been quiet a while: nothing on your hands (a call, a stop, a chase, a
+  // prisoner, a 10-6 or a 10-99) for g_quiet seconds.
+  if (!callouts::available())
+    g_busyAt = now;
+  return now - g_busyAt >= g_quiet;
+}
+
+// The marker over the suspect, while you haven't got to them yet (not once they're stopped, in a chase or close).
+void showMarker()
+{
+  static const char* const labels[] = {"", "SPEEDING", "POSSIBLE DUI", "FIGHT", "BAG SNATCH", "CARJACKING"};
+  const Ped s = g_ev.suspect;
+  if (!game::exists(s) || contacts::isStopped(s) || contacts::inCustody(s) || pursuit::involves(s))
+    return;
+  const float d = game::distTo(s);
+  if (d < 6.f || d > 300.f)
+    return;
+  Vector3 at = game::pos(s);
+  at.z += game::inVehicle(s) ? 2.2f : 1.4f;
+  float x = 0, y = 0;
+  if (game::screenPos(at, &x, &y))
+    hud::marker(x, y, labels[int(g_ev.kind)], core::distance(d));
 }
 } // namespace
 
@@ -241,8 +269,10 @@ void tick(double now)
     core::Ini ini;
     ini.load(core::iniPath());
     enabled = ini.geti("patrol_events", 1) != 0;
-    minutes = std::max(1, std::min(30, ini.geti("patrol_event_minutes", 4)));
-    g_next = now + 90.0;
+    minutes = std::max(1, std::min(60, ini.geti("patrol_event_minutes", 10)));
+    g_quiet = 60.0 * std::max(1, std::min(30, ini.geti("patrol_event_quiet_minutes", 3)));
+    g_next = now + 60.0 * minutes;
+    g_busyAt = now;
   }
   if (g_ev.kind != Kind::None && !duty::on())
     return end("off duty");
@@ -264,6 +294,7 @@ void tick(double now)
       return end("stopped by you");
     }
     game::blipMove(g_ev.blip, game::pos(s));
+    showMarker();
     if (now < g_ev.nextTask)
       return;
     g_ev.nextTask = now + 2.0;
@@ -309,18 +340,20 @@ void tick(double now)
     }
     return;
   }
+  const bool quiet = canStart(now); // (kept up to date every frame: it notes when you were last busy)
   if (!enabled || now < g_next)
     return;
-  if (!canStart())
+  if (!quiet)
   {
     g_next = now + 20.0;
     return;
   }
   // Traffic offences are likelier from a car, street crime on foot.
   const bool driving = game::inVehicle(game::me());
-  std::vector<Kind> kinds = driving ? std::vector<Kind>{Kind::Speeder, Kind::Speeder, Kind::Drunk, Kind::Drunk,
-                                                        Kind::Carjack, Kind::Fight, Kind::Snatch}
-                                    : std::vector<Kind>{Kind::Fight, Kind::Fight, Kind::Snatch, Kind::Snatch,
+  // Ones that start as a chase (a bag snatch, a carjacking) are the rarer ones.
+  std::vector<Kind> kinds = driving ? std::vector<Kind>{Kind::Speeder, Kind::Speeder, Kind::Speeder, Kind::Drunk,
+                                                        Kind::Drunk, Kind::Fight, Kind::Snatch}
+                                    : std::vector<Kind>{Kind::Fight, Kind::Fight, Kind::Fight, Kind::Snatch,
                                                         Kind::Carjack, Kind::Speeder, Kind::Drunk};
   std::shuffle(kinds.begin(), kinds.end(), std::mt19937(unsigned(now * 1000.0)));
   g_ev = Event{};

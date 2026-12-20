@@ -1555,7 +1555,7 @@ void buildPerson(const Ped& p, ui::Items& items)
     return statusOf(p);
   }));
   items.push_back(ui::info("Distance", [p] {
-    return core::fmt("%.0f m", game::distTo(p));
+    return core::distance(game::distTo(p));
   }));
   if (c && c->idChecked)
     items.push_back(ui::colored(
@@ -1591,7 +1591,7 @@ void buildPerson(const Ped& p, ui::Items& items)
   if (stopped && c->highRisk && !inCar)
   {
     items.push_back(ui::section("Felony stop"));
-    items.push_back(ui::action("Walk back to me", "They walk towards you and stop a few metres short, hands up.",
+    items.push_back(ui::action("Walk back to me", "They walk towards you and stop a few steps short, hands up.",
                                [p] { felonyWalkBack(p); }));
     items.push_back(ui::action("Stay there", "They stop where they are, hands up and facing you.",
                                [p] { felonyStay(p); }));

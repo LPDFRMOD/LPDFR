@@ -966,8 +966,47 @@ bool cardShowing()
   return now - g_cardAt < g_cardFor || now - g_plateAt < g_plateFor;
 }
 
+struct Marker
+{
+  float x = 0, y = 0;
+  std::string label, sub;
+  double at = -10;
+};
+Marker g_marker;
+
+void marker(float x, float y, const std::string& label, const std::string& sub)
+{
+  g_marker.x = x;
+  g_marker.y = y;
+  g_marker.label = label;
+  g_marker.sub = sub;
+  g_marker.at = core::now();
+}
+
+void drawMarker(double now)
+{
+  if (now - g_marker.at > 0.25)
+    return;
+  const float bob = 0.006f * float(std::sin(now * 4.0));
+  const float x = g_marker.x, tip = g_marker.y - 0.012f + bob;
+  const float hw = 0.011f * aspect(), h = 0.020f;
+  const uint32_t amber = 0xFFB020FF;
+  // The chevron, pointing down at it, with a dark edge so it reads on a bright street.
+  poly({x - hw - 0.003f * aspect(), tip - h - 0.003f, x + hw + 0.003f * aspect(), tip - h - 0.003f, x, tip + 0.004f},
+       0x000000A0);
+  poly({x - hw, tip - h, x + hw, tip - h, x, tip}, amber);
+  const float size = 0.0150f;
+  const float ly = tip - h - 0.034f;
+  const float w = std::max(tw(g_marker.label, size), tw(g_marker.sub, size * 0.85f)) + 0.016f;
+  drawRect(x - w * 0.5f, ly - 0.003f, w, 0.031f, 0x0B1220D0);
+  drawRect(x - w * 0.5f, ly - 0.003f, w, 0.0025f, amber);
+  text(g_marker.label, x, ly, size, 0xFFFFFFFF, 1);
+  text(g_marker.sub, x, ly + 0.016f, size * 0.85f, 0xC8D2E6FF, 1);
+}
+
 void draw(double now)
 {
+  drawMarker(now);
   drawRadio(now);
   drawReport(now);
   drawNotes(now);

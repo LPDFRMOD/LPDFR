@@ -39,6 +39,15 @@ int randInt(int lo, int hi);
 float randFloat(float lo, float hi);
 bool chance(float p);
 
+// Units for everything shown or said (lpdfr.ini units = imperial / metric; imperial by default: mph, feet, miles).
+bool metric();
+void setMetric(bool on);
+std::string distance(float metres);       // "320 ft", "0.4 mi" / "250 m", "1.2 km"
+std::string spokenDistance(float metres); // "about 300 feet", "about 2.5 miles" / "about 300 metres"
+float speedValue(float ms);               // m/s in mph or km/h
+const char* speedUnit();                  // "mph" / "km/h"
+std::string speed(float ms);              // "45 mph" / "72 km/h"
+
 uint32_t joaat(const char* s);
 uint64_t mix64(uint64_t x);
 

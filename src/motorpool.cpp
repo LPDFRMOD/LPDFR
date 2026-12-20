@@ -168,7 +168,7 @@ void issueCar()
   game::blipRemove(g_carBlip);
   g_carBlip = game::blipAdd(game::pos(g_car), "blip_style_personal_vehicle", "blip_car");
   core::log("motor pool: assigned parked car %s, %.0f m from the desk", game::ref(g_car).c_str(), bestD);
-  core::notify("Motor pool: your patrol car is the one parked %.0f m away (marked on the map).", bestD);
+  core::notify("Motor pool: your patrol car is the one parked %s away (marked on the map).", core::distance(bestD).c_str());
 }
 }
 

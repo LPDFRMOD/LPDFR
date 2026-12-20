@@ -80,6 +80,11 @@ bool cardShowing();
 // the title. One at a time; a new one replaces the last.
 void report(const std::string& title, const std::vector<std::string>& lines, double seconds = 8.0, uint32_t accent = 0);
 
+// A marker over something in the world you should look at (a patrol event's suspect): a bobbing chevron at the
+// screen position x, y (0..1, from game::screenPos), the label over it and a line under it (the distance). Call it each
+// frame while it should show; it goes away by itself a moment after the calls stop.
+void marker(float x, float y, const std::string& label, const std::string& sub);
+
 // Draws everything above that's showing (each frame).
 void draw(double now);
 } // namespace hud

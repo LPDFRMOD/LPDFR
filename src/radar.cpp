@@ -7,7 +7,7 @@
 // sounds, and a blinking SPEEDING marker sits over it.
 //
 // On while you're on duty and driving. Turn it on and off from the radio page, with J (radar_key) or by voice
-// ("radar on"); L (radar_lock_key) or "lock it" locks the front target. lpdfr.ini: radar_units (mph or kmh),
+// ("radar on"); L (radar_lock_key) or "lock it" locks the front target. lpdfr.ini: units (imperial or metric, Settings > Units),
 // radar_alert (the alert speed, in those units; 0: no alert), radar_range (m).
 #include "police.h"
 #include "radio.h"
@@ -21,7 +21,6 @@ namespace
 {
 bool g_loaded = false, g_on = false;
 int g_key = 'J', g_lockKey = 'L';
-bool g_kmh = false;
 float g_alert = 0.f, g_range = 160.f, g_tolerance = 5.f, g_defaultLimit = 45.f;
 bool g_keyWas = false, g_lockWas = false;
 
@@ -48,12 +47,12 @@ double g_nextAlert = 0;
 
 float units(float ms)
 {
-  return ms * (g_kmh ? 3.6f : 2.23694f);
+  return ms * (core::metric() ? 3.6f : 2.23694f);
 }
 
 const char* unitName()
 {
-  return g_kmh ? "km/h" : "mph";
+  return core::metric() ? "km/h" : "mph";
 }
 
 int keyOf(const std::string& s, int def)
@@ -69,10 +68,9 @@ void load()
   ini.load(core::iniPath());
   g_key = keyOf(ini.get("radar_key", "J"), 'J');
   g_lockKey = keyOf(ini.get("radar_lock_key", "L"), 'L');
-  g_kmh = ini.get("radar_units", "mph") == "kmh";
   g_alert = std::max(0.f, ini.getf("radar_alert", 0.f));
-  g_tolerance = std::max(0.f, ini.getf("radar_tolerance", g_kmh ? 8.f : 5.f));
-  g_defaultLimit = std::max(0.f, ini.getf("radar_default_limit", g_kmh ? 70.f : 45.f));
+  g_tolerance = std::max(0.f, ini.getf("radar_tolerance", core::metric() ? 8.f : 5.f));
+  g_defaultLimit = std::max(0.f, ini.getf("radar_default_limit", core::metric() ? 70.f : 45.f));
   g_range = std::min(300.f, std::max(40.f, ini.getf("radar_range", 160.f)));
   g_loaded = true;
 }
@@ -261,7 +259,7 @@ void draw()
     const float sw = 0.046f, sh = h - 0.010f, sx = x - sw - 0.008f, sy = y + 0.005f;
     const std::string lim = g_myLimit > 0.f ? core::fmt("%.0f", g_myLimit) : std::string("--");
     drawRect(sx + 0.002f, sy + 0.004f, sw, sh, 0x00000060);
-    if (!g_kmh)
+    if (!core::metric())
     {
       drawRect(sx, sy, sw, sh, 0x111111FF);
       drawRect(sx + 0.002f, sy + 0.0035f, sw - 0.004f, sh - 0.007f, 0xF4F4F0FF);
@@ -297,7 +295,7 @@ void draw()
     drawRect(x, y, w, headH - 0.003f, blink ? 0xC8202AE0 : 0x5A0F15E0);
   drawText(frontSpeeding || rearSpeeding ? "RADAR  ·  SPEEDING" : "RADAR", x + 0.010f, y + 0.006f, 0.017f,
            0xFFFFFFFF, 0);
-  drawText(core::fmt("%s  ·  %s", g_kmh ? "KM/H" : "MPH", g_locked.valid() ? "LOCKED" : "MOVING").c_str(), x + w - 0.010f,
+  drawText(core::fmt("%s  ·  %s", core::metric() ? "KM/H" : "MPH", g_locked.valid() ? "LOCKED" : "MOVING").c_str(), x + w - 0.010f,
            y + 0.0085f, 0.0125f, g_locked.valid() ? 0xFFC43DFF : 0xC9D6EAFF, 2);
   const bool phase = std::fmod(core::now(), 0.9) < 0.45;
   drawRect(x, y + headH - 0.003f, w * 0.5f, 0.003f, phase ? 0xFF3B3BFF : 0x7A1C1CFF);

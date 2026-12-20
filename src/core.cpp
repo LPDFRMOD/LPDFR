@@ -1,5 +1,6 @@
 #include "core.h"
 
+#include <cmath>
 #include <mutex>
 #include <random>
 
@@ -131,6 +132,73 @@ int randInt(int lo, int hi)
   if (hi <= lo)
     return lo;
   return std::uniform_int_distribution<int>(lo, hi)(rng());
+}
+
+namespace
+{
+int g_metric = -1; // -1 not read yet
+}
+
+bool metric()
+{
+  if (g_metric < 0)
+  {
+    Ini ini;
+    ini.load(iniPath());
+    std::string u = ini.get("units", "");
+    if (u.empty()) // before the setting: the radar's own
+      u = ini.get("radar_units", "mph") == "kmh" ? "metric" : "imperial";
+    g_metric = u == "metric" ? 1 : 0;
+  }
+  return g_metric == 1;
+}
+
+void setMetric(bool on)
+{
+  g_metric = on ? 1 : 0;
+  Ini ini;
+  ini.load(iniPath());
+  ini.set("units", on ? "metric" : "imperial");
+  ini.save(iniPath());
+}
+
+std::string distance(float m)
+{
+  if (metric())
+    return m < 1000.f ? fmt("%.0f m", m) : fmt("%.1f km", m / 1000.f);
+  const float ft = m * 3.28084f;
+  if (ft < 528.f) // under a tenth of a mile
+    return fmt("%.0f ft", ft < 100.f ? ft : std::round(ft / 10.f) * 10.f);
+  return fmt("%.1f mi", m / 1609.344f);
+}
+
+std::string spokenDistance(float m)
+{
+  if (metric())
+    return m < 1000.f ? fmt("about %.0f metres", std::round(m / 50.f) * 50.f) : fmt("about %.1f kilometres", m / 1000.f);
+  const float mi = m / 1609.344f;
+  if (mi < 0.2f)
+    return fmt("about %.0f feet", std::round(m * 3.28084f / 50.f) * 50.f);
+  if (mi < 0.35f)
+    return "about a quarter mile";
+  if (mi < 0.65f)
+    return "about half a mile";
+  return fmt("about %.1f miles", mi);
+}
+
+float speedValue(float ms)
+{
+  return ms * (metric() ? 3.6f : 2.23694f);
+}
+
+const char* speedUnit()
+{
+  return metric() ? "km/h" : "mph";
+}
+
+std::string speed(float ms)
+{
+  return fmt("%.0f %s", speedValue(ms), speedUnit());
 }
 
 float randFloat(float lo, float hi)

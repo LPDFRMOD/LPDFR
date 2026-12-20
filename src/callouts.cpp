@@ -1415,7 +1415,7 @@ std::string fill(std::string text)
   const std::pair<const char*, std::string> keys[] = {
       {"{district}", radio::district(at)},
       {"{direction}", compass(game::pos(game::me()), at)},
-      {"{distance}", core::fmt("%.0f m", focusDistance())},
+      {"{distance}", core::distance(focusDistance())},
       {"{desc}", desc},
       {"{callsign}", radio::callsignSpoken()},
       {"{place}", g.place.empty() ? std::string("the scene") : g.place}};
@@ -1481,9 +1481,9 @@ bool offerIndex(int index)
   g.fired.assign(d.events.size(), 0);
   const Vector3 at = focus();
   const std::string where = radio::district(at);
-  core::notify("Dispatch: %s %s, %.0f m %s of you%s. %s to respond.", g.title.c_str(),
+  core::notify("Dispatch: %s %s, %s %s of you%s. %s to respond.", g.title.c_str(),
                (g.place.empty() ? "in " + where : "at " + g.place + " in " + where).c_str(),
-               focusDistance(), compass(game::pos(game::me()), at), d.code == 3 ? ", Code 3" : "",
+               core::distance(focusDistance()).c_str(), compass(game::pos(game::me()), at), d.code == 3 ? ", Code 3" : "",
                input::prompt(input::Action::Radio).c_str());
   radio::sfx(radio::Sfx::Alert);
   const std::string atText = g.place.empty() ? "in " + where : "at " + g.place + ", " + where;
@@ -3158,7 +3158,7 @@ void addRows(ui::Items& items)
     items.push_back(ui::info(
         g.title,
         [] {
-          return core::fmt("%s  %.0f m", g.state == State::OnScene ? "on scene" : "en route", focusDistance());
+          return core::fmt("%s  %s", g.state == State::OnScene ? "on scene" : "en route", core::distance(focusDistance()).c_str());
         },
         g.details));
     items.push_back(ui::action("Code 4: end the call", "End this callout now.", [] {
@@ -3226,14 +3226,14 @@ std::string hudLine(uint32_t* color)
   if (g.state == State::Pending)
   {
     *color = ui::kAmber;
-    return core::fmt("DISPATCH: %s  %.0f m  (%s to respond)", g.title.c_str(), focusDistance(),
+    return core::fmt("DISPATCH: %s  %s  (%s to respond)", g.title.c_str(), core::distance(focusDistance()).c_str(),
                      input::prompt(input::Action::Radio).c_str());
   }
   if (active())
   {
     *color = g.state == State::OnScene ? ui::kRed : ui::kWhite;
-    return core::fmt("%s%s  %s  %.0f m", def().code == 3 ? "CODE 3  " : "", g.title.c_str(),
-                     g.state == State::OnScene ? "ON SCENE" : "EN ROUTE", focusDistance());
+    return core::fmt("%s%s  %s  %s", def().code == 3 ? "CODE 3  " : "", g.title.c_str(),
+                     g.state == State::OnScene ? "ON SCENE" : "EN ROUTE", core::distance(focusDistance()).c_str());
   }
   if (g_busy && duty::on())
   {
