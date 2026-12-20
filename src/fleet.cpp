@@ -2352,8 +2352,16 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     // takes off every part the list doesn't have (the stickers and trim it rolled when it made the car among them)
     // and adds the rest itself, as it does with a preset of its own. upkeep looks at the car a moment later and
     // dresses it the older way if the game didn't take the list.
+    // lpdfr.ini whole_car_presets = 0 turns it off (straight to the older way), should the game ever object to it.
+    static int s_whole = -1;
+    if (s_whole < 0)
+    {
+      core::Ini ini;
+      ini.load(core::iniPath());
+      s_whole = ini.geti("whole_car_presets", 1) != 0 ? 1 : 0;
+    }
     uint32_t own = 0;
-    if (agencyBuild && pick && pick->spec && !pick->whole.empty())
+    if (s_whole && agencyBuild && pick && pick->spec && !pick->whole.empty())
       own = game::makePreset(pick->spec, pick->whole);
     if (own)
     {
