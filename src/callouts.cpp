@@ -10,6 +10,8 @@
 #include "fleet.h"
 #include "places.inc"
 
+#include <cctype>
+#include <cstring>
 #include <random>
 
 namespace callouts
@@ -554,6 +556,9 @@ const char* holdReason()
   bool traffic = false;
   if (contacts::stoppedCount(&traffic) > 0)
     return traffic ? "you're on a traffic stop" : "you have someone detained";
+  std::string crime;
+  if (ambient::status(&crime))
+    return "you're dealing with something on patrol";
   return nullptr;
 }
 
@@ -859,6 +864,12 @@ void releaseAll()
     {
       contacts::dropSuspect(s.ped);
       game::ignoreWorld(s.ped, false);
+      // Back to being anyone: out of any fight, driving normally or walking on (not left swinging or speeding).
+      game::clearTasks(s.ped, false);
+      if (game::inVehicle(s.ped))
+        game::driveWander(s.ped, game::vehicleOf(s.ped), 14.f, game::drive::kNormal);
+      else
+        game::wander(s.ped);
       game::release(s.ped);
     }
     // Their car too, unless a stop or a chase still has it (or the driver is still in it, owned).
@@ -1041,11 +1052,12 @@ void distanceBand(float* lo, float* hi)
 
 // Where each kind of call happens (by its id): a shoplifter at a store or a gas station, a drunk at a bar, a domestic
 // at a home... A call not listed (or with a driver) happens on a street. callouts.ini's place=store,gas sets it too.
-std::vector<PlaceKind> placesFor(const Def& d)
+const std::vector<PlaceKind>& placesFor(const Def& d)
 {
   using K = PlaceKind;
+  static const std::vector<K> none;
   if (drivers(d.kind))
-    return {};
+    return none;
   struct Row
   {
     const char* id;
@@ -1065,7 +1077,7 @@ std::vector<PlaceKind> placesFor(const Def& d)
   for (const Row& r : rows)
     if (d.id == r.id)
       return r.kinds;
-  return {};
+  return none;
 }
 
 const char* placeArticle(PlaceKind k)
@@ -1077,7 +1089,7 @@ const char* placeArticle(PlaceKind k)
 // on the pavement in front of it. FALSE when there's none.
 bool placeScene(const Def& d, Call& c, float lo, float hi)
 {
-  const std::vector<PlaceKind> kinds = placesFor(d);
+  const std::vector<PlaceKind>& kinds = placesFor(d);
   if (kinds.empty())
     return false;
   const Vector3 here = game::pos(game::me());
@@ -1301,8 +1313,14 @@ bool offerIndex(int index)
                input::prompt(input::Action::Radio).c_str());
   radio::sfx(radio::Sfx::Alert);
   const std::string atText = g.place.empty() ? "in " + where : "at " + g.place + ", " + where;
-  std::string spoken = core::fmt("%s, %s, report of a %s %s.", radio::callsignSpoken().c_str(),
-                                 d.code == 3 ? "code three" : "code two", g.title.c_str(), atText.c_str());
+  // "report of an armed robbery", not "a Armed robbery".
+  std::string what = g.title;
+  if (!what.empty() && !(what.size() > 1 && std::isupper(static_cast<unsigned char>(what[1]))))
+    what[0] = char(std::tolower(static_cast<unsigned char>(what[0])));
+  const bool vowel = !what.empty() && std::strchr("aeiouAEIOU", what[0]) != nullptr;
+  std::string spoken = core::fmt("%s, %s, report of %s %s %s.", radio::callsignSpoken().c_str(),
+                                 d.code == 3 ? "code three" : "code two", vowel ? "an" : "a", what.c_str(),
+                                 atText.c_str());
   if (!g.suspects.empty())
   {
     const Ped s0 = g.suspects[0].ped;
@@ -1389,8 +1407,16 @@ void act(Suspect& s, Act a)
   switch (a)
   {
   case Act::Comply:
-    game::clearTasks(s.ped, false);
-    contacts::stop(s.ped, false);
+    // They wait for you (facing you, or pulled up in their car): you stop them yourself when you get there (no
+    // "you stopped X" or 10-11 from 50 m away, and their "stopped" twists fire when you do).
+    if (game::inVehicle(s.ped))
+      game::haltVehicle(game::vehicleOf(s.ped), s.ped);
+    else
+    {
+      game::clearTasks(s.ped, false);
+      game::turnToFace(s.ped, self);
+      game::standStill(s.ped, 30000);
+    }
     break;
   case Act::Flee:
     pursuit::start(s.ped, g.title.c_str());
@@ -2117,6 +2143,28 @@ std::string reasonFor(const Ped& p)
   for (const Suspect& s : g.suspects)
     if (s.ped == p)
       return def().id;
+  return std::string();
+}
+
+// The charge for what the call was about, for a suspect of it who's arrested ("" for calls that aren't a crime).
+std::string chargeFor(const std::string& id)
+{
+  static const std::pair<const char*, const char*> k[] = {
+      {"shoplifter", "Retail theft"},          {"burglary", "Burglary"},
+      {"assault", "Assault and battery"},      {"fight", "Affray (fighting in public)"},
+      {"armed", "Armed robbery"},              {"brandishing", "Brandishing a firearm"},
+      {"shots", "Discharging a firearm in public"}, {"drunk", "Drunk and disorderly"},
+      {"domestic", "Domestic battery"},        {"trespass", "Trespassing"},
+      {"vandalism", "Criminal mischief"},      {"drugdeal", "Sale of a controlled substance"},
+      {"stolen", "Grand theft auto"},          {"carjacking", "Carjacking"},
+      {"reckless", "Reckless driving"},        {"racing", "Street racing"},
+      {"hitrun", "Leaving the scene of a crash"}, {"hitrunped", "Hit and run causing injury"},
+      {"panhandler", "Aggressive panhandling"}, {"officer", "Battery on a law enforcement officer"},
+      {"wrongway", "Reckless driving (wrong way)"},
+  };
+  for (const auto& e : k)
+    if (id == e.first)
+      return e.second;
   return std::string();
 }
 

@@ -456,7 +456,7 @@ void openSettings()
                                            radio::chirp();
                                          }));
               items.push_back(ui::action("Radio check", "Hear the dispatcher.", [] {
-                radio::say(core::fmt("%s, radio check, loud and clear.", radio::callsignSpoken().c_str()));
+                radio::say(core::fmt("%s, radio check, loud and clear.", radio::callsignSpoken().c_str()), true);
               }));
               items.push_back(ui::section("Screen"));
               items.push_back(ui::toggle("Button prompts", &duty::showPrompts,
@@ -1254,7 +1254,10 @@ void scriptMain()
       PERF("tactics", tactics::tick(now));
       PERF("k9", k9::tick(now));
       PERF("partner", partner::tick(now));
-      PERF("chatter", radio::chatterTick(now, duty::on(), callouts::active() || pursuit::active() || callouts::pending()));
+      PERF("chatter", radio::chatterTick(now, duty::on(),
+                                         callouts::active() || pursuit::active() || callouts::pending() ||
+                                             contacts::stoppedCount() > 0 || contacts::custodyCount() > 0 ||
+                                             voice::transmitting()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());
       PERF("hints", addHints());

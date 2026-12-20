@@ -35,6 +35,8 @@ struct PedLine
   uint64_t seed;
   bool male;
   double at = 0;  // when it was queued
+  std::string who; // their subtitle (shown when the voice starts): name, mood (-1 an officer); "" none (too far)
+  int mood = 0;
 };
 // Lately said, to drop repeats: radio lines (30 s) and a person's lines (20 s, by who and what).
 std::deque<std::pair<std::string, double>> g_recentSaid;
@@ -514,15 +516,19 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
   if (line.empty() || !game::exists(p))
     return;
   core::log("%s says: %s", game::ref(p).c_str(), line.c_str());
-  // Said near you: a subtitle with their name and mood (officers in blue).
-  if (game::distTo(p) < 40.f)
-    hud::dialogue(persona::name(p), game::isCop(p) ? -1 : persona::of(p).attitude, line);
+  // Said near you: a subtitle with their name and mood (officers in blue): shown when the voice starts (with no
+  // voice, at once).
+  const bool caption = game::distTo(p) < 40.f;
+  const std::string who = caption ? persona::name(p) : std::string();
+  const int mood = game::isCop(p) ? -1 : persona::of(p).attitude;
   // Windows voices: always. Game voices: only when the game had no line for this (fallback).
-  if (pedVoices == 2 || (pedVoices == 0 && !fallback))
-    return;
   const float d = game::distTo(p);
-  if (d > 35.f)
+  if (pedVoices == 2 || (pedVoices == 0 && !fallback) || d > 35.f)
+  {
+    if (caption)
+      hud::dialogue(who, mood, line);
     return;
+  }
   constexpr uint64_t kIsPedMale = 0x8B7745B99260A055ull;
   const bool male = !game::has(kIsPedMale) || PED::IS_PED_MALE(p) != FALSE;
   // Each person keeps their own pitch and pace.
@@ -544,27 +550,34 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
       return;
   g_recentSaid.push_back({key, now});
   l.at = now;
+  l.who = who;
+  l.mood = mood;
   if (g_pedQueue.size() >= 3)
     g_pedQueue.pop_front();
   g_pedQueue.push_back(l);
 }
 
-void say(const std::string& spoken)
+void say(const std::string& spoken, bool force)
 {
-  // Not twice: a line already waiting, or said in the last 30 s, isn't said (or shown) again.
+  // Not twice: a line already waiting, or said in the last 30 s, isn't said (or shown) again (unless it's an answer
+  // to something you just did: force).
   const double now = core::now();
   while (!g_recentSaid.empty() && now - g_recentSaid.front().second > 60.0)
     g_recentSaid.pop_front();
   if (std::find(g_queue.begin(), g_queue.end(), spoken) != g_queue.end())
     return;
-  for (const auto& r : g_recentSaid)
-    if (r.first == spoken && now - r.second < 30.0)
-      return;
+  if (!force)
+    for (const auto& r : g_recentSaid)
+      if (r.first == spoken && now - r.second < 30.0)
+        return;
   g_recentSaid.push_back({spoken, now});
   core::log("radio: %s", spoken.c_str());
-  hud::radio("DISPATCH", spoken); // on the radio card, typed as it comes in
+  // On the radio card as the voice starts (typed as it comes in); with no voice, at once.
   if (!voice && !sounds)
+  {
+    hud::radio("DISPATCH", spoken);
     return;
+  }
   if (g_queue.size() >= 4)
     g_queue.pop_front(), g_queueAt.pop_front();
   g_queue.push_back(spoken);
@@ -651,6 +664,14 @@ void tick(double now)
   if (g_wasTalking && !talking)
     g_gapUntil = now + 0.4;
   g_wasTalking = talking;
+  // You're on push to talk: the channel is yours (nothing plays over you, nor into your microphone).
+  if (voice::transmitting())
+    g_gapUntil = std::max(g_gapUntil, now + 0.8);
+  // Lines that waited too long are stale: dispatch after 20 s, a person after 8 s.
+  while (!g_queue.empty() && now - g_queueAt.front() > 20.0)
+    g_queue.pop_front(), g_queueAt.pop_front();
+  while (!g_pedQueue.empty() && now - g_pedQueue.front().at > 8.0)
+    g_pedQueue.pop_front();
   if (talking || now < g_gapUntil)
     return;
   const bool radioReady = !g_queue.empty() && now >= g_quietUntil;
@@ -666,6 +687,7 @@ void tick(double now)
     g_queue.pop_front();
     g_queueAt.pop_front();
     g_wasTalking = true;
+    hud::radio("DISPATCH", text); // the card comes up as the voice starts
     if (voice || sounds)
       startVoice(text);
     else
@@ -676,6 +698,8 @@ void tick(double now)
     const PedLine line = g_pedQueue.front();
     g_pedQueue.pop_front();
     g_wasTalking = true;
+    if (!line.who.empty())
+      hud::dialogue(line.who, line.mood, line.text); // the subtitle as the voice starts
     startPed(line);
   }
 }

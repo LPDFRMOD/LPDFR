@@ -14,7 +14,8 @@ void load(const core::Ini& ini);
 void save(core::Ini& ini);
 
 // The dispatcher says this (queued; one line at a time).
-void say(const std::string& spoken);
+// force: said even if the same line went out in the last 30 s (an answer to something you just did).
+void say(const std::string& spoken, bool force = false);
 // A person near you says this out loud (their own voice: male or female from the model, a pitch of their own;
 // quieter with distance, silent past 35 m).
 void pedSay(const Ped& p, const std::string& line, bool fallback = false);

@@ -99,6 +99,12 @@ void end(const char* why)
     if (contacts::isSuspect(s))
       contacts::dropSuspect(s);
     game::ignoreWorld(s, false);
+    // Calmed down: out of the fight, or the speeder back to normal driving.
+    game::clearTasks(s, false);
+    if (game::inVehicle(s))
+      game::driveWander(s, game::vehicleOf(s), 14.f, game::drive::kNormal);
+    else
+      game::wander(s);
   }
   g_ev = Event{};
   g_next = core::now() + double(minutes) * 60.0 * core::randFloat(0.7f, 1.4f);

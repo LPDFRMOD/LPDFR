@@ -291,6 +291,8 @@ int status(std::string* title, float* distance, std::string* where, bool* code3)
 int definitionCount();
 // The call this person is a suspect in ("assault", "dui", ... the callouts.ini section), or "".
 std::string reasonFor(const Ped& p);
+// The charge for what a call was about ("Burglary"), "" for calls that aren't a crime.
+std::string chargeFor(const std::string& id);
 // How far away calls happen: 0 near, 1 medium (default), 2 far.
 extern int distance;
 }
@@ -401,6 +403,8 @@ void setMic(int index);
 // Free speech: anything you say is matched to the nearest command (Windows dictation), not only the listed wordings.
 bool freeSpeech();
 void setFreeSpeech(bool on);
+// TRUE while you hold push to talk (and while your last words are still being heard): the radio stays quiet.
+bool transmitting();
 } // namespace voice
 
 // The scene around you on duty: calm bystanders, the shots-fired 10-99 call, traffic control (scene.cpp).

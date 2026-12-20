@@ -1051,7 +1051,7 @@ void runRadio(int id)
     if (backup::count() > 0)
       backup::dismiss();
     else
-      radio::say(core::fmt("Copy %s, code four.", radio::callsignSpoken().c_str()));
+      radio::say(core::fmt("Copy %s, code four.", radio::callsignSpoken().c_str()), true);
     break;
   case kCancel:
     if (backup::count() > 0)
@@ -1069,7 +1069,7 @@ void runRadio(int id)
     radio::say(core::fmt("Copy %s, show you on scene.", radio::callsignSpoken().c_str()));
     break;
   case kAck:
-    radio::say("Ten four.");
+    radio::say("Ten four.", true);
     break;
   case kRadar:
     radar::toggle();
@@ -1188,7 +1188,7 @@ bool rpReply(const std::string& said)
     line = pick({"Copy.", "Ten four.", "Copy that, standing by.", "Dispatch copies."});
   if (line.find(cs) == std::string::npos && core::chance(0.5f))
     line = cs + ", " + line;
-  radio::say(line);
+  radio::say(line, true);
   core::log("voice: roleplay on the radio, dispatch \"%s\"", line.c_str());
   return true;
 }
@@ -1412,6 +1412,11 @@ void setMic(int index)
 bool freeSpeech()
 {
   return g_freeSpeech;
+}
+
+bool transmitting()
+{
+  return g_held || g_listen;
 }
 
 void setFreeSpeech(bool on)

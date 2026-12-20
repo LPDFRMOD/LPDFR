@@ -1170,6 +1170,13 @@ void arrest(const Ped& p, bool byOfficer)
 {
   if (!game::exists(p) || game::dead(p))
     return;
+  // A suspect of the call you're on: charged with what the call was about (a shoplifter with theft, not "no charges").
+  {
+    const std::string charge = callouts::chargeFor(callouts::reasonFor(p));
+    std::vector<std::string>& extra = persona::conduct(p).extra;
+    if (!charge.empty() && std::find(extra.begin(), extra.end(), charge) == extra.end())
+      extra.push_back(charge);
+  }
   // You cuff them yourself: out of your car, at arm's length, and they out of theirs.
   if (!byOfficer)
   {
