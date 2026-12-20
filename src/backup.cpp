@@ -10,7 +10,8 @@ namespace backup
 {
 namespace
 {
-constexpr int kMaxUnits = 4;
+constexpr int kMaxUnits = 4; // police units (patrol, SWAT, air)
+constexpr int kMaxEms = 2;   // medic units, on top of them
 constexpr uint64_t kHeliChase = 0xC72F525F537C4E24ull;
 constexpr uint64_t kIsSirenOn = 0x2BD8340A7E0612F6ull;
 
@@ -1239,11 +1240,30 @@ const char* typeName(Type t)
   return kNames[int(t)];
 }
 
+// Police units with you (EMS has its own limit: a shooting that brought every unit still leaves room for a medic).
+int policeUnits()
+{
+  int n = 0;
+  for (const Unit& u : g_units)
+    n += u.type != Type::Ems && u.stage != Stage::Leaving ? 1 : 0;
+  return n;
+}
+
+int emsUnits()
+{
+  int n = 0;
+  for (const Unit& u : g_units)
+    n += u.type == Type::Ems && u.stage != Stage::Leaving ? 1 : 0;
+  return n;
+}
+
 void request(Type t)
 {
   if (!duty::on())
     return core::notify("Go on duty first.");
-  if (int(g_units.size()) >= kMaxUnits)
+  if (t == Type::Ems && emsUnits() >= kMaxEms)
+    return core::notify("Dispatch: %d medic unit%s already on the way to you.", kMaxEms, kMaxEms == 1 ? " is" : "s are");
+  if (t != Type::Ems && policeUnits() >= kMaxUnits)
     return core::notify("Dispatch: %d units are already assigned to you. Release some first.", kMaxUnits);
   radio::chirp();
   const std::string where = radio::district(game::pos(game::me()));
@@ -1320,7 +1340,7 @@ bool requestAirSearch()
   Vector3 at;
   if (airPosition(&at))
     return true;
-  if (int(g_units.size()) >= kMaxUnits || !spawn(Type::Air, true))
+  if (policeUnits() >= kMaxUnits || !spawn(Type::Air, true))
     return false;
   return true;
 }
@@ -1333,11 +1353,11 @@ void request()
 int requestPursuit(int cars)
 {
   // The first now, the others a few seconds apart: building cars in the same moment is heavy on the game.
-  if (cars <= 0 || int(g_units.size()) >= kMaxUnits || !spawn(Type::Patrol3, true))
+  if (cars <= 0 || policeUnits() >= kMaxUnits || !spawn(Type::Patrol3, true))
     return 0;
   for (int i = 1; i < cars; ++i)
     radio::later(4.0 * i, [] {
-      if (pursuit::active() && int(g_units.size()) < kMaxUnits)
+      if (pursuit::active() && policeUnits() < kMaxUnits)
         spawn(Type::Patrol3, true);
     });
   return cars;
@@ -1357,10 +1377,7 @@ void dismiss()
 
 int count()
 {
-  int n = 0;
-  for (const Unit& u : g_units)
-    n += u.stage != Stage::Leaving ? 1 : 0;
-  return n;
+  return policeUnits(); // backup: EMS isn't counted
 }
 
 std::vector<Ped> officers()
