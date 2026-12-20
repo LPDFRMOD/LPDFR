@@ -392,6 +392,11 @@ int headlights(const Vehicle& v, std::string* text = nullptr);
 // Switches the car's lights on (low beams) or off through the game's own switch, taking a lock off the flags first.
 // FALSE: not possible here.
 bool setHeadlights(const Vehicle& v, bool on, int* unlocked = nullptr);
+// When the low beams aren't among the car's light flags, the lights of every part on the car are registered again
+// by the game's own routine. 1: the low beams are among the flags (now), 0: they aren't, -1: can't tell here.
+int registerLights(const Vehicle& v, std::string* text = nullptr);
+// A car LPDFR built: looked at a few times while its parts settle, its lights registered when they're missing.
+void watch(const Vehicle& v);
 } // namespace elights
 
 // Vehicle parts through the game's own code (vparts.cpp, from Kerosene): the full part list and the game's add
