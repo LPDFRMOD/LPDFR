@@ -102,7 +102,7 @@ void attackersTick(double now)
   g_attackers.erase(std::remove_if(g_attackers.begin(), g_attackers.end(),
                                    [now](const Attacker& a) {
                                      return !game::exists(a.ped) || game::dead(a.ped) || contacts::inCustody(a.ped) ||
-                                            contacts::isStopped(a.ped) ||
+                                            (contacts::isStopped(a.ped) && !game::armed(a.ped)) ||
                                             now - a.seen > kRememberAttacker;
                                    }),
                     g_attackers.end());
@@ -124,6 +124,10 @@ void attackersTick(double now)
                           yesB(vh::invoke<uint64_t>(kIsShooting, p));
     const bool dealtWith = contacts::known(p) && !pursuit::involves(p);
     bool attacking = shooting;
+    // Someone you stopped who pulls a gun and fights you: an attacker all the same (the game puts them in combat
+    // with you; a calm driver never is).
+    if (!attacking && dealtWith && game::armed(p) && !contacts::inCustody(p))
+      attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, me));
     if (!attacking && !dealtWith && game::armed(p))
     {
       attacking = yesB(vh::invoke<uint64_t>(kInCombatWith, p, me));

@@ -68,6 +68,20 @@ Ped nearestThreat(float within)
     all.push_back(p);
   for (const Ped& p : scene::attackers()) // anyone armed attacking you or an officer
     all.push_back(p);
+  // And what they see themselves: anyone armed close by firing, or fighting you or them (not police, not in cuffs).
+  constexpr uint64_t kIsShooting = 0x32F80E5ECB9E97D7ull, kInCombatWith = 0x9959D871B7A60E03ull;
+  const Ped me = game::me();
+  for (const Ped& p : game::nearbyPeds(within, 32))
+  {
+    if (!game::exists(p) || game::dead(p) || p == me || p == g_p || game::isPlayer(p) || !game::isHuman(p) ||
+        game::isCop(p) || contacts::inCustody(p) || !game::armed(p))
+      continue;
+    const bool firing = game::has(kIsShooting) && (vh::invoke<uint64_t>(kIsShooting, p) & 0xFF);
+    const bool fighting = game::has(kInCombatWith) && ((vh::invoke<uint64_t>(kInCombatWith, p, me) & 0xFF) ||
+                                                       (vh::invoke<uint64_t>(kInCombatWith, p, g_p) & 0xFF));
+    if (firing || fighting)
+      all.push_back(p);
+  }
   for (const Ped& p : all)
     if (game::exists(p) && !game::dead(p) && !contacts::inCustody(p))
     {
