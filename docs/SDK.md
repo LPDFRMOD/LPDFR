@@ -115,7 +115,7 @@ they return a `std::string`.
 
 | Function | C++ | |
 |---|---|---|
-| `modVersion()` | `lpdfr::modVersion()` | `"0.9.0"` |
+| `modVersion()` | `lpdfr::modVersion()` | `"0.9.2"` |
 | `isOnDuty()` | `lpdfr::onDuty()` | |
 | `getStatus()` | `lpdfr::status()` | an `LpdfrStatus`, below |
 | `isAvailable()` | `lpdfr::available()` | 10-8 with nothing to deal with for a minute: what dispatch waits for before a call or a crime on patrol |

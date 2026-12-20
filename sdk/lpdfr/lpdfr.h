@@ -186,7 +186,7 @@ typedef struct LpdfrApi
   uint32_t version; /* LPDFR_API_VERSION it implements */
 
   /* ---- LPDFR and the player ---- */
-  const char* (*modVersion)(void); /* "0.9.0" */
+  const char* (*modVersion)(void); /* "0.9.2" */
   int (*isOnDuty)(void);
   int (*getStatus)(void);          /* LpdfrStatus */
   /* Strings: written to buf (cut to cap - 1 bytes, always ended); the return is the full length, 0 for none. */
