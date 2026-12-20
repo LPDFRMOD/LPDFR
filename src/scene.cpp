@@ -175,6 +175,7 @@ void shotsFired()
   const Ped me = game::me();
   const std::string where = radio::district(game::pos(me));
   core::log("shots fired: 10-99 called");
+  callouts::set1099();
   core::notify("Shots fired! Dispatch is sending Code 3 units to you.");
   radio::say(core::fmt("Shots fired, shots fired! %s, ten ninety nine, officer needs assistance in %s!",
                        radio::callsignSpoken().c_str(), where.c_str()));

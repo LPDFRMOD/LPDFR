@@ -546,12 +546,18 @@ struct Inbox
 };
 std::vector<Inbox> g_inbox; // API requests, handled on LPDFR's own tick
 bool g_busy = false;        // 10-6: you told dispatch you're busy, no calls until 10-8
+bool g_1099 = false;        // 10-99: shots fired; stays until you go 10-8 yourself
+double g_clearAt = 0;       // the last moment anything was going on (a call, a chase, a stop, a prisoner...)
+bool g_owe108 = false;      // something happened since the last 10-8: dispatch says it when you're clear
+
 
 // Why dispatch won't send you a call now (nullptr: it will).
 const char* holdReason()
 {
   if (g_busy)
     return "you're 10-6";
+  if (g_1099)
+    return "you're 10-99";
   if (contacts::custodyCount() > 0)
     return "you have someone in custody";
   // A traffic stop or someone detained: dispatch waits until you've let them go (or arrested them and booked
@@ -562,6 +568,11 @@ const char* holdReason()
   std::string crime;
   if (ambient::status(&crime))
     return "you're dealing with something on patrol";
+  if (pursuit::active())
+    return "you're in a pursuit";
+  // A minute to clear the last scene before anything new (back 10-8).
+  if (core::now() - g_clearAt < 60.0)
+    return "you're clearing the last scene";
   return nullptr;
 }
 
@@ -625,6 +636,15 @@ struct Leaving
 };
 std::vector<Leaving> g_leaving;
 Call g;
+
+// Anything on your hands right now: a call (waiting or active), a chase, someone stopped or in custody, a crime on
+// patrol, a transport, a 10-99.
+bool engaged()
+{
+  std::string crime;
+  return g.state != State::None || pursuit::active() || contacts::stoppedCount() > 0 || contacts::custodyCount() > 0 ||
+         ambient::status(&crime) || transport::busy() || g_1099;
+}
 double g_nextOffer = 0;
 bool spawnActors(); // the people of a call away from you, made when you get close
 void startScene();
@@ -2348,7 +2368,26 @@ void tick(double now)
   const bool onDuty = duty::on();
   if (onDuty && !g_wasOnDuty)
     g_nextOffer = now + 30.0;
+  if (!onDuty)
+    g_1099 = false, g_owe108 = false;
   g_wasOnDuty = onDuty;
+  // Back 10-8: anything going on keeps the clock at now; a minute after the last of it, dispatch shows you 10-8
+  // (calls and crimes on patrol wait until then). A 10-99 is yours to clear.
+  if (onDuty)
+  {
+    if (engaged())
+    {
+      g_clearAt = now;
+      if (g.state == State::EnRoute || g.state == State::OnScene || pursuit::active() || contacts::stoppedCount() > 0 ||
+          contacts::custodyCount() > 0)
+        g_owe108 = true;
+    }
+    else if (g_owe108 && !g_busy && now - g_clearAt >= 60.0)
+    {
+      g_owe108 = false;
+      radio::say(core::fmt("%s, show you ten eight.", radio::callsignSpoken().c_str()));
+    }
+  }
   while (!g_inbox.empty())
   {
     const Inbox m = g_inbox.front();
@@ -2898,13 +2937,54 @@ bool busy()
   return g_busy;
 }
 
+void set1099()
+{
+  if (g_1099)
+    return;
+  g_1099 = true;
+  g_owe108 = true;
+  core::log("status: 10-99");
+}
+
+bool in1099()
+{
+  return g_1099;
+}
+
+// Free for something new: 10-8, nothing on your hands for a minute (calls and crimes on patrol both wait for this).
+bool available()
+{
+  return duty::on() && !g_busy && !g_1099 && !engaged() && core::now() - g_clearAt >= 60.0;
+}
+
+// Back 10-8 after a 10-99 (yours to say: the shooting may not be over when the shooter is down).
+void clear1099()
+{
+  if (!g_1099)
+    return;
+  g_1099 = false;
+  g_clearAt = core::now() - 60.0; // you said you're clear: no minute's wait on top
+  g_owe108 = false;
+  radio::chirp();
+  core::notify("10-8: back in service after the 10-99.");
+  radio::say(core::fmt("%s, ten eight, scene is code four.", radio::callsignSpoken().c_str()), true);
+  radio::later(2.5, [] {
+    radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str()), true);
+  });
+}
+
 void requestCall(const std::string& id);
 
 void addRows(ui::Items& items)
 {
-  // Your status first: 10-6 (busy, no calls) or 10-8 (available).
+  // Your status first: 10-99 (shots fired), 10-6 (busy, no calls) or 10-8 (available).
   items.push_back(ui::section("Status"));
-  if (g_busy)
+  if (g_1099)
+    items.push_back(ui::colored(ui::action("10-8: back in service", "You're 10-99. Once the scene is safe, tell dispatch "
+                                                                   "you're back in service.",
+                                           [] { clear1099(); }),
+                                ui::kGreen));
+  else if (g_busy)
     items.push_back(ui::colored(ui::action("10-8: back in service", "You're 10-6. Tell dispatch you're available for calls again.",
                                            [] { setBusy(false); }),
                                 ui::kGreen));

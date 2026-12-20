@@ -258,6 +258,12 @@ void load();
 // 10-6 (busy: dispatch holds your calls) and 10-8 (back in service).
 void setBusy(bool busy);
 bool busy();
+// 10-99 (shots fired): set by the scene, cleared only by you going 10-8 from the radio page.
+void set1099();
+bool in1099();
+void clear1099();
+// Free for something new: 10-8 and nothing on your hands for a minute (calls and crimes on patrol wait for it).
+bool available();
 void tick(double now);
 bool pending();
 bool active();

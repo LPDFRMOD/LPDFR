@@ -997,6 +997,13 @@ void drawStatusBar()
     s.title = chaseTitle + "  \xC2\xB7  " + radio::district(here);
     s.where = chaseDetail;
   }
+  else if (callouts::in1099())
+  {
+    // 10-99 until you say 10-8 (the radio page).
+    s.state = hud::State::Emergency;
+    s.title = "Shots fired: officer needs assistance";
+    s.where = radio::district(here) + "  \xC2\xB7  go 10-8 from the radio page when it's over";
+  }
   else if (call == 1)
   {
     s.state = hud::State::Dispatch;

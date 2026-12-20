@@ -1198,6 +1198,9 @@ void stop(const Ped& p, bool mayFlee, bool parked)
   c.nextTask = now + 4.0;
   if (!parked)
     duty::countStop();
+  // Someone stopped or detained (on foot too): a call that was waiting for you goes to another unit.
+  if (callouts::pending())
+    callouts::decline();
 }
 
 void releaseNow(const Ped& p, bool cited);

@@ -191,6 +191,7 @@ const char* stateName(State s)
   case State::Busy: return "10-6";
   case State::TrafficStop: return "10-11";
   case State::Custody: return "10-15";
+  case State::Emergency: return "10-99";
   }
   return "";
 }
@@ -207,6 +208,7 @@ uint32_t stateColor(State s)
   case State::Busy: return 0x8A96A8FF;
   case State::TrafficStop: return 0xFFB020FF;
   case State::Custody: return 0xB07CFFFF;
+  case State::Emergency: return 0xFF2D2DFF;
   }
   return 0xFFFFFFFF;
 }

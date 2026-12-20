@@ -179,9 +179,11 @@ namespace drive
 // GTA VI's driving flags (VISE's research on 1.0.2.1; not GTA V's numbering): bit 0 stop for cars, 1 stop for peds,
 // 7 stop at lights, 8 go off-road to get round, 9 drive into oncoming traffic, 19 use shortcuts, 20 change lanes,
 // 30 force join in the road's direction.
+// Bits 2-5 are unnamed in this build's tables; in GTA V (whose bits 0, 1, 7 and 8 match these) they are swerve round
+// cars, steer round empty vehicles, peds and objects: without them units drove into the traffic in their way.
 constexpr int kNormal = 0x00104083;   // the game's own default: stops for cars, peds and lights
-constexpr int kRushed = 0x40180300;   // Code 3: never stops, changes lanes, oncoming and off-road to get round
-constexpr int kReckless = 0x00180300; // fleeing: the same, any direction
+constexpr int kRushed = 0x4018033C;   // Code 3: never stops, steers round traffic, changes lanes, oncoming, off-road
+constexpr int kReckless = 0x0018033C; // fleeing: the same, any direction
 }
 bool driveTo(const Ped& driver, const Vehicle& v, Vector3 at, float speed, int style, float stopRange);
 bool driveWander(const Ped& driver, const Vehicle& v, float speed, int style);

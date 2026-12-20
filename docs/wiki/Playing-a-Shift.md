@@ -31,7 +31,11 @@ near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad â
 - **Questions about the call matter.** Ask what happened, what they're carrying, who else is involved, or whether
   they'll cooperate, and the answer can change the call: they may confess, admit to a weapon or drugs, give up an
   accomplice, calm down, or run or fight. It depends on their mood, their nerve and what they're hiding.
-- No calls come while you're on a traffic stop, have someone detained or in custody, or are **10-6** (busy). **10-8** puts you back in
+- Nothing new comes until you're **back 10-8**: no call and no crime on patrol while you're on a call, in a
+  chase, on a traffic stop (**10-11**), have someone detained or in custody (**10-15**) or are **10-6**, and for a
+  minute after the last of it ends (dispatch then says "show you ten eight").
+- **Shots fired** puts you **10-99** (red on the status bar): backup comes Code 3 and nothing new comes until you
+  pick **10-8: back in service** on the radio page. **10-8** puts you back in
   service. Both are on the radio page.
 - Want a particular call? **Choose a callout...** in the police menu lists every call A to Z; pick one and
   dispatch sends it to you. **Request a callout** gets you a random one now.

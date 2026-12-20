@@ -18,7 +18,8 @@ enum class State
   Pursuit,
   Busy,       // 10-6
   TrafficStop, // 10-11: on a traffic stop (no calls)
-  Custody      // 10-15: prisoners in custody
+  Custody,     // 10-15: prisoners in custody
+  Emergency    // 10-99: shots fired, officer needs assistance
 };
 struct Status
 {

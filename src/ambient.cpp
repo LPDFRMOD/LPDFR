@@ -226,11 +226,8 @@ bool startCarjack()
 
 bool canStart()
 {
-  std::string t, w;
-  float d = 0;
-  bool c3 = false;
-  return duty::on() && !callouts::busy() && callouts::status(&t, &d, &w, &c3) == 0 && !pursuit::active() &&
-         contacts::stoppedCount() == 0 && contacts::custodyCount() == 0 && !transport::busy();
+  // Only when you're back 10-8: nothing on your hands for a minute (not straight after a call, a chase, a 10-99).
+  return callouts::available();
 }
 } // namespace
 
