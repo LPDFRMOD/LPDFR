@@ -56,6 +56,7 @@ const char* const kNames[] = {"off", "lights only", "lights and siren"};
 struct Settings
 {
   bool enabled = true, stickBlip = false, lightsOnly = true, policeOnly = false;
+  bool headlightFix = true; // lpdfr.ini headlight_fix
   double quickOff = 0.4;
   int offKey = 'O';
 };
@@ -111,6 +112,7 @@ void loadSettings()
   g_set.stickBlip = flag("lightbar_stick_blip", "0");
   g_set.lightsOnly = flag("lightbar_lights_only", "1");
   g_set.policeOnly = flag("lightbar_police_only", "0");
+  g_set.headlightFix = flag("headlight_fix", "1");
   g_set.quickOff = std::atof(ini.get("lightbar_quick_off", "0.4").c_str());
   if (!(g_set.quickOff >= 0 && g_set.quickOff <= 3))
     g_set.quickOff = 0.4;
@@ -248,6 +250,150 @@ bool ready()
   }
   return ok == 1;
 }
+
+// ---- Headlights of a car LPDFR built ----
+// The headlight button (INPUT_VEH_HEADLIGHT: a tap of B on a pad, holding it ducks) switches a car's lights. On a car
+// LPDFR built, one line goes to the log when you get in (the light switch, the flags behind the lamps and their
+// locks, and what the car's light slots hold), one after each tap (what it changed) and one when the lights change
+// by themselves. A tap the game answers with no change at all is answered here (lpdfr.ini headlight_fix = 0 leaves
+// it to the game): the lights go on, or off when they were lit, through the game's own switch (elights.cpp has how
+// the switch works).
+constexpr uint64_t kJustPressed = 0xE224B6D0A7FBE8EFull; // IS_CONTROL_JUST_PRESSED
+constexpr uint64_t kPressed = 0x6A8DA5B50C5DE432ull;     // IS_CONTROL_PRESSED
+constexpr uint32_t kHeadlight = 0xF1301666u;             // INPUT_VEH_HEADLIGHT
+constexpr double kTapLongest = 0.35, kTapAnswer = 0.6;
+constexpr int kHeadLines = 40; // log lines about one car's headlights at most
+
+struct Head
+{
+  Vehicle car;
+  int key = -2;       // the lights as last logged
+  int before = -2;    // the lights when the button went down
+  double downAt = -1; // the button is down since
+  double upAt = -1;   // a tap ended then: its answer is looked at kTapAnswer later
+  double held = 0;
+  double nextLook = 0;
+  int lines = 0;
+};
+Head g_head;
+
+// What the car's light slots hold: the headlights and their tint, the bulbs, the lamp set, the emergency light set
+// and the chassis (whose light set has the lamps of the low and high beams).
+std::string lightSlots(const Vehicle& v)
+{
+  struct Slot
+  {
+    uint32_t hash;
+    const char* name;
+  };
+  static const Slot kSlots[] = {{0x1E614435u, "headlights"}, {0x1EAD7C99u, "headlight tint"}, {0xDBA01671u, "bulbs"},
+                                {0xFFAA811Fu, "lamps"},      {0x2964C66Au, "light set"},      {0xD418625Eu, "chassis"}};
+  std::vector<uint32_t> slots;
+  for (const Slot& s : kSlots)
+    slots.push_back(s.hash);
+  const std::vector<int> closed = vparts::slotsClosed(v, slots);
+  std::string out;
+  for (size_t i = 0; i < slots.size(); ++i)
+  {
+    uint32_t part = 0;
+    const bool read = vparts::slotItem(v, slots[i], &part);
+    out += core::fmt("%s %s %08X %s", i ? "," : "", kSlots[i].name, kSlots[i].hash,
+                     !read ? "unread" : part ? core::fmt("holds %08X", part).c_str() : "empty");
+    if (i < closed.size() && closed[i] != 0)
+      out += closed[i] > 0 ? " CLOSED" : " (open or closed: unread)";
+  }
+  return out;
+}
+
+void watchHeadlights(double now)
+{
+  Head& h = g_head;
+  Vehicle v = game::myVehicle();
+  if (!game::exists(v) || !game::has(kSeatPed) || vh::invoke<Entity>(kSeatPed, v, int32_t(-1)) != game::me() ||
+      !fleet::madeHere(v))
+    v = Vehicle{};
+  if (v != h.car)
+  {
+    h = Head{};
+    h.car = v;
+    if (!game::exists(v))
+      return;
+    std::string text;
+    h.key = elights::headlights(v, &text);
+    core::log("headlights: you drive %s: %s; slots:%s", game::ref(v).c_str(), text.c_str(), lightSlots(v).c_str());
+    h.lines = 1;
+    return;
+  }
+  if (!game::exists(v) || !game::has(kJustPressed) || !game::has(kPressed))
+    return;
+  if (ui::isOpen() || input::contextHeld())
+  {
+    // An LPDFR menu, or LT held for its commands: the button is LPDFR's then, not the game's.
+    h.downAt = h.upAt = -1;
+    return;
+  }
+  const bool down = yes(vh::invoke<uint64_t>(kPressed, int32_t(0), kHeadlight));
+  if (yes(vh::invoke<uint64_t>(kJustPressed, int32_t(0), kHeadlight)) && h.downAt < 0)
+  {
+    h.downAt = now;
+    h.upAt = -1;
+    h.before = elights::headlights(v);
+  }
+  else if (h.downAt >= 0 && !down)
+  {
+    h.held = now - h.downAt;
+    h.downAt = -1;
+    if (h.held <= kTapLongest)
+      h.upAt = now;
+    else if (h.lines < kHeadLines && ++h.lines)
+      core::log("headlights: the button was held %.2f s (not a tap: the game ducks)", h.held);
+  }
+  if (h.upAt >= 0 && now - h.upAt >= kTapAnswer)
+  {
+    h.upAt = -1;
+    std::string text;
+    int after = elights::headlights(v, &text);
+    if (after < 0 || h.before < 0)
+      return; // not readable here: said once, when you got in
+    const bool same = after == h.before;
+    std::string did;
+    if (same && g_set.headlightFix)
+    {
+      const bool lit = ((after >> 3) | (after >> 7)) & 1;
+      int unlocked = 0;
+      if (elights::setHeadlights(v, !lit, &unlocked))
+      {
+        did = core::fmt("; LPDFR switched them %s (headlight_fix%s), now: ", lit ? "off" : "on",
+                        unlocked ? core::fmt(", %d lock(s) taken off", unlocked).c_str() : "");
+        after = elights::headlights(v, &text);
+      }
+      else
+        did = "; headlight_fix can't switch them here: ";
+    }
+    if (h.lines < kHeadLines && ++h.lines)
+      core::log("headlights: button tapped (%.2f s): %s%s%s", h.held,
+                same ? "the game changed nothing" : "the game changed them, now: ", did.c_str(),
+                same && did.empty() ? (std::string(": ") + text).c_str() : text.c_str());
+    h.key = after;
+    h.nextLook = now + 1.0;
+    return;
+  }
+  // By themselves (the automatic switch at dusk, the vehicle menu, a script): looked at four times a second, and
+  // not while a tap is being answered.
+  if (now < h.nextLook || h.downAt >= 0 || h.upAt >= 0)
+    return;
+  h.nextLook = now + 0.25;
+  const int key = elights::headlights(v);
+  if (key == h.key)
+    return;
+  h.key = key;
+  if (h.lines < kHeadLines && ++h.lines)
+  {
+    std::string text;
+    elights::headlights(v, &text);
+    core::log("headlights: changed: %s", text.c_str());
+  }
+}
 } // namespace
 
 bool active()
@@ -261,6 +407,7 @@ void tick(double now)
 {
   if (!g_loaded)
     loadSettings();
+  watchHeadlights(now);
   if (!g_set.enabled || !ready())
     return;
   ++g_ticks;
