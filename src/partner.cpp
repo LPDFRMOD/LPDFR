@@ -20,6 +20,11 @@ Ped g_p;
 int g_blip = 0;
 double g_next = 0, g_nextLine = 0;
 bool g_wasOnDuty = false, g_toldDown = false;
+// Fallen partner: when (the body is let go after a minute and another officer is sent). You dying: when you were
+// last seen dead, and since when you're up again.
+double g_downAt = 0;
+bool g_meDead = false;
+double g_meUpAt = 0;
 enum class Doing
 {
   Follow,
@@ -42,6 +47,8 @@ void line(Doing about, const Ped& who, const char* const* lines, int n, double n
 {
   if (!game::exists(g_p) || (about == g_saidFor && who == g_saidAbout))
     return; // already said something about this
+  if (voice::transmitting())
+    return; // you're on the radio: not talked over (not marked said, so it can still come once you let go)
   g_saidFor = about, g_saidAbout = who;
   if (now < g_nextLine)
     return;
@@ -166,8 +173,8 @@ bool told(int topic, const Entity& who)
 // Says it (subtitle and voice) unless already said, or another line went out a moment ago. urgent: no wait.
 bool tell(int topic, const Entity& who, const std::string& text, double now, bool urgent = false)
 {
-  if (!game::exists(g_p) || told(topic, who) || (!urgent && now < g_nextTell))
-    return false;
+  if (!game::exists(g_p) || told(topic, who) || (!urgent && now < g_nextTell) || voice::transmitting())
+    return false; // said already, too soon, or you're holding push to talk (it can still come after)
   g_told.push_back({topic, who});
   if (g_told.size() > 120)
     g_told.erase(g_told.begin());
@@ -414,18 +421,13 @@ Ped ped()
   return g_p;
 }
 
-void bring()
+namespace
 {
-  if (!duty::on())
-    return core::notify("Go on duty first.");
-  if (present())
-    return core::notify("Your partner is already with you.");
-  if (game::exists(g_p))
-    sendHome(); // the last one fell: their body goes
-  const std::string code = duty::departmentCode();
+// A place on foot 15-30 m behind you (or round a corner) that isn't on screen: a partner put there walks up
+// rather than appearing at your side. FALSE when none of a few tries is out of view.
+bool hiddenSpotBehind(Vector3* out)
+{
   const Ped self = game::me();
-  // Made out of sight (behind you or round a corner, 15-30 m off) and walks up, rather than appearing at your side.
-  Vector3 at = game::offset(self, 1.6f, -12.f, 0.f);
   for (int k = 0; k < 10; ++k)
   {
     const float side = core::randFloat(-1.f, 1.f) * 14.f, back = -core::randFloat(15.f, 30.f);
@@ -437,11 +439,28 @@ void bring()
                       sy > 0.f && sy < 1.f;
     if (!seen && game::dist2d(spot, game::pos(self)) > 10.f)
     {
-      at = spot;
-      break;
+      *out = spot;
+      return true;
     }
   }
+  return false;
+}
+
+// replacement: sent after the last one fell or after you were down (dispatch says so, not the start-of-shift hello).
+void bringOne(bool replacement)
+{
+  if (!duty::on())
+    return core::notify("Go on duty first.");
+  if (present())
+    return core::notify("Your partner is already with you.");
+  if (game::exists(g_p))
+    sendHome(); // the last one fell: their body goes
+  const std::string code = duty::departmentCode();
+  const Ped self = game::me();
+  Vector3 at = game::offset(self, 1.6f, -12.f, 0.f);
+  hiddenSpotBehind(&at);
   g_p = fleet::spawnPed(duty::streetOfficers(code, core::chance(0.4f)), at, game::heading(self));
+  g_downAt = 0;
   if (!game::exists(g_p))
     return core::notify("No partner available right now.");
   game::keep(g_p);
@@ -455,12 +474,25 @@ void bring()
   g_doing = Doing::Follow;
   g_toldDown = false;
   persona::identify(g_p);
+  core::log("partner: %s joins you%s", persona::realName(g_p).c_str(), replacement ? " (replacement)" : "");
+  if (replacement)
+  {
+    core::notify("Officer %s is your new partner. They're on their way to you.", persona::realName(g_p).c_str());
+    radio::say(core::fmt("%s, Dispatch. We're sending you another unit to ride with you, Officer %s.",
+                         radio::callsignSpoken().c_str(), persona::realName(g_p).c_str()));
+    return;
+  }
   core::notify("Your partner tonight: Officer %s.", persona::realName(g_p).c_str());
-  core::log("partner: %s joins you", persona::realName(g_p).c_str());
   static const char* const hello[] = {"Ready when you are.", "Let's have a quiet one for once.", "I'll ride shotgun.",
                                       "Coffee's on you this time.", "Try not to crash the car tonight."};
   g_nextLine = 0;
   line(Doing::Ride, Ped{}, hello, 5, core::now());
+}
+} // namespace
+
+void bring()
+{
+  bringOne(false);
 }
 
 // Partners who've gone home: they walk off and are taken away once out of sight.
@@ -515,6 +547,40 @@ void tick(double now)
   if (!on && g_wasOnDuty)
     sendHome();
   g_wasOnDuty = on;
+
+  // You went down: nothing to do meanwhile. Up again (a couple of seconds after, as duty does it) the partner
+  // left at the scene goes home (taken away out of sight) and, with the Partner setting on, another meets you.
+  const Ped self0 = game::me();
+  if (!game::exists(self0) || game::dead(self0))
+  {
+    g_meDead = true, g_meUpAt = 0;
+    return;
+  }
+  if (g_meDead)
+  {
+    if (g_meUpAt == 0)
+      g_meUpAt = now;
+    if (now - g_meUpAt < 2.0)
+      return;
+    g_meDead = false;
+    if (on && game::exists(g_p))
+    {
+      core::log("partner: you're back after going down, %s goes home", present() ? "your partner" : "the fallen one");
+      if (game::dead(g_p))
+      {
+        // The body is the game's to clean up now.
+        game::blipRemove(g_blip);
+        game::unclaim(g_p);
+        game::release(g_p);
+        g_p = Ped{};
+      }
+      else
+        sendHome();
+      if (enabled)
+        bringOne(true);
+    }
+  }
+
   if (!game::exists(g_p))
     return;
   if (game::dead(g_p))
@@ -522,9 +588,22 @@ void tick(double now)
     if (!g_toldDown)
     {
       g_toldDown = true;
+      g_downAt = now;
       game::blipRemove(g_blip);
       core::notify("Officer down! Your partner has been hit.");
       radio::say(core::fmt("%s, officer down, officer down! Requesting EMS.", radio::callsignSpoken().c_str()));
+    }
+    // A minute on, once the body is out of sight (or after three minutes regardless), it's let go for the game to
+    // clean up, and dispatch sends another officer if you have the Partner setting on.
+    if (g_downAt > 0 && now - g_downAt > 60.0 && (!game::inSight(g_p) || now - g_downAt > 180.0))
+    {
+      core::log("partner: the fallen partner's body is let go");
+      game::unclaim(g_p);
+      game::release(g_p);
+      g_p = Ped{};
+      g_downAt = 0;
+      if (on && enabled)
+        bringOne(true);
     }
     return;
   }
@@ -703,8 +782,19 @@ void tick(double now)
   if (g_doing != Doing::Follow || now >= g_retaskAt)
   {
     const float d = game::distTo(g_p);
-    if (d > 80.f)
-      game::teleport(g_p, game::offset(self, 1.6f, -2.f, 0.f));
+    Vector3 spot;
+    if (d > 80.f && !game::inSight(g_p))
+    {
+      // Far behind and out of view: put them somewhere out of sight 15-30 m back and let them run up; next to you
+      // only when there's nowhere hidden.
+      if (hiddenSpotBehind(&spot))
+      {
+        game::teleport(g_p, spot);
+        game::follow(g_p, self, game::vec(1.5f, -1.5f, 0.f), 3.f);
+      }
+      else
+        game::teleport(g_p, game::offset(self, 1.6f, -2.f, 0.f));
+    }
     else if (d > 3.f)
       game::follow(g_p, self, game::vec(1.5f, -1.5f, 0.f), d > 15.f ? 3.f : d > 6.f ? 2.f : 1.f);
     g_doing = Doing::Follow, g_retaskAt = now + 2.5;
@@ -729,6 +819,7 @@ void load()
 void clear()
 {
   sendHome();
+  g_downAt = 0;
   for (Ped& p : g_goingHome)
     if (game::exists(p))
     {
