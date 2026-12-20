@@ -23,6 +23,12 @@ bool parseEntity(const std::string& text, Entity* out);
 // Plugins' rows in the police menu (under "Plugins"; nothing when none is registered).
 void addRows(ui::Items& items);
 
+// The plugins in mods\lpdfr\plugins (loaded on the first tick): each with its status, for Settings > Plugins.
+void addPluginRows(ui::Items& items);
+int pluginCount();
+// Just before a reload unloads LPDFR: each plugin's unload, its scripts and events end.
+void unloadPlugins();
+
 // Plugin callouts (callouts.cpp calls these with the index addScripted was given).
 enum class CalloutStep
 {

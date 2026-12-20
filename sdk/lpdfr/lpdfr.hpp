@@ -7,10 +7,13 @@
 //     ...  // override onApproach (make the scene), onScene, onTick, onEnded
 //   };
 //
-//   void registerAll()            // call this when you hear "lpdfr.ready" (and once at start: LPDFR may be first)
+//   // A DLL in mods\lpdfr\plugins: LPDFR calls this once it's ready.
+//   LPDFR_PLUGIN_EXPORT int LpdfrPluginLoad(const LpdfrApi*, HMODULE self)
 //   {
-//     lpdfr::registerCallout<BankRobbery>(g_module, "mymod_bank", "Bank robbery", "Alarm at the bank in {district}.");
-//     lpdfr::addMenuItem(g_module, "My plugin: hello", "Says hello.", [] { lpdfr::notify("Hello!"); });
+//     lpdfr::registerCallout<BankRobbery>(self, "mymod_bank", "Bank robbery", "Alarm at the bank in {district}.");
+//     lpdfr::addMenuItem(self, "My plugin: hello", "Says hello.", [] { lpdfr::notify("Hello!"); });
+//     lpdfr::subscribe(self, "lpdfr.ped.arrested", [](const std::string& json) { /* ... */ });
+//     return 1;
 //   }
 //
 // This file is part of LPDFR (GPL-3.0). As an interface definition it may also be used under the MIT licence.
@@ -402,6 +405,45 @@ inline void removeMenuItem(int id)
 {
   if (const LpdfrApi* a = api())
     a->removeMenuItem(id);
+}
+
+// ---- Events ----
+// LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*"): fn gets the event's JSON at the start of the next frame.
+inline int subscribe(HMODULE plugin, const std::string& event, std::function<void(const std::string& json)> fn)
+{
+  const LpdfrApi* a = api();
+  if (!a)
+    return 0;
+  using Fn = std::function<void(const std::string&)>;
+  static std::vector<std::unique_ptr<Fn>> handlers; // kept for as long as the plugin is loaded
+  handlers.push_back(std::unique_ptr<Fn>(new Fn(std::move(fn))));
+  return a->subscribe(plugin, event.c_str(),
+                      [](const char*, const char* json, void* ctx) { (*static_cast<Fn*>(ctx))(json ? json : ""); },
+                      handlers.back().get());
+}
+
+inline void unsubscribe(int id)
+{
+  if (const LpdfrApi* a = api())
+    a->unsubscribe(id);
+}
+
+// A field of an event's JSON, as text ("" when it isn't there): good enough for LPDFR's flat events.
+inline std::string field(const std::string& json, const std::string& key)
+{
+  const std::string k = "\"" + key + "\"";
+  size_t at = json.find(k);
+  if (at == std::string::npos || (at = json.find(':', at + k.size())) == std::string::npos)
+    return "";
+  at = json.find_first_not_of(" \t\r\n", at + 1);
+  if (at == std::string::npos)
+    return "";
+  if (json[at] != '"')
+    return json.substr(at, json.find_first_of(",}]", at) - at);
+  std::string out;
+  for (size_t i = at + 1; i < json.size() && json[i] != '"'; ++i)
+    out += json[i] == '\\' && i + 1 < json.size() ? json[++i] : json[i];
+  return out;
 }
 
 // ---- Helpers ----

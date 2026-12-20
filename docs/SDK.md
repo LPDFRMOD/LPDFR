@@ -7,62 +7,87 @@ There are two ways in. Both work at once, and a plugin can use both:
 
 | | For | How |
 |---|---|---|
-| **The C API** | C and C++ plugins (ViceHook `.asi` plugins) | `sdk/lpdfr/lpdfr.h` (C) and `sdk/lpdfr/lpdfr.hpp` (C++). One export of `LPDFR.asi`, `LpdfrGetApi`, gives a table of functions. Nothing to link. |
+| **The C API** | C and C++ plugins: DLLs in `mods\lpdfr\plugins\` (or ViceHook `.asi` plugins) | `sdk/lpdfr/lpdfr.h` (C) and `sdk/lpdfr/lpdfr.hpp` (C++). LPDFR hands each plugin a table of functions. Nothing to link. |
 | **The event bus** | Lua and JS mods, and plugins too | ViceHook's event bus. LPDFR sends `lpdfr.*` events, and takes requests the same way. |
 
 Callouts written as text (the `callouts.ini` format) are described in [CALLOUTS.md](CALLOUTS.md). Both ways can
 register those as well.
 
 Examples, ready to build or copy:
-- [sdk/lpdfr/examples/cpp-plugin](../sdk/lpdfr/examples/cpp-plugin): a C++ plugin with its own callout, a menu row
-  and an event handler. Run `build.sh` with MinGW.
+- [sdk/lpdfr/examples/cpp-plugin](../sdk/lpdfr/examples/cpp-plugin): a C++ plugin for `mods\lpdfr\plugins\`,
+  with its own callout, a menu row and an event handler. Run `build.sh` with MinGW.
 - [sdk/lpdfr/examples/lua-plugin](../sdk/lpdfr/examples/lua-plugin): a Lua mod that uses only events.
 
 ## Getting started (C++)
 
-1. Make a ViceHook plugin: ViceHook's `templates/cpp`, or the example above.
-2. Copy `sdk/lpdfr/lpdfr.h` and `lpdfr.hpp` into it and `#include "lpdfr.hpp"`.
-3. Register what you add when LPDFR says it's ready, and once at start in case LPDFR loaded first:
+An LPDFR plugin is a DLL in **`mods\lpdfr\plugins\`**. LPDFR loads every one once it's ready, and lists them in
+**Settings > Plugins** with whether each one loaded.
+
+1. Start from the example, [sdk/lpdfr/examples/cpp-plugin](../sdk/lpdfr/examples/cpp-plugin), which builds with
+   MinGW (`build.sh`). For Visual Studio, make a DLL project with ViceHook's SDK (`sdk/vicehook/inc`, link
+   `ViceHook.lib`).
+2. `#include "lpdfr.hpp"` (it includes `lpdfr.h`).
+3. Export `LpdfrPluginLoad` and register what you add there:
 
 ```cpp
-static void registerAll()
+LPDFR_PLUGIN_EXPORT int LpdfrPluginLoad(const LpdfrApi* api, HMODULE self)
 {
-  lpdfr::registerCallout<MyCallout>(g_module, "mymod_robbery", "Store robbery", "Alarm at a store in {district}.");
-  lpdfr::addMenuItem(g_module, "My plugin: hello", "Says hello.", [] { lpdfr::notify("Hello!"); });
+  lpdfr::registerCallout<MyCallout>(self, "mymod_robbery", "Store robbery", "Alarm at a store in {district}.");
+  lpdfr::addMenuItem(self, "My plugin: hello", "Says hello.", [] { lpdfr::notify("Hello!"); });
+  lpdfr::subscribe(self, "lpdfr.ped.arrested", [](const std::string& json) {
+    lpdfr::notify(lpdfr::field(json, "name") + " is under arrest.");
+  });
+  return 1; // 0: you can't run (the Plugins page says it turned itself off)
 }
 
-static void onEvent(const char* name, const char*, void*)
+LPDFR_PLUGIN_EXPORT void LpdfrPluginAbout(LpdfrPluginInfo* out) // optional: what the Plugins page shows
 {
-  if (!strcmp(name, "lpdfr.ready"))
-    registerAll();
+  out->name = "My plugin";
+  out->version = "1.0";
+  out->author = "Me";
+  out->description = "Store robberies.";
 }
 
-static void scriptMain()
-{
-  eventSubscribe(g_module, "lpdfr.ready", onEvent, nullptr); // ViceHook 0.12.0+ (or GetProcAddress it)
-  if (lpdfr::loaded())
-    registerAll();
-  for (;;)
-    WAIT(0);
-}
+LPDFR_PLUGIN_EXPORT void LpdfrPluginUnload() {} // optional: undo what LPDFR can't (see Reloads)
 ```
 
-4. Put your `.asi` in the mods folder beside `LPDFR.asi`.
+4. Put your `.dll` in `mods\lpdfr\plugins\`, and reload (Insert) or restart the game.
+
+To run code of your own every frame, call ViceHook's `scriptRegister(self, main)` in `LpdfrPluginLoad`. ViceHook
+runs that script. If it faults, ViceHook stops the script, not the game. Callouts, menu rows and events need no
+script of your own.
+
+**ViceHook plugins can use the SDK too.** An `.asi` in the mods folder loads before or after LPDFR, in any order. It
+gets the table with `lpdfrApi()` when LPDFR emits `lpdfr.ready`, and registers again on every one, since a reload
+loads a new LPDFR. Use this for a mod that also works without LPDFR. Use the plugins folder for a plugin made only
+for LPDFR.
 
 ## Rules
 
-- **Threads.** Call LPDFR from your plugin's script, a keyboard handler, a ViceHook event handler or one of LPDFR's
-  callbacks. ViceHook runs all of these on the game's script thread. Never call LPDFR from a thread of your own.
+- **Threads.** Call LPDFR from:
+  - your `LpdfrPluginLoad`;
+  - your script;
+  - a keyboard handler;
+  - an event handler;
+  - one of LPDFR's callbacks.
+
+  ViceHook runs all of these on the game's script thread. Never call LPDFR from a thread of your own.
 - **Nothing waits.** Calls that change the world are queued and run on LPDFR's script the same frame: stop, arrest,
-  pursuit, backup, offer a callout, notify, radio. Called from inside one of LPDFR's callbacks, they run at once.
-  The events tell you how it went.
+  pursuit, backup, offer a callout, notify, radio. Called from `LpdfrPluginLoad` or one of LPDFR's callbacks, they
+  run at once. The events tell you how it went.
 - **LPDFR's callbacks may wait.** They run on LPDFR's script, so you may make peds and vehicles there with ViceHook's
-  `spawnPed` / `spawnVehicle`, which wait a few frames. Keep it short: LPDFR does nothing else meanwhile.
-- **Reloads.** Insert reloads every plugin, LPDFR too. What you registered goes with the old LPDFR. Register again
-  on every `lpdfr.ready`. `lpdfrApi()` looks LPDFR up every time you call it, so never keep the pointer across
-  frames. If your plugin unloads, LPDFR drops your callouts and menu rows by itself.
-- **Versions.** `LPDFR_API_VERSION` is 1. New functions are only ever added to the end of the table. Ask for the
-  version you built with: an older LPDFR returns `NULL`. Structs you pass in start with `size`: set it to
+  `spawnPed` / `spawnVehicle`, which wait a few frames. Keep it short: LPDFR does nothing else meanwhile. These
+  callbacks aren't guarded the way ViceHook guards scripts, so a crash in one takes the game down. Test them.
+- **Reloads.** Insert reloads LPDFR and its plugins. LPDFR first calls your `LpdfrPluginUnload`, then:
+  - ends your scripts;
+  - drops your `subscribe`d events, callouts and menu rows.
+
+  The new LPDFR then loads your DLL again from a fresh copy: plugins are loaded from copies in
+  `%TEMP%\LPDFR\plugins`, so you can replace the file while the game runs. Undo anything else you set up in
+  `LpdfrPluginUnload`, such as keyboard handlers, threads of your own, or events you subscribed to with ViceHook's
+  `eventSubscribe` directly.
+- **Versions.** `LPDFR_API_VERSION` is 1. New functions are only ever added to the end of the table. In
+  `LpdfrPluginLoad`, check `api->version` against what you use. Structs you pass in start with `size`: set it to
   `sizeof(the struct)`.
 
 ## The C API
@@ -236,11 +261,13 @@ callbacks run on LPDFR's script.
 |---|---|
 | `modelKey("a_m_y_beach_01")` | a model's 64-bit key, for ViceHook's `spawnPed` / `spawnVehicle` |
 | `localPedModel()` | the model of someone around the player (0 when nobody's near), so the people you make look local |
+| `subscribe(plugin, event, handler, ctx)` | LPDFR's events (below), or `"lpdfr.*"` for all of them, at the start of the next frame. LPDFR drops them when it unloads your plugin. C++: `lpdfr::subscribe(self, event, [](const std::string& json) {...})`, and `lpdfr::field(json, "name")` reads a field |
+| `unsubscribe(id)` | |
 
 ## Events
 
 LPDFR sends these on ViceHook's event bus.
-- Plugins: `eventSubscribe(module, "lpdfr.ped.arrested", handler, ctx)`.
+- Plugins: `subscribe` (above).
 - Lua: `vh.on("lpdfr.ped.arrested", function(name, v) ... end)`.
 
 Entities are text, `"AAAAAAAAAAAAAAAA:BBBBBBBBBBBBB"`: send them back as they are. `lpdfrEntityParse` (C) turns one

@@ -547,6 +547,42 @@ uint64_t fLocalPedModel()
   return seen.empty() ? 0 : seen[size_t(core::randInt(0, int(seen.size()) - 1))];
 }
 
+// Event subscriptions made for plugins: kept, so they can be dropped when the plugin is unloaded.
+struct Sub
+{
+  int id = 0;
+  HMODULE plugin = nullptr;
+};
+std::vector<Sub> g_subs;
+
+int fSubscribe(HMODULE plugin, const char* event, void (*handler)(const char*, const char*, void*), void* ctx)
+{
+  using Fn = int (*)(HMODULE, const char*, void (*)(const char*, const char*, void*), void*);
+  static Fn sub = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "eventSubscribe"));
+  if (!sub || !event || !*event || !handler)
+    return 0;
+  int id = sub(plugin ? plugin : g_module, event, handler, ctx);
+  if (id <= 0 && plugin && plugin != g_module)
+    id = sub(g_module, event, handler, ctx); // a module ViceHook didn't load itself: held under LPDFR's name
+  if (id > 0)
+    g_subs.push_back({id, plugin});
+  return id;
+}
+
+void dropSub(int id)
+{
+  using Fn = BOOL (*)(int);
+  static Fn unsub = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "eventUnsubscribe"));
+  if (unsub && id > 0)
+    unsub(id);
+}
+
+void fUnsubscribe(int id)
+{
+  dropSub(id);
+  g_subs.erase(std::remove_if(g_subs.begin(), g_subs.end(), [id](const Sub& x) { return x.id == id; }), g_subs.end());
+}
+
 const LpdfrApi kApi = {
     sizeof(LpdfrApi), LPDFR_API_VERSION,
     fModVersion, fIsOnDuty, fGetStatus, fGetCallsign, fGetDepartment, fGetDepartmentKey, fGetDistrict, fGetPatrolCar,
@@ -560,7 +596,125 @@ const LpdfrApi kApi = {
     fAddCalloutSuspect,
     fAddMenuItem, fRemoveMenuItem,
     fModelKey, fLocalPedModel,
+    fSubscribe, fUnsubscribe,
 };
+
+// ---- Plugins: the DLLs in mods\lpdfr\plugins\ ----
+struct Plugin
+{
+  std::string file;   // "MyPlugin.dll"
+  HMODULE module = nullptr;
+  LpdfrPluginUnloadFn unload = nullptr;
+  std::string name, version, author, description;
+  std::string status; // "loaded", or why not
+};
+std::vector<Plugin> g_plugins;
+
+std::string narrow(const std::wstring& w)
+{
+  return core::toUtf8(w);
+}
+
+// Loaded from a copy in %TEMP%\LPDFR\plugins (as ViceHook does with .asi files): the plugin's own file is never
+// locked, so it can be replaced while the game runs and the next load (Insert) takes the new one.
+void loadPlugins()
+{
+  const std::wstring dir = core::dataDir() + L"plugins";
+  CreateDirectoryW(dir.c_str(), nullptr);
+  wchar_t tmp[MAX_PATH] = {};
+  GetTempPathW(MAX_PATH, tmp);
+  const std::wstring copies = std::wstring(tmp) + L"LPDFR";
+  CreateDirectoryW(copies.c_str(), nullptr);
+  CreateDirectoryW((copies + L"\\plugins").c_str(), nullptr);
+  {
+    // Copies left from earlier loads (the ones still mapped can't be deleted, and that's fine).
+    WIN32_FIND_DATAW fd;
+    HANDLE h = FindFirstFileW((copies + L"\\plugins\\*.dll").c_str(), &fd);
+    if (h != INVALID_HANDLE_VALUE)
+    {
+      do
+        DeleteFileW((copies + L"\\plugins\\" + fd.cFileName).c_str());
+      while (FindNextFileW(h, &fd));
+      FindClose(h);
+    }
+  }
+  std::vector<std::wstring> files;
+  WIN32_FIND_DATAW fd;
+  HANDLE h = FindFirstFileW((dir + L"\\*.dll").c_str(), &fd);
+  if (h != INVALID_HANDLE_VALUE)
+  {
+    do
+      if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY))
+        files.push_back(fd.cFileName);
+    while (FindNextFileW(h, &fd));
+    FindClose(h);
+  }
+  std::sort(files.begin(), files.end());
+  for (const std::wstring& f : files)
+  {
+    Plugin pl;
+    pl.file = narrow(f);
+    pl.name = pl.file;
+    const std::wstring copy = copies + L"\\plugins\\" + std::to_wstring(GetTickCount64()) + L"-" + f;
+    if (!CopyFileW((dir + L"\\" + f).c_str(), copy.c_str(), FALSE))
+    {
+      pl.status = core::fmt("couldn't copy it (Windows error %lu)", GetLastError());
+      core::log("plugin %s: %s", pl.file.c_str(), pl.status.c_str());
+      g_plugins.push_back(pl);
+      continue;
+    }
+    HMODULE m = LoadLibraryW(copy.c_str());
+    if (!m)
+    {
+      const DWORD err = GetLastError();
+      pl.status = err == ERROR_MOD_NOT_FOUND || err == ERROR_PROC_NOT_FOUND
+                      ? core::fmt("needs something that isn't here (Windows error %lu): a newer ViceHook?", err)
+                      : core::fmt("didn't load (Windows error %lu)", err);
+      core::log("plugin %s: %s", pl.file.c_str(), pl.status.c_str());
+      g_plugins.push_back(pl);
+      continue;
+    }
+    pl.module = m;
+    const auto load = reinterpret_cast<LpdfrPluginLoadFn>(GetProcAddress(m, "LpdfrPluginLoad"));
+    pl.unload = reinterpret_cast<LpdfrPluginUnloadFn>(GetProcAddress(m, "LpdfrPluginUnload"));
+    if (const auto about = reinterpret_cast<LpdfrPluginAboutFn>(GetProcAddress(m, "LpdfrPluginAbout")))
+    {
+      LpdfrPluginInfo info{};
+      info.size = sizeof(info);
+      about(&info);
+      if (info.name && *info.name)
+        pl.name = info.name;
+      pl.version = str(info.version), pl.author = str(info.author), pl.description = str(info.description);
+    }
+    if (!load)
+    {
+      pl.status = "not an LPDFR plugin (no LpdfrPluginLoad)";
+      pl.unload = nullptr;
+    }
+    else if (!load(&kApi, m))
+    {
+      pl.status = "turned itself off";
+      pl.unload = nullptr;
+    }
+    else
+      pl.status = "loaded";
+    if (pl.status != "loaded")
+    {
+      // Nothing of it runs: its scripts (if it registered any) end, and it's let go.
+      scriptUnregister(m);
+      for (const Sub& x : g_subs)
+        if (x.plugin == m)
+          dropSub(x.id);
+      FreeLibrary(m);
+      pl.module = nullptr;
+    }
+    core::log("plugin %s (%s%s%s): %s", pl.file.c_str(), pl.name.c_str(), pl.version.empty() ? "" : " ",
+              pl.version.c_str(), pl.status.c_str());
+    g_plugins.push_back(pl);
+  }
+  if (!files.empty())
+    core::log("plugins: %d in mods\\lpdfr\\plugins", int(files.size()));
+}
 
 // ---- Requests over the event bus (Lua and JS mods; plugins may use them too) ----
 std::string field(const std::string& j, const char* key)
@@ -722,8 +876,9 @@ void tick(double now)
   {
     g_ready = true;
     subscribe();
-    emit("lpdfr.ready", core::fmt("{\"version\":%s,\"api\":%d}", json(MOD_VERSION).c_str(), LPDFR_API_VERSION));
     core::log("plugin API %d ready (LpdfrGetApi; events on the bus as lpdfr.*)", LPDFR_API_VERSION);
+    loadPlugins(); // on LPDFR's script: what they register takes effect at once
+    emit("lpdfr.ready", core::fmt("{\"version\":%s,\"api\":%d}", json(MOD_VERSION).c_str(), LPDFR_API_VERSION));
   }
   // Requests over the bus, then what plugins' scripts asked for since the last frame.
   std::vector<Request> reqs;
@@ -768,6 +923,57 @@ void tick(double now)
         callouts::removeById(sc.id);
       }
   }
+}
+
+void unloadPlugins()
+{
+  // Just before a reload unloads LPDFR. Each plugin undoes what it set up, its scripts end and its events stop. Its
+  // copy stays mapped (never FreeLibrary'd here): ViceHook may still hold the fiber of a script that just ended, and
+  // the next load uses a fresh copy anyway.
+  for (Plugin& pl : g_plugins)
+  {
+    if (!pl.module)
+      continue;
+    if (pl.unload)
+      pl.unload();
+    scriptUnregister(pl.module);
+    for (const Sub& x : g_subs)
+      if (x.plugin == pl.module)
+        dropSub(x.id);
+    core::log("plugin %s unloaded", pl.file.c_str());
+    pl.module = nullptr;
+  }
+  g_subs.clear();
+  g_rows.clear();
+}
+
+void addPluginRows(ui::Items& items)
+{
+  if (g_plugins.empty())
+  {
+    items.push_back(ui::info("No plugins", [] { return std::string(); },
+                             "Put LPDFR plugins (.dll) in mods\\lpdfr\\plugins and reload (Insert)."));
+    return;
+  }
+  for (const Plugin& pl : g_plugins)
+  {
+    std::string desc = pl.description;
+    if (!pl.author.empty())
+      desc += (desc.empty() ? "By " : " By ") + pl.author + ".";
+    desc += (desc.empty() ? "" : " ") + pl.file;
+    const std::string label = pl.name + (pl.version.empty() ? "" : " " + pl.version);
+    const std::string status = pl.status;
+    items.push_back(ui::colored(ui::info(label, [status] { return status == "loaded" ? std::string("ON") : status; }, desc),
+                                pl.status == "loaded" ? ui::kGreen : ui::kAmber));
+  }
+}
+
+int pluginCount()
+{
+  int n = 0;
+  for (const Plugin& pl : g_plugins)
+    n += pl.module ? 1 : 0;
+  return n;
 }
 
 void addRows(ui::Items& items)

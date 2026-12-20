@@ -19,9 +19,15 @@
  * "lpdfr.<name>". docs/SDK.md lists every event and its JSON. Entities in JSON are "AAAAAAAAAAAAAAAA:BBBBBBBBBBBBB",
  * the two halves of the handle in hex (lpdfrEntityParse reads one).
  *
- * Loading. Plugins load in any order. When LPDFR is ready it emits "lpdfr.ready": get the table then (and again after
- * every "lpdfr.ready": a reload of the plugins (Insert) loads a new LPDFR, and what you registered went with the old
- * one). lpdfrApi() looks LPDFR up each time you call it, so it's never stale.
+ * Plugins. An LPDFR plugin is a DLL in mods\lpdfr\plugins\. LPDFR loads every one once it's ready and calls its
+ * LpdfrPluginLoad (below): register your callouts and menu rows there. For code of your own every frame, call
+ * ViceHook's scriptRegister(self, main) in it: ViceHook runs that script and stops it (not the game) if it faults.
+ * On a reload (Insert) LPDFR calls LpdfrPluginUnload, ends your scripts and drops your subscribe()d events, and the
+ * new LPDFR loads a fresh copy of your DLL (the file is never locked: you can replace it while the game runs).
+ *
+ * A ViceHook plugin (.asi in the mods folder) can use this API too: it loads in any order, so it gets the table when
+ * LPDFR emits "lpdfr.ready" (and again after every one: a reload loads a new LPDFR). lpdfrApi() looks LPDFR up each
+ * time it's called, so it's never stale.
  *
  * Versions. LPDFR_API_VERSION goes up when functions are added at the end of the table; nothing is ever removed or
  * changed. Ask for the version you were built with: LPDFR gives a table at least that new, or NULL if it's older
@@ -248,9 +254,42 @@ typedef struct LpdfrApi
   uint64_t (*modelKey)(const char* name);
   /* A ped model of the people around the player (0 when nobody is near): people you make look like the area's. */
   uint64_t (*localPedModel)(void);
+
+  /* ---- Events ---- */
+  /* LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*" for all of them) for your handler, on ViceHook's event bus:
+   * called at the start of the next frame on the script thread, with the JSON docs/SDK.md lists. A handler that
+   * faults is dropped by ViceHook. LPDFR drops your subscriptions when it unloads your plugin. Returns an id over 0. */
+  int (*subscribe)(HMODULE plugin, const char* event, void (*handler)(const char* name, const char* json, void* ctx),
+                   void* ctx);
+  void (*unsubscribe)(int id);
 } LpdfrApi;
 
 typedef const LpdfrApi* (*LpdfrGetApiFn)(uint32_t version);
+
+/* ---- An LPDFR plugin (a DLL in mods\lpdfr\plugins\) exports these ---- */
+#ifdef __cplusplus
+#define LPDFR_PLUGIN_EXPORT extern "C" __declspec(dllexport)
+#else
+#define LPDFR_PLUGIN_EXPORT __declspec(dllexport)
+#endif
+
+/* What the Plugins page shows about it (optional: export LpdfrPluginAbout and fill it). */
+typedef struct LpdfrPluginInfo
+{
+  uint32_t size; /* set by LPDFR */
+  const char* name;
+  const char* version;
+  const char* author;
+  const char* description;
+} LpdfrPluginInfo;
+
+/* Required. Called once, on LPDFR's script, when LPDFR is ready: register what you add. Return 1 to stay loaded, 0
+ * if you can't run (LPDFR too old, say): you're unloaded and the Plugins page says so. */
+typedef int (*LpdfrPluginLoadFn)(const LpdfrApi* api, HMODULE self);
+/* Optional. Called before a reload unloads you: undo what LPDFR can't (keyboard handlers, threads of your own). */
+typedef void (*LpdfrPluginUnloadFn)(void);
+/* Optional. */
+typedef void (*LpdfrPluginAboutFn)(LpdfrPluginInfo* out);
 
 /* The table, or NULL while LPDFR isn't loaded (or is older than the version asked for). Cheap: call it whenever. */
 static inline const LpdfrApi* lpdfrApi(void)

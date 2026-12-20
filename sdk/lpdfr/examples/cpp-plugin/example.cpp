@@ -1,18 +1,17 @@
-// An example LPDFR plugin (ViceHook plugin, C++). It adds:
+// An example LPDFR plugin: a DLL for mods\lpdfr\plugins. It adds:
 //   - a callout of its own, "Wanted fugitive spotted": it makes the fugitive at the scene, gives them a name and a
 //     warrant, and sometimes they run when you get there;
 //   - a row in the police menu (under Plugins) that asks dispatch for that call, showing your status on the right;
 //   - a report card whenever someone you arrested is booked.
-// Build: ./build.sh (MinGW) next to this file. Put ExamplePlugin.asi in the mods folder with LPDFR.asi.
+// Build: ./build.sh (MinGW) next to this file, then put build\ExamplePlugin.dll in mods\lpdfr\plugins.
 #include "natives.h" // ViceHook's SDK: main.h, types.h, the natives
 
 #include "../../lpdfr.hpp"
 
-#include <cstdio>
 #include <cstdlib>
 #include <string>
 
-static HMODULE g_module;
+static HMODULE g_self;
 
 // ---- The callout: one object per call ----
 class WantedFugitive : public lpdfr::Callout
@@ -52,17 +51,30 @@ public:
   void onEnded(const LpdfrCalloutInfo&, const std::string& outcome) override
   {
     // LPDFR lets go of the suspects it was given; anything else you made, delete or release here.
-    lpdfr::log(g_module, "fugitive call over: " + outcome);
+    lpdfr::log(g_self, "fugitive call over: " + outcome);
   }
 };
 
-static void registerAll()
+// ---- What LPDFR calls ----
+LPDFR_PLUGIN_EXPORT void LpdfrPluginAbout(LpdfrPluginInfo* out)
 {
+  out->name = "Example plugin";
+  out->version = "1.0";
+  out->author = "LPDFR";
+  out->description = "A wanted fugitive call, a menu row and a card for every booking.";
+}
+
+LPDFR_PLUGIN_EXPORT int LpdfrPluginLoad(const LpdfrApi* api, HMODULE self)
+{
+  g_self = self;
+  if (api->version < 1)
+    return 0; // too old for what this plugin uses
+
   lpdfr::CalloutOptions o;
   o.onSceneText = "Find the man from the description and check his ID.";
   o.code = 2;
   o.weight = 6;
-  lpdfr::registerCallout<WantedFugitive>(g_module, "example_fugitive", "Wanted fugitive spotted|Possible wanted person",
+  lpdfr::registerCallout<WantedFugitive>(self, "example_fugitive", "Wanted fugitive spotted|Possible wanted person",
                                          "A caller recognised a man with a warrant in {district}.", o);
 
   lpdfr::MenuOptions m;
@@ -73,54 +85,28 @@ static void registerAll()
     const int s = lpdfr::status();
     return std::string(s >= 0 && s < 12 ? k[s] : "?");
   };
-  lpdfr::addMenuItem(g_module, "Example: ask for the fugitive call", "Dispatch sends you the example plugin's call.",
+  lpdfr::addMenuItem(self, "Example: ask for the fugitive call", "Dispatch sends you the example plugin's call.",
                      [] {
                        std::string why;
                        if (!lpdfr::offerCallout("example_fugitive", &why) && !why.empty())
                          lpdfr::notify("Example plugin: no call (" + why + ").");
                      },
                      m);
-  lpdfr::log(g_module, "registered with LPDFR " + lpdfr::modVersion());
+
+  // {"name":"Marcus Bell","charges":["..."],"how":"station"}
+  lpdfr::subscribe(self, "lpdfr.ped.booked", [](const std::string& json) {
+    lpdfr::report("Example", lpdfr::field(json, "name") + " booked", {"The example plugin heard about it."});
+  });
+
+  lpdfr::log(self, "loaded with LPDFR " + lpdfr::modVersion());
+  return 1;
 }
 
-// ---- LPDFR's events (ViceHook's event bus) ----
-static void onEvent(const char* name, const char* json, void*)
-{
-  const std::string n = name ? name : "";
-  if (n == "lpdfr.ready")
-    registerAll(); // LPDFR (re)loaded: what was registered went with the old one
-  else if (n == "lpdfr.ped.booked")
-  {
-    // {"name":"Marcus Bell","charges":["..."],"how":"station"}
-    const std::string j = json ? json : "";
-    const size_t a = j.find("\"name\":\"");
-    const std::string who = a == std::string::npos ? "Someone" : j.substr(a + 8, j.find('"', a + 8) - (a + 8));
-    lpdfr::report("Example", who + " booked", {"The example plugin heard about it."});
-  }
-}
+// Nothing to undo: LPDFR drops the callout, the menu row and the subscription itself. A plugin with its own
+// keyboard handler or threads would stop them here.
+LPDFR_PLUGIN_EXPORT void LpdfrPluginUnload() {}
 
-static void scriptMain()
+BOOL APIENTRY DllMain(HMODULE, DWORD, LPVOID)
 {
-  using Sub = int (*)(HMODULE, const char*, VhEventHandler, void*);
-  if (Sub sub = reinterpret_cast<Sub>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "eventSubscribe")))
-  {
-    sub(g_module, "lpdfr.ready", onEvent, nullptr);
-    sub(g_module, "lpdfr.ped.booked", onEvent, nullptr);
-  }
-  if (lpdfr::loaded())
-    registerAll(); // LPDFR loaded first: its "ready" is already gone
-  for (;;)
-    WAIT(0);
-}
-
-BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID)
-{
-  if (reason == DLL_PROCESS_ATTACH)
-  {
-    g_module = module;
-    scriptRegister(module, scriptMain);
-  }
-  else if (reason == DLL_PROCESS_DETACH)
-    scriptUnregister(module);
-  return TRUE;
+  return TRUE; // nothing here: LpdfrPluginLoad is where it starts
 }

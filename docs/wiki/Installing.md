@@ -31,6 +31,7 @@ Everything is in `mods\lpdfr\`:
 | `lpdfr.ini` | Settings, key bindings, the police cars it copied, career stats. See [Settings](Settings.md). |
 | `callouts.ini` | The calls dispatch can send (written on first run; edit freely). |
 | `callouts\` | Extra callout packs (`*.ini`). |
+| `plugins\` | LPDFR plugins (`*.dll`). Settings > Plugins shows which ones loaded. To remove one, delete its file. |
 | `voices\` | Saved ElevenLabs lines, if you use ElevenLabs. |
 | `lpdfr.log` | What LPDFR did this session. Send it with bug reports. |
 

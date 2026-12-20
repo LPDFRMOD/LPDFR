@@ -354,6 +354,10 @@ void openVehicles()
 void openSettings()
 {
   ui::push({"Settings", [](ui::Items& items) {
+              items.push_back(ui::link(core::fmt("Plugins (%d)", api::pluginCount()),
+                                       "The plugins in mods\\lpdfr\\plugins and whether each one loaded.", [] {
+                                         ui::push({"Plugins", [](ui::Items& rows) { api::addPluginRows(rows); }});
+                                       }));
               items.push_back(ui::section("Gameplay"));
               items.push_back(ui::toggle("Automatic callouts", &duty::autoCallouts,
                                          "Dispatch sends you calls on its own while you are on duty.", [] {
@@ -1354,6 +1358,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
     if (auto reg = reinterpret_cast<void (*)(HMODULE, void (*)())>(
             GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "unloadHandlerRegister")))
       reg(module, [] {
+        api::unloadPlugins(); // LPDFR's plugins first: they may still call LPDFR as they go
         // Inside the game's frame: tell the threads to stop, never wait for them (each holds a reference to this
         // module and lets go of it as its very last step, so nothing is unmapped under them).
         radio::shutdown(false);
