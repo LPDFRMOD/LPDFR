@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 560" font-family="'Segoe UI', Arial, sans-serif">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1437"/><stop offset="0.55" stop-color="#6b2f63"/><stop offset="0.85" stop-color="#d8607a"/><stop offset="1" stop-color="#f2a65e"/></linearGradient><linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2e3b"/><stop offset="1" stop-color="#0f1118"/></linearGradient><clipPath id="frame"><rect width="1600" height="560" rx="18"/></clipPath></defs><g clip-path="url(#frame)">
+<rect width="1600" height="560" fill="url(#sky)"/>
+<rect x="54.4" y="52.2" width="528.0" height="336.6" rx="10.8" fill="#000000" fill-opacity="0.439" />
+<rect x="48.0" y="45.0" width="528.0" height="336.6" rx="10.8" fill="#0a1122" fill-opacity="0.949" />
+<linearGradient id="mh30" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a3a78" stop-opacity="0.965"/><stop offset="1" stop-color="#0a1834" stop-opacity="0.965"/></linearGradient><rect x="48.0" y="45.0" width="528.0" height="55.8" rx="10.8" fill="url(#mh30)"/>
+<polygon points="67.2,54.9 96.0,54.9 96.0,77.2 81.6,90.9 67.2,77.2" fill="#e8c25a" fill-opacity="1.000"/><rect x="73.7" y="61.4" width="15.8" height="13.7" fill="#0b1a38" fill-opacity="1.000" />
+<text x="115.2" y="75.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="26.5" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >LPDFR</text>
+<text x="115.2" y="90.0" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="10.1" text-anchor="start" fill="#9fb6e8" fill-opacity="1.000" >LEONIDA POLICE · FIRST RESPONSE</text>
+<g><rect x="48.0" y="97.2" width="264.0" height="3.6" fill="#ff3b3b"><animate attributeName="fill" values="#ff3b3b;#7a1c1c" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect><rect x="312.0" y="97.2" width="264.0" height="3.6" fill="#24408c"><animate attributeName="fill" values="#24408c;#3d7bff" dur="0.9s" repeatCount="indefinite" calcMode="discrete"/></rect></g>
+<text x="67.2" y="120.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#7f8da3" fill-opacity="1.000" >Main  ›  </text>
+<text x="156.5" y="120.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Go on duty</text>
+<rect x="57.6" y="133.2" width="508.8" height="27.0" rx="5.4" fill="#2d63d8" fill-opacity="1.000" />
+<text x="73.6" y="150.0" font-family="'Segoe UI', Arial, sans-serif" font-size="14.3" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Agency</text>
+<text x="553.6" y="149.5" font-family="'Segoe UI', Arial, sans-serif" font-size="13.7" text-anchor="end" fill="#ffffff" fill-opacity="1.000" >‹  Capri PD  ›</text>
+<text x="73.6" y="180.6" font-family="'Segoe UI', Arial, sans-serif" font-size="14.3" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Uniform</text>
+<text x="553.6" y="180.1" font-family="'Segoe UI', Arial, sans-serif" font-size="13.7" text-anchor="end" fill="#c8d2e0" fill-opacity="1.000" >‹  Patrol officer (male)  ›</text>
+<text x="73.6" y="211.2" font-family="'Segoe UI', Arial, sans-serif" font-size="14.3" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Stay here</text>
+<text x="553.6" y="210.7" font-family="'Segoe UI', Arial, sans-serif" font-size="13.7" text-anchor="end" fill="#c8d2e0" fill-opacity="1.000" >‹  OFF  ›</text>
+<text x="73.6" y="241.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.3" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Park a patrol car for me</text>
+<text x="553.6" y="241.3" font-family="'Segoe UI', Arial, sans-serif" font-size="13.7" text-anchor="end" fill="#c8d2e0" fill-opacity="1.000" >‹  ON  ›</text>
+<text x="73.6" y="272.4" font-family="'Segoe UI', Arial, sans-serif" font-size="14.3" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Patrol car</text>
+<text x="553.6" y="271.9" font-family="'Segoe UI', Arial, sans-serif" font-size="13.7" text-anchor="end" fill="#c8d2e0" fill-opacity="1.000" >‹  Police Buffalo  ›</text>
+<text x="70.4" y="304.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="10.4" font-weight="700" text-anchor="start" fill="#6fa8ff" fill-opacity="1.000" ></text>
+<rect x="70.4" y="302.4" width="480.0" height="1.1" fill="#6fa8ff" fill-opacity="0.251" />
+<text x="73.6" y="333.6" font-family="'Segoe UI', Arial, sans-serif" font-size="14.3" text-anchor="start" fill="#4be38a" fill-opacity="1.000" >Start shift: Capri PD</text>
+<text x="67.2" y="401.9" font-family="'Segoe UI', Arial, sans-serif" font-size="11.9" text-anchor="start" fill="#c8d2e0" fill-opacity="1.000" >Left / right: any of Leonida's 16 agencies</text>
+<text x="640.0" y="26.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.2" font-weight="700" text-anchor="start" fill="#9fb6e8" fill-opacity="1.000" >EVERY AGENCY, ITS OWN UNIFORM AND CARS</text>
+<rect x="643.2" y="57.6" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="640.0" y="54.0" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="640.0" y="54.0" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="656.0,62.1 679.0,62.1 679.0,80.0 667.5,90.9 656.0,80.0" fill="#3d7bff" fill-opacity="1.000"/><rect x="661.2" y="67.3" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="694.4" y="71.0" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Vice City PD</text>
+<text x="694.4" y="87.8" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Stanier · Buffalo · Lowline · Montagne</text>
+<rect x="643.2" y="109.8" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="640.0" y="106.2" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="640.0" y="106.2" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="656.0,114.3 679.0,114.3 679.0,132.2 667.5,143.1 656.0,132.2" fill="#3d7bff" fill-opacity="1.000"/><rect x="661.2" y="119.5" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="694.4" y="123.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Vice Beach PD</text>
+<text x="694.4" y="140.0" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Buffalo · Bison 1800 · Gauntlet</text>
+<rect x="643.2" y="162.0" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="640.0" y="158.4" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="640.0" y="158.4" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="656.0,166.5 679.0,166.5 679.0,184.4 667.5,195.3 656.0,184.4" fill="#3d7bff" fill-opacity="1.000"/><rect x="661.2" y="171.7" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="694.4" y="175.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Vice-Dale PD</text>
+<text x="694.4" y="192.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Buffalo · Bison · Granger · Landstalker</text>
+<rect x="643.2" y="214.2" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="640.0" y="210.6" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="640.0" y="210.6" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="656.0,218.7 679.0,218.7 679.0,236.6 667.5,247.5 656.0,236.6" fill="#3d7bff" fill-opacity="1.000"/><rect x="661.2" y="223.9" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="694.4" y="227.6" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Hamlet PD</text>
+<text x="694.4" y="244.4" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Stanier · Granger</text>
+<rect x="643.2" y="266.4" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="640.0" y="262.8" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="640.0" y="262.8" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="656.0,270.9 679.0,270.9 679.0,288.8 667.5,299.7 656.0,288.8" fill="#3d7bff" fill-opacity="1.000"/><rect x="661.2" y="276.1" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="694.4" y="279.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Capri PD</text>
+<text x="694.4" y="296.6" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Buffalo · Gauntlet · Landstalker</text>
+<rect x="643.2" y="318.6" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="640.0" y="315.0" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="640.0" y="315.0" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="656.0,323.1 679.0,323.1 679.0,341.0 667.5,351.9 656.0,341.0" fill="#3d7bff" fill-opacity="1.000"/><rect x="661.2" y="328.3" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="694.4" y="332.0" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Belville PD</text>
+<text x="694.4" y="348.8" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Buffalo · Gauntlet · Landstalker</text>
+<rect x="643.2" y="370.8" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="640.0" y="367.2" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="640.0" y="367.2" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="656.0,375.3 679.0,375.3 679.0,393.2 667.5,404.1 656.0,393.2" fill="#3d7bff" fill-opacity="1.000"/><rect x="661.2" y="380.5" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="694.4" y="384.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Waning Sands PD</text>
+<text x="694.4" y="401.0" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Buffalo</text>
+<rect x="643.2" y="423.0" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="640.0" y="419.4" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="640.0" y="419.4" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="656.0,427.5 679.0,427.5 679.0,445.4 667.5,456.3 656.0,445.4" fill="#3d7bff" fill-opacity="1.000"/><rect x="661.2" y="432.7" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="694.4" y="436.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Ambrosia PD</text>
+<text x="694.4" y="453.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Bison 1800 · Lowline</text>
+<rect x="1118.4" y="57.6" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="1115.2" y="54.0" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="1115.2" y="54.0" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="1131.2,62.1 1154.2,62.1 1154.2,80.0 1142.7,90.9 1131.2,80.0" fill="#3d7bff" fill-opacity="1.000"/><rect x="1136.4" y="67.3" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="1169.6" y="71.0" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Watson Bay PD</text>
+<text x="1169.6" y="87.8" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Bison 900</text>
+<rect x="1118.4" y="109.8" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="1115.2" y="106.2" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="1115.2" y="106.2" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="1131.2,114.3 1154.2,114.3 1154.2,132.2 1142.7,143.1 1131.2,132.2" fill="#3d7bff" fill-opacity="1.000"/><rect x="1136.4" y="119.5" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="1169.6" y="123.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Key Lento PD</text>
+<text x="1169.6" y="140.0" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Lowline · Montagne</text>
+<rect x="1118.4" y="162.0" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="1115.2" y="158.4" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="1115.2" y="158.4" width="6.4" height="45.0" fill="#3d7bff" fill-opacity="1.000" />
+<polygon points="1131.2,166.5 1154.2,166.5 1154.2,184.4 1142.7,195.3 1131.2,184.4" fill="#3d7bff" fill-opacity="1.000"/><rect x="1136.4" y="171.7" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="1169.6" y="175.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Port Gellhorn PD</text>
+<text x="1169.6" y="192.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Stanier · Bison 1800</text>
+<rect x="1118.4" y="214.2" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="1115.2" y="210.6" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="1115.2" y="210.6" width="6.4" height="45.0" fill="#e8c25a" fill-opacity="1.000" />
+<polygon points="1131.2,218.7 1154.2,218.7 1154.2,236.6 1142.7,247.5 1131.2,236.6" fill="#e8c25a" fill-opacity="1.000"/><rect x="1136.4" y="223.9" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="1169.6" y="227.6" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Leonard Co. Sheriff</text>
+<text x="1169.6" y="244.4" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Stanier · Bison · Lowline · Montagne</text>
+<rect x="1118.4" y="266.4" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="1115.2" y="262.8" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="1115.2" y="262.8" width="6.4" height="45.0" fill="#e8c25a" fill-opacity="1.000" />
+<polygon points="1131.2,270.9 1154.2,270.9 1154.2,288.8 1142.7,299.7 1131.2,288.8" fill="#e8c25a" fill-opacity="1.000"/><rect x="1136.4" y="276.1" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="1169.6" y="279.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Lummox Co. Sheriff</text>
+<text x="1169.6" y="296.6" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Stanier · Bison 1800 · Granger</text>
+<rect x="1118.4" y="318.6" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="1115.2" y="315.0" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="1115.2" y="315.0" width="6.4" height="45.0" fill="#e8c25a" fill-opacity="1.000" />
+<polygon points="1131.2,323.1 1154.2,323.1 1154.2,341.0 1142.7,351.9 1131.2,341.0" fill="#e8c25a" fill-opacity="1.000"/><rect x="1136.4" y="328.3" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="1169.6" y="332.0" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Mariana Co. Sheriff</text>
+<text x="1169.6" y="348.8" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Bison 1800 · Granger · Lowline</text>
+<rect x="1118.4" y="370.8" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="1115.2" y="367.2" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="1115.2" y="367.2" width="6.4" height="45.0" fill="#e8c25a" fill-opacity="1.000" />
+<polygon points="1131.2,375.3 1154.2,375.3 1154.2,393.2 1142.7,404.1 1131.2,393.2" fill="#e8c25a" fill-opacity="1.000"/><rect x="1136.4" y="380.5" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="1169.6" y="384.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Kelly Co. Sheriff</text>
+<text x="1169.6" y="401.0" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Bison 1800 · Montagne</text>
+<rect x="1118.4" y="423.0" width="456.0" height="45.0" rx="5.4" fill="#000000" fill-opacity="0.376" /><rect x="1115.2" y="419.4" width="456.0" height="45.0" rx="5.4" fill="#0b1220" fill-opacity="0.910" />
+<rect x="1115.2" y="419.4" width="6.4" height="45.0" fill="#6fa8ff" fill-opacity="1.000" />
+<polygon points="1131.2,427.5 1154.2,427.5 1154.2,445.4 1142.7,456.3 1131.2,445.4" fill="#6fa8ff" fill-opacity="1.000"/><rect x="1136.4" y="432.7" width="12.7" height="10.9" fill="#0b1a38" fill-opacity="1.000" />
+<text x="1169.6" y="436.4" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.6" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Highway Patrol</text>
+<text x="1169.6" y="453.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Buffalo · Montagne  (black, blue lights)</text>
+</g></svg>

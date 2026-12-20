@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 420" font-family="'Segoe UI', Arial, sans-serif">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1437"/><stop offset="0.55" stop-color="#6b2f63"/><stop offset="0.85" stop-color="#d8607a"/><stop offset="1" stop-color="#f2a65e"/></linearGradient><linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2e3b"/><stop offset="1" stop-color="#0f1118"/></linearGradient><clipPath id="frame"><rect width="1600" height="420" rx="18"/></clipPath></defs><g clip-path="url(#frame)">
+<rect width="1600" height="420" fill="url(#sky)"/>
+<circle cx="1248" cy="230" r="50" fill="#ffd27a" opacity="0.45"/>
+<rect x="0" y="200" width="60" height="60" fill="#1b1430" opacity="0.9"/>
+<rect x="66" y="147" width="97" height="113" fill="#1b1430" opacity="0.9"/>
+<rect x="169" y="94" width="64" height="166" fill="#1b1430" opacity="0.9"/>
+<rect x="239" y="191" width="101" height="69" fill="#1b1430" opacity="0.9"/>
+<rect x="346" y="138" width="68" height="122" fill="#1b1430" opacity="0.9"/>
+<rect x="420" y="85" width="105" height="175" fill="#1b1430" opacity="0.9"/>
+<rect x="531" y="182" width="72" height="78" fill="#1b1430" opacity="0.9"/>
+<rect x="609" y="129" width="109" height="131" fill="#1b1430" opacity="0.9"/>
+<rect x="724" y="76" width="76" height="184" fill="#1b1430" opacity="0.9"/>
+<rect x="806" y="173" width="113" height="87" fill="#1b1430" opacity="0.9"/>
+<rect x="925" y="120" width="80" height="140" fill="#1b1430" opacity="0.9"/>
+<rect x="1011" y="67" width="117" height="193" fill="#1b1430" opacity="0.9"/>
+<rect x="1134" y="164" width="84" height="96" fill="#1b1430" opacity="0.9"/>
+<rect x="1224" y="111" width="121" height="149" fill="#1b1430" opacity="0.9"/>
+<rect x="1351" y="58" width="88" height="202" fill="#1b1430" opacity="0.9"/>
+<rect x="1445" y="155" width="125" height="105" fill="#1b1430" opacity="0.9"/>
+<rect x="1576" y="102" width="92" height="158" fill="#1b1430" opacity="0.9"/>
+<rect x="0" y="260" width="1600" height="159" fill="url(#road)"/>
+<rect x="68.8" y="95.4" width="480.0" height="104.0" rx="7.2" fill="#000000" fill-opacity="0.439" />
+<rect x="64.0" y="90.0" width="480.0" height="104.0" rx="7.2" fill="#0b1220" fill-opacity="0.941" />
+<linearGradient id="rp40100" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16294f" stop-opacity="0.941"/><stop offset="1" stop-color="#0c1a36" stop-opacity="0.941"/></linearGradient><rect x="64.0" y="90.0" width="480.0" height="30.6" fill="url(#rp40100)"/>
+<rect x="80.0" y="97.7" width="45.4" height="16.2" rx="3.6" fill="#ff5a4a" fill-opacity="1.000" />
+<text x="102.7" y="106.9" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="10.4" font-weight="700" text-anchor="middle" fill="#0b1220" fill-opacity="1.000" >K9</text>
+<text x="138.2" y="108.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.9" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Positive alert</text>
+<rect x="64.0" y="120.6" width="4.5" height="73.4" fill="#ff5a4a" fill-opacity="1.000" />
+<text x="86.4" y="140.3" font-family="'Segoe UI', Arial, sans-serif" font-size="13.4" text-anchor="start" fill="#e8eef7" fill-opacity="1.000" >The dog sat down by the car: it smells</text>
+<text x="86.4" y="158.8" font-family="'Segoe UI', Arial, sans-serif" font-size="13.4" text-anchor="start" fill="#e8eef7" fill-opacity="1.000" >drugs or contraband inside.</text>
+<text x="86.4" y="177.2" font-family="'Segoe UI', Arial, sans-serif" font-size="13.4" text-anchor="start" fill="#e8eef7" fill-opacity="1.000" >Probable cause: search the vehicle.</text>
+<rect x="68.5" y="192.0" width="294.8" height="2.0" fill="#ff5a4a" fill-opacity="0.565" />
+<rect x="580.8" y="95.4" width="480.0" height="104.0" rx="7.2" fill="#000000" fill-opacity="0.439" />
+<rect x="576.0" y="90.0" width="480.0" height="104.0" rx="7.2" fill="#0b1220" fill-opacity="0.941" />
+<linearGradient id="rp360100" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16294f" stop-opacity="0.941"/><stop offset="1" stop-color="#0c1a36" stop-opacity="0.941"/></linearGradient><rect x="576.0" y="90.0" width="480.0" height="30.6" fill="url(#rp360100)"/>
+<rect x="592.0" y="97.7" width="80.0" height="16.2" rx="3.6" fill="#e8c25a" fill-opacity="1.000" />
+<text x="632.0" y="106.9" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="10.4" font-weight="700" text-anchor="middle" fill="#0b1220" fill-opacity="1.000" >COURT</text>
+<text x="684.8" y="108.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.9" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Ana Ruiz</text>
+<rect x="576.0" y="120.6" width="4.5" height="73.4" fill="#e8c25a" fill-opacity="1.000" />
+<text x="598.4" y="140.3" font-family="'Segoe UI', Arial, sans-serif" font-size="13.4" text-anchor="start" fill="#e8eef7" fill-opacity="1.000" >18 months in state prison.</text>
+<text x="598.4" y="158.8" font-family="'Segoe UI', Arial, sans-serif" font-size="13.4" text-anchor="start" fill="#e8eef7" fill-opacity="1.000" >Pleaded guilty to the main charge,</text>
+<text x="598.4" y="177.2" font-family="'Segoe UI', Arial, sans-serif" font-size="13.4" text-anchor="start" fill="#e8eef7" fill-opacity="1.000" >the rest dropped.</text>
+<rect x="580.5" y="192.0" width="294.8" height="2.0" fill="#e8c25a" fill-opacity="0.565" />
+<rect x="1092.8" y="95.4" width="448.0" height="85.5" rx="7.2" fill="#000000" fill-opacity="0.439" />
+<rect x="1088.0" y="90.0" width="448.0" height="85.5" rx="7.2" fill="#0b1220" fill-opacity="0.941" />
+<linearGradient id="rp680100" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#16294f" stop-opacity="0.941"/><stop offset="1" stop-color="#0c1a36" stop-opacity="0.941"/></linearGradient><rect x="1088.0" y="90.0" width="448.0" height="30.6" fill="url(#rp680100)"/>
+<rect x="1104.0" y="97.7" width="126.1" height="16.2" rx="3.6" fill="#ffb23d" fill-opacity="1.000" />
+<text x="1167.0" y="106.9" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="10.4" font-weight="700" text-anchor="middle" fill="#0b1220" fill-opacity="1.000" >ON PATROL</text>
+<text x="1242.9" y="108.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.9" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Bag snatch</text>
+<rect x="1088.0" y="120.6" width="4.5" height="54.9" fill="#ffb23d" fill-opacity="1.000" />
+<text x="1110.4" y="140.3" font-family="'Segoe UI', Arial, sans-serif" font-size="13.4" text-anchor="start" fill="#e8eef7" fill-opacity="1.000" >Someone just snatched a bag and ran!</text>
+<text x="1110.4" y="158.8" font-family="'Segoe UI', Arial, sans-serif" font-size="13.4" text-anchor="start" fill="#e8eef7" fill-opacity="1.000" >Chase them down.</text>
+<rect x="1092.5" y="173.5" width="275.0" height="2.0" fill="#ffb23d" fill-opacity="0.565" />
+<rect x="352.0" y="297.0" width="896.0" height="67.5" rx="7.2" fill="#0b1220" fill-opacity="0.878" /><rect x="352.0" y="297.0" width="6.4" height="67.5" fill="#3d7bff" fill-opacity="1.000" />
+<text x="377.6" y="314.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.0" font-weight="700" text-anchor="start" fill="#6fa8ff" fill-opacity="1.000" >OFFICER CODY ARCENEAUX</text>
+<text x="377.6" y="339.8" font-family="'Segoe UI', Arial, sans-serif" font-size="16.3" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Heads up, I think they're carrying. Watch the waistband.</text>
+</g></svg>

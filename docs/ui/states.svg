@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 380" font-family="'Segoe UI', Arial, sans-serif">
+<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1437"/><stop offset="0.55" stop-color="#6b2f63"/><stop offset="0.85" stop-color="#d8607a"/><stop offset="1" stop-color="#f2a65e"/></linearGradient><linearGradient id="road" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2e3b"/><stop offset="1" stop-color="#0f1118"/></linearGradient><clipPath id="frame"><rect width="1600" height="380" rx="18"/></clipPath></defs><g clip-path="url(#frame)">
+<rect width="1600" height="380" fill="url(#sky)"/>
+<rect x="68.8" y="49.5" width="720.0" height="45.0" fill="#000000" fill-opacity="0.376" />
+<linearGradient id="st0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#163266" stop-opacity="0.933"/><stop offset="1" stop-color="#081530" stop-opacity="0.933"/></linearGradient><rect x="64.0" y="45.0" width="720.0" height="45.0" fill="url(#st0)"/>
+<rect x="64.0" y="45.0" width="720.0" height="1.4" fill="#ffffff" fill-opacity="0.180" />
+<rect x="64.0" y="45.0" width="179.2" height="45.0" fill="#0a1630" fill-opacity="0.941" />
+<polygon points="78.4,53.1 100.7,53.1 100.7,70.4 89.6,81.0 78.4,70.4" fill="#e8c25a" fill-opacity="1.000"/><rect x="83.4" y="58.1" width="12.3" height="10.6" fill="#0b1a38" fill-opacity="1.000" />
+<text x="113.6" y="65.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="18.5" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >VCPD</text>
+<text x="113.6" y="80.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.0" text-anchor="start" fill="#a9c1e6" fill-opacity="1.000" >1-ROBERT-27</text>
+<rect x="259.2" y="55.8" width="100.0" height="23.4" rx="5.4" fill="#ffb020" fill-opacity="1.000" />
+<text x="309.2" y="70.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >10-11</text>
+<text x="378.4" y="63.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Traffic stop: Marco Delgado</text>
+<text x="378.4" y="80.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Ocean Beach  ·  calls held</text>
+<ellipse cx="684.8" cy="67.5" rx="6.8" ry="6.8" fill="#a9c1e6" fill-opacity="1.000" /><ellipse cx="684.8" cy="67.5" rx="5.2" ry="5.2" fill="#0d1b36" fill-opacity="1.000" />
+<text x="697.6" y="70.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="12.8" text-anchor="start" fill="#e8eef8" fill-opacity="1.000" >2:08:41</text>
+<rect x="64.0" y="88.2" width="720.0" height="1.8" fill="#ffb020" fill-opacity="0.800" />
+<rect x="820.8" y="49.5" width="720.0" height="45.0" fill="#000000" fill-opacity="0.376" />
+<linearGradient id="st1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#163266" stop-opacity="0.933"/><stop offset="1" stop-color="#081530" stop-opacity="0.933"/></linearGradient><rect x="816.0" y="45.0" width="720.0" height="45.0" fill="url(#st1)"/>
+<rect x="816.0" y="45.0" width="720.0" height="1.4" fill="#ffffff" fill-opacity="0.180" />
+<rect x="816.0" y="45.0" width="179.2" height="45.0" fill="#0a1630" fill-opacity="0.941" />
+<polygon points="830.4,53.1 852.7,53.1 852.7,70.4 841.6,81.0 830.4,70.4" fill="#e8c25a" fill-opacity="1.000"/><rect x="835.4" y="58.1" width="12.3" height="10.6" fill="#0b1a38" fill-opacity="1.000" />
+<text x="865.6" y="65.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="18.5" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >CAPRI</text>
+<text x="865.6" y="80.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.0" text-anchor="start" fill="#a9c1e6" fill-opacity="1.000" >1-ROBERT-27</text>
+<rect x="1011.2" y="55.8" width="100.0" height="23.4" rx="5.4" fill="#ffb020" fill-opacity="1.000" />
+<text x="1061.2" y="70.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >10-11</text>
+<text x="1130.4" y="63.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Felony stop: Unknown male</text>
+<text x="1130.4" y="80.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Little Havana  ·  calls held</text>
+<ellipse cx="1436.8" cy="67.5" rx="6.8" ry="6.8" fill="#a9c1e6" fill-opacity="1.000" /><ellipse cx="1436.8" cy="67.5" rx="5.2" ry="5.2" fill="#0d1b36" fill-opacity="1.000" />
+<text x="1449.6" y="70.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="12.8" text-anchor="start" fill="#e8eef8" fill-opacity="1.000" >2:08:41</text>
+<rect x="816.0" y="88.2" width="720.0" height="1.8" fill="#ffb020" fill-opacity="0.800" />
+<rect x="68.8" y="202.5" width="720.0" height="45.0" fill="#000000" fill-opacity="0.376" />
+<linearGradient id="st2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#163266" stop-opacity="0.933"/><stop offset="1" stop-color="#081530" stop-opacity="0.933"/></linearGradient><rect x="64.0" y="198.0" width="720.0" height="45.0" fill="url(#st2)"/>
+<rect x="64.0" y="198.0" width="720.0" height="1.4" fill="#ffffff" fill-opacity="0.180" />
+<rect x="64.0" y="198.0" width="179.2" height="45.0" fill="#0a1630" fill-opacity="0.941" />
+<polygon points="78.4,206.1 100.7,206.1 100.7,223.4 89.6,234.0 78.4,223.4" fill="#e8c25a" fill-opacity="1.000"/><rect x="83.4" y="211.1" width="12.3" height="10.6" fill="#0b1a38" fill-opacity="1.000" />
+<text x="113.6" y="218.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="18.5" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >VCPD</text>
+<text x="113.6" y="233.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.0" text-anchor="start" fill="#a9c1e6" fill-opacity="1.000" >1-ROBERT-27</text>
+<rect x="259.2" y="208.8" width="100.0" height="23.4" rx="5.4" fill="#b07cff" fill-opacity="1.000" />
+<text x="309.2" y="223.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >10-15</text>
+<text x="378.4" y="216.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >2 prisoners in custody</text>
+<text x="378.4" y="233.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Vice-Dale  ·  calls held</text>
+<ellipse cx="684.8" cy="220.5" rx="6.8" ry="6.8" fill="#a9c1e6" fill-opacity="1.000" /><ellipse cx="684.8" cy="220.5" rx="5.2" ry="5.2" fill="#0d1b36" fill-opacity="1.000" />
+<text x="697.6" y="223.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="12.8" text-anchor="start" fill="#e8eef8" fill-opacity="1.000" >2:08:41</text>
+<rect x="64.0" y="241.2" width="720.0" height="1.8" fill="#b07cff" fill-opacity="0.800" />
+<rect x="820.8" y="202.5" width="720.0" height="45.0" fill="#000000" fill-opacity="0.376" />
+<linearGradient id="st3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#163266" stop-opacity="0.933"/><stop offset="1" stop-color="#081530" stop-opacity="0.933"/></linearGradient><rect x="816.0" y="198.0" width="720.0" height="45.0" fill="url(#st3)"/>
+<rect x="816.0" y="198.0" width="720.0" height="1.4" fill="#ffffff" fill-opacity="0.180" />
+<rect x="816.0" y="198.0" width="179.2" height="45.0" fill="#0a1630" fill-opacity="0.941" />
+<polygon points="830.4,206.1 852.7,206.1 852.7,223.4 841.6,234.0 830.4,223.4" fill="#e8c25a" fill-opacity="1.000"/><rect x="835.4" y="211.1" width="12.3" height="10.6" fill="#0b1a38" fill-opacity="1.000" />
+<text x="865.6" y="218.2" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="18.5" font-weight="700" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >HP</text>
+<text x="865.6" y="233.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="11.0" text-anchor="start" fill="#a9c1e6" fill-opacity="1.000" >1-ROBERT-27</text>
+<rect x="1011.2" y="208.8" width="154.4" height="23.4" rx="5.4" fill="#2fbf71" fill-opacity="1.000" />
+<text x="1088.4" y="223.8" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="13.7" font-weight="700" text-anchor="middle" fill="#08101f" fill-opacity="1.000" >ON PATROL</text>
+<text x="1184.8" y="216.8" font-family="'Segoe UI', Arial, sans-serif" font-size="14.6" text-anchor="start" fill="#ffffff" fill-opacity="1.000" >Patrolling Washington Beach</text>
+<text x="1184.8" y="233.2" font-family="'Segoe UI', Arial, sans-serif" font-size="10.8" text-anchor="start" fill="#a9b6c8" fill-opacity="1.000" >Available for calls</text>
+<ellipse cx="1436.8" cy="220.5" rx="6.8" ry="6.8" fill="#a9c1e6" fill-opacity="1.000" /><ellipse cx="1436.8" cy="220.5" rx="5.2" ry="5.2" fill="#0d1b36" fill-opacity="1.000" />
+<text x="1449.6" y="223.5" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="12.8" text-anchor="start" fill="#e8eef8" fill-opacity="1.000" >2:08:41</text>
+<rect x="816.0" y="241.2" width="720.0" height="1.8" fill="#2fbf71" fill-opacity="0.800" />
+<rect x="896.0" y="246.6" width="480.0" height="21.6" fill="#0b1220" fill-opacity="0.902" /><rect x="896.0" y="246.6" width="4.5" height="21.6" fill="#ffc43d" fill-opacity="1.000" />
+<text x="921.6" y="260.6" font-family="'Segoe UI', Arial, sans-serif" font-size="11.9" text-anchor="start" fill="#ffc43d" fill-opacity="1.000" >A fight nearby: break it up</text>
+</g></svg>

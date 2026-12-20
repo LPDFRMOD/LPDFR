@@ -34,18 +34,26 @@ Work for **any agency in Leonida**: the police of Vice City, Vice Beach, Vice-Da
 Waning Sands, Ambrosia, Watson Bay, Key Lento and Port Gellhorn, the Leonard, Lummox, Mariana and Kelly County
 sheriffs, or the Leonida Highway Patrol. You wear their uniform, and your patrol car, backup, K9 and transport
 are their cars, built the way the game builds them (their livery, light bar, light pattern and siren). You get
-your gear (K17 with a weapon light, taser, baton, flashlight). Everything is in one
-police menu: **M** on keyboard, **LT + D-pad →** on a controller.
+your gear (K17 with a weapon light, taser, baton, flashlight), pick your patrol car or let LPDFR pick, and
+start at that agency's own station. Everything is in one police menu: **M** on keyboard, **LT + D-pad →** on
+a controller.
+
+<p align="center">
+  <img src="docs/ui/agencies.svg" alt="The go-on-duty page with the agency, uniform and patrol car choices, and Leonida's 16 agencies with their cars" width="100%">
+</p>
 
 <p align="center">
   <img src="docs/menu.svg" alt="LPDFR's police menu in game: the main page, the radio, settings and the shift report" width="100%">
 </p>
 
 ### 📻 Answer calls
-35 kinds of call, from DUIs and bar fights to carjackings and street takeovers. Dispatch sends them over
-the radio, the status bar along the top follows you from **dispatch** to **en route** to **on scene**, and
-calls come round fairly, so you won't get the same one over and over. A call can change while you're on
-it: what you ask the suspect can make them confess, run or fight.
+35 kinds of call, from DUIs and bar fights to carjackings and street takeovers, at places where they'd
+happen: a shoplifter at a store or gas station, a drunk at a bar, a domestic at a home, out of the game's own
+named places ("report of a shoplifter at 247 Gas, Belville"). Dispatch sends them over the radio, the status
+bar along the top follows you from **dispatch** to **en route** to **on scene**, and calls come round fairly,
+so you won't get the same one over and over. A call can change while you're on it: what you ask the suspect
+can make them confess, run or fight. Arrest them and they're charged with what they did, and a judge has the
+last word.
 
 <p align="center">
   <img src="docs/ui/hud.svg" alt="The status bar going from on patrol to dispatch, en route and on scene, with radio traffic typed in on a handheld-radio card" width="100%">
@@ -61,7 +69,14 @@ or make an arrest. Conversations play as subtitles, coloured by mood, with anyth
 </p>
 
 Ask for ID and they hand you a **Leonida licence**; run the plate and you see the **plate**, while dispatch
-reads you the result over the radio.
+reads you the result over the radio. You're **10-11** while you're on it, and dispatch holds your calls.
+
+Someone who ran, fought or gave up at gunpoint is a **felony stop**: engine off, out of the car with their
+hands up, walk back to you, on your knees, cuffs.
+
+<p align="center">
+  <img src="docs/ui/states.svg" alt="The status bar on a traffic stop (10-11), a felony stop, with prisoners in custody (10-15), and on patrol with a crime nearby" width="100%">
+</p>
 
 <p align="center">
   <img src="docs/ui/papers.svg" alt="A Leonida driver licence and a Leonida licence plate" width="100%">
@@ -88,14 +103,25 @@ driver weaves through a red light, a fight breaks out on the sidewalk, someone s
 driver gets pulled out of their car. You see it, you decide what to do.
 
 ### 🛞 Pursuit tactics
-Have a unit lay a **spike strip** ahead of the suspect (or lay one yourself), ask dispatch for **PIT
-authorization** and spin them out, or get a **roadblock** set up ahead. Air One (or dispatch) calls out
-where the suspect is heading and how fast.
+Suspects run like they mean it: on foot they head for somewhere well away from you, in a car they use the
+whole road and bail out when it's wrecked. Have a unit lay a **spike strip** ahead of the suspect (or lay
+one yourself), ask dispatch for **PIT authorization** and spin them out, or get a **roadblock** set up
+ahead. Air One searches where they were last seen and calls out where they're heading and how fast.
+
+<p align="center">
+  <img src="docs/ui/pursuit.svg" alt="A vehicle pursuit: the status bar, Air One and dispatch on the radio, the pursuit tactics in the police menu and a spike strip across the road" width="100%">
+</p>
 
 ### 👮 Partner and K9
-Turn on **Partner** and an officer rides with you every shift: covers the passenger side on stops, takes on
-anyone who fights and runs suspects down. Call a **K9 unit** to sniff a stopped car for drugs (an alert is
+Turn on **Partner** and an officer rides with you every shift: runs the plate on a stop, covers the
+passenger side, tells you what they notice at the car (a bulge under a shirt, the smell of drink,
+something under the seat), calls a medic when you're hit and backup when you're outgunned, fights anyone who
+shoots at you and runs suspects down. Call a **K9 unit** to sniff a stopped car for drugs (an alert is
 probable cause to search) or send the dog after a runner.
+
+<p align="center">
+  <img src="docs/ui/reports.svg" alt="Report cards for a K9 alert, a court result and a crime on patrol, and the partner's line as a subtitle" width="100%">
+</p>
 
 ### ⚖️ Court
 Everyone you book goes before a judge a few minutes later: charges dropped, a plea, a fine, probation, jail or
@@ -116,6 +142,9 @@ arrests, stops and calls. Built into the plugin: no extra program to run. Turn i
 
 LPDFR also tells you when a new version is out: a notification when you load in, and an **Update
 available** row in the police menu that opens the download page.
+
+One voice at a time: dispatch, your partner and the people you talk to take turns, subtitles appear as
+they're spoken, and nothing talks over you on push to talk.
 
 Plus: lights and siren in stages, a duty holster animation, traffic control, calm bystanders, a
 police computer, shift reports, career stats and a radio that sounds like the real thing.

@@ -582,7 +582,8 @@ def radar():
     save("radar.svg", W, H, b)
 
 
-hud()
-stop()
-papers()
-radar()
+if __name__ == "__main__":
+    hud()
+    stop()
+    papers()
+    radar()
