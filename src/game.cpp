@@ -504,6 +504,14 @@ bool runTo(const Ped& p, Vector3 at)
   return true;
 }
 
+bool inSight(const Entity& e)
+{
+  if (!exists(e) || distTo(e) > 120.f)
+    return false;
+  float x = 0, y = 0;
+  return screenPos(pos(e), &x, &y) && x > -0.05f && x < 1.05f && y > -0.05f && y < 1.05f;
+}
+
 void sprint(const Ped& p)
 {
   constexpr uint64_t kMoveBlend = 0x8E96ED3AE167D537ull;

@@ -597,7 +597,8 @@ void tick(double now)
   case Stage::Leaving:
   {
     const bool away = game::dist(game::pos(g_car), g_leaveFrom) > 140.f || game::distTo(g_car) > 160.f;
-    if (away || now >= g_deadline)
+    // Out of sight before it goes (it never vanishes in front of you), or after two minutes more regardless.
+    if (away || (now >= g_deadline && !game::inSight(g_car)) || now >= g_deadline + 120.0)
       finishAll("transport car");
     else if (now >= g_nextTask && game::speed(g_car) < 1.f && now - g_stageStart > 3.0)
     {

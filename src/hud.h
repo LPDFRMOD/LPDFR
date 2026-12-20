@@ -17,7 +17,8 @@ enum class State
   OnScene,
   Pursuit,
   Busy,       // 10-6
-  TrafficStop // 10-11: on a traffic stop (no calls)
+  TrafficStop, // 10-11: on a traffic stop (no calls)
+  Custody      // 10-15: prisoners in custody
 };
 struct Status
 {

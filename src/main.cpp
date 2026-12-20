@@ -1008,12 +1008,28 @@ void drawStatusBar()
     s.where = core::fmt("%s  \xC2\xB7  %.0f m", where.c_str(), dist);
     s.code3 = code3;
   }
-  else if (bool traffic = false; contacts::stoppedCount(&traffic) > 0 && traffic)
+  else if (bool traffic = false; contacts::stoppedCount(&traffic) > 0)
   {
-    // 10-11: on a traffic stop. Dispatch holds your calls until it's over.
+    // 10-11 on a traffic stop; a felony stop or someone detained on foot otherwise. Dispatch holds your calls.
     s.state = hud::State::TrafficStop;
     const Ped driver = contacts::stoppedDriverNear(150.f);
-    s.title = driver.valid() ? "Traffic stop: " + persona::name(driver) : std::string("Traffic stop");
+    if (driver.valid() && contacts::highRisk(driver))
+      s.title = "Felony stop: " + persona::name(driver);
+    else if (traffic)
+      s.title = driver.valid() ? "Traffic stop: " + persona::name(driver) : std::string("Traffic stop");
+    else
+    {
+      const Ped who = contacts::voiceTarget();
+      s.title = who.valid() && contacts::isStopped(who) ? "Detained: " + persona::name(who) : std::string("Person detained");
+    }
+    s.where = radio::district(here) + "  \xC2\xB7  calls held";
+  }
+  else if (contacts::custodyCount() > 0 && !transport::busy())
+  {
+    // 10-15: prisoners in custody (the hint line says where to book them).
+    s.state = hud::State::Custody;
+    s.title = contacts::custodyCount() == 1 ? std::string("Prisoner in custody")
+                                            : core::fmt("%d prisoners in custody", contacts::custodyCount());
     s.where = radio::district(here) + "  \xC2\xB7  calls held";
   }
   else if (callouts::busy())

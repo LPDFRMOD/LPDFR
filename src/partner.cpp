@@ -463,19 +463,52 @@ void bring()
   line(Doing::Ride, Ped{}, hello, 5, core::now());
 }
 
+// Partners who've gone home: they walk off and are taken away once out of sight.
+std::vector<Ped> g_goingHome;
+
 void sendHome()
 {
   game::blipRemove(g_blip);
   if (game::exists(g_p))
   {
-    game::unclaim(g_p);
-    game::removePed(g_p);
+    if (game::dead(g_p) || !game::inSight(g_p))
+    {
+      game::unclaim(g_p);
+      game::removePed(g_p);
+    }
+    else
+    {
+      if (game::inVehicle(g_p))
+        game::leaveVehicle(g_p);
+      game::wander(g_p);
+      g_goingHome.push_back(g_p);
+    }
   }
   g_p = Ped{};
 }
 
+void goingHomeTick()
+{
+  for (size_t i = 0; i < g_goingHome.size();)
+  {
+    Ped p = g_goingHome[i];
+    if (!game::exists(p) || !game::inSight(p) || game::distTo(p) > 80.f)
+    {
+      if (game::exists(p))
+      {
+        game::unclaim(p);
+        game::removePed(p);
+      }
+      g_goingHome.erase(g_goingHome.begin() + long(i));
+      continue;
+    }
+    ++i;
+  }
+}
+
 void tick(double now)
 {
+  goingHomeTick();
   const bool on = duty::on();
   if (on && !g_wasOnDuty && enabled && !present())
     bring();
@@ -696,5 +729,12 @@ void load()
 void clear()
 {
   sendHome();
+  for (Ped& p : g_goingHome)
+    if (game::exists(p))
+    {
+      game::unclaim(p);
+      game::removePed(p);
+    }
+  g_goingHome.clear();
 }
 } // namespace partner

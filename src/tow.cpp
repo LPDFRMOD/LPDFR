@@ -823,7 +823,7 @@ void tick(double now)
   case Stage::Leaving:
   {
     const bool away = game::dist(game::pos(g_truck), g_leaveFrom) > 150.f || game::distTo(g_truck) > 170.f;
-    if (away || now >= g_deadline)
+    if (away || (now >= g_deadline && !game::inSight(g_truck)) || now >= g_deadline + 120.0)
       release();
     else if (now >= g_nextTask && game::speed(g_truck) < 1.f && now - g_stageStart > 3.0)
     {

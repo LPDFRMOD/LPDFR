@@ -198,6 +198,8 @@ void setWaypoint(Vector3 at);
 void clearWaypoint();
 // Where a world position is on screen (0..1). FALSE when it is behind you or off screen.
 bool screenPos(Vector3 at, float* x, float* y);
+// On screen and within 120 m: you'd see it vanish (units are only taken away out of sight).
+bool inSight(const Entity& e);
 // Applies one of the model's own presets (a police preset fits the light bar, sirens and livery).
 bool applyPreset(const Vehicle& v, uint32_t preset);
 // A driver you held at the roadside drives on: the halt is lifted, the engine restarted, and the drive task

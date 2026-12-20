@@ -29,6 +29,7 @@ struct Contact
   Hold hold = Hold::Follow;
   Vehicle placedIn;      // a car you put them in (not yours): they stay there
   double boardUntil = 0; // walking to a car door; seated directly after this
+  double walkInUntil = 0; // walking to your car to get in the back (seated after this if they haven't)
   double nextDrag = 0;
   Role role = Role::Stopped;
   bool idChecked = false, searched = false, cuffed = false, breathTested = false, vehicleChecked = false;
@@ -84,6 +85,14 @@ Contact& ensure(const Ped& p, Role role)
 
 void forget(const Ped& p)
 {
+  // Their car goes back to the game (unlocked), not kept for good (booked, handed over, let go...).
+  for (const Contact& c : g_list)
+    if (c.ped == p && game::exists(c.vehicle) && c.vehicle != game::myVehicle() && c.vehicle != duty::patrolCar())
+    {
+      if (c.highRisk)
+        VEHICLE::SET_VEHICLE_DOORS_LOCKED(c.vehicle, 1);
+      game::release(c.vehicle);
+    }
   g_list.erase(std::remove_if(g_list.begin(), g_list.end(),
                               [&](const Contact& c) {
                                 return c.ped == p;
@@ -941,8 +950,10 @@ std::vector<ContextAction> contextActions(const Ped& p)
 
 void bookAll()
 {
+  // Those with you: in your car or within 25 m (not one left on "stay" across the map).
   for (const Ped& p : custody())
-    book(p);
+    if (game::distTo(p) < 25.f || seatedIn(p, g_lastVehicle))
+      book(p);
 }
 
 bool known(const Ped& p)
@@ -1869,12 +1880,25 @@ void tick(double now)
         const bool placed = game::exists(c.placedIn) && seatedIn(c.ped, c.placedIn);
         if (placed || c.hold == Hold::Stay)
           c.nextTask = now + 2.0; // where you left them
-        else if (game::exists(mine) && !seatedIn(c.ped, mine) && d < 15.f)
+        else if (game::exists(mine) && !seatedIn(c.ped, mine) && d < 15.f && !game::inVehicle(c.ped))
         {
+          // They walk to your car and get in the back (not put in from 15 m away); only if that stalls for 8 s
+          // are they seated.
           const int s = freeRearSeat(mine);
           if (s >= -1)
-            game::seatIn(c.ped, mine, s);
-          c.nextTask = now + 2.0;
+          {
+            if (c.walkInUntil == 0)
+            {
+              c.walkInUntil = now + 8.0;
+              game::enterVehicle(c.ped, mine, s, 1.f);
+            }
+            else if (now > c.walkInUntil)
+            {
+              game::seatIn(c.ped, mine, s);
+              c.walkInUntil = 0;
+            }
+          }
+          c.nextTask = now + 1.0;
         }
         else if (game::inVehicle(c.ped) && !seatedIn(c.ped, g_lastVehicle))
         {

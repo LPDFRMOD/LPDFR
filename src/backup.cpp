@@ -692,9 +692,12 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
   const Vehicle stopped = game::exists(driver) && game::inVehicle(driver) ? game::vehicleOf(driver) : Vehicle{};
   if (game::exists(stopped) && m.slot % 2 == 0)
   {
-    const Vector3 spot = game::offset(stopped, 1.9f, -1.3f, 0.f);
+    // With your partner at the passenger side's rear door, this officer stands back behind them (not shoulder to
+    // shoulder in the same spot).
+    const Vector3 off = partner::present() ? game::vec(2.8f, -3.6f, 0.f) : game::vec(1.9f, -1.3f, 0.f);
+    const Vector3 spot = game::offset(stopped, off.x, off.y, 0.f);
     if (game::dist(game::pos(m.ped), spot) > 1.5f)
-      game::follow(m.ped, stopped, game::vec(1.9f, -1.3f, 0.f), game::dist(game::pos(m.ped), spot) > 12.f ? 2.f : 1.f);
+      game::follow(m.ped, stopped, off, game::dist(game::pos(m.ped), spot) > 12.f ? 2.f : 1.f);
     else
       game::turnToFace(m.ped, driver);
     m.nextTask = now + 2.5;
@@ -1349,7 +1352,8 @@ void tick(double now)
     tickUnit(u, now, police(u.type) ? threats : std::vector<Ped>{}, police(u.type) ? runners : std::vector<Ped>{});
     // Gone once out of sight after leaving (or when there's nothing left of them).
     const bool away = u.stage == Stage::Leaving &&
-                      (!game::exists(u.car) || game::distTo(u.car) > 160.f || now - u.leaveAt > 45.0);
+                      (!game::exists(u.car) || game::distTo(u.car) > 160.f ||
+                       (now - u.leaveAt > 45.0 && !game::inSight(u.car)) || now - u.leaveAt > 240.0);
     if (away || (u.crew.empty() && !game::exists(u.car)))
     {
       removeUnit(u);

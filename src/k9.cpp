@@ -192,13 +192,10 @@ void dismiss()
 {
   if (g_stage == Stage::None || g_stage == Stage::Leaving)
     return;
-  // The dog goes back in the car (out of sight), the handler drives off.
-  if (game::exists(g_dog))
-  {
-    game::unclaim(g_dog);
-    game::removePed(g_dog);
-  }
-  g_dog = Ped{};
+  // The dog goes back to the car with its handler (it's put in once it's there or out of sight), the handler drives
+  // off.
+  if (game::exists(g_dog) && game::exists(g_car))
+    game::goTo(g_dog, g_car, 1.5f, 2.f);
   if (game::exists(g_handler) && game::exists(g_car))
     game::enterVehicle(g_handler, g_car, -1, 1.f);
   g_stage = Stage::Leaving;
@@ -367,13 +364,28 @@ void tick(double now)
     break;
   }
   case Stage::Leaving:
+    // The dog: in the back once it's at the car or you can't see it (never vanishing at your feet).
+    if (game::exists(g_dog) && !game::inVehicle(g_dog) && game::exists(g_car) &&
+        (game::dist(game::pos(g_dog), game::pos(g_car)) < 3.f || !game::inSight(g_dog)))
+    {
+      if (!game::seatIn(g_dog, g_car, 1))
+      {
+        if (!game::inSight(g_dog))
+        {
+          game::unclaim(g_dog);
+          game::removePed(g_dog);
+          g_dog = Ped{};
+        }
+      }
+    }
     if (now >= g_next)
     {
       g_next = now + 3.0;
       if (game::exists(g_car) && game::inVehicle(g_handler))
         game::driveWander(g_handler, g_car, 14.f, game::drive::kNormal);
     }
-    if (now > g_until || (game::exists(g_car) && game::distTo(g_car) > 150.f))
+    if ((now > g_until && !game::inSight(g_car)) || (game::exists(g_car) && game::distTo(g_car) > 150.f) ||
+        now > g_until + 120.0)
       removeAll();
     break;
   default:

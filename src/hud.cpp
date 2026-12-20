@@ -190,6 +190,7 @@ const char* stateName(State s)
   case State::Pursuit: return "PURSUIT";
   case State::Busy: return "10-6";
   case State::TrafficStop: return "10-11";
+  case State::Custody: return "10-15";
   }
   return "";
 }
@@ -205,6 +206,7 @@ uint32_t stateColor(State s)
   case State::Pursuit: return 0xFF2D2DFF;
   case State::Busy: return 0x8A96A8FF;
   case State::TrafficStop: return 0xFFB020FF;
+  case State::Custody: return 0xB07CFFFF;
   }
   return 0xFFFFFFFF;
 }
@@ -833,13 +835,8 @@ void dialogue(const std::string& speaker, int mood, const std::string& line, con
 
 void notify(const std::string& s)
 {
-  // Dispatch's messages are radio traffic.
-  for (const char* p : {"Dispatch: ", "Radio: "})
-    if (s.rfind(p, 0) == 0)
-    {
-      radio("DISPATCH", s.substr(std::string(p).size()));
-      return;
-    }
+  // Dispatch's notices go on the notification cards like the rest: the radio card is for what dispatch says out
+  // loud (radio::say), which comes with its own card (two cards for one event otherwise, one of them silent).
   if (!g_notes.empty() && g_notes.back().text == s && core::now() - g_notes.back().at < 2.0)
     return;
   g_notes.push_back({s, core::now()});
