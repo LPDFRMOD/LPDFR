@@ -73,8 +73,9 @@ door, walks each suspect over and seats them, then signals and pulls away to jai
 On foot, choose **Call a tow truck...** on the radio page and pick the vehicle: the cars around you are listed
 (the one you're looking at and the cars of people you stopped first) and numbered on screen so you can tell
 which is which. Or use **Tow the vehicle** on a stopped driver's menu once they're out. Police cars can't be
-towed. The driver hooks it up and tows it away. `tow_gap`, `tow_lift`
-and `tow_pitch` in [Settings](Settings.md) adjust how the car hangs behind the truck.
+towed, nor your own car or a unit's. The truck is a flatbed (the Yankee with its car carrier body): it pulls up
+past the car, the driver hooks it up, the car is drawn up onto the deck and the truck takes it away. The
+`tow_...` settings in [Settings](Settings.md) adjust the loading, or bring the wrecker back (`tow_body = hook`).
 
 ## Partner
 Turn on **Partner** in Settings and an officer of your department joins you at the start of every shift (or
