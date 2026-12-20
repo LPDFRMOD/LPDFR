@@ -8,6 +8,9 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
   comes from ScriptHook VI (CC BY 4.0). The release zip includes the official, unchanged `ViceHook.dll`, with its
   `LICENSE` and `NOTICE.md` (MinHook's BSD licence and the NativeDB's CC BY 4.0).
 - **MenyooVI**: the way duty weapons are handed over.
+- **vicerpf** ([0x000NULL/vicerpf](https://github.com/0x000NULL/vicerpf), MIT): reads the game's archives. It was
+  used to read each police model's own vehicle data, which `tools/gen_agency_recipes.py` turns into
+  `src/agency_recipes.inc` (how the game dresses each department's cars).
 - **VIbrant** by Proper ([properrrr/VIbrant](https://github.com/properrrr/VIbrant), GPL-3.0): the light wash around
   police cars with their lights on and the factory flash pattern for each stage (`src/wash.cpp`).
 - **GTADB** ([rolux/gtadb.org](https://github.com/rolux/gtadb.org), data CC BY 4.0): where the Port Gellhorn, Mariana

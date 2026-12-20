@@ -27,6 +27,7 @@ struct Look
   // Every other part on the car, from the game's own list (its light bar and sirens among them: they sit in
   // slots outside the known list).
   std::vector<uint32_t> extra;
+  uint32_t preset = 0; // the police preset to build it on (a game recipe's base); 0: LPDFR picks one
 };
 
 // The game's list of the parts on a car (_GET_MOD_ITEMS_ON_VEHICLE, as Kerosene reads it: a pointer to the
@@ -73,7 +74,17 @@ std::vector<std::string> g_savedCleared; // departments whose saved cars were al
 // reader even while painted, so what's in them is found in the car's own part list.
 bool isPaintSlot(uint32_t slot)
 {
-  return slot == 0xFDB508CBu || slot == 0x96853611u || slot == 0x5A3D8325u || slot == 0x32A87BF6u;
+  switch (slot)
+  {
+  case 0xFDB508CBu: case 0x96853611u: case 0x5A3D8325u: case 0x32A87BF6u: // primary, secondary, third, fourth
+  case 0xE2A9482Fu: case 0xCA4430C4u:                                     // fourth, fifth (Kerosene's names)
+  case 0xACE68306u: case 0x7F520968u: case 0x05271C29u:                   // each layer's finish (a factory paint's)
+  case 0x6111A819u: case 0x0EE0D415u: case 0xAF7C31ECu: case 0x6B7CD98Du: case 0xFCC27E2Bu: // premixes
+  case 0x45080836u: case 0x1B060A0Cu:                                     // factory paint, paint type
+    return true;
+  default:
+    return false;
+  }
 }
 
 // The slot a part goes in (_GET_VEHICLE_MOD_ITEM_SLOT), remembered: a part's slot never changes. 0: unknown.
@@ -455,6 +466,7 @@ struct AgencyCar
   int count;
 };
 #include "agencies.inc"
+#include "agency_recipes.inc"
 constexpr uint32_t kLightSetSlot = 0x2964C66Au;
 
 bool isVan(uint64_t model)
@@ -566,6 +578,31 @@ std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
       Look l;
       l.code = a.dept;
       l.model = a.model;
+      // A department the game has no preset of its own for on this model: the game's own recipe for it
+      // (agency_recipes.inc, from the game's vehicle data): every slot its department record and the records that
+      // chains fill (livery, light set, bull bar, roof bar, police kit, sign colour) and its factory paint's paint
+      // parts, all put on the model's police preset slot by slot.
+      if (!a.exact)
+      {
+        const AgencyRecipe* r = nullptr;
+        for (const AgencyRecipe& x : kAgencyRecipes)
+          if (std::string(x.dept) == a.dept && game::modelKey(x.model) == a.model)
+            r = &x;
+        if (r)
+        {
+          for (int i = 0; i < r->count; ++i)
+            l.parts.push_back({r->pairs[2 * i], r->pairs[2 * i + 1]});
+          l.preset = r->preset;
+          // A model with no police preset in the game (the Bison 900): built as the full part list it has, the
+          // recipe's slots on top of it.
+          if (!r->preset)
+            for (int i = 0; i < a.count; ++i)
+              if (std::none_of(l.parts.begin(), l.parts.end(), [&](const auto& sp) { return sp.second == a.parts[i]; }))
+                l.extra.push_back(a.parts[i]);
+          s_looks.push_back({&a, l});
+          continue;
+        }
+      }
       l.parts.push_back({kLiverySlot, a.livery});
       if (a.lights)
         l.parts.push_back({kLightSetSlot, a.lights});
@@ -2115,7 +2152,8 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
       for (size_t k = 0; k < m.presets.size(); ++k)
         if (bar && m.presets[k] == bar)
           firstPreset = k;
-      const uint32_t preset = m.presets[firstPreset];
+      // A game recipe's own base preset (the one with nothing left over that its department doesn't have).
+      const uint32_t preset = pick && pick->preset ? pick->preset : m.presets[firstPreset];
       const bool applied = game::applyPreset(car, preset);
       bool known = false;
       for (auto& lp : g_lastPreset)
@@ -2144,7 +2182,9 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
       pl.model = m.key;
       if (pick)
         pl.extra = pick->extra;
-      pl.presets = m.presets;
+      // A game recipe brings its own light set after the preset: no hunting other presets for a light bar (that
+      // would trade the recipe's base for another department's paint and parts).
+      pl.presets = pick && pick->preset ? std::vector<uint32_t>{} : m.presets;
       pl.first = firstPreset;
       pl.tried = 1;
       pl.appliedAt = core::now();
