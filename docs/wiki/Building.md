@@ -8,8 +8,10 @@
 Both write `build\LPDFR.asi`. The ViceHook SDK is in `sdk\vicehook`.
 
 `src/agency_recipes.inc` comes from the game's own vehicle data: how the game dresses each police model for each
-department. It holds the department's variation record and the records it chains, plus its factory paint's paint
-parts. To make it again from your copy of the game, with [vicerpf](https://github.com/0x000NULL/vicerpf) (MIT):
+department. A street police car is rolled from the model's base police record and the department's record; the file
+holds, for each department and model, the slots of that look (the records it includes and chains followed, a factory
+paint resolved to the paint parts a car holds) and a whole part list, which LPDFR hands to the game as one preset.
+To make it again from your copy of the game, with [vicerpf](https://github.com/0x000NULL/vicerpf) (MIT):
 
 ```
 vicerpf convert packs.rpf/packs/base/data/vehicles/vehicle_metadata.rpf/<model>/vehicleinfo.zmt -o <xml>/<model>
@@ -18,7 +20,9 @@ python tools/gen_agency_recipes.py <xml> --check > src/agency_recipes.inc
 ```
 
 Run these for every police model in `MODELS`. Entries are named `<model>/vehicleinfo` (give vicerpf a name list
-with them). `--check` compares each recipe with the game's own police presets for that department.
+with them). `--check` compares each recipe with the game's own police presets for that department, and
+`--real <garagepolice.py>` (Save Garage's `engine/garagepolice.py`) with the part lists of cars the game itself put on
+the street.
 
 `tools/package.sh` makes the release zip, `build/LPDFR-<version>.zip`. It holds the installer, `LPDFR.asi`, the
 pinned official ViceHook (downloaded once and checked against the release's SHA-256), the SDK and the licences.

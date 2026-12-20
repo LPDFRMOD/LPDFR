@@ -28,6 +28,9 @@ struct Look
   // slots outside the known list).
   std::vector<uint32_t> extra;
   uint32_t preset = 0; // the police preset to build it on (a game recipe's base); 0: LPDFR picks one
+  // A game recipe's whole car: the model's police spec and every part of it, handed to the game as one preset.
+  uint32_t spec = 0;
+  std::vector<uint32_t> whole;
 };
 
 // The game's list of the parts on a car (_GET_MOD_ITEMS_ON_VEHICLE, as Kerosene reads it: a pointer to the
@@ -55,13 +58,20 @@ std::vector<uint32_t> itemsOn(const Vehicle& v)
   const uint64_t arr = buf[0];
   if (!readableMem(arr, 0x28))
     return out;
-  const uint64_t count = reinterpret_cast<const uint64_t*>(arr)[2];
-  if (count == 0 || count > 1024 || !readableMem(arr + 0x28, size_t(count) * 4))
+  // The game's own readers of such an array (its vehicle create and preset natives, 1.0.2.1) take the count at +8
+  // and the size of an element at +0x10, 4 for a list of hashes: read as the count, +0x10 gave four parts of every
+  // car (Kerosene's notes have the same four).
+  const uint32_t* head = reinterpret_cast<const uint32_t*>(arr);
+  const uint64_t count = head[2], size = head[4] ? head[4] : 4;
+  if (count == 0 || count > 1024 || size < 4 || size > 64 || !readableMem(arr + 0x28, size_t(count * size)))
     return out;
-  const uint32_t* d = reinterpret_cast<const uint32_t*>(arr + 0x28);
   for (uint64_t i = 0; i < count; ++i)
-    if (d[i])
-      out.push_back(d[i]);
+  {
+    uint32_t item = 0;
+    std::memcpy(&item, reinterpret_cast<const uint8_t*>(arr + 0x28 + i * size), 4);
+    if (item)
+      out.push_back(item);
+  }
   return out;
 }
 std::vector<Look> g_looks;
@@ -306,6 +316,25 @@ struct PendingLook
   double appliedAt = 0;
 };
 std::vector<PendingLook> g_pending;
+
+// Cars dressed with one preset of LPDFR's own (a game recipe's whole part list): looked at a moment later, and
+// dressed the older way (the model's preset, then slot by slot) if the game didn't take it.
+struct WholeBuild
+{
+  Vehicle v;
+  Model model;
+  Look look;
+  std::string dept, uniform;
+  double at;
+  // The preset's number: its place in the game's pool is given back once the car has been looked at, not sooner
+  // (the game may come back to a preset while a car's parts stream in, and a freed place is the next car's).
+  uint32_t preset = 0;
+  int looks = 0;
+  bool topped = false;
+};
+std::vector<WholeBuild> g_whole;
+void dressOld(const Vehicle& car, const Model& m, const Look* pick, const std::string& presetKey,
+              const std::string& uniform);
 
 // Cars whose parts went on with the game's add: checked again a little later (the add takes effect a few frames on),
 // and what's still missing added again.
@@ -593,12 +622,18 @@ std::vector<const Look*> agencyLooks(const std::string& dept, uint64_t model)
       // (agency_recipes.inc, from the game's vehicle data): every slot its department record and the records that
       // chains fill (livery, light set, bull bar, roof bar, police kit, sign colour) and its factory paint's paint
       // parts, all put on the model's police preset slot by slot.
+      const AgencyRecipe* r = nullptr;
+      for (const AgencyRecipe& x : kAgencyRecipes)
+        if (std::string(x.dept) == a.dept && game::modelKey(x.model) == a.model)
+          r = &x;
+      // The whole car as the game's records make it, for the game to put on as one preset (spawnVehicle).
+      if (r && r->whole > 0)
+      {
+        l.spec = r->spec;
+        l.whole.assign(r->parts, r->parts + r->whole);
+      }
       if (!a.exact)
       {
-        const AgencyRecipe* r = nullptr;
-        for (const AgencyRecipe& x : kAgencyRecipes)
-          if (std::string(x.dept) == a.dept && game::modelKey(x.model) == a.model)
-            r = &x;
         if (r)
         {
           for (int i = 0; i < r->count; ++i)
@@ -1310,6 +1345,7 @@ void hideCrew(HiddenBuild& h)
 bool stillBuilding(const Vehicle& v)
 {
   return std::any_of(g_pending.begin(), g_pending.end(), [&](const PendingLook& p) { return p.v == v; }) ||
+         std::any_of(g_whole.begin(), g_whole.end(), [&](const WholeBuild& w) { return w.v == v; }) ||
          std::any_of(g_jobs.begin(), g_jobs.end(), [&](const FitJob& j) { return j.v == v; }) ||
          std::any_of(g_recheck.begin(), g_recheck.end(), [&](const Recheck& r) { return r.v == v; });
 }
@@ -1348,6 +1384,93 @@ bool held(const Vehicle& v)
 
 void upkeep(double now)
 {
+  // Cars given a whole part list as one preset: is it on? The car's own part list says (the game's list, else the
+  // native's). The livery tells the department's car from the model's default (what the preset native falls back
+  // to when it doesn't know a number).
+  for (size_t i = 0; i < g_whole.size();)
+  {
+    WholeBuild& w = g_whole[i];
+    if (!game::exists(w.v))
+    {
+      game::freePreset(w.preset);
+      g_whole.erase(g_whole.begin() + long(i));
+      continue;
+    }
+    if (now < w.at)
+    {
+      ++i;
+      continue;
+    }
+    std::vector<uint32_t> on = vparts::list(w.v);
+    if (on.empty())
+      on = itemsOn(w.v);
+    ++w.looks;
+    if (on.empty() && w.looks < 5)
+    {
+      w.at = now + 0.5; // the car's parts can't be read yet
+      ++i;
+      continue;
+    }
+    uint32_t livery = 0;
+    for (const auto& sp : w.look.parts)
+      if (sp.first == kLiverySlot)
+        livery = sp.second;
+    std::vector<uint32_t> missing;
+    for (uint32_t p : w.look.whole)
+      if (std::find(on.begin(), on.end(), p) == on.end())
+        missing.push_back(p);
+    int others = 0;
+    for (uint32_t p : on)
+      if (std::find(w.look.whole.begin(), w.look.whole.end(), p) == w.look.whole.end())
+        ++others;
+    std::string text;
+    for (size_t k = 0; k < missing.size() && k < 24; ++k)
+    {
+      char b[16];
+      std::snprintf(b, sizeof b, " %08X", missing[k]);
+      text += b;
+    }
+    const bool liveryOn = livery && std::find(on.begin(), on.end(), livery) != on.end();
+    if (on.empty())
+    {
+      core::log("fleet: %s for %s: its parts can't be read; left as the game dressed it", w.model.name, w.dept.c_str());
+    }
+    else if (!liveryOn || missing.size() * 4 > w.look.whole.size())
+    {
+      // Not the department's car: the game didn't take the list. The older way, from the model's preset.
+      core::log("fleet: %s for %s: the preset of LPDFR's own didn't take (%d of %d parts on, livery %08X %s, %d other "
+                "parts): the model's preset and its slots instead",
+                w.model.name, w.dept.c_str(), int(w.look.whole.size() - missing.size()), int(w.look.whole.size()), livery,
+                liveryOn ? "on" : "not on", others);
+      const WholeBuild keep = w;
+      game::freePreset(keep.preset);
+      g_whole.erase(g_whole.begin() + long(i));
+      dressOld(keep.v, keep.model, &keep.look, keep.dept, keep.uniform);
+      continue;
+    }
+    else if (!missing.empty() && !w.topped)
+    {
+      // Most of it is on: what the game left out goes on with its own add, once, and the car is looked at again.
+      int added = 0;
+      if (vparts::ready())
+        for (uint32_t p : missing)
+          added += vparts::add(w.v, p) ? 1 : 0;
+      core::log("fleet: %s for %s: %d of %d parts on, livery on; %d left out, %d added with the game's add:%s",
+                w.model.name, w.dept.c_str(), int(w.look.whole.size() - missing.size()), int(w.look.whole.size()),
+                int(missing.size()), added, text.c_str());
+      w.topped = true;
+      w.at = now + 1.0;
+      ++i;
+      continue;
+    }
+    else
+      core::log("fleet: %s for %s is the game's own build: %d of %d parts on, livery %08X on, %d other parts%s%s",
+                w.model.name, w.dept.c_str(), int(w.look.whole.size() - missing.size()), int(w.look.whole.size()), livery,
+                others, missing.empty() ? "" : "; still left out:", text.c_str());
+    noteLivery(liveryOf(w.v));
+    game::freePreset(w.preset);
+    g_whole.erase(g_whole.begin() + long(i));
+  }
   for (size_t i = 0; i < g_hidden.size();)
   {
     HiddenBuild& h = g_hidden[i];
@@ -2090,6 +2213,90 @@ void bringClose(const Vehicle& v, Vector3 around)
             where);
 }
 
+namespace
+{
+// A car dressed the older way: the model's police preset (or none, for a full copy of a real car), then the look's
+// parts slot by slot once the preset is on.
+void dressOld(const Vehicle& car, const Model& m, const Look* pick, const std::string& presetKey,
+              const std::string& uniform)
+{
+  bool waitForPreset = false;
+  size_t firstPreset = 0;
+  // A car learned with the real car's full part list is built on the model's own kit, no preset: the police preset
+  // switches the car to the police kit, and on that kit the real car's white paint is refused (the car stayed
+  // black). Its police parts (light bar, sirens, livery) go on with the game's own add, which has no kit check:
+  // Kerosene's test, a plain car given a police car's parts this way became the police car, siren included.
+  const bool fullCopy = pick && !pick->extra.empty();
+  if (fullCopy)
+  {
+    core::log("fleet: %s on its own kit, no preset (a full copy of the real car)", m.name);
+    PendingLook pl{car, pick->parts, pick->extra, {}, core::now(), core::now() + 6.0, core::now() + 0.3};
+    pl.model = m.key;
+    pl.appliedAt = core::now() - 10.0; // no preset to wait for
+    g_pending.push_back(pl);
+  }
+  else if (!m.presets.empty())
+  {
+    // The preset known to bring a light bar for this model, else the department's.
+    firstPreset = std::hash<std::string>{}(presetKey) % m.presets.size();
+    const uint32_t bar = barPresetOf(m.key);
+    for (size_t k = 0; k < m.presets.size(); ++k)
+      if (bar && m.presets[k] == bar)
+        firstPreset = k;
+    // A game recipe's own base preset (the one with nothing left over that its department doesn't have).
+    const uint32_t preset = pick && pick->preset ? pick->preset : m.presets[firstPreset];
+    const bool applied = game::applyPreset(car, preset);
+    bool known = false;
+    for (auto& lp : g_lastPreset)
+      if (lp.first == presetKey)
+        lp.second = preset, known = true;
+    if (!known)
+      g_lastPreset.push_back({presetKey, preset});
+    core::log("fleet: %s with preset %08X (%s)", m.name, preset, applied ? "applied" : "preset native missing");
+    waitForPreset = applied;
+  }
+  else
+    core::log("fleet: %s", m.name);
+  // A car you saved (or LPDFR learned): it leaves with the department's preset on (its livery and light bar),
+  // and the saved parts go on only once the game has finished putting the preset on (that takes a few
+  // seconds, part by part; fitted any sooner, the preset's late parts wiped them).
+  if (fullCopy)
+  {
+  }
+  // The light bar hunt is for police cars only: an ambulance or the tow truck keeps the preset it was given
+  // (trying their other presets for a light bar turned the tow truck into a box truck).
+  else if (waitForPreset && (pick || (presetKey != "EMS" && presetKey != "Tow_Truck")))
+  {
+    // Checked once the preset is on: a light bar, or the next preset; then the saved look (if any).
+    PendingLook pl{car, pick ? pick->parts : std::vector<std::pair<uint32_t, uint32_t>>{}, {}, {}, core::now(),
+                   core::now() + 6.0, core::now() + 0.3};
+    pl.model = m.key;
+    if (pick)
+      pl.extra = pick->extra;
+    // A game recipe brings its own light set after the preset: no hunting other presets for a light bar (that
+    // would trade the recipe's base for another department's paint and parts).
+    pl.presets = pick && pick->preset ? std::vector<uint32_t>{} : m.presets;
+    pl.first = firstPreset;
+    pl.tried = 1;
+    pl.appliedAt = core::now();
+    g_pending.push_back(pl);
+    if (pick)
+      core::log("fleet: %s will be rebuilt as a car saved for %s once its preset is on", m.name, presetKey.c_str());
+  }
+  else if (pick)
+  {
+    fitLook(car, pick->parts);
+    g_verify.push_back({car, pick->parts, core::now() + 1.0, 6, {}});
+    core::log("fleet: %s rebuilt as a car saved for %s", m.name, presetKey.c_str());
+  }
+  else if (const Look* look = lookFor("uniform_" + uniform, m.key))
+  {
+    fitLook(car, look->parts);
+    core::log("fleet: fitted the look of the %s officers' %s", uniform.c_str(), m.name);
+  }
+}
+} // namespace
+
 Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading, const std::string& presetKey,
                      const std::string& uniform)
 {
@@ -2141,79 +2348,26 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
       core::log("fleet: built from %s %d of %d for %s (%d parts, %d others)",
                 agencyBuild ? "the agency's own build" : "saved car", int(pickIndex) + 1, int(mine.size()),
                 presetKey.c_str(), int(pick->parts.size()), int(pick->extra.size()));
-    bool waitForPreset = false;
-    size_t firstPreset = 0;
-    // A car learned with the real car's full part list is built on the model's own kit, no preset: the police preset
-    // switches the car to the police kit, and on that kit the real car's white paint is refused (the car stayed
-    // black). Its police parts (light bar, sirens, livery) go on with the game's own add, which has no kit check:
-    // Kerosene's test, a plain car given a police car's parts this way became the police car, siren included.
-    const bool fullCopy = pick && !pick->extra.empty();
-    if (fullCopy)
+    // A game recipe's whole car goes on as one preset of LPDFR's own: the game switches the car to the police spec,
+    // takes off every part the list doesn't have (the stickers and trim it rolled when it made the car among them)
+    // and adds the rest itself, as it does with a preset of its own. upkeep looks at the car a moment later and
+    // dresses it the older way if the game didn't take the list.
+    uint32_t own = 0;
+    if (agencyBuild && pick && pick->spec && !pick->whole.empty())
+      own = game::makePreset(pick->spec, pick->whole);
+    if (own)
     {
-      core::log("fleet: %s on its own kit, no preset (a full copy of the real car)", m.name);
-      PendingLook pl{car, pick->parts, pick->extra, {}, core::now(), core::now() + 6.0, core::now() + 0.3};
-      pl.model = m.key;
-      pl.appliedAt = core::now() - 10.0; // no preset to wait for
-      g_pending.push_back(pl);
-    }
-    else if (!m.presets.empty())
-    {
-      // The preset known to bring a light bar for this model, else the department's.
-      firstPreset = std::hash<std::string>{}(presetKey) % m.presets.size();
-      const uint32_t bar = barPresetOf(m.key);
-      for (size_t k = 0; k < m.presets.size(); ++k)
-        if (bar && m.presets[k] == bar)
-          firstPreset = k;
-      // A game recipe's own base preset (the one with nothing left over that its department doesn't have).
-      const uint32_t preset = pick && pick->preset ? pick->preset : m.presets[firstPreset];
-      const bool applied = game::applyPreset(car, preset);
-      bool known = false;
-      for (auto& lp : g_lastPreset)
-        if (lp.first == presetKey)
-          lp.second = preset, known = true;
-      if (!known)
-        g_lastPreset.push_back({presetKey, preset});
-      core::log("fleet: %s with preset %08X (%s)", m.name, preset, applied ? "applied" : "preset native missing");
-      waitForPreset = applied;
+      game::applyPreset(car, own);
+      core::log("fleet: %s for %s as one preset of the game's own records (spec %08X, %d parts, number %08X)", m.name,
+                presetKey.c_str(), pick->spec, int(pick->whole.size()), own);
+      g_whole.push_back({car, m, *pick, presetKey, uniform, core::now() + 1.0, own});
     }
     else
-      core::log("fleet: %s", m.name);
-    // A car you saved (or LPDFR learned): it leaves with the department's preset on (its livery and light bar),
-    // and the saved parts go on only once the game has finished putting the preset on (that takes a few
-    // seconds, part by part; fitted any sooner, the preset's late parts wiped them).
-    if (fullCopy)
     {
-    }
-    // The light bar hunt is for police cars only: an ambulance or the tow truck keeps the preset it was given
-    // (trying their other presets for a light bar turned the tow truck into a box truck).
-    else if (waitForPreset && (pick || (presetKey != "EMS" && presetKey != "Tow_Truck")))
-    {
-      // Checked once the preset is on: a light bar, or the next preset; then the saved look (if any).
-      PendingLook pl{car, pick ? pick->parts : std::vector<std::pair<uint32_t, uint32_t>>{}, {}, {}, core::now(),
-                     core::now() + 6.0, core::now() + 0.3};
-      pl.model = m.key;
-      if (pick)
-        pl.extra = pick->extra;
-      // A game recipe brings its own light set after the preset: no hunting other presets for a light bar (that
-      // would trade the recipe's base for another department's paint and parts).
-      pl.presets = pick && pick->preset ? std::vector<uint32_t>{} : m.presets;
-      pl.first = firstPreset;
-      pl.tried = 1;
-      pl.appliedAt = core::now();
-      g_pending.push_back(pl);
-      if (pick)
-        core::log("fleet: %s will be rebuilt as a car saved for %s once its preset is on", m.name, presetKey.c_str());
-    }
-    else if (pick)
-    {
-      fitLook(car, pick->parts);
-      g_verify.push_back({car, pick->parts, core::now() + 1.0, 6, {}});
-      core::log("fleet: %s rebuilt as a car saved for %s", m.name, presetKey.c_str());
-    }
-    else if (const Look* look = lookFor("uniform_" + uniform, m.key))
-    {
-      fitLook(car, look->parts);
-      core::log("fleet: fitted the look of the %s officers' %s", uniform.c_str(), m.name);
+      if (agencyBuild && pick && !pick->whole.empty())
+        core::log("fleet: the game made no preset of %s's part list (spec %08X): the model's preset and its slots", m.name,
+                  pick->spec);
+      dressOld(car, m, pick, presetKey, uniform);
     }
     noteLivery(liveryOf(car));
     return car;
