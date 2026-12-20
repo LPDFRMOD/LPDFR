@@ -1013,8 +1013,11 @@ void stop(const Ped& p, bool mayFlee, bool parked)
     }
     core::notify("You signalled %s to pull over.", persona::name(p).c_str());
     radio::chirp();
-    radio::say(core::fmt("Copy %s, show you on a traffic stop in %s.", radio::callsignSpoken().c_str(),
+    radio::say(core::fmt("Copy %s, show you ten eleven, traffic stop in %s.", radio::callsignSpoken().c_str(),
                          radio::district(game::pos(v)).c_str()));
+    // 10-11: a call that was waiting for you goes to another unit.
+    if (callouts::pending())
+      callouts::decline();
   }
   else
   {

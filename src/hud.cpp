@@ -189,6 +189,7 @@ const char* stateName(State s)
   case State::OnScene: return "ON SCENE";
   case State::Pursuit: return "PURSUIT";
   case State::Busy: return "10-6";
+  case State::TrafficStop: return "10-11";
   }
   return "";
 }
@@ -203,6 +204,7 @@ uint32_t stateColor(State s)
   case State::OnScene: return 0xFF4B4BFF;
   case State::Pursuit: return 0xFF2D2DFF;
   case State::Busy: return 0x8A96A8FF;
+  case State::TrafficStop: return 0xFFB020FF;
   }
   return 0xFFFFFFFF;
 }

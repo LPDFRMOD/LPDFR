@@ -16,7 +16,8 @@ enum class State
   EnRoute,
   OnScene,
   Pursuit,
-  Busy // 10-6
+  Busy,       // 10-6
+  TrafficStop // 10-11: on a traffic stop (no calls)
 };
 struct Status
 {

@@ -1008,6 +1008,14 @@ void drawStatusBar()
     s.where = core::fmt("%s  \xC2\xB7  %.0f m", where.c_str(), dist);
     s.code3 = code3;
   }
+  else if (bool traffic = false; contacts::stoppedCount(&traffic) > 0 && traffic)
+  {
+    // 10-11: on a traffic stop. Dispatch holds your calls until it's over.
+    s.state = hud::State::TrafficStop;
+    const Ped driver = contacts::stoppedDriverNear(150.f);
+    s.title = driver.valid() ? "Traffic stop: " + persona::name(driver) : std::string("Traffic stop");
+    s.where = radio::district(here) + "  \xC2\xB7  calls held";
+  }
   else if (callouts::busy())
   {
     s.state = hud::State::Busy;

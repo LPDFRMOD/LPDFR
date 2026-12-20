@@ -140,6 +140,7 @@ enum Topic
 std::vector<std::pair<int, Entity>> g_told;
 double g_nextTell = 0, g_nextChat = 0, g_stopSeen = 0, g_nextMedic = 0, g_nextBackupCall = 0, g_nextStation = 0;
 Ped g_stopDriver;
+double g_closeSince = 0; // at the car (or beside the person) since
 std::string g_lastCall, g_lastCrime;
 int g_maxHealth = 0;
 
@@ -288,8 +289,19 @@ void informTick(double now)
         return;
       }
     }
-    if (now - g_stopSeen < 3.0)
-      return; // a moment to look before saying anything
+    // What they notice (a bulge, the smell, something on the seat, nerves) only once they're out and at the car or
+    // beside the person, and have had a moment to look: not from the patrol car 14 m back.
+    const Vector3 look = inCar ? game::pos(game::vehicleOf(who)) : game::pos(who);
+    const bool close = !game::inVehicle(g_p) && game::dist(game::pos(g_p), look) < (inCar ? 4.5f : 3.5f);
+    if (!close)
+    {
+      g_closeSince = 0;
+      return;
+    }
+    if (g_closeSince == 0)
+      g_closeSince = now;
+    if (now - g_closeSince < 2.0)
+      return;
     if (r.armed && !persona::conduct(who).weaponFound &&
         tell(kArmed, who, pick({"Heads up, I think they're carrying. Watch the waistband.",
                                 "Careful, there's a bulge under that shirt. Could be a gun.",

@@ -1440,7 +1440,19 @@ void upkeep(double now)
       const uint32_t slot = c.parts[k].first;
       auto ps = std::find_if(c.preset.begin(), c.preset.end(), [&](const auto& p) { return p.first == slot; });
       const bool paintSlot = slot == 0xFDB508CBu || slot == 0x96853611u || slot == 0x5A3D8325u;
-      if (paintSlot && c.parts[k].second != 0 && partIn(c.v, slot) != c.parts[k].second && c.refused.size() < 8 &&
+      // A paint slot reads empty even while holding its paint: whether the paint took is read from the car's own
+      // list of its parts (taking every "empty" reading for a refusal swapped a black that had taken for one that
+      // didn't, and the car showed its factory silver).
+      if (paintSlot && c.parts[k].second != 0)
+      {
+        const std::vector<uint32_t> on = vparts::list(c.v);
+        if (std::find(on.begin(), on.end(), c.parts[k].second) != on.end())
+        {
+          c.parts.erase(c.parts.begin() + long(k)); // it's on: nothing more to do in that slot
+          continue;
+        }
+      }
+      if (paintSlot && c.parts[k].second != 0 && partIn(c.v, slot) != c.parts[k].second && c.refused.size() < 16 &&
           c.tries <= 4)
       {
         // A paint it won't take: the next of the same colour (black stays black), before giving the slot back.
