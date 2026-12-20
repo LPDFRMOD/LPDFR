@@ -1289,7 +1289,6 @@ void scriptMain()
     PERF("ui", ui::tick(now));
     PERF("hud", drawHud());
     PERF("hudDraw", hud::draw(now));
-    PERF("toast", ui::drawToast(now));
     PERF("hintsDraw", ui::drawHints());
     Perf::frameEnd(now);
     WAIT(0);

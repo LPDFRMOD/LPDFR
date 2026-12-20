@@ -87,7 +87,6 @@ void commandPanel(const std::string& title, const std::string& status,
 
 // A short message under the HUD for a few seconds (for things you need to read, like a person's answer).
 void toast(const std::string& title, const std::vector<std::string>& lines, double seconds = 7.0);
-void drawToast(double now);
 
 constexpr uint32_t kWhite = 0xFFFFFFFF;
 constexpr uint32_t kGrey = 0xB8C2D0FF;

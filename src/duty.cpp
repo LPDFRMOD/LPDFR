@@ -588,8 +588,6 @@ void set(bool want)
     g_department.clear();
     g_pendingDept.clear();
     g_startCar = 0;
-    core::notify("Off duty. Shift: %d arrests, %d citations, %d calls, %d pursuits.", g_shift.arrests,
-                 g_shift.citations, g_shift.callouts, g_shift.pursuits);
     radio::say(core::fmt("%s, ten seven, end of watch. Good work today.", radio::callsignSpoken().c_str()));
     ui::toast("End of watch: " + radio::callsign(),
               {core::fmt("Time on duty: %d:%02d", int(core::now() - g_shiftStart) / 3600,

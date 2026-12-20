@@ -38,9 +38,6 @@ struct Hint
 };
 std::vector<Hint> g_hints;
 
-std::string g_toastTitle;
-std::vector<std::string> g_toastLines;
-double g_toastUntil = 0;
 
 // Roughly how wide text is on screen (window widths) at this height: average glyph of the overlay font.
 float textWidth(const std::string& s, float size)
@@ -914,19 +911,6 @@ void toast(const std::string& title, const std::vector<std::string>& lines, doub
 {
   // Drawn by the HUD as a report card (the old centred box is gone).
   hud::report(title, lines, seconds);
-}
-
-void drawToast(double now)
-{
-  if (now >= g_toastUntil || (g_toastTitle.empty() && g_toastLines.empty()))
-    return;
-  std::vector<std::pair<std::string, uint32_t>> lines;
-  if (!g_toastTitle.empty())
-    lines.push_back({g_toastTitle, kBlue});
-  for (const std::string& l : g_toastLines)
-    for (const std::string& w : wrap(l, 64))
-      lines.push_back({w, kWhite});
-  panel(-1.f, 0.64f, 0.30f, lines, 0.0185f);
 }
 
 void tick(double)
