@@ -28,6 +28,9 @@ Ped g_handler, g_dog, g_runner;
 int g_blip = 0;
 double g_until = 0, g_next = 0, g_progressAt = 0;
 float g_best = 1e9f;
+// Who the handler is fighting (none: not fighting), when to give the order again, the last tick of the fight.
+Ped g_fightTarget;
+double g_fightRetask = 0, g_fightClock = 0;
 
 const char* const kDogs[] = {"crm_dog_malinoisbelgian_m_00", "crm_dog_malinoisbelgian_f_00", "crm_dog_boxer_m_00"};
 
@@ -51,7 +54,7 @@ void removeAll()
     game::removeVehicle(g_car);
   }
   g_car = g_sniffed = Vehicle{};
-  g_handler = g_dog = g_runner = Ped{};
+  g_handler = g_dog = g_runner = g_fightTarget = Ped{};
   g_stage = Stage::None;
 }
 
@@ -90,6 +93,78 @@ Vehicle carToSniff()
   if (d.valid() && game::inVehicle(d))
     return game::vehicleOf(d);
   return Vehicle{};
+}
+
+// Someone armed within 45 m of the handler who is shooting, or fighting you or the handler: the same people your
+// partner takes on (the shared attacker lists, plus anyone close by the game says is firing or in combat with you).
+Ped threatNear(float within)
+{
+  std::vector<Ped> all = callouts::hostiles();
+  for (const Ped& p : pursuit::fighters())
+    all.push_back(p);
+  for (const Ped& p : scene::attackers())
+    all.push_back(p);
+  constexpr uint64_t kIsShooting = 0x32F80E5ECB9E97D7ull, kInCombatWith = 0x9959D871B7A60E03ull;
+  const Ped me = game::me();
+  for (const Ped& p : game::nearbyPeds(within + 20.f, 32))
+  {
+    if (!game::exists(p) || game::dead(p) || p == me || p == g_handler || p == g_dog || game::isPlayer(p) ||
+        !game::isHuman(p) || game::isCop(p) || contacts::inCustody(p) || !game::armed(p))
+      continue;
+    const bool firing = game::has(kIsShooting) && (vh::invoke<uint64_t>(kIsShooting, p) & 0xFF);
+    const bool fighting = game::has(kInCombatWith) && ((vh::invoke<uint64_t>(kInCombatWith, p, me) & 0xFF) ||
+                                                       (vh::invoke<uint64_t>(kInCombatWith, p, g_handler) & 0xFF));
+    if (firing || fighting)
+      all.push_back(p);
+  }
+  Ped best;
+  float bestD = within;
+  for (const Ped& p : all)
+    if (game::exists(p) && !game::dead(p) && !contacts::inCustody(p))
+    {
+      const float d = game::dist(game::pos(p), game::pos(g_handler));
+      if (d < bestD)
+        bestD = d, best = p;
+    }
+  return best;
+}
+
+// The handler takes on anyone shooting or fighting near you (out of the car first). TRUE while they are at it:
+// the stage's own orders for the handler wait. The dog keeps to the handler's side (or stays on its runner).
+bool handlerFights(double now, bool dogFree)
+{
+  const Ped threat = threatNear(45.f);
+  if (!threat.valid())
+  {
+    if (g_fightTarget.valid())
+    {
+      // Over: back to the stage's own task at once (following you, the car to sniff).
+      g_fightTarget = Ped{};
+      g_next = 0;
+    }
+    return false;
+  }
+  if (game::inVehicle(g_handler))
+  {
+    if (!g_fightTarget.valid())
+      game::leaveVehicle(g_handler);
+    g_fightTarget = threat, g_fightRetask = now + 1.5;
+    return true;
+  }
+  if (threat != g_fightTarget || now >= g_fightRetask)
+  {
+    // This build's combat attributes (VISE): 7 always fight, 17 chase on foot, 43 never flee, 102 use cover.
+    if (game::has(0xF86A1FE660886B8Cull))
+      for (int a : {7, 17, 43, 102})
+        PED::SET_PED_COMBAT_ATTRIBUTES(g_handler, a, TRUE);
+    game::fight(g_handler, threat);
+    if (!g_fightTarget.valid())
+      core::log("k9: handler engaging %s", game::ref(threat).c_str());
+    g_fightTarget = threat, g_fightRetask = now + 5.0;
+    if (dogFree && game::exists(g_dog))
+      game::follow(g_dog, g_handler, game::vec(0.8f, -0.6f, 0.f), 2.f);
+  }
+  return true;
 }
 
 Ped runnerOnFoot()
@@ -241,6 +316,18 @@ void tick(double now)
   if (game::exists(g_car))
     game::blipMove(g_blip, game::pos(g_car));
   const Ped self = game::me();
+  // Gunfire or a fight near you on scene: the handler joins in. Sniffing waits (its time doesn't run out meanwhile);
+  // a dog after a runner stays on them.
+  if (onScene() && handlerFights(now, g_stage != Stage::Tracking))
+  {
+    if (g_stage == Stage::Sniffing)
+      g_until += now - std::max(g_fightClock, now - 1.0);
+    g_fightClock = now;
+    if (g_stage != Stage::Tracking)
+      return;
+  }
+  else
+    g_fightClock = 0;
   switch (g_stage)
   {
   case Stage::Driving:
