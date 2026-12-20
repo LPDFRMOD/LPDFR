@@ -77,6 +77,9 @@ def load(path, name):
     raise SystemExit(f'{name} not found in {path}')
 
 
+NOOSE_LIGHTS = 0xECEABCD5  # the NOOSE light set: some of the game's own agency configurations carry it
+
+
 def main(kit_path, var_path):
     kit = load(kit_path, 'MODELS')
     variants = load(var_path, 'VARIANTS')
@@ -108,10 +111,16 @@ def main(kit_path, var_path):
                     parts.append(livery)
                     if lights:
                         parts.append(lights)
+                elif lights and NOOSE_LIGHTS in parts:
+                    # The game's own configuration carries another light set (Lummox's Stanier has the NOOSE set, which
+                    # lights nothing on it): the agency's own set from the kit goes in its place.
+                    parts = [p for p in parts if p not in all_lights] + [lights]
+                else:
+                    lights = 0
                 slick = base['slicktop']
                 if slick and ROOF_BAR not in parts:
                     parts.append(ROOF_BAR)
-                out.append((DEPTS[dept], key, label, livery, lights if not exact else 0, exact, slick, base['config'],
+                out.append((DEPTS[dept], key, label, livery, lights, exact, slick, base['config'],
                             parts))
     for dept, key, label, livery, lights in BUILT:
         parts = [livery, lights, ROOF_BAR] + [p for p in SERVICE if p not in (lights,)]

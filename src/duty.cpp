@@ -55,8 +55,11 @@ std::vector<Station> g_stations = {
     {"Ambrosia Police Department", -2838.8f, 4266.2f, 0.f, true, "ab"},
     {"Watson Bay Police Department", -4989.0f, -3375.9f, 0.f, true, "wb"},
     {"Kelly County Sheriff (State Prison)", -5045.4f, 1822.2f, 0.f, true, "kc"},
-    {"Port Gellhorn Police Department", -6598.f, 3742.f, 0.f, true, "pg", false},
-    {"Lummox County Sheriff's Office", -3194.f, 7006.f, 0.f, true, "lx", false},
+    // Port Gellhorn and Lummox had only a point on the map (the game found nowhere to stand near Lummox's): the Port
+    // Gellhorn Police impound, and in Lummox (no sheriff's building in the game's location list) the 247 in West
+    // Kalaga, the county's nearest named place.
+    {"Port Gellhorn Police Department", -6246.4f, 3168.4f, 6.7f, true, "pg", false},
+    {"Lummox County Sheriff's Office", -4045.0f, 7176.0f, 65.6f, true, "lx", false},
     {"Mariana County Sheriff's Office", -4356.f, -3791.f, 0.f, true, "mc", false},
     // The agencies with no station above, at their buildings in the game's own location list (VISE's world POI
     // catalog): the Vice-Dale Police Dept., Key Lento's police impound, the Highway Patrol's headquarters.
@@ -676,7 +679,9 @@ bool goToStation(const Station& s)
 {
   const Ped me = game::me();
   const Vector3 from = game::pos(me);
-  const Vector3 high = game::vec(s.x, s.y, 60.f);
+  // Held above the station (its known height, else 60 m) while it loads; the search starts at that height too.
+  const float probeZ = s.z != 0.f ? s.z + 1.f : 20.f;
+  const Vector3 high = game::vec(s.x, s.y, std::max(60.f, probeZ + 40.f));
   ENTITY::FREEZE_ENTITY_POSITION(me, TRUE);
   game::teleport(me, high);
   constexpr uint64_t kSafeCoord = 0x75BE663549E37178ull, kSideOfRoad = 0x737FF61BE90B904Eull;
@@ -688,13 +693,19 @@ bool goToStation(const Station& s)
     WAIT(100);
     if (t < 8)
       continue; // give the area a moment to stream in
-    const Vector3 probe = game::vec(s.x, s.y, 20.f);
+    const Vector3 probe = game::vec(s.x, s.y, probeZ);
     ok = game::has(kSafeCoord) &&
          PATHFIND::GET_SAFE_COORD_FOR_PED(probe, TRUE, Any(reinterpret_cast<uintptr_t>(out)), 16) && out[2] != 0.f;
     if (!ok && game::has(kSideOfRoad))
       ok = PATHFIND::GET_POSITION_BY_SIDE_OF_ROAD(probe, -1, Any(reinterpret_cast<uintptr_t>(out))) && out[2] != 0.f;
     if (ok && game::dist2d(game::vec(out[0], out[1], 0.f), game::vec(s.x, s.y, 0.f)) > 150.f)
       ok = false;
+  }
+  if (!ok && s.z != 0.f)
+  {
+    // A known spot: stood on it even if the game found no safer place near.
+    out[0] = s.x, out[1] = s.y, out[2] = s.z;
+    ok = true;
   }
   game::teleport(me, ok ? game::vec(out[0], out[1], out[2] + 0.5f) : from);
   ENTITY::FREEZE_ENTITY_POSITION(me, FALSE);
