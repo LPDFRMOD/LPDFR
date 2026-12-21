@@ -13,6 +13,11 @@
 // are deleted first (each made a mission entity, its tasks ended), and the vehicle, made a mission entity, a frame
 // later, once its seats are empty. The game's nearby-vehicle list is all there is to look through: it reaches about
 // 60 m round you, so the way is cleared round you and the last stretch to you, which is where units got stuck.
+//
+// The tow truck asks too (routeFor, spot), with one thing more: the place it is to stand in, past the car it loads,
+// is cleared of a parked car as well, when nobody is in it and it is nobody's (out of your view, unless lpdfr.ini
+// tow_clear_parked_in_view says otherwise). A parked car has nobody to delete first: it is made a mission entity and
+// deleted, as an emptied one is.
 #include "clearway.h"
 #include "police.h"
 #include "fleet.h"
@@ -33,8 +38,18 @@ struct Route
   Vector3 from, goal;
   Vehicle behind;
   bool scene;
+  Who who;
+  bool held; // also while you hold traffic stopped
 };
 std::vector<Route> g_routes;
+struct Spot
+{
+  Vector3 at;
+  float fx, fy, halfLength, halfWidth;
+  bool unitNear, parkedInView, held;
+  Who who;
+};
+std::vector<Spot> g_spots;
 // A vehicle whose people are gone: it goes itself on a later frame.
 struct Emptied
 {
@@ -44,7 +59,7 @@ struct Emptied
 std::vector<Emptied> g_emptied;
 bool g_loaded = false;
 double g_next = 0;
-int g_taken = 0, g_total = 0;
+int g_taken[kWhoCount] = {}, g_total = 0;
 // Cars that were in a unit's way and were left alone, with why (for the arriving unit's line in the log: it tells
 // in one test whether a rule here keeps too much).
 enum Why
@@ -62,6 +77,7 @@ struct Left
 {
   Vehicle v;
   int why;
+  Who who;
 };
 std::vector<Left> g_left;
 
@@ -93,7 +109,8 @@ bool nobodys(const Ped& p)
 }
 
 // kTake for a car of the game's traffic that may be taken out (PEOPLE gets who is aboard), else why not.
-int traffic(const Vehicle& v, std::vector<Ped>* people)
+// parked: a car with nobody in it at all may go too (it stands in the place a unit is to stand in).
+int traffic(const Vehicle& v, std::vector<Ped>* people, bool parked)
 {
   people->clear();
   if (!game::exists(v) || game::dead(v))
@@ -117,14 +134,22 @@ int traffic(const Vehicle& v, std::vector<Ped>* people)
   }
   // Its driver at the wheel: a parked or abandoned car is never touched (it may be part of a scene).
   const Ped driver = game::driverOf(v);
-  if (!game::exists(driver))
-    return kNoDriver;
-  if (!nobodys(driver))
-    return kSomebody;
-  people->push_back(driver);
   int seats = 3;
   if (game::has(kMaxPassengers))
     seats = std::max(0, std::min(7, VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(v)));
+  if (!game::exists(driver))
+  {
+    if (!parked)
+      return kNoDriver;
+    // Parked where a unit is to stand: only with every seat empty (a passenger waiting, a body: it stays).
+    for (int seat = 0; seat < seats; ++seat)
+      if (game::exists(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat)))
+        return kSomebody;
+    return kTake;
+  }
+  if (!nobodys(driver))
+    return kSomebody;
+  people->push_back(driver);
   for (int seat = 0; seat < seats; ++seat)
   {
     const Ped p = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat);
@@ -154,10 +179,29 @@ float offLine(Vector3 p, Vector3 a, Vector3 b, float* along)
   return std::sqrt(dx * dx + dy * dy);
 }
 
-// Why this car is in a unit's way (nullptr: it isn't).
-const char* inTheWay(const Vehicle& v, bool inView, float fromMe)
+// Why this car is in a unit's way (why is nullptr: it isn't), whose unit, and whether it may go though it's parked.
+struct Way
+{
+  const char* why = nullptr;
+  Who who = kUnits;
+  bool parked = false;
+};
+Way inTheWay(const Vehicle& v, bool inView, float fromMe)
 {
   const Vector3 at = game::pos(v);
+  // The place a unit is to stand in: out of your view whatever stands there goes, parked or not (never right beside
+  // you); in view only what stands still once the unit is nearly there, as behind your car below.
+  for (const Spot& s : g_spots)
+  {
+    const float dx = at.x - s.at.x, dy = at.y - s.at.y;
+    const float ahead = dx * s.fx + dy * s.fy, side = dx * s.fy - dy * s.fx;
+    if (std::fabs(ahead) > s.halfLength + 2.f || std::fabs(side) > s.halfWidth + 0.9f || std::fabs(at.z - s.at.z) > 3.f)
+      continue;
+    if (!inView && fromMe > 8.f)
+      return {"standing where a unit is to pull up", s.who, true};
+    if (inView && s.unitNear && game::speed(v) < 3.f && fromMe > 9.f)
+      return {"standing where a unit is to pull up (in view: the unit is nearly there)", s.who, s.parkedInView};
+  }
   for (const Route& r : g_routes)
   {
     // The strip of road behind the car a unit pulls up behind: a queue standing there is where the unit has to go.
@@ -172,27 +216,40 @@ const char* inTheWay(const Vehicle& v, bool inView, float fromMe)
       if (std::fabs(side) < 2.6f && ahead < -3.5f && ahead > -45.f)
       {
         if (!inView)
-          return "standing where a unit pulls up behind your car";
+          return {"standing where a unit pulls up behind your car", r.who, false};
         if (game::dist2d(r.from, r.goal) < 90.f && game::speed(v) < 3.f && fromMe > 9.f)
-          return "standing where a unit pulls up behind your car (in view: the unit is nearly there)";
+          return {"standing where a unit pulls up behind your car (in view: the unit is nearly there)", r.who, false};
       }
     }
     if (inView || fromMe < 12.f)
       continue;
     float along = 0.f;
     if (offLine(at, r.from, r.goal, &along) < 7.f && along > 0.02f && along < 1.02f && game::dist2d(at, r.from) > 6.f)
-      return "between a unit and where it is going";
+      return {"between a unit and where it is going", r.who, false};
     if (r.scene && game::dist2d(at, r.goal) < 22.f)
-      return "on the road where a unit is arriving";
+      return {"on the road where a unit is arriving", r.who, false};
   }
-  return nullptr;
+  return {};
 }
 } // namespace
 
 void route(Vector3 from, Vector3 goal, const Vehicle& behind, bool scene)
 {
   if (g_routes.size() < 8)
-    g_routes.push_back({from, goal, behind, scene});
+    g_routes.push_back({from, goal, behind, scene, kUnits, false});
+}
+
+void routeFor(Who who, Vector3 from, Vector3 goal, bool scene, bool held)
+{
+  if (g_routes.size() < 8)
+    g_routes.push_back({from, goal, Vehicle{}, scene, who, held});
+}
+
+void spot(Who who, Vector3 at, float heading, float halfLength, float halfWidth, bool unitNear, bool parkedInView, bool held)
+{
+  const float r = heading * 0.0174533f;
+  if (g_spots.size() < 4)
+    g_spots.push_back({at, -std::sin(r), std::cos(r), halfLength, halfWidth, unitNear, parkedInView, held, who});
 }
 
 void tick(double now)
@@ -214,16 +271,25 @@ void tick(double now)
     g_emptied.erase(g_emptied.begin() + long(i));
   }
   std::vector<Route> routes;
+  std::vector<Spot> spots;
   routes.swap(g_routes); // asked again every tick while a unit is coming
+  spots.swap(g_spots);
   // Without the mission-entity test or the on-screen test nothing can be told apart: nothing is taken out.
   constexpr uint64_t kWorldToScreen = 0x3374F13934AF2850ull; // what game::screenPos asks
-  if (!enabled || routes.empty() || now < g_next || !game::has(kIsMission) || !game::has(kWorldToScreen))
+  if (!enabled || (routes.empty() && spots.empty()) || now < g_next || !game::has(kIsMission) || !game::has(kWorldToScreen))
     return;
-  // Traffic you stopped yourself (traffic control) is your scene: nothing is taken out while the road is closed.
+  // Traffic you stopped yourself (traffic control) is your scene: nothing is taken out while the road is closed,
+  // but for a unit that asked for it (the tow truck, stuck behind the queue you hold), and then out of your view.
   if (scene::trafficStopped())
-    return;
+  {
+    routes.erase(std::remove_if(routes.begin(), routes.end(), [](const Route& r) { return !r.held; }), routes.end());
+    spots.erase(std::remove_if(spots.begin(), spots.end(), [](const Spot& s) { return !s.held; }), spots.end());
+    if (routes.empty() && spots.empty())
+      return;
+  }
   g_next = now + 0.35;
   g_routes = routes;
+  g_spots = spots;
   const Entity aimed = game::aimedAt();
   // The people of the call you're on (they're kept by the call already; asked for all the same).
   std::vector<Ped> called;
@@ -238,23 +304,33 @@ void tick(double now)
     if (v == aimed || std::any_of(g_emptied.begin(), g_emptied.end(), [&](const Emptied& e) { return e.v == v; }))
       continue;
     const float fromMe = game::distTo(v);
-    const char* why = inTheWay(v, seen(v), fromMe);
+    const bool inView = seen(v);
+    const Way way = inTheWay(v, inView, fromMe);
+    const char* why = way.why;
     if (!why)
       continue;
-    const int verdict = traffic(v, &people);
+    // (Held traffic goes only out of your view, whatever else is asked.)
+    if (inView && scene::trafficStopped())
+      continue;
+    const int verdict = traffic(v, &people, way.parked);
     if (verdict != kTake)
     {
-      if (g_left.size() < 64 && std::none_of(g_left.begin(), g_left.end(), [&](const Left& l) { return l.v == v; }))
-        g_left.push_back({v, verdict});
+      if (g_left.size() < 64 &&
+          std::none_of(g_left.begin(), g_left.end(), [&](const Left& l) { return l.v == v && l.who == way.who; }))
+        g_left.push_back({v, verdict, way.who});
       continue;
     }
     if (std::find(people.begin(), people.end(), aimed) != people.end() ||
         std::any_of(people.begin(), people.end(),
                     [&](const Ped& p) { return std::find(called.begin(), called.end(), p) != called.end(); }))
       continue;
-    ++took, ++g_taken, ++g_total;
-    core::log("clearway: a car %.0f m from you taken out with the %d aboard (%s); %d so far", fromMe, int(people.size()),
-              why, g_total);
+    ++took, ++g_taken[way.who], ++g_total;
+    if (people.empty())
+      core::log("clearway: a parked car %.0f m from you taken out, nobody in it (%s%s); %d so far", fromMe, why,
+                way.who == kTow ? ", for the tow truck" : "", g_total);
+    else
+      core::log("clearway: a car %.0f m from you taken out with the %d aboard (%s%s); %d so far", fromMe,
+                int(people.size()), why, way.who == kTow ? ", for the tow truck" : "", g_total);
     for (const Ped& p : people)
     {
       Entity e = p;
@@ -263,21 +339,23 @@ void tick(double now)
     g_emptied.push_back({v, now});
   }
   g_routes.clear();
+  g_spots.clear();
 }
 
-std::string summary()
+std::string summary(Who who)
 {
-  int left[kWhyCount] = {};
+  int left[kWhyCount] = {}, all = 0;
   for (const Left& l : g_left)
-    ++left[l.why];
+    if (l.who == who)
+      ++left[l.why], ++all;
   const std::string text =
       core::fmt("%d car(s) of traffic taken out of the way; %d in the way left alone (%d kept by LPDFR, a mission or "
                 "you, %d emergency, %d long or towing, %d with nobody driving, %d with somebody's aboard, %d off the "
                 "road)%s",
-                g_taken, int(g_left.size()), left[kKept], left[kService], left[kBig], left[kNoDriver], left[kSomebody],
+                g_taken[who], all, left[kKept], left[kService], left[kBig], left[kNoDriver], left[kSomebody],
                 left[kOffRoad], enabled ? "" : " (clearing is switched off)");
-  g_taken = 0;
-  g_left.clear();
+  g_taken[who] = 0;
+  g_left.erase(std::remove_if(g_left.begin(), g_left.end(), [&](const Left& l) { return l.who == who; }), g_left.end());
   return text;
 }
 

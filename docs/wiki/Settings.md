@@ -114,6 +114,13 @@ The tow unit is a flatbed: the game's Yankee with its car carrier body. The car 
 | `tow_gap` | `0.4` | `tow_body = hook`: gap between the truck and the towed car (m). |
 | `tow_lift` | `0.35` | `tow_body = hook`: how high the towed car is lifted (m). |
 | `tow_pitch` | `7` | `tow_body = hook`: how much the towed car tilts (degrees). |
+| `tow_clear_traffic` | `1` | Traffic between the tow truck and the car, round the car and in the place the truck pulls up in is taken off the road where you aren't looking, under the same rules as for backup (`backup_clear_traffic` switches both off). `0`: left alone. |
+| `tow_clear_parked_in_view` | `0` | A parked car that is nobody's standing in the place the truck pulls up in is taken away out of your view only; the truck pulls up a length further on if one stays. `1`: also in your view, once the truck is near. |
+| `tow_clear_held_traffic` | `1` | While you hold traffic stopped, a truck that got stuck has the held cars in its way taken off the road, out of your view. `0`: never while the road is closed. |
+| `tow_style` | `001040BF` | How the tow truck drives (the game's driving flags, hex): with the traffic, steering round what stands in its lane. |
+| `tow_style_stuck` | `4018023F` | How it drives once it isn't getting closer, and while you hold traffic stopped: overtakes, uses the oncoming lane, doesn't wait at lights, still brakes for what it can't pass. |
+| `tow_reverse` | `1` | A truck that is stuck backs up a few metres before it tries its route again. `0`: never. |
+| `tow_road_spot` | `1` | The truck pulls up on the road's own line past the car. `0`: past the car along the line it drove in on (as before). |
 
 `tow_good_preset`, `tow_box_presets`, `tow_not_flatbed` and `tow_preset` are no longer used: the flatbed is known from the game's own vehicle data.
 
