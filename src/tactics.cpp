@@ -397,7 +397,8 @@ void tick(double now)
     Made& m = g_made[i];
     const bool gone = !game::exists(m.e);
     const float d = gone ? 0.f : game::distTo(m.e);
-    if (gone || (!active && d > 90.f) || (now - m.madeAt > 240.0 && d > 150.f))
+    // (After the chase a roadblock went once you were 90 m off, in view or not: now only out of your view, or 250 m off.)
+    if (gone || (!active && d > 90.f && (!game::inSight(m.e) || d > 250.f)) || (now - m.madeAt > 240.0 && d > 150.f))
     {
       if (!gone)
       {

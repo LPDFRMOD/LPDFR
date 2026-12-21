@@ -32,6 +32,14 @@ float g_best = 1e9f;
 Ped g_fightTarget;
 double g_fightRetask = 0, g_fightClock = 0;
 
+double g_dogOutBy = 0; // the dog rode along: out of the car by then, or it's put beside it
+
+bool onScreen(const Entity& e)
+{
+  float x = 0, y = 0;
+  return game::exists(e) && game::screenPos(game::pos(e), &x, &y) && x > 0.f && x < 1.f && y > 0.f && y < 1.f;
+}
+
 const char* const kDogs[] = {"crm_dog_malinoisbelgian_m_00", "crm_dog_malinoisbelgian_f_00", "crm_dog_boxer_m_00"};
 
 void say(const std::string& s)
@@ -219,6 +227,24 @@ void request()
   game::ignoreWorld(g_handler, true);
   game::armBasic(g_handler);
   game::seatIn(g_handler, g_car, -1);
+  // The dog rides in the back and gets out with its handler (it used to be made beside the car as the unit pulled
+  // up, in front of you). lpdfr.ini k9_dog_rides = 0: as before. A dog that can't be seated is made on arrival.
+  g_dogOutBy = 0;
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    if (ini.geti("k9_dog_rides", 1) != 0 && makeDog())
+    {
+      const bool seated = game::seatIn(g_dog, g_car, 1);
+      core::log("k9: the dog rides in the back of the car: %s", seated ? "seated" : "couldn't be seated (made on arrival instead)");
+      if (!seated)
+      {
+        game::unclaim(g_dog);
+        game::removePed(g_dog);
+        g_dog = Ped{};
+      }
+    }
+  }
   game::engine(g_car, true);
   elights::keep(g_car, true);
   game::driveTo(g_handler, g_car, here, 22.f, game::drive::kRushed, 10.f);
@@ -339,7 +365,13 @@ void tick(double now)
     {
       game::haltVehicle(g_car, g_handler);
       game::leaveVehicle(g_handler);
-      if (!makeDog())
+      if (game::exists(g_dog) && !game::dead(g_dog))
+      {
+        // It rode along: out of the car with the handler (put beside the car if it hasn't got out in a few seconds).
+        game::leaveVehicle(g_dog);
+        g_dogOutBy = now + 5.0;
+      }
+      else if (!makeDog())
       {
         core::notify("The K9 unit arrived without its dog. Releasing it.");
         dismiss();
@@ -369,6 +401,17 @@ void tick(double now)
     {
       dismiss();
       break;
+    }
+    if (g_dogOutBy != 0 && game::exists(g_dog))
+    {
+      const bool out = !game::inVehicle(g_dog);
+      if (out || now >= g_dogOutBy)
+      {
+        if (!out)
+          game::teleport(g_dog, game::offset(g_car, 1.4f, -3.2f, 0.f));
+        core::log("k9: the dog %s", out ? "got out of the car by itself" : "didn't get out in 5 s: put behind the car");
+        g_dogOutBy = 0;
+      }
     }
     if (now < g_next)
       break;
@@ -471,7 +514,9 @@ void tick(double now)
       if (game::exists(g_car) && game::inVehicle(g_handler))
         game::driveWander(g_handler, g_car, 14.f, game::drive::kNormal);
     }
-    if ((now > g_until && !game::inSight(g_car)) || (game::exists(g_car) && game::distTo(g_car) > 150.f) ||
+    // (150 m off it went even while you watched it drive away: now only out of your view, or 350 m off.)
+    if ((now > g_until && !game::inSight(g_car)) ||
+        (game::exists(g_car) && game::distTo(g_car) > 150.f && (!onScreen(g_car) || game::distTo(g_car) > 350.f)) ||
         now > g_until + 120.0)
       removeAll();
     break;

@@ -503,10 +503,16 @@ void sendHome()
   game::blipRemove(g_blip);
   if (game::exists(g_p))
   {
-    if (game::dead(g_p) || !game::inSight(g_p))
+    if (!game::inSight(g_p))
     {
       game::unclaim(g_p);
       game::removePed(g_p);
+    }
+    else if (game::dead(g_p))
+    {
+      // Fallen where you can see them: the body stays (the game takes it away in its own time), it doesn't vanish.
+      game::unclaim(g_p);
+      game::release(g_p);
     }
     else
     {
@@ -524,7 +530,8 @@ void goingHomeTick()
   for (size_t i = 0; i < g_goingHome.size();)
   {
     Ped p = g_goingHome[i];
-    if (!game::exists(p) || !game::inSight(p) || game::distTo(p) > 80.f)
+    // (80 m off they went even while you watched them walk away: now only out of your view, or 200 m off.)
+    if (!game::exists(p) || !game::inSight(p) || game::distTo(p) > 200.f)
     {
       if (game::exists(p))
       {
@@ -723,9 +730,10 @@ void tick(double now)
       return;
     }
     const float d = game::distTo(g_p);
-    if (d > 40.f || (game::speed(mine) > 6.f && d > 8.f))
+    if ((d > 40.f || (game::speed(mine) > 6.f && d > 8.f)) && (!game::inSight(g_p) || d > 60.f))
     {
-      // Left behind: they catch up off screen (sat in the seat).
+      // Left behind: they catch up off screen (sat in the seat). While you can still see them running for the car
+      // they keep running for it.
       if (game::seatFree(mine, 0))
         game::seatIn(g_p, mine, 0);
       g_doing = Doing::Ride;

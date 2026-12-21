@@ -101,7 +101,8 @@ position when you can't.
 ## 6. Arrests, transport and booking
 Cuff the suspect, then:
 - **drag** them by the arm, have them **follow** you or **stay** put, and **put them in** any car;
-- with someone in custody sitting in your car, the waypoint goes to the nearest station for booking;
+- with someone in custody sitting in your car, the waypoint goes to the nearest station for booking: booked there,
+  they get out and walk in;
 - or call a **transport unit** from the radio: it drives in Code 3, parks beside you, seats your prisoners
   and drives off to jail.
 

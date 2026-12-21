@@ -40,6 +40,7 @@ struct Station
   Ped sergeant;
   double nextSpawn = 0, nextTask = 0;
   bool facing = false;
+  int deferred = 0; // times the sergeant wasn't made because you were looking at his post from close by
 };
 const char* const kSergeantModel = "s_m_x_vc_policedispatch_00";
 std::vector<Station> g_stations = {
@@ -122,8 +123,8 @@ void removePatrolCar()
   game::blipRemove(g_patrolBlip);
   if (game::exists(g_patrolCar))
   {
-    if (game::myVehicle() == g_patrolCar)
-      game::release(g_patrolCar); // you're in it: it stays
+    if (game::myVehicle() == g_patrolCar || game::inSight(g_patrolCar))
+      game::release(g_patrolCar); // you're in it, or looking at it: it stays (a car of the world's from now on)
     else
       game::removeVehicle(g_patrolCar);
   }
@@ -136,7 +137,23 @@ void spawnPatrolCar()
   const Vector3 here = game::pos(game::me());
   Vector3 at;
   float heading = 0.f;
-  if (!fleet::roadNear(here, 14.f, &at, &heading) && !fleet::roadNear(here, 30.f, &at, &heading))
+  // The nearest stretch of road you aren't looking at (the car is built hidden and then shown: it used to appear in
+  // front of you); in your view only when there's no other.
+  bool found = false;
+  for (float away : {14.f, 30.f, 45.f})
+  {
+    Vector3 p;
+    float h = 0.f, sx = 0.f, sy = 0.f;
+    if (!fleet::roadNear(here, away, &p, &h))
+      continue;
+    const bool inView = game::screenPos(game::vec(p.x, p.y, p.z + 0.8f), &sx, &sy);
+    if (!found || !inView)
+      at = p, heading = h;
+    found = true;
+    if (!inView)
+      break;
+  }
+  if (!found)
   {
     core::log("patrol car: no road near you");
     return;
@@ -418,6 +435,19 @@ void keepSergeant(Station& s, double now)
   }
   if (d > 80.f || d < 4.f || now < s.nextSpawn)
     return;
+  // Not made in front of your eyes: while you look at his post from close by he waits (10 s at most; he has to be
+  // there for you to go on duty).
+  {
+    float sx = 0.f, sy = 0.f;
+    const Vector3 post = spot(s);
+    if (d < 35.f && s.deferred < 10 && game::screenPos(game::vec(post.x, post.y, post.z + 1.f), &sx, &sy))
+    {
+      ++s.deferred;
+      s.nextSpawn = now + 1.0;
+      return;
+    }
+    s.deferred = 0;
+  }
   s.nextSpawn = now + 60.0;
 
   const uint64_t key = game::modelKey(kSergeantModel);

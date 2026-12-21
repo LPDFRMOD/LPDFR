@@ -75,6 +75,10 @@ namespace scene
 constexpr uint32_t kClipboard = 0xD5BA327Du;   // Stand Clipboard Inventory (male)
 constexpr uint32_t kPoliceGuard = 0x797321EBu; // Police Guard
 constexpr uint32_t kNotebook = 0x34609DACu;    // Write Notebook
+// Kneeling over something on the ground and looking it over (a medic over a patient). Named from the game's own
+// data: scenario/info/kneel.zmt lists the scenario, its conditional anims (kneel_ca.zmt) play the clip dictionaries
+// ambient@scenarios@kneel@inspect@ground@male_a / @female_a (a man's and a woman's).
+constexpr uint32_t kKneelInspectGround = 0x0E726ECFu;
 }
 void scenario(const Ped& p, uint32_t hash);
 void turnToFace(const Ped& p, const Entity& target);
@@ -89,6 +93,15 @@ void fleeFrom(const Ped& p, Vector3 from);
 void sprint(const Ped& p);
 // Run (flat out) to a point, by the game's route (TASK_GO_TO_COORD_ANY_MEANS). FALSE when the task is missing.
 bool runTo(const Ped& p, Vector3 at);
+// The same task at a pace of your choosing (1 walk, 2 jog, 3 run): on foot to a point.
+bool moveTo(const Ped& p, Vector3 at, float pace);
+// TRUE while the ped is a ragdoll (knocked down, lying hurt). FALSE when the game can't say.
+bool ragdoll(const Ped& p);
+// A prop (ViceHook's spawnObject: waits a few frames, so from the builder fiber), shown. FALSE: the game refused.
+bool createObject(uint64_t key, Vector3 at, Entity* out);
+bool removeObject(Entity& o);
+// How many passenger seats the vehicle has (the driver's not counted); -1 when the game can't say.
+int passengerSeats(const Vehicle& v);
 void handsUp(const Ped& p, const Ped& facing, int ms);
 void cuff(const Ped& p);
 // You walk up and cuff the suspect with the game's own arrest animation.

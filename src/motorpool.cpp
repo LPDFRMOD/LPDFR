@@ -90,6 +90,18 @@ void keepClerk(double now)
   }
   if (d > 80.f || d < 4.f || now < g_nextSpawn)
     return;
+  // Not made in front of your eyes: while you look at the post from close by the officer waits (10 s at most).
+  {
+    static int s_deferred = 0;
+    float sx = 0.f, sy = 0.f;
+    if (d < 35.f && s_deferred < 10 && game::screenPos(game::vec(g_clerkAt.x, g_clerkAt.y, g_clerkAt.z + 1.f), &sx, &sy))
+    {
+      ++s_deferred;
+      g_nextSpawn = now + 1.0;
+      return;
+    }
+    s_deferred = 0;
+  }
   g_nextSpawn = now + 60.0;
   const uint64_t key = game::modelKey(kClerkModel);
   for (const Ped& p : game::nearbyPeds(90.f, 64))

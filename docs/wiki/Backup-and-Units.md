@@ -54,9 +54,20 @@ Units are never dropped right on top of you. `lpdfr.log` says how each unit came
   call, look the area over or stand guard, changing every half minute or so. Walk off and they follow.
   Only animations that read as police work are used; if one looks wrong, its hash is in `lpdfr.log`
   (`backup: officer on scene plays scenario ...`) and `backup_idle_skip=HASH,HASH` in `lpdfr.ini` turns it off.
-- **EMS** treats you and anyone hurt or dead nearby, and can revive someone who died recently (good odds
-  in the first minute, none after about five). Medics walk to patients; they're only placed beside one when
-  they can't get there and you can't see it.
+- **EMS** drives to whoever is down near you (to you, when it's you who is hurt), Code 3, and stops short of
+  them; at a traffic stop it pulls up in line behind your car. The medics get out, one with a first-aid bag,
+  and jog over. A patient who is down has a medic kneel over them, the second medic on the other side:
+  - **no pulse**: CPR. Someone who died recently can be brought back (good odds in the first minute, none after
+    about five). Brought back, they're helped up; if not, they're pronounced and left where they lie for the
+    coroner;
+  - **hurt**: treated. The badly hurt walk to the ambulance with a medic and are driven to hospital, lights and
+    siren; the others are let go;
+  - **your prisoner** is treated and stays your prisoner; a suspect who was brought back is yours to take in;
+  - **you**: stand still by the medic and you're patched up.
+
+  Before they leave, a medic walks over and tells you what they did. Medics stay until they're done, even
+  when your backup is released. They walk everywhere: one is only placed beside a patient when they can't get
+  there and you can't see it.
 
 ## Their cars
 Units come in your department's real cars, copied from the station lot: the right paint, livery, light bar
@@ -92,7 +103,7 @@ They also keep you informed, once per person or event:
 - a crime you both saw, a driver bailing out, and a word now and then on a quiet shift.
 
 ## K9 unit
-**K9 unit** on the radio page: a handler and a Belgian Malinois drive in and stay with you. In the police menu:
+**K9 unit** on the radio page: a handler drives in with a Belgian Malinois in the back; both get out and stay with you. In the police menu:
 - **K9: sniff the car**: the dog works round the car of someone you stopped. A positive alert means drugs or
   contraband: probable cause to search it;
 - **K9: send the dog after the suspect**: in a foot chase the dog runs them down and holds them;
