@@ -3,7 +3,9 @@
 // its car carrier body (see "The flatbed" below). lpdfr.ini tow_body = hook brings the Yankee as the wrecker instead,
 // the car hung behind it nose up; tow_truck_model and tow_trailer_model another truck, with a car trailer. The unit
 // is made out of sight on a road near the vehicle; every step has a time limit, so a tow always finishes.
+// How it gets there, pulls up and leaves is under "Getting there" below.
 #include "police.h"
+#include "clearway.h"
 
 #include <algorithm>
 #include <cmath>
@@ -32,19 +34,21 @@ const char* const kTruckDefault = "towtruck";
 const char* const kTrailerDefault = "none";
 const std::vector<std::string> kDrivers = {"s_m_x_aa_constructionworker_00", "s_m_x_aa_factoryworker_00",
                                            "s_m_x_aa_dockworker_00", "s_m_x_aa_construction_uniform_mixed_mid_00"};
-constexpr double kDriveLimit = 100.0; // not there by then: brought in close
 
 Stage g_stage = Stage::None;
 Ped g_driver;
 Vehicle g_truck, g_trailer, g_target;
 int g_blip = 0, g_targetBlip = 0;
-double g_deadline = 0, g_nextTask = 0, g_stageStart = 0, g_requestedAt = 0, g_progressAt = 0;
-float g_bestDistance = 1e9f;
+double g_deadline = 0, g_nextTask = 0, g_stageStart = 0, g_requestedAt = 0;
 Vector3 g_leaveFrom{};
-float g_goalX = 0.f, g_goalY = 1.f; // the way the truck came at the car (it pulls up past it)
-bool g_goalSet = false;
 bool g_secured = false; // the car is on the deck (it goes with the truck)
-double g_stoppedSince = 0;
+int g_leaveStalls = 0;
+
+// lpdfr.ini, how it drives and what is done for it (see "Getting there"): tow_style and tow_style_stuck (hex, the
+// game's driving flags), tow_clear_traffic, tow_clear_parked_in_view, tow_clear_held_traffic, tow_reverse,
+// tow_road_spot.
+int g_style = 0x001040BF, g_styleStuck = 0x4018023F;
+bool g_clear = true, g_clearParkedInView = false, g_clearHeld = true, g_reverse = true, g_roadSpot = true;
 
 // lpdfr.ini: the models (comma lists, first that can be made; tow_trailer_model = none for no trailer), where the
 // vehicle sits on the trailer (bed height adjust, metres) and, with no trailer, where it hangs behind the truck
@@ -90,6 +94,19 @@ void loadSettings()
   g_gap = float(std::atof(ini.get("tow_gap", "0.4").c_str()));
   g_lift = float(std::atof(ini.get("tow_lift", "0.35").c_str()));
   g_pitch = float(std::atof(ini.get("tow_pitch", "7").c_str()));
+  auto hex = [&](const char* key, int def) {
+    const std::string text = ini.get(key);
+    char* end = nullptr;
+    const unsigned long v = std::strtoul(text.c_str(), &end, 16);
+    return text.empty() || end == text.c_str() ? def : int(v);
+  };
+  g_style = hex("tow_style", 0x001040BF);
+  g_styleStuck = hex("tow_style_stuck", 0x4018023F);
+  g_clear = ini.geti("tow_clear_traffic", 1) != 0;
+  g_clearParkedInView = ini.geti("tow_clear_parked_in_view", 0) != 0;
+  g_clearHeld = ini.geti("tow_clear_held_traffic", 1) != 0;
+  g_reverse = ini.geti("tow_reverse", 1) != 0;
+  g_roadSpot = ini.geti("tow_road_spot", 1) != 0;
   loadFlatbedSettings(ini);
 }
 
@@ -896,48 +913,135 @@ bool loadedOn()
   return g_secured;
 }
 
-// Where the truck is made: on a road well away from the scene and from you (it drives in, never appears on top of
-// the scene), out of sight if it can be, and not on top of another car. Best first: 90 m+ away and unseen, then
-// 90 m+ seen, then 60 m+.
-// close: for a truck that got stuck on the way, a spot 40-75 m from the scene instead.
-bool truckSpot(Vector3 scene, Vector3* out, float* heading, bool close = false)
+// ---- Getting there ------------------------------------------------------------------------------------------------
+// The truck is made on a road out of your sight, on the side that brings it up behind the car in the car's own lane
+// when there is such a road, and drives in as Code 2 backup does: with the traffic, stopping for what it can't pass
+// and steering round what stands in its lane (style 001040BF, lpdfr.ini tow_style). The game's traffic between it
+// and the car, round the car and in the place it is to stand in is taken out of the world by clearway, under
+// clearway's rules (nothing of yours, LPDFR's, a mission's or another mod's, no police; out of your view).
+//
+// Its place: past the car the way it comes, on the road's own line there, its tail to the car and the slope's
+// length between them. A car across the road from the truck's side is loaded from the truck's own side (the truck
+// doesn't park against the traffic). What stands in that place is cleared (a parked car too, if it is nobody's); what
+// can't be, and the truck pulls up a length further on. Once it is past the car it drives the last metres straight
+// in (the road's route ends in the lane, not at the roadside).
+//
+// Not getting closer, in this order: the route again with the style that overtakes (4018023F: the oncoming lane,
+// no waiting at lights, still braking for what it can't pass; from the start while you hold traffic stopped), then
+// backed up a few metres and the route again, then the route once more, and only then moved: to a road nearer the
+// car out of your view, never while you watch it, to drive the rest. Close to the car and out of ways, it works from
+// where it stands (the car is drawn to it). Each step is said in the log.
+struct Drive
+{
+  double setOff = 0, progressAt = 0, taskedAt = -1e9, stallAt = 0, stoppedSince = 0, spotAt = 0, checkAt = 0;
+  double reverseUntil = 0, linedAt = 0, linedTaskAt = 0, blockedSince = 0, budget = 60, lastCall = 0;
+  float best = 1e9f, cruise = 0.f, past = 12.f, further = 0.f, shift = 0.f;
+  float dirX = 0.f, dirY = 1.f; // the way the truck faces in its place (past the car, the way it came)
+  int stalls = 0, repaths = 0, reversed = 0, moved = 0, spotLogs = 0, style = 0;
+  Vector3 spot{}, taskedTo{}, reverseFrom{};
+  bool spotSet = false, onRoad = false, lined = false, flipped = false, spotChecked = false, settle = false;
+  bool waitSaid = false, wasStuck = false;
+};
+Drive g_drive;
+
+// The road's line at a place: the road's middle there (its node) and the way along it (one of the two ways).
+bool roadLine(Vector3 at, Vector3* node, float* rx, float* ry)
+{
+  float h = 0.f;
+  if (!fleet::roadAt(at, node, &h) || game::dist2d(*node, at) > 14.f || std::fabs(node->z - at.z) > 4.f)
+    return false;
+  const float r = h * 0.0174533f;
+  *rx = -std::sin(r), *ry = std::cos(r);
+  return true;
+}
+
+// The way traffic goes on the car's side of its road: the way along the road that has the car on its right (a car
+// in the middle of the road: the way it faces). FALSE for a car off the road.
+bool laneWay(const Vehicle& car, float* lx, float* ly)
+{
+  const Vector3 c = game::pos(car);
+  Vector3 node{};
+  float rx = 0.f, ry = 1.f;
+  if (!roadLine(c, &node, &rx, &ry))
+    return false;
+  const float right = (c.x - node.x) * ry - (c.y - node.y) * rx;
+  float sign = right > 0.f ? 1.f : -1.f;
+  if (std::fabs(right) <= 1.5f)
+  {
+    const Vector3 f = game::offset(car, 0.f, 1.f, 0.f);
+    sign = (f.x - c.x) * rx + (f.y - c.y) * ry >= 0.f ? 1.f : -1.f;
+  }
+  *lx = rx * sign, *ly = ry * sign;
+  return true;
+}
+
+// A road for the truck LO to HI m from the scene and at least FROMME from you: where it is made, and where a truck
+// that can't get through is put. Every road round the scene is weighed: out of your sight first (one in sight only
+// when there is none, and never with unseenOnly), then one that brings the truck up behind the car on the car's own
+// side of the road, near the car's level (not a bridge over it), not a highway, not on top of another car.
+bool truckSpot(Vector3 scene, float lo, float hi, float fromMe, bool unseenOnly, Vector3* out, float* heading,
+               std::string* what)
 {
   const Vector3 me = game::pos(game::me());
-  const std::vector<Vehicle> cars = game::nearbyVehicles(260.f, 48);
-  const float start = core::randFloat(0.f, 360.f);
-  for (int pass = 0; pass < 3; ++pass)
+  const std::vector<Vehicle> cars = game::nearbyVehicles(hi + 90.f, 48);
+  float lx = 0.f, ly = 0.f;
+  const bool lane = game::exists(g_target) && laneWay(g_target, &lx, &ly);
+  struct Road
   {
-    const float minAway = close ? (pass < 2 ? 40.f : 30.f) : (pass < 2 ? 90.f : 60.f);
-    const std::vector<float> dists = close ? std::vector<float>{60.f, 50.f, 75.f, 45.f}
-                                           : std::vector<float>{170.f, 140.f, 210.f, 120.f};
-    for (float dist : dists)
-      for (int k = 0; k < 12; ++k)
-      {
-        const float a = (start + 30.f * float(k)) * 0.0174533f;
-        const Vector3 probe = game::vec(scene.x - std::sin(a) * dist, scene.y + std::cos(a) * dist, scene.z);
-        Vector3 at;
-        float h = 0.f;
-        if (!fleet::roadAt(probe, &at, &h) || (at.x == 0.f && at.y == 0.f))
-          continue;
-        if (game::dist2d(at, scene) < minAway || game::dist2d(at, me) < minAway || fleet::onHighway(at))
-          continue;
-        float sx = 0, sy = 0;
-        if (pass == 0 && game::screenPos(game::vec(at.x, at.y, at.z + 1.f), &sx, &sy) && sx > 0.f && sx < 1.f &&
-            sy > 0.f && sy < 1.f)
-          continue; // in view: try for one out of sight first
-        if (std::any_of(cars.begin(), cars.end(), [&](const Vehicle& v) { return game::dist(game::pos(v), at) < 7.f; }))
-          continue;
-        // Facing the scene, so it drives in rather than off looking for somewhere to turn round.
-        const float r = h * 0.0174533f;
-        if (-std::sin(r) * (scene.x - at.x) + std::cos(r) * (scene.y - at.y) < 0.f)
-          h = std::fmod(h + 180.f, 360.f);
-        *out = at;
-        *heading = h;
-        core::log("tow: truck made %.0f m from the scene, %.0f m from you%s", game::dist2d(at, scene),
-                  game::dist2d(at, me), pass == 0 ? ", out of sight" : "");
-        return true;
-      }
-  }
+    Vector3 at;
+    float h, score;
+    bool seen, behind;
+  };
+  std::vector<Road> roads;
+  const float start = core::randFloat(0.f, 360.f), ideal = (lo + hi) * 0.5f;
+  for (float dist : {ideal, lo + (hi - lo) * 0.25f, hi, lo})
+    for (int k = 0; k < 12; ++k)
+    {
+      const float a = (start + 30.f * float(k)) * 0.0174533f;
+      const Vector3 probe = game::vec(scene.x - std::sin(a) * dist, scene.y + std::cos(a) * dist, scene.z);
+      Road r{};
+      if (!fleet::roadAt(probe, &r.at, &r.h) || (r.at.x == 0.f && r.at.y == 0.f))
+        continue;
+      const float ds = game::dist2d(r.at, scene);
+      if (ds < lo * 0.9f || ds > hi + 40.f || game::dist2d(r.at, me) < fromMe || std::fabs(r.at.z - scene.z) > 15.f)
+        continue;
+      if (std::any_of(roads.begin(), roads.end(), [&](const Road& o) { return game::dist2d(o.at, r.at) < 5.f; }))
+        continue; // the same piece of road again
+      float sx = 0, sy = 0;
+      r.seen = game::screenPos(game::vec(r.at.x, r.at.y, r.at.z + 1.f), &sx, &sy) && sx > 0.f && sx < 1.f && sy > 0.f &&
+               sy < 1.f;
+      r.behind = lane && ((scene.x - r.at.x) * lx + (scene.y - r.at.y) * ly) / std::max(1.f, ds) > 0.3f;
+      r.score = (r.seen ? 1000.f : 0.f) + (lane && !r.behind ? 60.f : 0.f) + std::fabs(ds - ideal) * 0.3f +
+                std::fabs(r.at.z - scene.z) * 2.f + core::randFloat(0.f, 8.f);
+      roads.push_back(r);
+    }
+  std::sort(roads.begin(), roads.end(), [](const Road& a, const Road& b) { return a.score < b.score; });
+  // (A scene on a highway has nothing but highway round it: any road then.)
+  for (int pass = 0; pass < 2; ++pass)
+    for (const Road& r : roads)
+    {
+      if (unseenOnly && r.seen)
+        break;
+      if (pass == 0 && fleet::onHighway(r.at))
+        continue;
+      if (std::any_of(cars.begin(), cars.end(), [&](const Vehicle& v) { return game::dist(game::pos(v), r.at) < 7.f; }))
+        continue;
+      // Facing the scene, so it drives in rather than off looking for somewhere to turn round.
+      float h = r.h;
+      const float rad = h * 0.0174533f;
+      if (-std::sin(rad) * (scene.x - r.at.x) + std::cos(rad) * (scene.y - r.at.y) < 0.f)
+        h = std::fmod(h + 180.f, 360.f);
+      *out = r.at;
+      *heading = h;
+      *what = core::fmt("a road %.0f m from the car and %.0f m from you, %s%s%s (%d roads weighed)",
+                        game::dist2d(r.at, scene), game::dist2d(r.at, me),
+                        r.seen ? "in your view (none out of it)" : "out of sight",
+                        !lane ? ", the car isn't on a road"
+                              : r.behind ? ", coming up behind the car on its side of the road"
+                                         : ", not from behind the car (no such road free)",
+                        pass ? ", a highway" : "", int(roads.size()));
+      return true;
+    }
   return false;
 }
 
@@ -952,11 +1056,14 @@ bool spawnTruck(const Vehicle& target)
   Vector3 at;
   float heading = 0.f;
   const Vector3 around = game::pos(target);
-  if (!truckSpot(around, &at, &heading))
+  std::string where;
+  if (!truckSpot(around, 120.f, 210.f, 90.f, false, &at, &heading, &where) &&
+      !truckSpot(around, 65.f, 120.f, 60.f, false, &at, &heading, &where))
   {
     core::log("tow: no road found to bring a truck in on");
     return false;
   }
+  core::log("tow: spawn spot: %s", where.c_str());
   Vehicle truck;
   for (const std::string& m : g_truckModels)
   {
@@ -1025,25 +1132,385 @@ bool spawnTruck(const Vehicle& target)
   return true;
 }
 
-Vector3 truckGoal()
+// The truck's place from where the car is now.
+Vector3 spotFrom(Vector3 c)
 {
-  if (g_wantFlatbed)
+  const Drive& g = g_drive;
+  return game::vec(c.x + g.dirX * g.past + g.dirY * g.shift, c.y + g.dirY * g.past - g.dirX * g.shift, c.z);
+}
+
+bool onTheRoad(Vector3 at, float z)
+{
+  Vector3 node{};
+  return fleet::roadAt(at, &node, nullptr) && game::dist2d(node, at) < 12.f && std::fabs(node.z - z) < 4.f;
+}
+
+// How far to the side of the car's line the truck stands when it goes the way (wx, wy) along the car's road: a car
+// across the road from the side the truck drives on is loaded from the truck's own side (2 m right of the road's
+// middle), any other car from straight ahead of it.
+float sideShift(Vector3 c, Vector3 node, float wx, float wy)
+{
+  const float right = (c.x - node.x) * wy - (c.y - node.y) * wx;
+  return right < -2.5f ? 2.f - right : 0.f;
+}
+
+// Where the truck stands to load, and the way it faces there. Worked out again while it is more than 35 m off (the
+// way it is coming is known for sure only near the end), then kept; it moves with the car all the same.
+void placeSpot(double now)
+{
+  Drive& g = g_drive;
+  if (g.spotSet && now < g.spotAt)
+    return;
+  g.spotAt = now + 0.4;
+  const Vector3 c = game::pos(g_target), t = game::pos(g_truck);
+  if (!g_wantFlatbed)
   {
-    // The flatbed pulls up past the car the way it came, its tail to it, the slope's length and a little more
-    // between them: the car is then drawn straight on.
-    const Vector3 c = game::pos(g_target);
-    if (game::exists(g_truck))
-    {
-      const Vector3 t = game::pos(g_truck);
-      const float dx = c.x - t.x, dy = c.y - t.y, len = std::sqrt(dx * dx + dy * dy);
-      if (len > 1.f && (len > 35.f || !g_goalSet))
-        g_goalX = dx / len, g_goalY = dy / len, g_goalSet = true;
-    }
-    const float past = game::halfLength(g_target, 2.4f) + 3.8f - kDeckRear;
-    return game::vec(c.x + g_goalX * past, c.y + g_goalY * past, c.z);
+    // The wrecker, or a truck with a trailer: just in front of the vehicle, facing its way (further with a trailer,
+    // so the trailer ends beside it).
+    const Vector3 f = game::offset(g_target, 0.f, 1.f, 0.f);
+    g.dirX = f.x - c.x, g.dirY = f.y - c.y;
+    g.past = game::exists(g_trailer) ? 4.f : 8.f;
+    g.shift = 0.f;
+    g.spot = spotFrom(c);
+    g.spotSet = true;
+    return;
   }
-  // Stop just in front of the vehicle (further with a trailer, so the trailer ends beside it).
-  return game::offset(g_target, 0.f, game::exists(g_trailer) ? 4.f : 8.f, 0.f);
+  // The flatbed pulls up past the car, its tail to it, the slope's length and a little more between them: the car
+  // is then drawn straight on.
+  const float base = game::halfLength(g_target, 2.4f) + 3.8f - kDeckRear;
+  const float dx = c.x - t.x, dy = c.y - t.y, len = std::sqrt(dx * dx + dy * dy);
+  Vector3 node{};
+  float rx = 0.f, ry = 1.f;
+  if (!g.lined && len > 1.f && (len > 35.f || !g.spotSet))
+  {
+    float wx = dx / len, wy = dy / len; // the way it is coming at the car
+    bool road = g_roadSpot && roadLine(c, &node, &rx, &ry);
+    float shift = 0.f;
+    if (road)
+    {
+      // Along the road's own line. Coming across it (out of a side road, or still streets away): the way it was,
+      // and before that the way the traffic goes on the car's side.
+      const float dot = wx * rx + wy * ry;
+      float sign = 1.f, lx = 0.f, ly = 0.f;
+      if (g.onRoad)
+      {
+        sign = g.dirX * rx + g.dirY * ry >= 0.f ? 1.f : -1.f;
+        if (std::fabs(dot) > 0.65f)
+          sign = dot > 0.f ? 1.f : -1.f;
+      }
+      else if (std::fabs(dot) > 0.5f)
+        sign = dot > 0.f ? 1.f : -1.f;
+      else if (laneWay(g_target, &lx, &ly))
+        sign = lx * rx + ly * ry >= 0.f ? 1.f : -1.f;
+      wx = rx * sign, wy = ry * sign;
+      shift = sideShift(c, node, wx, wy);
+      const float on = base + g.further;
+      road = onTheRoad(game::vec(c.x + wx * on + wy * shift, c.y + wy * on - wx * shift, c.z), c.z);
+    }
+    if (!road)
+      wx = dx / len, wy = dy / len, shift = 0.f; // no road there (a car park, a dead end): past it the way it comes
+    const bool news = !g.spotSet || road != g.onRoad || wx * g.dirX + wy * g.dirY < 0.5f;
+    g.dirX = wx, g.dirY = wy, g.shift = shift, g.onRoad = road;
+    g.past = base + g.further;
+    if (news && g.spotLogs < 6)
+    {
+      ++g.spotLogs;
+      if (road)
+        core::log("tow: its place: %.1f m past the car along the road's line, %s (the truck %.0f m off)", g.past,
+                  shift > 0.f ? core::fmt("%.1f m to the side: the car is across the road from the truck's side", shift).c_str()
+                              : "in line with the car",
+                  len);
+      else
+        core::log("tow: its place: %.1f m past the car the way the truck comes (%s; the truck %.0f m off)", g.past,
+                  !g_roadSpot ? "lpdfr.ini tow_road_spot = 0" : "no road's line there to pull up on", len);
+    }
+  }
+  // Came in from beyond its place, nose to the car (the last junction was on that side): its place is the other
+  // side of the car then, so it passes the car and stops tail to it.
+  if (g.spotSet && g.onRoad && !g.lined && !g.flipped && len <= 35.f)
+  {
+    const float along = -(dx * g.dirX + dy * g.dirY);
+    const Vector3 f = game::offset(g_truck, 0.f, 1.f, 0.f);
+    if (along > g.past + 4.f && (f.x - t.x) * g.dirX + (f.y - t.y) * g.dirY < -0.3f)
+    {
+      g.flipped = true;
+      const float wx = -g.dirX, wy = -g.dirY;
+      const float shift = roadLine(c, &node, &rx, &ry) ? sideShift(c, node, wx, wy) : 0.f;
+      if (onTheRoad(game::vec(c.x + wx * g.past + wy * shift, c.y + wy * g.past - wx * shift, c.z), c.z))
+      {
+        g.dirX = wx, g.dirY = wy, g.shift = shift;
+        core::log("tow: it came in from beyond its place (%.0f m past the car, facing it): its place is the other side "
+                  "of the car now, so it passes the car and stops tail to it",
+                  along);
+      }
+    }
+  }
+  g.spot = spotFrom(c);
+  g.spotSet = true;
+}
+
+// The heading of the way the truck faces in its place (degrees, as game::heading).
+float spotHeading()
+{
+  return std::atan2(-g_drive.dirX, g_drive.dirY) * 57.2958f;
+}
+
+// The middle of the truck's length when its origin is at S (its tail is 5.4 m behind its origin, its nose 3 m ahead).
+Vector3 spotMiddle(Vector3 s)
+{
+  return game::vec(s.x - g_drive.dirX * 1.2f, s.y - g_drive.dirY * 1.2f, s.z);
+}
+
+// How many vehicles stand where the truck would stand with its origin at S (not the truck, not the car).
+int standingIn(Vector3 s)
+{
+  const Drive& g = g_drive;
+  const Vector3 m = spotMiddle(s);
+  auto inside = [&](const Vehicle& v) {
+    if (!game::exists(v) || v == g_truck || v == g_trailer || v == g_target || game::speed(v) > 1.f)
+      return false;
+    const Vector3 p = game::pos(v);
+    const float dx = p.x - m.x, dy = p.y - m.y;
+    return std::fabs(dx * g.dirX + dy * g.dirY) < 6.3f && std::fabs(dx * g.dirY - dy * g.dirX) < 2.6f &&
+           std::fabs(p.z - m.z) < 3.f;
+  };
+  int n = inside(game::myVehicle()) ? 1 : 0;
+  for (const Vehicle& v : game::nearbyVehicles(95.f, 48))
+    n += inside(v) ? 1 : 0;
+  return n;
+}
+
+// Something stands in the truck's place and stays there (it couldn't be cleared: somebody's, or in your view): a
+// length further on, if that is free and still on the road. Looked at once a second while the truck is near.
+void checkSpot(double now, float d)
+{
+  Drive& g = g_drive;
+  if (now < g.checkAt || !g_wantFlatbed || g.lined || g.spotChecked || d > 80.f)
+    return;
+  g.checkAt = now + 1.0;
+  if (!standingIn(g.spot))
+  {
+    g.blockedSince = 0;
+    return;
+  }
+  if (g.blockedSince == 0)
+    g.blockedSince = now;
+  // (With clearing on it is given 5 s to go.)
+  if (now - g.blockedSince < (g_clear && clearway::enabled ? 5.0 : 1.0) || d > 60.f)
+    return;
+  g.spotChecked = true;
+  const Vector3 c = game::pos(g_target);
+  const Vector3 on = game::vec(g.spot.x + g.dirX * 6.5f, g.spot.y + g.dirY * 6.5f, g.spot.z);
+  if (!standingIn(on) && (!g.onRoad || onTheRoad(on, c.z)))
+  {
+    g.further = 6.5f;
+    g.past += 6.5f;
+    g.spot = spotFrom(c);
+    core::log("tow: a vehicle stands in its place and wasn't cleared (somebody's, or in your view): it pulls up "
+              "6.5 m further on, %.1f m past the car",
+              g.past);
+  }
+  else
+    core::log("tow: a vehicle stands in its place and wasn't cleared, and so does one further on (or the road ends): "
+              "it pulls up where it can");
+}
+
+// The way cleared for it: the game's traffic between it and its place, round the car, and what stands in its place.
+// While you hold traffic stopped only once it has got stuck (the queue you hold is then what it sits behind).
+void clearFor(Vector3 here, float d)
+{
+  const Drive& g = g_drive;
+  if (!g_clear || d > 400.f)
+    return;
+  const bool held = g_clearHeld && g.wasStuck;
+  clearway::routeFor(clearway::kTow, here, g.spot, true, held);
+  clearway::spot(clearway::kTow, spotMiddle(g.spot), spotHeading(), 4.3f, 1.7f, d < 90.f, g_clearParkedInView, held);
+}
+
+// The way it drives now: with the traffic, and the overtaking style once it has got stuck (the first style once
+// more on the third try) or while you hold traffic stopped.
+int styleNow()
+{
+  const int stalls = g_drive.stalls;
+  if (stalls == 0 || stalls == 3)
+    return scene::trafficStopped() ? g_styleStuck : g_style;
+  return g_styleStuck;
+}
+
+constexpr uint64_t kForwardSpeed = 0x60ED09180606D50Bull; // SET_VEHICLE_FORWARD_SPEED (Kerosene's Auto Drive uses it)
+
+// Nothing and nobody just behind the truck (you, a car, the car it came for).
+bool clearBehind()
+{
+  const Vector3 back = game::offset(g_truck, 0.f, -8.5f, 0.f); // 3 m behind its tail
+  if (game::dist2d(game::pos(game::me()), back) < 5.5f)
+    return false;
+  auto close = [&](const Vehicle& v) {
+    return game::exists(v) && v != g_truck && v != g_trailer && !(v == g_target && g_secured) &&
+           game::dist2d(game::pos(v), back) < 5.f;
+  };
+  for (const Vehicle& v : game::nearbyVehicles(95.f, 48))
+    if (close(v))
+      return false;
+  return !close(game::myVehicle());
+}
+
+// Backs the truck up for a second and a half, as Kerosene's Auto Drive backs a stuck car up: the drive task ended
+// and the truck's speed set to -3 m/s each frame, stopped at once when something comes up behind. FALSE: not now.
+bool startBackUp(double now)
+{
+  Drive& g = g_drive;
+  if (!g_reverse || !game::has(kForwardSpeed) || game::exists(g_trailer) || !clearBehind())
+    return false;
+  game::clearTasks(g_driver, false);
+  g.reverseUntil = now + 1.6;
+  g.reverseFrom = game::pos(g_truck);
+  ++g.reversed;
+  return true;
+}
+
+// TRUE while it is backing up (nothing else is asked of the driver then).
+bool backingUp(double now)
+{
+  Drive& g = g_drive;
+  if (g.reverseUntil <= 0)
+    return false;
+  if (now < g.reverseUntil && clearBehind())
+  {
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(g_truck, -3.f, FALSE);
+    return true;
+  }
+  VEHICLE::SET_VEHICLE_FORWARD_SPEED(g_truck, 0.f, FALSE);
+  core::log("tow: backed up %.1f m%s", game::dist2d(game::pos(g_truck), g.reverseFrom),
+            now < g.reverseUntil ? " (stopped: something came up behind it)" : "");
+  g.reverseUntil = 0;
+  g.taskedAt = -1e9;
+  g_nextTask = now;
+  return false;
+}
+
+// Straight at a point, no route (the last metres into its place: the road's route ends in the lane).
+bool driveStraight(const Ped& driver, const Vehicle& car, Vector3 at, float speed)
+{
+  // TASK_VEHICLE_DRIVE_STRAIGHT_TO_POINT(driver, vehicle, point, speed m/s, radius 2.0, 0, false): as backup's units
+  // drive the last stretch in behind your car (VISE drove cars with it in game).
+  constexpr uint64_t kStraight = 0x69A0F5D6F7600D04ull;
+  if (!game::exists(driver) || !game::exists(car) || !game::has(kStraight))
+    return false;
+  vh::invoke<void>(kStraight, driver, car, at, speed, 2.0f, 0, FALSE);
+  return true;
+}
+
+// The drive starts over from where the truck is now (made, or moved).
+void startDrive(double now)
+{
+  Drive& g = g_drive;
+  g.setOff = g.progressAt = g.stallAt = now;
+  g.best = 1e9f;
+  g.stalls = 0;
+  g.lined = false;
+  g.stoppedSince = 0;
+  g.reverseUntil = 0;
+  g.waitSaid = false;
+  g.spotSet = false;
+  placeSpot(now);
+  const float d = game::dist2d(game::pos(g_truck), g.spot);
+  g.budget = std::max(45.0, double(d) / 8.0 + 25.0);
+  g.style = styleNow();
+  g.cruise = d > 90.f ? 16.f : d > 40.f ? 11.f : 6.5f;
+  game::driveTo(g_driver, g_truck, g.spot, g.cruise, g.style, 3.f);
+  g.taskedTo = g.spot;
+  g.taskedAt = now;
+  g_nextTask = now + 0.5;
+}
+
+// Out of other ways. Neither the truck nor its place in your view, and its place free: put in its place. Else, near
+// the car: it works from where it stands. Further off: put on a road nearer the car, out of your view (nearer each
+// time), to drive the rest; never while you are looking at it, until it is well past its time.
+void lastResort(double now, float toCar, double age)
+{
+  Drive& g = g_drive;
+  if (fleet::building(g_truck))
+    return; // still taking its parts
+  const Vector3 car = game::pos(g_target);
+  const bool seen = game::inSight(g_truck);
+  float sx = 0, sy = 0;
+  if (!seen && toCar < 100.f && !game::screenPos(spotMiddle(g.spot), &sx, &sy) &&
+      !game::screenPos(game::vec(g.spot.x, g.spot.y, g.spot.z + 1.5f), &sx, &sy) &&
+      game::dist2d(game::pos(game::me()), g.spot) > 12.f && !standingIn(g.spot) && (g.onRoad || onTheRoad(g.spot, car.z)))
+  {
+    game::teleport(g_truck, game::vec(g.spot.x, g.spot.y, g.spot.z + 0.5f));
+    game::setHeading(g_truck, spotHeading());
+    ++g.moved;
+    core::log("tow: last resort, put in its place out of your view (%d) after %.0f s on the road and %d other tries; it "
+              "was %.0f m from the car",
+              g.moved, age, g.stalls - 1, toCar);
+    return;
+  }
+  if (toCar < 45.f)
+  {
+    g.settle = true;
+    return;
+  }
+  // (From here the tries start over if it isn't moved: the overtaking style, backed up, the route again, and back
+  // here 27 s on.)
+  const bool overdue = age > g.budget + 30.0;
+  if (seen && !overdue)
+  {
+    if (!g.waitSaid)
+      core::log("tow: still not getting closer, %.0f m from the car, but in your view: not moved while you watch it "
+                "(the other ways again)",
+                toCar);
+    g.waitSaid = true;
+    g.stalls = 0;
+    return;
+  }
+  static const float kLo[] = {45.f, 35.f, 28.f}, kHi[] = {80.f, 60.f, 50.f}, kFromMe[] = {40.f, 35.f, 28.f};
+  int step = std::min(g.moved, 2);
+  while (step < 2 && toCar <= kHi[step] + 15.f)
+    ++step; // nearer than that already: the next ring in
+  Vector3 at{};
+  float h = 0.f;
+  std::string where;
+  const bool unseenOnly = !(age > g.budget + 45.0 || g.moved >= 2);
+  bool found = toCar > kHi[step] + 15.f && truckSpot(car, kLo[step], kHi[step], kFromMe[step], unseenOnly, &at, &h, &where);
+  if (found && game::dist2d(at, car) + 10.f > toCar)
+    found = false; // no nearer than it is
+  if (found)
+  {
+    game::teleport(g_truck, game::vec(at.x, at.y, at.z + 0.5f));
+    game::setHeading(g_truck, h);
+    if (game::has(kForwardSpeed))
+      VEHICLE::SET_VEHICLE_FORWARD_SPEED(g_truck, 5.f, FALSE); // rolling, not from a standstill
+    ++g.moved;
+    core::log("tow: last resort, moved (%d) after %.0f s on the road and %d other tries: to %s", g.moved, age,
+              g.stalls - 1, where.c_str());
+    startDrive(now);
+    return;
+  }
+  if (age > g.budget + 75.0 && toCar > 95.f)
+  {
+    // Nowhere out of sight for over a minute past its time: the nearest road, seen or not.
+    fleet::bringClose(g_truck, car);
+    ++g.moved;
+    core::log("tow: last resort, brought close (%d) after %.0f s on the road: no road out of your view was found", g.moved,
+              age);
+    startDrive(now);
+    return;
+  }
+  if (!g.waitSaid)
+    core::log("tow: still not getting closer, %.0f m from the car, and no road nearer it out of your view: the other "
+              "ways again",
+              toCar);
+  g.waitSaid = true;
+  g.stalls = 0;
+}
+
+// Off with the traffic, steering round what stands in its lane (the overtaking style once it has stood still).
+void driveOff(const Ped& driver)
+{
+  game::resumeDriving(driver, g_truck);
+  game::driveWander(driver, g_truck, 13.f, g_leaveStalls > 0 ? g_styleStuck : g_style);
 }
 }
 
@@ -1087,8 +1554,6 @@ void request(const Vehicle& v)
 
 bool dispatchTruck()
 {
-  g_goalSet = false;
-  g_stoppedSince = 0;
   if (!spawnTruck(g_target))
     return false;
   const double now = core::now();
@@ -1101,11 +1566,18 @@ bool dispatchTruck()
   g_blip = game::blipAdd(game::pos(g_truck), "blip_style_friendly", "blip_car");
   game::blipColour(g_blip, {"color_orange", "color_yellow"}); // tow truck: orange
   game::blipScale(g_blip, 1.3f);
-  game::driveTo(g_driver, g_truck, truckGoal(), 20.f, game::drive::kNormal, 3.f);
   g_requestedAt = now;
-  g_progressAt = now;
-  g_bestDistance = 1e9f;
-  setStage(Stage::Driving, now, 140.0);
+  g_leaveStalls = 0;
+  setStage(Stage::Driving, now, 600.0);
+  g_drive = Drive{};
+  clearway::summary(clearway::kTow); // (what was counted for the last truck is not this one's)
+  startDrive(now);
+  core::log("tow: setting off: %.0f m to its place, %.0f s allowed before it counts as late, driving style %08X%s, "
+            "traffic in its way %s",
+            game::dist2d(game::pos(g_truck), g_drive.spot), g_drive.budget, unsigned(g_drive.style),
+            scene::trafficStopped() ? " (the overtaking one: you hold traffic stopped)" : " (with the traffic, steering round)",
+            !g_clear ? "left alone (lpdfr.ini tow_clear_traffic = 0)"
+                     : !clearway::enabled ? "left alone (Clear traffic for units is off)" : "cleared out of your view");
   return true;
 }
 
@@ -1184,7 +1656,8 @@ void tick(double now)
   if (g_stage != Stage::Leaving && (!game::exists(g_target) || game::myVehicle() == g_target))
   {
     core::notify(game::exists(g_target) ? "Tow cancelled: you took the vehicle." : "Tow cancelled: the vehicle is gone.");
-    game::resumeDriving(g_driver, g_truck);
+    g_drive.reverseUntil = 0;
+    driveOff(g_driver);
     // Already hooked up (the truck was pulling away): let it go first, or you'd ride off on the truck.
     if (game::exists(g_target))
     {
@@ -1205,47 +1678,151 @@ void tick(double now)
   {
   case Stage::Driving:
   {
-    const float d = game::dist(game::pos(g_truck), truckGoal());
-    if (d < g_bestDistance - 8.f)
-      g_bestDistance = d, g_progressAt = now;
-    // (The flatbed passes the car to pull up beyond it: only a real stop by the car, 3 s long, counts as there.)
-    const bool byCar = game::dist(game::pos(g_truck), game::pos(g_target)) < 18.f && game::stopped(g_truck);
-    if (!byCar)
-      g_stoppedSince = 0;
-    else if (g_stoppedSince == 0)
-      g_stoppedSince = now;
-    if (d < 6.f || (byCar && (!g_wantFlatbed || now - g_stoppedSince > 3.0)))
+    Drive& g = g_drive;
+    placeSpot(now);
+    const Vector3 here = game::pos(g_truck), car = game::pos(g_target);
+    const float d = game::dist2d(here, g.spot), toCar = game::dist2d(here, car);
+    const float along = (here.x - car.x) * g.dirX + (here.y - car.y) * g.dirY; // how far past the car it is
+    const float carHalf = game::halfLength(g_target, 2.4f);
+    if (d < g.best - 8.f)
+      g.best = d, g.progressAt = now;
+    const double age = now - g.setOff, idle = now - g.progressAt;
+    if (!game::stopped(g_truck))
+      g.stoppedSince = 0;
+    else if (g.stoppedSince == 0)
+      g.stoppedSince = now;
+    const double stood = g.stoppedSince > 0 ? now - g.stoppedSince : 0.0;
+    clearFor(here, d);
+    if (backingUp(now))
+      break;
+    checkSpot(now, d);
+
+    // ---- There? ----
+    // (The flatbed passes the car to pull up beyond it: a stop short of the car counts only once another way round
+    // has been tried and given 5 s.)
+    const bool past = !g_wantFlatbed || along > carHalf + 3.f;
+    const char* how = nullptr;
+    if (d < (!g_wantFlatbed ? 6.f : g.lined ? 2.2f : 3.5f))
+      how = "in its place";
+    else if (g.lined && along > g.past - 1.f)
+      how = "level with its place";
+    else if (g.lined && stood > 2.0 && now - g.linedAt > 3.0)
+      how = "stopped past the car, short of its place";
+    else if (!g_wantFlatbed && toCar < 18.f && stood > 0.0)
+      how = "stopped by the car";
+    else if (toCar < 22.f && stood > 5.0 && (past || (g.stalls > 0 && now - g.stallAt > 5.0)))
+      how = past ? "stopped past the car" : "as near as it can get: something it can't pass is in its way";
+    else if (g.settle)
+      how = "out of ways to get nearer: it works from where it stands";
+    else if (now - g_requestedAt > 300.0 && now > g.lastCall)
+    {
+      // Five minutes: if it is still far off it is brought close whatever you see, given 45 s more, and then works
+      // from where it stands. A tow always finishes.
+      if (toCar > 60.f && g.lastCall == 0 && !fleet::building(g_truck))
+      {
+        fleet::bringClose(g_truck, car);
+        ++g.moved;
+        core::log("tow: out of time %.0f m from the car: brought close (%d), 45 s more", toCar, g.moved);
+        startDrive(now);
+        g.lastCall = now + 45.0;
+        break;
+      }
+      how = "out of time: it works from where it stands";
+    }
+    if (how)
     {
       game::haltVehicle(g_truck, driver);
       game::indicators(g_truck, true, true); // hazards while working
       game::leaveVehicle(driver);
       setStage(Stage::Walking, now, 15.0);
       core::notify("The tow truck has arrived.");
+      const Vector3 f = game::offset(g_truck, 0.f, 1.f, 0.f);
+      const float facing = std::max(-1.f, std::min(1.f, (f.x - here.x) * g.dirX + (f.y - here.y) * g.dirY));
+      core::log("tow: arrived and positioned %.0f s after the call (%.0f s since it last set off): %s; %.1f m from its "
+                "place, %.1f m %s the car, %.0f deg off the line it should stand on (%s), tail to the car %s; re-pathed "
+                "%d time(s), backed up %d, moved %d; %s",
+                now - g_requestedAt, age, how, d, std::fabs(along), along >= 0.f ? "past" : "short of",
+                std::acos(facing) * 57.2958f, g.onRoad ? "the road's" : "the way it came",
+                along > carHalf && facing > 0.3f ? "yes" : "no", g.repaths, g.reversed, g.moved,
+                clearway::summary(clearway::kTow).c_str());
+      break;
     }
-    else if (now - g_requestedAt > kDriveLimit || now - g_progressAt > 30.0 || now >= g_deadline)
+
+    // ---- Stuck? ----
+    // No nearer for 9 s (near the car, where metres no longer tell: standing still for 6 s), or past its time and
+    // no nearer for 5 s: the next thing is tried, 9 s apart.
+    const bool noGain = d >= 30.f ? idle > 9.0 : stood > 6.0;
+    const bool late = age > g.budget && idle > 5.0;
+    if ((noGain || late) && !g.lined && now - g.stallAt > 9.0)
     {
-      // Stuck or lost: brought in closer (still a road 40 m+ from the scene, out of sight if it can be, so it
-      // drives the last bit), never cancelled.
-      Vector3 spot;
-      float h = 0.f;
-      if (truckSpot(game::pos(g_target), &spot, &h, true))
+      g.stallAt = now;
+      ++g.stalls;
+      g.wasStuck = true;
+      if (age > g.budget + 30.0 && g.stalls < 4)
+        g.stalls = 4; // half a minute past its time: no more tries first
+      const float speed = game::speed(g_truck);
+      const std::string where = core::fmt("%.0f m from its place, speed %.1f, %.0f s without getting nearer, %.0f s of "
+                                          "%.0f on the road",
+                                          d, speed, idle, age, g.budget);
+      g.taskedAt = -1e9; // the route afresh, whatever is done
+      g_nextTask = now;
+      if (g.stalls == 2 && speed < 1.f && startBackUp(now))
       {
-        game::teleport(g_truck, game::vec(spot.x, spot.y, spot.z + 0.5f));
-        game::setHeading(g_truck, h);
+        core::log("tow: stuck (%s): backing up, then the route again", where.c_str());
+        break;
+      }
+      if (g.stalls < 4)
+      {
+        ++g.repaths;
+        core::log("tow: stuck (%s): re-pathing with driving style %08X%s", where.c_str(), unsigned(styleNow()),
+                  g.stalls != 2 ? "" : g_reverse ? " (not backed up: moving, or no room behind it)" : " (lpdfr.ini tow_reverse = 0)");
       }
       else
-        fleet::bringClose(g_truck, game::pos(g_target));
-      g_requestedAt = now;
-      g_progressAt = now;
-      g_bestDistance = 1e9f;
-      g_deadline = now + 60.0;
-      game::driveTo(driver, g_truck, truckGoal(), 10.f, game::drive::kNormal, 3.f);
+        lastResort(now, toCar, age);
+      break;
     }
-    else if (now >= g_nextTask)
+
+    // ---- Driving ----
+    if (now < g_nextTask)
+      break;
+    const int style = styleNow();
+    if (g_wantFlatbed && !g.lined && along > carHalf + 3.f && d < 18.f)
     {
-      game::driveTo(driver, g_truck, truckGoal(), d > 60.f ? 20.f : 7.f, game::drive::kNormal, 3.f);
-      g_nextTask = now + (d > 60.f ? 6.0 : 3.0);
+      g.lined = true;
+      g.linedAt = now;
+      g.linedTaskAt = 0;
+      core::log("tow: past the car (%.1f m), %.1f m from its place: the last stretch straight in", along, d);
     }
+    else if (g.lined && (d > 30.f || along < carHalf))
+      g.lined = false, g.taskedAt = -1e9; // the car was moved: by the road again
+    if (g.lined)
+    {
+      if (now - g.linedTaskAt > 0.9)
+      {
+        g.linedTaskAt = now;
+        const float speed = std::max(2.f, std::min(4.5f, d * 0.5f));
+        // Something standing in its place: the road-driving task, which stops for cars. Otherwise straight in.
+        if (standingIn(g.spot) || !driveStraight(driver, g_truck, g.spot, speed))
+          game::driveTo(driver, g_truck, g.spot, std::min(speed, 4.f), style, 1.5f);
+      }
+      g_nextTask = now + 0.3;
+      break;
+    }
+    // By the road, slower as it nears. The drive task is given again only when it's needed (every new one makes the
+    // driver work the route out again from where it is): its place moved, another speed, another style, or stuck.
+    const float band = d > 90.f ? 16.f : d > 40.f ? 11.f : 6.5f;
+    const float want = g.cruise > 0.f && band > g.cruise && now - g.taskedAt < 20.0 ? g.cruise : band;
+    const float shifted = game::dist2d(g.taskedTo, g.spot);
+    if (now - g.taskedAt > 20.0 || shifted > 15.f || (shifted > 4.f && now - g.taskedAt > 5.0) ||
+        std::fabs(want - g.cruise) > 0.5f || style != g.style)
+    {
+      game::driveTo(driver, g_truck, g.spot, want, style, 3.f);
+      g.taskedTo = g.spot;
+      g.taskedAt = now;
+      g.cruise = want;
+      g.style = style;
+    }
+    g_nextTask = now + 0.5;
     break;
   }
   case Stage::Walking:
@@ -1301,25 +1878,53 @@ void tick(double now)
       if (!game::inVehicle(driver))
         game::seatIn(driver, g_truck, -1);
       game::indicators(g_truck, false, false);
-      game::resumeDriving(driver, g_truck);
+      g_leaveStalls = 0;
+      g_drive.reverseUntil = 0;
+      driveOff(driver);
       g_leaveFrom = game::pos(g_truck);
       game::blipRemove(g_targetBlip);
       setStage(Stage::Leaving, now, 60.0);
+      core::log("tow: leaving with the car %.0f s after the call (on the deck %d), driving style %08X", now - g_requestedAt,
+                g_secured ? 1 : 0, unsigned(g_style));
       core::notify("The tow truck is taking the vehicle away.");
       radio::say(core::fmt("%s, tow is clear with the vehicle.", radio::callsignSpoken().c_str()));
     }
     break;
   case Stage::Leaving:
   {
-    const bool away = game::dist(game::pos(g_truck), g_leaveFrom) > 150.f || game::distTo(g_truck) > 170.f;
-    if (away || (now >= g_deadline && !game::inSight(g_truck)) || now >= g_deadline + 120.0)
+    // Gone once it is well away and you can't see it (or, a minute on, as soon as you can't; 3 minutes on, anyway).
+    const float gone = game::dist(game::pos(g_truck), g_leaveFrom);
+    const bool away = gone > 150.f || game::distTo(g_truck) > 170.f, seen = game::inSight(g_truck);
+    if ((away && !seen) || (now >= g_deadline && !seen) || now >= g_deadline + 120.0)
+    {
+      core::log("tow: gone %.0f s after it left, %.0f m down the road and %.0f m from you, %s; the whole job took %.0f s",
+                now - g_stageStart, gone, game::distTo(g_truck), seen ? "in your view (out of time)" : "out of sight",
+                now - g_requestedAt);
       release();
-    else if (now >= g_nextTask && game::speed(g_truck) < 1.f && now - g_stageStart > 3.0)
+      break;
+    }
+    if (backingUp(now))
+      break;
+    // The lane ahead of it kept clear for the first half minute (out of your view, as ever).
+    if (g_clear && now - g_stageStart < 30.0)
+      clearway::routeFor(clearway::kTow, game::pos(g_truck), game::offset(g_truck, 0.f, 45.f, 0.f), false, false);
+    if (now >= g_nextTask && game::speed(g_truck) < 1.f && now - g_stageStart > 3.0)
     {
       if (!(game::inVehicle(driver) && game::vehicleOf(driver) == g_truck))
         game::seatIn(driver, g_truck, -1);
-      game::resumeDriving(driver, g_truck);
+      // Standing still: off again with the overtaking style; the second time backed up first.
+      ++g_leaveStalls;
       g_nextTask = now + 4.0;
+      if (g_leaveStalls == 2 && startBackUp(now))
+      {
+        core::log("tow: stuck on its way out (%.0f m from where it loaded): backing up, then off again", gone);
+        break;
+      }
+      if (g_leaveStalls <= 3)
+        core::log("tow: standing still on its way out (%.0f m from where it loaded): sent off again with driving style "
+                  "%08X",
+                  gone, unsigned(g_styleStuck));
+      driveOff(driver);
     }
     break;
   }

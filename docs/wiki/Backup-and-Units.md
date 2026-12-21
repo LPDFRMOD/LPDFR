@@ -73,7 +73,7 @@ door, walks each suspect over and seats them, then signals and pulls away to jai
 On foot, choose **Call a tow truck...** on the radio page and pick the vehicle: the cars around you are listed
 (the one you're looking at and the cars of people you stopped first) and numbered on screen so you can tell
 which is which. Or use **Tow the vehicle** on a stopped driver's menu once they're out. Police cars can't be
-towed, nor your own car or a unit's. The truck is a flatbed (the Yankee with its car carrier body): it pulls up
+towed, nor your own car or a unit's. The truck drives in with the traffic, steering round what stands in its lane; traffic in its way is cleared where you aren't looking, and a truck that gets stuck tries another way round, backs up, and only then is moved nearer out of your view. The truck is a flatbed (the Yankee with its car carrier body): it pulls up
 past the car, the driver hooks it up, the car is drawn up onto the deck and the truck takes it away. The
 `tow_...` settings in [Settings](Settings.md) adjust the loading, or bring the wrecker back (`tow_body = hook`).
 
