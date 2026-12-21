@@ -61,6 +61,19 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `backup_chase_manners` | `1` | Pursuit units don't ram, spin out or cut in on the suspect's car. `0`: the game's own chase. |
 | `backup_hold_until_built` | `0` | `1`: a unit's car stays hidden and still where it was made until every part is on (as your patrol car does), then sets off. |
 | `backup_builder` | `1` | `0`: backup cars and crews are made on LPDFR's main script, as before (the HUD may flash while a unit is made). |
+| `units_board_in_view` | `1` | A crew member who can't get back into their car is seated by hand where you can't see it; in your view they get half a minute more first. `0`: never in your view (the car goes without them after a minute). |
+
+## EMS
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `ems_animations` | `1` | A medic kneels over a patient who is down (the game's "kneel, inspect ground" animation). `0`: they stand by the patient. |
+| `ems_bag` | `1` | The medics bring a first-aid bag from the ambulance, set it down by the patient and take it back. `0`: no bag. |
+| `ems_bag_right`, `ems_bag_forward`, `ems_bag_up` | `0.30`, `0.05`, `-0.50` | Where the bag sits beside the medic who carries it (m from their middle), if it looks off. |
+| `ems_transport` | `1` | Someone badly hurt (or brought back) walks to the ambulance with a medic and is driven to hospital. `0`: everyone is treated on scene. |
+| `ems_brief` | `1` | A medic walks over and tells you what they did before the unit leaves. `0`: a notice only. |
+| `ems_line_up` | `1` | At a traffic stop, or with your car parked along the road, the ambulance pulls up in line behind your car as backup does. `0`: it stops at the roadside near the patient. |
+| `k9_dog_rides` | `1` | The K9 rides in the back of the handler's car and gets out with them. `0`: it appears beside the car on arrival, as before. |
+| `booking_walk_in` | `1` | Someone you book at a station gets out of your car and walks in. `0`: they're taken away at once, as before. |
 
 ## Lights and siren
 | Setting | Default | What it does |

@@ -523,6 +523,57 @@ bool runTo(const Ped& p, Vector3 at)
   return true;
 }
 
+bool moveTo(const Ped& p, Vector3 at, float pace)
+{
+  constexpr uint64_t kGoToAnyMeans = 0x8705C177A43BB734ull;
+  if (!exists(p) || !has(kGoToAnyMeans))
+    return false;
+  TASK::TASK_GO_TO_COORD_ANY_MEANS(p, at, std::max(1.f, std::min(3.f, pace)), Entity{}, FALSE, 0, -1.0f);
+  return true;
+}
+
+bool ragdoll(const Ped& p)
+{
+  constexpr uint64_t kRagdoll = 0xA7E3A4AAB81B1688ull; // IS_PED_RAGDOLL (as the duty holster asks it)
+  return exists(p) && has(kRagdoll) && (vh::invoke<uint64_t>(kRagdoll, p) & 0xFF) != 0;
+}
+
+bool createObject(uint64_t key, Vector3 at, Entity* out)
+{
+  *out = Entity{};
+  if (!spawnObject(key, at, out) || !out->valid() || !exists(*out))
+    return false;
+  show(*out); // what the game makes this way starts out hidden
+  return true;
+}
+
+bool removeObject(Entity& o)
+{
+  if (!exists(o))
+  {
+    o = Entity{};
+    return true;
+  }
+  if (ENTITY::IS_ENTITY_ATTACHED(o))
+    ENTITY::DETACH_ENTITY(o, TRUE, TRUE);
+  ENTITY::SET_ENTITY_AS_MISSION_ENTITY(o, TRUE, TRUE);
+  alignas(16) Entity cell = o;
+  ENTITY::DELETE_ENTITY(reinterpret_cast<Any>(&cell));
+  const bool gone = !ENTITY::DOES_ENTITY_EXIST(o);
+  if (gone)
+    o = Entity{};
+  return gone;
+}
+
+int passengerSeats(const Vehicle& v)
+{
+  constexpr uint64_t kMaxPassengers = 0xEA19D1F9563AA0E3ull; // GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS (as the transport)
+  if (!exists(v) || !has(kMaxPassengers))
+    return -1;
+  const int n = VEHICLE::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(v);
+  return n < 0 || n > 16 ? -1 : n;
+}
+
 bool inSight(const Entity& e)
 {
   if (!exists(e) || distTo(e) > 120.f)

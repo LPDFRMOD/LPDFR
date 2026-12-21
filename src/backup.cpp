@@ -8,6 +8,8 @@
 #include "fleet.h"
 #include "clearway.h"
 
+#include <cctype>
+
 namespace backup
 {
 namespace
@@ -36,6 +38,13 @@ struct Member
   double workUntil = 0; // EMS: treatment done at
   double walkSince = 0; // EMS: walking to the patient since
   bool working = false;
+  // EMS: what this medic is doing (a Med), since when, where they kneel, and how they are walking there
+  int med = 0;
+  double medAt = 0, healAt = 0, stuckAt = 0;
+  Vector3 medSpot{}, walkedFrom{};
+  bool kneeling = false, assisting = false, wasDown = false, wasDead = false;
+  int walkWay = 0, walkedOff = 0, healthBefore = 100, patientSeat = -2;
+  float walkPace = 0.f; // the pace the walk was last given at (0: not given yet)
   int seat = -1;
   int slot = 0;
   double nextTask = 0;
@@ -95,6 +104,18 @@ struct Unit
   // EMS: who needs them, and what each medic is doing
   std::vector<Ped> patients, treated;
   double nextScan = 0, idleSince = 0;
+  // EMS: where the ambulance is going (the patient, not you, when someone is down near you); the medical bag (0 none,
+  // 1 stowed in the ambulance, 2 in a medic's hand, 3 set down by the patient); who rides to hospital; what was done
+  // (for what the medic tells you before they go); the word with you (0 not yet, 1 walking over, 2 said).
+  Vector3 scene{};
+  bool hasScene = false, transporting = false, saidPronounced = false, loggedWalk = false, loggedKneel = false;
+  Entity bag;
+  int bagState = 0;
+  double bagAt = 0;
+  std::vector<Ped> aboard;
+  int revived = 0, pronounced = 0, treatedOnScene = 0, handedBack = 0, treatedYou = 0, unreachable = 0;
+  int brief = 0;
+  double briefAt = 0, sceneAt = 0;
 };
 std::vector<Unit> g_units;
 int g_nextSlot = 0;
@@ -120,6 +141,17 @@ bool ours(const Ped& p)
   return false;
 }
 
+// TRUE when a medic is with this person (or on the way to them).
+bool medicOn(const Ped& p)
+{
+  for (const Unit& u : g_units)
+    if (u.type == Type::Ems && u.stage == Stage::OnScene)
+      for (const Member& m : u.crew)
+        if (m.patient == p)
+          return true;
+  return false;
+}
+
 Vector3 slotOffset(int slot)
 {
   static const float k[6][2] = {{-1.6f, -1.8f}, {1.6f, -1.8f}, {0.f, -3.0f}, {-2.6f, -3.4f}, {2.6f, -3.4f}, {0.f, -4.6f}};
@@ -129,6 +161,19 @@ Vector3 slotOffset(int slot)
 void removeUnit(Unit& u)
 {
   game::blipRemove(u.blip);
+  // EMS: the bag, and whoever rode to hospital with them (the unit is out of sight by now, or everything is cleared).
+  if (u.bag.valid())
+    game::removeObject(u.bag);
+  u.bagState = 0;
+  for (Ped& p : u.aboard)
+  {
+    game::unclaim(p);
+    if (game::exists(p) && game::exists(u.car) && game::inVehicle(p) && game::vehicleOf(p) == u.car)
+      game::removePed(p);
+    else if (game::exists(p))
+      game::release(p);
+  }
+  u.aboard.clear();
   for (Member& m : u.crew)
   {
     game::unclaim(m.ped);
@@ -246,6 +291,14 @@ bool occupied(Vector3 at, float r, const Vehicle& self)
 // task as the game has it.
 int g_style3 = 0x4018023F, g_style2 = 0x001040BF;
 bool g_chaseManners = true, g_holdBuilt = false, g_settingsRead = false;
+// EMS (lpdfr.ini): ems_animations (medics kneel by a patient who is down), ems_bag (a medical bag carried from the
+// ambulance and set down by the patient), ems_transport (the seriously hurt walk to the ambulance with a medic and are
+// driven to hospital), ems_brief (a medic comes over and tells you what they did before they go), ems_line_up (at a
+// traffic stop or with your car parked along the road, the ambulance pulls up in line behind it as backup does),
+// units_board_in_view (a crew member who can't get back into their car is put in it even while you're looking,
+// after half a minute; 0: only ever out of your sight).
+bool g_emsAnim = true, g_emsBag = true, g_emsTransport = true, g_emsBrief = true, g_emsLineUp = true, g_boardInView = true;
+float g_bagAt[3] = {0.30f, 0.05f, -0.50f}; // the bag in a medic's hand: right, forward, up of their middle
 
 void readSettings()
 {
@@ -264,6 +317,15 @@ void readSettings()
   g_style2 = hex("backup_style_code2", g_style2);
   g_chaseManners = ini.geti("backup_chase_manners", 1) != 0;
   g_holdBuilt = ini.geti("backup_hold_until_built", 0) != 0;
+  g_emsAnim = ini.geti("ems_animations", 1) != 0;
+  g_emsBag = ini.geti("ems_bag", 1) != 0;
+  g_emsTransport = ini.geti("ems_transport", 1) != 0;
+  g_emsBrief = ini.geti("ems_brief", 1) != 0;
+  g_emsLineUp = ini.geti("ems_line_up", 1) != 0;
+  g_boardInView = ini.geti("units_board_in_view", 1) != 0;
+  g_bagAt[0] = ini.getf("ems_bag_right", g_bagAt[0]);
+  g_bagAt[1] = ini.getf("ems_bag_forward", g_bagAt[1]);
+  g_bagAt[2] = ini.getf("ems_bag_up", g_bagAt[2]);
   core::log("backup: driving styles %08X (Code 3) and %08X (Code 2); chase manners %s", unsigned(g_style3),
             unsigned(g_style2), g_chaseManners ? "on" : "off");
 }
@@ -631,6 +693,60 @@ bool joinAhead(Unit& u, const Ped& runner)
   return false;
 }
 
+// ---- EMS: the medical bag ----
+// A first-aid bag (prop_am_com_bag_firstaid_01a, one of the game's own props: levels/americas/props/interiors/
+// am_medical.rpf) is made with the ambulance, out of sight, and stowed in it (fixed to it, inside the body). On
+// scene a medic carries it (fixed beside their hand: this build's hand bone isn't known, so it doesn't swing with
+// the arm), sets it down by the patient (let go, it drops the last half metre) and picks it up again before they go.
+// Made on the builder fiber (the game takes a few frames to make a prop). lpdfr.ini ems_bag = 0: no bag.
+void makeBag(Unit& u)
+{
+  const uint64_t key = game::modelKey("prop_am_com_bag_firstaid_01a");
+  const bool loaded = game::loadModel(key, 3000);
+  const Vector3 stow = game::vec(0.f, -1.2f, 0.4f);
+  Entity bag;
+  const bool made = game::createObject(key, game::offset(u.car, stow.x, stow.y, stow.z), &bag);
+  game::releaseModel(key);
+  if (!made)
+  {
+    core::log("ems: no medical bag: the game wouldn't make prop_am_com_bag_firstaid_01a (model %s)",
+              loaded ? "loaded" : "not loaded in 3 s");
+    return;
+  }
+  game::keep(bag);
+  game::attach(bag, u.car, stow, 0.f);
+  u.bag = bag;
+  u.bagState = 1;
+  core::log("ems: medical bag %s made and stowed in the ambulance (fixed to it: %s)", game::ref(bag).c_str(),
+            game::attached(bag) ? "yes" : "no");
+}
+
+// Who carries the bag: the medic riding beside the driver (the driver when alone).
+Member* bagCarrier(Unit& u)
+{
+  return u.crew.empty() ? nullptr : &u.crew.back();
+}
+
+void bagToHand(Unit& u, const char* why)
+{
+  Member* c = bagCarrier(u);
+  if (!c || !game::exists(u.bag) || !game::exists(c->ped))
+    return;
+  game::detach(u.bag);
+  game::attach(u.bag, c->ped, game::vec(g_bagAt[0], g_bagAt[1], g_bagAt[2]), 0.f);
+  u.bagState = 2;
+  core::log("ems: bag in the medic's hand (%s; fixed to them: %s)", why, game::attached(u.bag) ? "yes" : "no");
+}
+
+void bagDown(Unit& u)
+{
+  if (!game::exists(u.bag))
+    return;
+  game::detach(u.bag);
+  u.bagState = 3;
+  core::log("ems: bag set down by the patient");
+}
+
 // ---- Making a unit ----
 // Where it comes from and what it's made of are worked out at once, on the main script (no waiting). The car and
 // its crew are then made on the builder fiber (fleet::inBackground): making them waits a few frames each, and while
@@ -745,6 +861,16 @@ void build(const Plan& p)
     finished();
     return;
   }
+  if (p.type == Type::Ems && g_emsBag)
+  {
+    makeBag(u);
+    if (p.gen != g_gen || !game::exists(u.car))
+    {
+      removeUnit(u); // cleared while the bag was being made
+      finished();
+      return;
+    }
+  }
   const double now = core::now();
   core::log("backup: made in %.0f ms %s (car %.0f ms, crew of %d), %.1f s after the call", (now - t0) * 1000.0,
             fleet::builderRunning() ? "on the builder fiber" : "on the main script", carMs, int(u.crew.size()),
@@ -815,7 +941,9 @@ bool spawn(Type t, bool forPursuit)
   bool placed = false;
   if (t == Type::Air)
   {
-    const float a = core::randFloat(0.f, 6.283f);
+    // From behind your camera (it used to appear anywhere in the sky round you, in front of you as often as not).
+    const Vector3 fwd = game::camForward();
+    const float a = std::atan2(-fwd.y, -fwd.x) + core::randFloat(-0.9f, 0.9f);
     p.at = game::vec(here.x + std::cos(a) * 260.f, here.y + std::sin(a) * 260.f, here.z + 75.f);
     p.heading = std::atan2(-(here.x - p.at.x), here.y - p.at.y) * 57.29578f;
     p.from = "in the air";
@@ -839,10 +967,10 @@ bool spawn(Type t, bool forPursuit)
         }
     }
   }
-  else if (police(t))
+  else if (police(t) || (t == Type::Ems && (readSettings(), g_emsLineUp)))
   {
     // Your car stands along a road (a traffic stop, or parked at a scene): the unit comes up that road from behind
-    // it, so it arrives in your lane, facing your way, and pulls up behind you.
+    // it, so it arrives in your lane, facing your way, and pulls up behind you. The ambulance too.
     findAnchor(p.askedAt, true);
     if (game::exists(g_anchor))
       for (float back : {150.f, 115.f, 85.f})
@@ -874,6 +1002,46 @@ bool spawn(Type t, bool forPursuit)
   return true;
 }
 
+// ---- EMS: what a medic is doing (the rest of EMS is further down, before the unit's tick) ----
+enum Med
+{
+  kMedIdle,
+  kMedWalk,   // on the way to the patient
+  kMedAssess, // by them, looking them over (the medic helping stays in this one)
+  kMedWork,   // CPR or treatment
+  kMedEscort  // walking a patient to the ambulance
+};
+
+template <typename T> bool listed(const std::vector<T>& v, const T& x)
+{
+  return std::find(v.begin(), v.end(), x) != v.end();
+}
+
+// The medic is free for the next patient (on their feet again if they knelt).
+void emsFree(Member& m)
+{
+  if (m.kneeling && game::exists(m.ped))
+    game::clearTasks(m.ped, false);
+  m.kneeling = m.assisting = m.working = false;
+  m.patient = Ped{};
+  m.med = kMedIdle;
+  m.nextTask = 0;
+}
+
+// A patient who was to ride along isn't going after all: let go where they stand.
+void emsLetGo(Unit& u, Ped p)
+{
+  u.aboard.erase(std::remove(u.aboard.begin(), u.aboard.end(), p), u.aboard.end());
+  game::unclaim(p);
+  if (!game::exists(p) || game::dead(p))
+    return;
+  game::ignoreWorld(p, false);
+  game::clearTasks(p, false);
+  game::wander(p);
+  if (!contacts::known(p))
+    game::release(p);
+}
+
 void startLeaving(Unit& u, double now)
 {
   // A runner an officer was still cuffing: the cuffs go on now (they're yours), not left half done.
@@ -889,14 +1057,30 @@ void startLeaving(Unit& u, double now)
   u.rank = -1;
   u.parkedBehind = Vehicle{};
   u.leaveFrom = game::exists(u.car) ? game::pos(u.car) : game::pos(game::me());
-  if (game::exists(u.car))
+  // EMS: a medic still with someone gets up; a patient who hadn't got in yet is let go where they stand.
+  if (u.type == Type::Ems)
+  {
+    for (Member& m : u.crew)
+    {
+      if (m.med == kMedEscort && m.patient.valid() &&
+          !(game::exists(m.patient) && game::inVehicle(m.patient) && game::vehicleOf(m.patient) == u.car))
+        emsLetGo(u, m.patient);
+      emsFree(m);
+    }
+    u.transporting = u.transporting && !u.aboard.empty();
+  }
+  // Lights and siren off on the way back to patrol; an ambulance with a patient aboard keeps them.
+  if (game::exists(u.car) && !u.transporting)
   {
     game::siren(u.car, false);
     elights::keep(u.car, false);
   }
+  else if (game::exists(u.car))
+    game::siren(u.car, true);
   for (Member& m : u.crew)
     if (game::exists(m.ped) && !(game::inVehicle(m.ped) && game::vehicleOf(m.ped) == u.car))
-      game::enterVehicle(m.ped, u.car, m.seat, 2.f);
+      game::enterVehicle(m.ped, u.car, m.seat,
+                         u.type == Type::Ems && !u.transporting && game::dist(game::pos(m.ped), game::pos(u.car)) < 25.f ? 1.f : 2.f);
   if (u.type == Type::Air && game::has(kHeliChase))
     TASK::TASK_HELI_CHASE(driverOf(u), game::me(), game::vec(500.f, 500.f, 150.f));
 }
@@ -921,10 +1105,13 @@ bool arrestStep(Member& m, double now)
   const float d = game::dist(game::pos(m.ped), game::pos(s));
   if (m.arrestAt == 0)
   {
-    if (d < 1.8f || now - m.arrestSince > 20.0)
+    // Couldn't reach them in 20 s: put behind them only from a few steps off or where you can't see it happen;
+    // in your view from further away they keep walking (the cuffs go on from where they are after 45 s).
+    const bool stuck = d >= 1.8f && now - m.arrestSince > 20.0;
+    if (d < 1.8f || (stuck && (d < 5.f || !onScreen(m.ped) || now - m.arrestSince > 45.0)))
     {
-      if (d >= 1.8f)
-        game::teleport(m.ped, game::offset(s, 0.f, -0.9f, 0.f)); // couldn't reach them: only ever a step away
+      if (d >= 1.8f && (d < 5.f || !onScreen(m.ped)))
+        game::teleport(m.ped, game::offset(s, 0.f, -0.9f, 0.f));
       game::clearTasks(m.ped, false);
       game::arrestAnim(m.ped, s);
       m.arrestAt = now;
@@ -1074,7 +1261,7 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
   // A body near (not one a medic is on): the first officers see to it.
   if (m.slot % 2 == 0)
     for (const Ped& b : game::casualties(here, 35.f))
-      if (game::exists(b) && game::dead(b))
+      if (game::exists(b) && game::dead(b) && !medicOn(b))
       {
         m.busyWith = b;
         break;
@@ -1108,6 +1295,677 @@ void busyOnScene(Unit& u, Member& m, double now, float d)
   m.busyPlaying = true;
   m.busyUntil = now + core::randFloat(18.f, 35.f);
   m.nextTask = now + 3.0;
+}
+
+// ---- EMS ----
+// The ambulance drives to the patient (someone down near you; you, when it's you who's hurt), Code 3, with the way
+// cleared as for any unit, and stops short of them: at a traffic stop or with your car parked along the road it
+// pulls up in line behind your car, as backup does. The medics get out, one with the bag, and jog over. Each takes a
+// patient; with one patient, the second medic kneels on the other side and the bag is set down. A patient who is
+// down is looked over and worked on by a kneeling medic (the game's "kneel, inspect ground" scenario: its data has no
+// CPR clip that can be named), then:
+//  - no pulse: resuscitation for ten seconds or so; better odds the sooner after death, none after five minutes.
+//    Brought back, they're helped up; not, they're pronounced and left where they lie for the coroner (nothing in
+//    the game's props covers a body, and nobody is taken out of the world in front of you).
+//  - alive: treated. The badly hurt walk to the ambulance with a medic, get in the back and are driven to hospital
+//    Code 3; the others are let go. Your prisoner is treated and stays yours; a suspect who was brought back is yours
+//    to take in.
+//  - you: treated where you stand (hold still).
+// When nobody is left, the bag is picked up, a medic walks over and tells you what was done, and they board and go.
+// Pronounced and left for the coroner: no medic goes to them again.
+std::vector<Ped> g_pronounced;
+
+int healthPct(const Ped& p)
+{
+  const int max = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+  return max > 0 ? ENTITY::GET_ENTITY_HEALTH(p) * 100 / max : 100;
+}
+
+bool down(const Ped& p)
+{
+  return game::dead(p) || game::ragdoll(p);
+}
+
+// The dead and the hurt around you, every three seconds: you (on foot, under 80 %), anyone dead, and anyone alive
+// under 75 % who isn't still running, fighting or driving. Nobody a medic has already seen to.
+void emsScan(Unit& u, double now)
+{
+  if (now < u.nextScan)
+    return;
+  u.nextScan = now + 3.0;
+  const Ped me = game::me();
+  const Vector3 here = game::pos(me);
+  auto add = [&](const Ped& p) {
+    if (!game::exists(p) || ours(p) || listed(u.patients, p) || listed(u.treated, p) || listed(g_pronounced, p))
+      return;
+    for (const Unit& o : g_units)
+      if (&o != &u && o.type == Type::Ems && (listed(o.patients, p) || listed(o.treated, p)))
+        return;
+    u.patients.push_back(p);
+  };
+  if (!game::dead(me) && !game::inVehicle(me) && healthPct(me) < 80)
+    add(me);
+  for (const Ped& p : game::casualties(here, 60.f))
+    if (!(p == me))
+      add(p);
+  const std::vector<Ped> hostile = callouts::hostiles();
+  for (const Ped& p : game::nearbyPeds(50.f, 32))
+  {
+    if (p == me || !game::isHuman(p) || game::storyPed(p))
+      continue;
+    if (game::dead(p))
+    {
+      add(p);
+      continue;
+    }
+    if (healthPct(p) >= 75 || game::inVehicle(p))
+      continue;
+    // Someone still fighting or running is no patient yet; nor are the walking wounded on their way somewhere.
+    if (!contacts::inCustody(p) &&
+        (listed(hostile, p) || pursuit::involves(p) || game::fleeing(p) || (!game::ragdoll(p) && game::speed(p) > 1.2f)))
+      continue;
+    add(p);
+  }
+}
+
+// Where the ambulance is going: the patient nearest you, else you.
+Vector3 emsScene(Unit& u, double now)
+{
+  const Ped me = game::me();
+  const Vector3 here = game::pos(me);
+  if (game::exists(u.car) && game::dist(game::pos(u.car), here) < 250.f)
+    emsScan(u, now);
+  float best = 1e9f;
+  u.hasScene = false;
+  u.scene = here;
+  for (const Ped& p : u.patients)
+  {
+    if (p == me || !game::exists(p))
+      continue;
+    const float d = game::dist(game::pos(p), here);
+    if (d < best)
+      best = d, u.scene = game::pos(p), u.hasScene = true;
+  }
+  return u.scene;
+}
+
+// At a traffic stop, or with your car parked along the road near the patient: in line behind your car.
+bool emsLinesUp(const Unit& u)
+{
+  return u.type == Type::Ems && g_emsLineUp && game::exists(g_anchor) &&
+         game::dist(u.hasScene ? u.scene : game::pos(game::me()), game::pos(g_anchor)) < 45.f;
+}
+
+// Beside the patient: to one side of the line the medic came along, the medic helping to the other side.
+Vector3 kneelSpot(const Member& m, const Ped& p)
+{
+  const Vector3 a = game::pos(p), b = game::pos(m.ped);
+  float dx = b.x - a.x, dy = b.y - a.y;
+  const float len = std::sqrt(dx * dx + dy * dy);
+  if (len < 0.2f)
+    dx = 1.f, dy = 0.f;
+  else
+    dx /= len, dy /= len;
+  const float turn = m.assisting ? -0.9f : 0.9f; // about 50 degrees
+  const float c = std::cos(turn), s = std::sin(turn);
+  return game::vec(a.x + (dx * c - dy * s) * 0.85f, a.y + (dx * s + dy * c) * 0.85f, a.z);
+}
+
+void emsDone(Unit& u, const Ped& p)
+{
+  if (!listed(u.treated, p))
+    u.treated.push_back(p);
+  u.patients.erase(std::remove(u.patients.begin(), u.patients.end(), p), u.patients.end());
+}
+
+// A free seat in the back of the ambulance for a patient (-2: none, or it has no back seats).
+int emsSeat(const Unit& u)
+{
+  static bool s_logged = false;
+  const int seats = game::passengerSeats(u.car);
+  if (!s_logged)
+  {
+    s_logged = true;
+    core::log("ems: the ambulance has %d passenger seat(s): %s", seats,
+              seats >= 2 ? "patients ride in the back (seat 1 on)" : "no back seat, patients are treated on scene");
+  }
+  for (int seat = 1; seat < seats; ++seat)
+    if (game::seatFree(u.car, seat) && seat - 1 >= int(u.aboard.size()))
+      return seat;
+  return -2;
+}
+
+// Treatment over: what becomes of the patient.
+void emsOutcome(Unit& u, Member& m, double now)
+{
+  const Ped me = game::me();
+  const Ped p = m.patient;
+  const std::string who = persona::name(p);
+  const bool wasDown = m.wasDown;
+  emsDone(u, p);
+  emsFree(m);
+  if (p == me)
+  {
+    ENTITY::SET_ENTITY_HEALTH(me, ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE), Entity{}, FALSE, FALSE);
+    ++u.treatedYou;
+    core::notify("EMS patched you up.");
+    return;
+  }
+  const bool held = contacts::inCustody(p);
+  const bool suspect = !held && (contacts::isSuspect(p) || !callouts::reasonFor(p).empty() || pursuit::involves(p));
+  bool revived = false;
+  if (game::dead(p))
+  {
+    // Resuscitation: a fair chance soon after, none after about five minutes.
+    const double t = game::deadFor(p);
+    const float odds = t <= 0.0 ? 0.35f : t < 60.0 ? 0.65f : t < 180.0 ? 0.4f : t < 300.0 ? 0.15f : 0.f;
+    game::forgetCasualty(p);
+    if (!(core::chance(odds) && game::reviveOnFeet(p)))
+    {
+      // Left where they lie: nobody is taken out of the world in front of you.
+      g_pronounced.push_back(p);
+      if (g_pronounced.size() > 48)
+        g_pronounced.erase(g_pronounced.begin());
+      ++u.pronounced;
+      core::notify("EMS couldn't revive %s: pronounced dead at the scene, left for the coroner.", who.c_str());
+      if (!u.saidPronounced)
+        radio::say("Medic unit: one deceased, pronounced on scene. Notify the coroner.");
+      u.saidPronounced = true;
+      core::log("ems: %s pronounced (dead for %.0f s, odds %.2f); the body stays", game::ref(p).c_str(), t, odds);
+      return;
+    }
+    revived = true;
+    ++u.revived;
+    radio::say("Medic unit: patient resuscitated, stable.");
+  }
+  else if (game::ragdoll(p))
+    game::reviveOnFeet(p); // healed and helped to their feet
+  else
+    ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE), Entity{}, FALSE, FALSE); // on their feet already
+  core::log("ems: %s %s (health before %d %%, %s)", game::ref(p).c_str(), revived ? "resuscitated" : "treated",
+            m.healthBefore, held ? "your prisoner" : suspect ? "a suspect" : "a civilian");
+  if (held)
+  {
+    // Your prisoner stays your prisoner: contacts has them stand or follow again.
+    contacts::hold(p, 1.0);
+    ++u.handedBack;
+    core::notify("EMS treated your prisoner %s: fit to go, and back in your hands.", who.c_str());
+    return;
+  }
+  if (suspect || contacts::known(p))
+  {
+    // Someone you stopped, or a suspect brought back: not let go and not driven off. They're yours to deal with.
+    if (contacts::known(p))
+      contacts::hold(p, 1.0);
+    else if (!game::claimed(p))
+      game::handsUp(p, me, 30000);
+    ++u.handedBack;
+    core::notify(revived ? "EMS brought %s back: stable, and yours to take in." : "EMS treated %s: all yours again.",
+                 who.c_str());
+    return;
+  }
+  // Badly hurt (found lying, or under 60 %) or just brought back: to hospital, in the back of the ambulance, walked
+  // there by the medic.
+  const int seat = (revived || wasDown || m.healthBefore < 60) && g_emsTransport && !game::claimed(p) ? emsSeat(u) : -2;
+  if (seat >= 0 && game::enterVehicle(p, u.car, seat, 1.f))
+  {
+    game::keep(p);
+    game::claim(p);
+    game::ignoreWorld(p, true);
+    u.aboard.push_back(p);
+    m.patient = p;
+    m.med = kMedEscort;
+    m.medAt = now;
+    m.patientSeat = seat;
+    // Time to walk there: the ambulance can stand a way off.
+    m.workUntil = now + 20.0 + double(game::dist(game::pos(p), game::pos(u.car))) / 1.2;
+    core::notify(revived ? "EMS brought %s back! They're being taken to hospital." : "EMS treated %s: stable, going to hospital.",
+                 who.c_str());
+    core::log("ems: %s walks to the ambulance with a medic (seat %d)", game::ref(p).c_str(), seat);
+    return;
+  }
+  ++u.treatedOnScene;
+  if (!game::claimed(p))
+  {
+    game::wander(p);
+    game::release(p); // back to the game's people (not kept for good)
+  }
+  core::notify(revived ? "EMS brought %s back! They're on their feet." : "EMS treated %s. They're back on their feet.",
+               who.c_str());
+}
+
+// What the medic tells you before they go.
+std::string emsSummary(const Unit& u)
+{
+  std::vector<std::string> parts;
+  auto count = [&](int k, const char* one, const char* many) {
+    if (k > 0)
+      parts.push_back(k == 1 ? std::string(one) : core::fmt(many, k));
+  };
+  count(u.revived, "we got one back", "we got %d back");
+  count(int(u.aboard.size()), "one is coming to hospital with us", "%d are coming to hospital with us");
+  count(u.treatedOnScene, "one treated and released here", "%d treated and released here");
+  count(u.handedBack, "one patched up and back in your hands", "%d patched up and back in your hands");
+  count(u.pronounced, "one didn't make it and stays for the coroner", "%d didn't make it and stay for the coroner");
+  count(u.treatedYou, "you're patched up", "you're patched up");
+  count(u.unreachable, "one we couldn't get to", "%d we couldn't get to");
+  if (parts.empty())
+    return "Nobody here needs us, officer. We're clearing.";
+  std::string text;
+  for (size_t i = 0; i < parts.size(); ++i)
+    text += (i ? ", " : "") + parts[i];
+  text[0] = char(std::toupper(static_cast<unsigned char>(text[0])));
+  return text + ". We're clearing.";
+}
+
+void emsOnScene(Unit& u, double now)
+{
+  const Ped me = game::me();
+  if (u.sceneAt == 0)
+    u.sceneAt = now;
+  if (now - u.sceneAt > 420.0)
+  {
+    core::log("ems: seven minutes on scene: the unit clears");
+    startLeaving(u, now);
+    return;
+  }
+  emsScan(u, now);
+  u.patients.erase(std::remove_if(u.patients.begin(), u.patients.end(), [](const Ped& p) { return !game::exists(p); }),
+                   u.patients.end());
+  // The bag comes out of the ambulance with the medic who carries it.
+  if (u.bagState == 1)
+  {
+    Member* c = bagCarrier(u);
+    if (c && game::exists(c->ped) && !game::inVehicle(c->ped))
+      bagToHand(u, "taken out of the ambulance");
+  }
+  bool busy = false;
+  for (Member& m : u.crew)
+  {
+    if (game::inVehicle(m.ped) && m.med != kMedEscort)
+    {
+      // Still getting out (asked again now and then; after a minute the others go on without them).
+      if (now >= m.nextTask)
+      {
+        game::leaveVehicle(m.ped);
+        m.nextTask = now + 4.0;
+      }
+      busy = busy || now - u.sceneAt < 60.0;
+      continue;
+    }
+    if (m.med == kMedIdle)
+    {
+      // The nearest patient nobody has; the dead and the down before anyone on their feet.
+      Ped pick;
+      float best = 1e9f;
+      for (const Ped& p : u.patients)
+      {
+        bool taken = false;
+        for (const Member& o : u.crew)
+          taken = taken || (o.patient == p && !o.assisting);
+        const float rank = game::dist(game::pos(m.ped), game::pos(p)) + (p == me || !down(p) ? 40.f : 0.f);
+        if (!taken && rank < best)
+          best = rank, pick = p;
+      }
+      // Nobody of their own: they help the other medic with someone who is down.
+      bool assisting = false;
+      if (!pick.valid())
+        for (const Member& o : u.crew)
+          if (&o != &m && o.patient.valid() && !o.assisting && !(o.patient == me) && game::exists(o.patient) &&
+              down(o.patient) && (o.med == kMedWalk || o.med == kMedAssess || o.med == kMedWork))
+            pick = o.patient, assisting = true;
+      if (!pick.valid())
+        continue;
+      m.patient = pick;
+      m.assisting = assisting;
+      m.med = kMedWalk;
+      m.medAt = m.walkSince = now;
+      m.nextTask = 0;
+      m.walkWay = 0;
+      m.walkPace = 0.f;
+      m.stuckAt = 0;
+      m.walkedOff = 0;
+      m.kneeling = false;
+      m.wasDead = game::dead(pick);
+      m.wasDown = down(pick);
+      m.healthBefore = m.wasDead ? 0 : healthPct(pick);
+      m.medSpot = kneelSpot(m, pick);
+    }
+    busy = true;
+    const Ped p = m.patient;
+    if (!game::exists(p))
+    {
+      emsFree(m);
+      continue;
+    }
+    const bool player = p == me;
+    const Vector3 at = game::pos(m.ped);
+    const float d = game::dist(at, game::pos(p));
+    // The medic helping: only while the other one is still with this patient, and nobody else needs a medic.
+    if (m.assisting)
+    {
+      bool wanted = false, other = false;
+      for (const Member& o : u.crew)
+        wanted = wanted || (&o != &m && o.patient == p && !o.assisting &&
+                            (o.med == kMedWalk || o.med == kMedAssess || o.med == kMedWork));
+      for (const Ped& q : u.patients)
+      {
+        bool taken = false;
+        for (const Member& o : u.crew)
+          taken = taken || o.patient == q;
+        other = other || !taken;
+      }
+      if (!wanted || other)
+      {
+        emsFree(m);
+        continue;
+      }
+    }
+    switch (m.med)
+    {
+    case kMedWalk:
+    {
+      bool there = false;
+      if (player)
+        there = d < 2.6f && game::speed(me) < 1.5f && !game::inVehicle(me);
+      else
+      {
+        if (game::dist2d(m.medSpot, game::pos(p)) > 1.6f)
+          m.medSpot = kneelSpot(m, p), m.walkPace = 0.f; // they moved
+        there = game::dist2d(at, m.medSpot) < 0.8f || d < 1.2f;
+      }
+      if (!there && now >= m.nextTask)
+      {
+        // Jogging over; walking the last steps. Not moving since the last look: the next way of walking there (to
+        // the spot beside them, then to a place a step off them, then to them: a body is no walking target for
+        // every one of the game's tasks).
+        const bool stalled = !player && m.stuckAt != 0 && game::dist(at, m.walkedFrom) < 0.6f;
+        if (stalled)
+          ++m.walkWay;
+        m.walkedFrom = at;
+        m.stuckAt = now;
+        const float pace = d > 6.f ? 2.f : 1.f;
+        const int way = m.walkWay % 3;
+        // The walk is given once and left to run (given anew, the game plans the route again and they falter): again
+        // only for a new pace, a patient who moved, or a medic who has stopped. You are followed as you move.
+        const bool again = stalled || pace != m.walkPace;
+        if (player)
+          game::goTo(m.ped, me, 1.8f, pace);
+        else if (again && way == 2)
+          game::goTo(m.ped, p, 0.9f, pace);
+        else if (again && (way == 1 || !game::moveTo(m.ped, m.medSpot, pace)))
+          game::follow(m.ped, p, game::vec(0.85f, 0.f, 0.f), pace);
+        m.walkPace = pace;
+        m.nextTask = now + 3.0;
+      }
+      // Someone who was on their feet and has walked off isn't followed about.
+      if (!there && !player && !m.assisting && !down(p) && now - m.walkSince > 6.0 && (game::speed(p) > 1.5f || d > 70.f))
+      {
+        core::log("ems: %s walked off before a medic got to them: left", game::ref(p).c_str());
+        emsDone(u, p);
+        emsFree(m);
+        continue;
+      }
+      if (!there && player && now - m.walkSince > 45.0)
+      {
+        core::notify("EMS: come over to the medics when you want that looked at.");
+        emsDone(u, p);
+        emsFree(m);
+        continue;
+      }
+      if (!there && !player && (m.walkWay >= 3 || now - m.walkSince > 90.0))
+      {
+        // No way of walking there worked. A few steps off: they work from where they are. Further: put beside the
+        // patient only where you can't see it; in your view they keep trying for a minute, then give up.
+        if (d < 3.5f || m.assisting)
+          there = true;
+        else if (!onScreen(m.ped) && !pointOnScreen(m.medSpot))
+        {
+          game::teleport(m.ped, m.medSpot);
+          there = true;
+          core::log("ems: a medic couldn't walk to %s (%.0f m off): put beside them out of your sight", game::ref(p).c_str(), d);
+        }
+        else if (now - m.walkSince > 60.0)
+        {
+          ++u.unreachable;
+          core::log("ems: a medic couldn't get to %s (%.0f m off, in your view): given up", game::ref(p).c_str(), d);
+          emsDone(u, p);
+          emsFree(m);
+          continue;
+        }
+      }
+      if (!there)
+        break;
+      if (!u.loggedWalk)
+      {
+        u.loggedWalk = true;
+        static const char* const kWays[] = {"to the spot beside them", "to a step off them", "to them"};
+        core::log("ems: a medic reached %s on foot in %.0f s (walk task: %s, tried %d)",
+                  player ? "you" : game::ref(p).c_str(), now - m.walkSince, player ? "to you" : kWays[m.walkWay % 3],
+                  m.walkWay + 1);
+      }
+      game::clearTasks(m.ped, false);
+      game::turnToFace(m.ped, p);
+      if (!player && down(p) && g_emsAnim && game::dist(game::pos(m.ped), game::pos(p)) < 3.5f)
+      {
+        game::scenario(m.ped, game::scene::kKneelInspectGround);
+        m.kneeling = true;
+      }
+      else
+        game::standStill(m.ped, 25000);
+      if (!player && down(p) && u.bagState == 2 && bagCarrier(u) == &m)
+        bagDown(u);
+      // Someone on their feet holds still for the medic (your contacts aren't given anything new: they stand already).
+      if (!player && !down(p) && !m.assisting)
+      {
+        if (contacts::known(p))
+          contacts::hold(p, 25.0);
+        else if (!game::claimed(p))
+        {
+          game::clearTasks(p, false);
+          game::turnToFace(p, m.ped);
+          game::standStill(p, 20000);
+        }
+      }
+      m.med = kMedAssess;
+      m.medAt = now;
+      break;
+    }
+    case kMedAssess:
+    case kMedWork:
+    {
+      if (m.assisting)
+        break; // kneeling opposite until the other medic is done
+      if (player && (d > 4.5f || game::inVehicle(me)))
+      {
+        // You walked off: once more, then it's left.
+        if (++m.walkedOff >= 2)
+        {
+          core::notify("EMS: come over to the medics when you want that looked at.");
+          emsDone(u, p);
+          emsFree(m);
+          continue;
+        }
+        m.med = kMedWalk;
+        m.walkSince = now;
+        m.nextTask = 0;
+        break;
+      }
+      if (m.med == kMedAssess)
+      {
+        if (now - m.medAt < 3.5)
+          break;
+        if (m.kneeling && !u.loggedKneel)
+        {
+          u.loggedKneel = true;
+          core::log("ems: medic kneeling by the patient, scenario %08X: %s", unsigned(game::scene::kKneelInspectGround),
+                    game::inScenario(m.ped) ? "playing" : "NOT playing (they stand instead)");
+        }
+        m.med = kMedWork;
+        m.medAt = m.healAt = now;
+        const std::string who = persona::name(p);
+        if (player)
+        {
+          m.workUntil = now + 5.0;
+          core::notify("Medic: \"Hold still, officer. Let me look at that.\"");
+        }
+        else if (game::dead(p))
+        {
+          m.workUntil = now + core::randFloat(10.f, 13.f);
+          core::notify("EMS: %s has no pulse. Starting CPR.", who.c_str());
+        }
+        else if (down(p))
+        {
+          m.workUntil = now + 7.5;
+          core::notify("EMS: %s is breathing. Treating them where they lie.", who.c_str());
+        }
+        else
+        {
+          m.workUntil = now + 5.5;
+          core::notify("EMS is treating %s.", who.c_str());
+        }
+        break;
+      }
+      // You feel better as they work, not all at once at the end.
+      if (player && now - m.healAt > 1.0)
+      {
+        m.healAt = now;
+        const int max = ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE), cur = ENTITY::GET_ENTITY_HEALTH(me);
+        if (cur > 0 && cur < max)
+          ENTITY::SET_ENTITY_HEALTH(me, cur + std::max(1, (max - cur) / 3), Entity{}, FALSE, FALSE);
+      }
+      if (now >= m.workUntil)
+        emsOutcome(u, m, now);
+      break;
+    }
+    case kMedEscort:
+    {
+      const int seat = m.patientSeat;
+      bool in = game::inVehicle(p) && game::vehicleOf(p) == u.car;
+      if (game::dead(p) || !game::exists(u.car))
+      {
+        emsLetGo(u, p);
+        emsFree(m);
+        continue;
+      }
+      if (!in && now > m.workUntil)
+      {
+        // Didn't get in: seated only where you can't see it; in your view they're let go where they stand.
+        if (!onScreen(p) && !carOnScreen(u.car) && game::seatFree(u.car, seat))
+          in = game::seatIn(p, u.car, seat);
+        core::log("ems: %s didn't board in %.0f s: %s", game::ref(p).c_str(), now - m.medAt,
+                  in ? "seated out of your sight" : "let go on scene (in your view)");
+        if (!in)
+        {
+          emsLetGo(u, p);
+          ++u.treatedOnScene;
+        }
+        emsFree(m);
+        continue;
+      }
+      if (in)
+      {
+        core::log("ems: %s is in the ambulance (%.0f s after treatment)", game::ref(p).c_str(), now - m.medAt);
+        emsFree(m);
+        continue;
+      }
+      if (now >= m.nextTask)
+      {
+        if (d > 2.5f)
+          game::follow(m.ped, p, game::vec(0.9f, -0.6f, 0.f), d > 8.f ? 2.f : 1.f);
+        if (now - m.medAt > 12.0 && game::speed(p) < 0.2f)
+          game::enterVehicle(p, u.car, seat, 1.f); // standing about: told again
+        m.nextTask = now + 2.5;
+      }
+      break;
+    }
+    default:
+      emsFree(m);
+      break;
+    }
+  }
+  if (busy || !u.patients.empty())
+  {
+    u.idleSince = 0;
+    if (u.brief == 1)
+      u.brief = 0; // someone needs them after all: the word with you comes after
+    return;
+  }
+  if (u.idleSince == 0)
+    u.idleSince = now;
+  // The bag is picked up again: the medic walks to it.
+  if (u.bagState == 3 && game::exists(u.bag))
+  {
+    Member* c = bagCarrier(u);
+    const float d = c ? game::dist(game::pos(c->ped), game::pos(u.bag)) : 0.f;
+    if (!c || d < 1.6f || now - u.idleSince > 12.0)
+    {
+      if (c && (d < 4.f || !onScreen(u.bag)))
+        bagToHand(u, "picked up again");
+      else
+      {
+        u.bagState = 4; // left where it stands: it goes when the unit does
+        core::log("ems: the bag couldn't be reached (%.0f m off, in your view): left there until the unit has gone", d);
+      }
+    }
+    else if (now >= c->nextTask)
+    {
+      if (!game::moveTo(c->ped, game::pos(u.bag), 1.f))
+        game::goTo(c->ped, u.bag, 1.f, 1.f);
+      c->nextTask = now + 3.0;
+    }
+    if (u.bagState == 3)
+      return;
+  }
+  if (now - u.idleSince < 3.0)
+    return; // a moment: someone else may turn out to need them
+  // A word with you before they go: a medic walks over and says what was done.
+  if (u.brief < 2)
+  {
+    Member& lead = u.crew.front();
+    const bool close = g_emsBrief && !game::inVehicle(me) && !game::dead(me) && !pursuit::active() &&
+                      game::dist(game::pos(lead.ped), game::pos(me)) < 45.f;
+    if (u.brief == 0)
+    {
+      u.brief = 1;
+      u.briefAt = now;
+      lead.nextTask = 0;
+    }
+    const float d = game::dist(game::pos(lead.ped), game::pos(me));
+    if (!close)
+    {
+      core::notify("EMS: %s", emsSummary(u).c_str());
+      u.brief = 2;
+      u.briefAt = now - 10.0;
+    }
+    else if (d < 3.2f || now - u.briefAt > 14.0)
+    {
+      game::clearTasks(lead.ped, false);
+      game::turnToFace(lead.ped, me);
+      game::speak(lead.ped, game::speech::kGreet, me);
+      core::notify("Medic: \"%s\"", emsSummary(u).c_str());
+      core::log("ems: a medic told you what was done, %.1f m from you (%.0f s after walking over)", d, now - u.briefAt);
+      u.brief = 2;
+      u.briefAt = now;
+    }
+    else if (now >= lead.nextTask)
+    {
+      game::goTo(lead.ped, me, 2.2f, 1.f);
+      lead.nextTask = now + 2.5;
+    }
+    return;
+  }
+  if (now - u.briefAt < 3.5)
+    return; // they stand with you a moment
+  if (!u.aboard.empty())
+  {
+    u.transporting = true;
+    radio::say(core::fmt("Medic unit transporting %s to hospital, code three.", u.aboard.size() == 1 ? "one" : "patients"));
+  }
+  core::log("ems: clearing the scene: %d resuscitated, %d to hospital, %d treated on scene, %d handed back, %d pronounced, "
+            "you %d, not reached %d",
+            u.revived, int(u.aboard.size()), u.treatedOnScene, u.handedBack, u.pronounced, u.treatedYou, u.unreachable);
+  startLeaving(u, now);
 }
 
 void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threats, const std::vector<Ped>& runners)
@@ -1285,12 +2143,44 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
       bool allIn = true;
       for (Member& m : u.crew)
         allIn = allIn && game::inVehicle(m.ped) && game::vehicleOf(m.ped) == u.car;
-      if (allIn || now - u.leaveAt > 12.0)
-      {
+      // Someone not aboard after 12 s: put in their seat where you can't see it happen. In your view they're told to
+      // get in again and given half a minute more (then seated all the same, unless units_board_in_view = 0: the car
+      // then waits a minute in all and goes without them; they go with the unit once it's out of sight).
+      const double waited = now - u.leaveAt;
+      bool wait = false;
+      if (!allIn && waited > 12.0)
         for (Member& m : u.crew)
-          if (!(game::inVehicle(m.ped) && game::vehicleOf(m.ped) == u.car))
+        {
+          if (!game::exists(m.ped) || (game::inVehicle(m.ped) && game::vehicleOf(m.ped) == u.car))
+            continue;
+          // Still on their way (the car can stand a way off): left to walk it, for two minutes at most.
+          if (game::speed(m.ped) > 0.4f && waited < 120.0)
+          {
+            wait = true;
+            continue;
+          }
+          const bool seen = onScreen(m.ped) && game::distTo(m.ped) < 120.f;
+          if (!seen || (g_boardInView && waited > 30.0))
             game::seatIn(m.ped, u.car, m.seat);
-        game::driveWander(driver, u.car, 18.f, game::drive::kNormal);
+          else if (waited < 60.0)
+          {
+            game::enterVehicle(m.ped, u.car, m.seat, 2.f);
+            wait = true;
+          }
+        }
+      if (wait)
+        u.nextTask = now + 5.0;
+      else if (allIn || waited > 12.0)
+      {
+        if (u.transporting)
+        {
+          // To hospital with a patient aboard: Code 3.
+          game::siren(u.car, true);
+          elights::keep(u.car, true);
+          game::driveWander(driver, u.car, 24.f, styleFor(u, 0));
+        }
+        else
+          game::driveWander(driver, u.car, 18.f, game::drive::kNormal);
         u.nextTask = now + 30.0;
       }
     }
@@ -1369,12 +2259,20 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     const Ped runner = police(u.type) ? nearestRunner(game::pos(u.car), 2000.f) : Ped{};
     const bool chasingCar = runner.valid() && game::inVehicle(runner);
     Vector3 goal = runner.valid() ? game::pos(runner) : game::pos(self);
+    // The ambulance goes to whoever is down near you (not on top of them: it stops short, as every unit does).
+    if (u.type == Type::Ems)
+    {
+      const bool had = u.hasScene;
+      goal = emsScene(u, now);
+      if (u.hasScene && !had)
+        core::log("ems: the ambulance is going to a patient %.0f m from you", game::dist(goal, game::pos(self)));
+    }
     // Your car stands along the road (a traffic stop, or parked at the scene): the unit pulls up right behind it,
     // in its lane and facing its way, a car's length back; the next unit behind that one.
     bool behind = false;
     Vector3 slot{}, stage{};
     float back = 0.f;
-    if (!runner.valid() && police(u.type) && game::exists(g_anchor) && g_anchor != u.car)
+    if (!runner.valid() && (police(u.type) || emsLinesUp(u)) && game::exists(g_anchor) && g_anchor != u.car)
     {
       if (u.rank < 0)
       {
@@ -1713,137 +2611,10 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     return;
   }
 
-  // EMS: find the dead and the hurt around you, each medic treats one, then they leave.
+  // EMS: the medics see to the dead and the hurt, tell you what they did, and go (the EMS part above).
   if (u.type == Type::Ems)
   {
-    const Ped me = game::me();
-    if (now >= u.nextScan)
-    {
-      u.nextScan = now + 3.0;
-      auto add = [&](const Ped& p) {
-        if (game::exists(p) && std::find(u.patients.begin(), u.patients.end(), p) == u.patients.end() &&
-            std::find(u.treated.begin(), u.treated.end(), p) == u.treated.end() && !ours(p))
-          u.patients.push_back(p);
-      };
-      if (ENTITY::GET_ENTITY_HEALTH(me) < ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE) * 8 / 10)
-        add(me);
-      const Vector3 here = game::pos(me);
-      for (const Ped& p : game::casualties(here, 60.f))
-        add(p);
-      for (const Ped& p : game::nearbyPeds(50.f, 32))
-      {
-        if (!game::isHuman(p))
-          continue;
-        const bool hurt = !game::dead(p) && ENTITY::GET_ENTITY_HEALTH(p) < ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE) * 3 / 4;
-        if (game::dead(p) || hurt)
-          add(p);
-      }
-    }
-    u.patients.erase(std::remove_if(u.patients.begin(), u.patients.end(), [](const Ped& p) { return !game::exists(p); }),
-                     u.patients.end());
-    bool busy = false;
-    for (Member& m : u.crew)
-    {
-      if (!m.patient.valid() || !game::exists(m.patient))
-      {
-        m.patient = Ped{};
-        m.working = false;
-        // The nearest patient nobody else is on.
-        float bestD = 1e9f;
-        for (const Ped& p : u.patients)
-        {
-          bool taken = false;
-          for (const Member& o : u.crew)
-            taken = taken || o.patient == p;
-          const float d = game::dist(game::pos(m.ped), game::pos(p));
-          if (!taken && d < bestD)
-            bestD = d, m.patient = p;
-        }
-        m.walkSince = now;
-        m.nextTask = 0;
-      }
-      if (!m.patient.valid())
-        continue;
-      busy = true;
-      const Ped patient = m.patient;
-      const float d = game::dist(game::pos(m.ped), game::pos(patient));
-      if (!m.working)
-      {
-        if (d < 2.0f)
-        {
-          m.working = true;
-          m.workUntil = now + 6.0;
-          game::clearTasks(m.ped, false);
-          game::turnToFace(m.ped, patient);
-          game::standStill(m.ped, 6000);
-          core::notify("EMS is treating %s.", patient == me ? "you" : persona::name(patient).c_str());
-        }
-        else if ((now - m.walkSince > 25.0 || (now - m.walkSince > 10.0 && game::speed(m.ped) < 0.3f)) &&
-                 (d < 6.f || !onScreen(m.ped)))
-        {
-          // Couldn't get to them (a body is no walking target for the game): the medic is put beside them, but
-          // only from close by or where you can't see it happen.
-          game::teleport(m.ped, game::offset(patient, 0.9f, 0.f, 0.f));
-          m.walkSince = now;
-        }
-        else if (now >= m.nextTask)
-        {
-          game::goTo(m.ped, patient, 0.8f, d > 10.f ? 2.f : 1.f);
-          m.nextTask = now + 3.0;
-        }
-        continue;
-      }
-      if (now < m.workUntil)
-        continue;
-      // Treatment done.
-      m.working = false;
-      u.treated.push_back(patient);
-      u.patients.erase(std::remove(u.patients.begin(), u.patients.end(), patient), u.patients.end());
-      m.patient = Ped{};
-      if (patient == me)
-      {
-        ENTITY::SET_ENTITY_HEALTH(me, ENTITY::GET_ENTITY_MAX_HEALTH(me, FALSE), Entity{}, FALSE, FALSE);
-        core::notify("EMS patched you up.");
-      }
-      else if (game::dead(patient))
-      {
-        // Resuscitation: a fair chance soon after, none after about five minutes.
-        const std::string who = persona::name(patient);
-        const double t = game::deadFor(patient);
-        const float odds = t <= 0.0 ? 0.35f : t < 60.0 ? 0.65f : t < 180.0 ? 0.4f : t < 300.0 ? 0.15f : 0.f;
-        game::forgetCasualty(patient);
-        if (core::chance(odds) && game::reviveOnFeet(patient))
-        {
-          game::wander(patient);
-          if (!contacts::known(patient) && !game::claimed(patient))
-            game::release(patient); // back to the game's people (not kept for good)
-          core::notify("EMS brought %s back! They're on their feet.", who.c_str());
-          radio::say("Medic unit: patient resuscitated, stable.");
-        }
-        else if (!contacts::known(patient) && !game::claimed(patient))
-        {
-          Ped body = patient;
-          game::removePed(body);
-          core::notify("EMS couldn't revive %s: pronounced dead at the scene, the body was taken away.", who.c_str());
-        }
-      }
-      else
-      {
-        // Alive but down: healed and helped to their feet.
-        game::reviveOnFeet(patient);
-        game::wander(patient);
-        core::notify("EMS treated %s. They're back on their feet.", persona::name(patient).c_str());
-      }
-    }
-    if (busy || !u.patients.empty())
-      u.idleSince = 0;
-    else if (u.idleSince == 0)
-      u.idleSince = now;
-    else if (now - u.idleSince > 8.0)
-    {
-      core::notify("EMS is clearing the scene.");
-      startLeaving(u, now);
-    }
+    emsOnScene(u, now);
     return;
   }
 
@@ -2084,22 +2855,29 @@ int requestPursuit(int cars)
   return cars;
 }
 
-void dismiss()
+// keepEms: the job the police units came for is over, but the medics stay until they are done (they leave by
+// themselves): an ambulance used to drive off in the middle of a resuscitation when the call ended.
+void dismissUnits(bool keepEms)
 {
   if (g_units.empty() && g_ordersPolice + g_ordersEms == 0)
     return core::notify("You have no units with you.");
   // Units still being made are called off (what is half made is taken apart when it's done).
-  if (g_ordersPolice + g_ordersEms > 0)
+  if (g_ordersPolice + g_ordersEms > 0 && !(keepEms && g_ordersEms > 0))
   {
     ++g_gen;
     g_ordersPolice = g_ordersEms = g_ordersAir = 0;
   }
   const double now = core::now();
   for (Unit& u : g_units)
-    if (u.stage != Stage::Leaving)
+    if (u.stage != Stage::Leaving && !(keepEms && u.type == Type::Ems))
       startLeaving(u, now);
   core::notify("Units released back to patrol.");
   radio::say(core::fmt("Copy %s, units back in service.", radio::callsignSpoken().c_str()));
+}
+
+void dismiss()
+{
+  dismissUnits(false);
 }
 
 int count()
@@ -2187,7 +2965,7 @@ void tick(double now)
         s_job = false;
         s_clearSince = 0;
         if (count() > 0)
-          dismiss();
+          dismissUnits(true);
         if (k9::onScene())
           k9::dismiss();
       }
@@ -2198,9 +2976,13 @@ void tick(double now)
     Unit& u = g_units[i];
     tickUnit(u, now, police(u.type) ? threats : std::vector<Ped>{}, police(u.type) ? runners : std::vector<Ped>{});
     // Gone once out of sight after leaving (or when there's nothing left of them).
+    // (160 m off it went even while you watched it drive away: now only once it's out of your view, or 350 m off.)
+    const float off = game::exists(u.car) ? game::distTo(u.car) : 1e9f;
+    const float limit = u.type == Type::Air ? 700.f : 350.f; // a helicopter is seen a long way off
+    const bool seen = off < limit && carOnScreen(u.car);
     const bool away = u.stage == Stage::Leaving &&
-                      (!game::exists(u.car) || game::distTo(u.car) > 160.f ||
-                       (now - u.leaveAt > 45.0 && !game::inSight(u.car)) || now - u.leaveAt > 240.0);
+                      (!game::exists(u.car) || off > limit || (!seen && (off > 160.f || now - u.leaveAt > 45.0)) ||
+                       now - u.leaveAt > 240.0);
     if (away || (u.crew.empty() && !game::exists(u.car)))
     {
       removeUnit(u);
@@ -2222,5 +3004,6 @@ void clear()
   g_ordersPolice = g_ordersEms = g_ordersAir = 0;
   g_tracks.clear();
   g_anchor = Vehicle{};
+  g_pronounced.clear();
 }
 }

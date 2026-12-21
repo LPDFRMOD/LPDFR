@@ -593,6 +593,70 @@ void writeNotes(double seconds)
   g_notebookUntil = core::now() + seconds;
 }
 
+// ---- Booked at the station: they walk in ----
+// Someone booked used to vanish from your back seat (or from beside you) the moment you booked them. They now get
+// out of your car and walk to the station's booking point, cuffed, and are taken out of the world once you can't see
+// them (or two minutes later, standing at the door). The paperwork is done at once, as before.
+// lpdfr.ini booking_walk_in = 0: taken away at once, as before.
+struct Booked
+{
+  Ped ped;
+  Vector3 to{};
+  bool hasTo = false;
+  double since = 0, nextTask = 0, arrivedAt = 0;
+};
+std::vector<Booked> g_booked;
+
+bool bookingWalkIn()
+{
+  static int on = -1;
+  if (on < 0)
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    on = ini.geti("booking_walk_in", 1) != 0 ? 1 : 0;
+  }
+  return on == 1;
+}
+
+void bookedTick(double now)
+{
+  for (size_t i = 0; i < g_booked.size();)
+  {
+    Booked& b = g_booked[i];
+    const bool there = game::exists(b.ped) && b.hasTo && game::dist2d(game::pos(b.ped), b.to) < 4.f;
+    if (there && b.arrivedAt == 0)
+      b.arrivedAt = now;
+    // Gone: out of your view (after a few seconds, so the one in your back seat gets out first), 20 s after reaching
+    // the door, or two minutes after booking wherever they are.
+    const bool gone = !game::exists(b.ped) || game::dead(b.ped) || (now - b.since > 4.0 && !game::inSight(b.ped)) ||
+                      (b.arrivedAt != 0 && now - b.arrivedAt > 20.0) || now - b.since > 120.0;
+    if (gone)
+    {
+      core::log("booking: %s %s after %.0f s", game::ref(b.ped).c_str(),
+                !game::exists(b.ped) ? "is gone" : b.arrivedAt != 0 ? "walked to the booking point: taken inside"
+                                                                    : "taken inside out of your sight",
+                now - b.since);
+      game::unclaim(b.ped);
+      if (game::exists(b.ped) && !game::dead(b.ped))
+        game::removePed(b.ped);
+      else if (game::exists(b.ped))
+        game::release(b.ped);
+      g_booked.erase(g_booked.begin() + long(i));
+      continue;
+    }
+    if (now >= b.nextTask)
+    {
+      b.nextTask = now + 4.0;
+      if (game::inVehicle(b.ped))
+        game::leaveVehicle(b.ped);
+      else if (!there && !(b.hasTo && game::moveTo(b.ped, b.to, 1.f)))
+        game::wander(b.ped);
+    }
+    ++i;
+  }
+}
+
 void book(const Ped& p)
 {
   persona::identify(p); // fingerprinted at booking
@@ -612,7 +676,21 @@ void book(const Ped& p)
   }
   forget(p);
   persona::forget(p);
-  game::removePed(copy);
+  if (bookingWalkIn() && game::exists(copy) && !game::dead(copy) && (game::inSight(copy) || game::inVehicle(copy)))
+  {
+    Booked b;
+    b.ped = copy;
+    b.hasTo = duty::bookingPoint(&b.to, nullptr);
+    b.since = core::now();
+    game::claim(copy);
+    game::ignoreWorld(copy, true);
+    game::clearTasks(copy, false);
+    g_booked.push_back(b);
+    core::log("booking: %s walks in (%.0f m to the booking point)", game::ref(copy).c_str(),
+              b.hasTo ? game::dist2d(game::pos(copy), b.to) : -1.f);
+  }
+  else
+    game::removePed(copy);
   duty::countArrest();
   core::notify("%s was booked at %s.", who.c_str(), duty::stationName().c_str());
   radio::say(core::fmt("%s, copy, %s booked at %s.", radio::callsignSpoken().c_str(), who.c_str(),
@@ -1725,8 +1803,21 @@ void buildPerson(const Ped& p, ui::Items& items)
     if (!seated && game::exists(g_lastVehicle) && game::dist(game::pos(g_lastVehicle), game::pos(p)) < 20.f)
       items.push_back(ui::action("Place in your vehicle", "Seat the suspect in the back of your vehicle.",
                                  [p] {
+                                   // They walk to it and get in (seated by hand only if that stalls, as with any
+                                   // car you put them in): not put in the seat from across the street.
                                    const int s = freeRearSeat(g_lastVehicle);
-                                   if (s < -1 || !game::seatIn(p, g_lastVehicle, s))
+                                   Contact* cc = find(p);
+                                   if (s < -1)
+                                     core::notify("No free seat in your vehicle.");
+                                   else if (cc && game::enterVehicle(p, g_lastVehicle, s, 1.f))
+                                   {
+                                     cc->hold = Hold::Follow;
+                                     cc->placedIn = g_lastVehicle;
+                                     cc->boardUntil = core::now() + 7.0 +
+                                                      double(game::dist(game::pos(g_lastVehicle), game::pos(p)));
+                                     cc->nextTask = cc->boardUntil + 1.0;
+                                   }
+                                   else if (!game::seatIn(p, g_lastVehicle, s))
                                      core::notify("No free seat in your vehicle.");
                                  }));
     if (seated)
@@ -1872,6 +1963,7 @@ void bookingWaypointTick(double now)
 void tick(double now)
 {
   bookingWaypointTick(now);
+  bookedTick(now);
   if (g_notebookUntil != 0 && now >= g_notebookUntil)
   {
     g_notebookUntil = 0;
@@ -2169,5 +2261,13 @@ void clearAll()
   }
   g_list.clear();
   persona::clearAll();
+  // Anyone still on their way into the station goes now.
+  for (Booked& b : g_booked)
+  {
+    game::unclaim(b.ped);
+    if (game::exists(b.ped))
+      game::removePed(b.ped);
+  }
+  g_booked.clear();
 }
 }

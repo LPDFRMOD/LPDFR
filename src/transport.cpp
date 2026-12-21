@@ -50,6 +50,15 @@ bool g_hasPark = false;
 double g_slowSince = 0;    // the car has been (nearly) still since
 bool g_altStyle = false;   // switched to the more aggressive driving style after getting stuck
 
+// In your view: on screen and within 300 m (a step done for someone, or the car taken away, happens out of it).
+bool seen(const Entity& e)
+{
+  float x = 0, y = 0;
+  return game::exists(e) && game::distTo(e) < 300.f && game::screenPos(game::pos(e), &x, &y) && x > 0.f && x < 1.f &&
+         y > 0.f && y < 1.f;
+}
+int g_exitTries = 0;
+
 void setStage(Stage s, double now, double limit)
 {
   g_stage = s;
@@ -267,9 +276,11 @@ void depart(double now)
     game::indicators(car, false, false);
   });
   // Lift the roadside halt it was parked with, engine on, drive on (kept after it's no longer ours).
-  // The backup unit's partner rides along in front.
+  // The backup unit's partner rides along in front: they were told to get in when the driver was (the Return stage
+  // waits for them); one who still isn't aboard is seated only where you can't see it, and otherwise stays behind
+  // (taken out of the world with the unit once it has gone).
   for (const Ped& p : g_partners)
-    if (game::exists(p) && !game::dead(p) && !(game::inVehicle(p) && game::vehicleOf(p) == g_car))
+    if (game::exists(p) && !game::dead(p) && !(game::inVehicle(p) && game::vehicleOf(p) == g_car) && !seen(p))
       game::seatIn(p, g_car, 0);
   game::resumeDriving(g_driver, g_car);
   g_leaveFrom = game::pos(g_car);
@@ -504,8 +515,17 @@ void tick(double now)
     break;
   }
   case Stage::Exiting:
+    if (game::inVehicle(officer) && now >= g_deadline && g_exitTries < 2 && seen(g_car))
+    {
+      // Still in the seat with you watching: asked to get out again (twice) before being put beside the car.
+      ++g_exitTries;
+      game::leaveVehicle(officer);
+      g_deadline = now + 6.0;
+      break;
+    }
     if (!game::inVehicle(officer) || now >= g_deadline)
     {
+      g_exitTries = 0;
       if (game::inVehicle(officer))
         game::teleport(officer, game::offset(g_car, -2.2f, 0.f, 0.f));
       radio::react(officer, radio::Line::TransportArrive);
@@ -519,14 +539,19 @@ void tick(double now)
     if (g_next >= g_load.size())
     {
       game::enterVehicle(officer, g_car, -1, 1.f);
-      setStage(Stage::Return, now, 12.0);
+      for (const Ped& p : g_partners)
+        if (game::exists(p) && !game::dead(p) && !(game::inVehicle(p) && game::vehicleOf(p) == g_car))
+          game::enterVehicle(p, g_car, 0, 1.f);
+      setStage(Stage::Return, now, g_partners.empty() ? 12.0 : 18.0);
       break;
     }
     const Ped s = g_load[g_next];
     const float d = game::dist(game::pos(officer), game::pos(s));
     if (d < 2.2f || now >= g_deadline)
     {
-      if (d >= 2.2f)
+      // Didn't get to them: put beside them only where you can't see it. In your view the suspect is called over
+      // instead (they walk to the officer and on to the car with them, which is what comes next anyway).
+      if (d >= 2.2f && !seen(officer))
         game::teleport(officer, game::offset(s, 0.8f, -0.8f, 0.f));
       // The officer takes the suspect by the arm and walks them to the car.
       radio::react(officer, radio::Line::TransportOfficer);
@@ -562,9 +587,11 @@ void tick(double now)
         setStage(Stage::ToSuspect, now, 25.0);
         break;
       }
-      if (!there || !game::enterVehicle(s, g_car, seat, 1.f))
+      // Not at the car in time: told to get in from where they are (the game walks them to the door), with more
+      // time for it. Seated by hand only when the game has no such task.
+      if (!game::enterVehicle(s, g_car, seat, 1.f))
         game::seatIn(s, g_car, seat);
-      setStage(Stage::Boarding, now, 12.0);
+      setStage(Stage::Boarding, now, there ? 12.0 : 22.0);
     }
     else if (now >= g_nextTask)
     {
@@ -606,10 +633,13 @@ void tick(double now)
   }
   case Stage::Return:
   {
-    const bool in = game::inVehicle(officer) && game::vehicleOf(officer) == g_car;
+    bool in = game::inVehicle(officer) && game::vehicleOf(officer) == g_car;
+    const bool driverIn = in;
+    for (const Ped& p : g_partners)
+      in = in && (!game::exists(p) || game::dead(p) || (game::inVehicle(p) && game::vehicleOf(p) == g_car));
     if (in || now >= g_deadline)
     {
-      if (!in)
+      if (!driverIn)
         game::seatIn(officer, g_car, -1);
       depart(now);
     }
@@ -617,9 +647,10 @@ void tick(double now)
   }
   case Stage::Leaving:
   {
-    const bool away = game::dist(game::pos(g_car), g_leaveFrom) > 140.f || game::distTo(g_car) > 160.f;
-    // Out of sight before it goes (it never vanishes in front of you), or after two minutes more regardless.
-    if (away || (now >= g_deadline && !game::inSight(g_car)) || now >= g_deadline + 120.0)
+    // Out of sight before it goes (it never vanishes in front of you: 140 m down the road it used to, in plain
+    // view), or after two minutes more regardless.
+    const bool away = (game::dist(game::pos(g_car), g_leaveFrom) > 140.f || game::distTo(g_car) > 160.f) && !seen(g_car);
+    if (away || game::distTo(g_car) > 350.f || (now >= g_deadline && !seen(g_car)) || now >= g_deadline + 120.0)
       finishAll("transport car");
     else if (now >= g_nextTask && game::speed(g_car) < 1.f && now - g_stageStart > 3.0)
     {
