@@ -41,6 +41,9 @@ built, `fleet: parts done ... light bar 1`. See [Department vehicles](Department
 `duty_holster = 0`.
 
 ## The log, briefly
+Each start of LPDFR begins with a line with the date and version. A log past 5 MB is kept as `lpdfr.log.old` and a
+new one begun.
+
 | Lines | Tell you |
 | --- | --- |
 | `backup:` | Units being made, driving in, getting stuck, arriving, fighting. |

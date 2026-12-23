@@ -17,6 +17,24 @@ void save(core::Ini& ini);
 // The dispatcher says this (queued; one line at a time).
 // force: said even if the same line went out in the last 30 s (an answer to something you just did).
 void say(const std::string& spoken, bool force = false);
+// You key your radio and say this ("1 Adam 12, " goes in front unless bare), then what comes of it: then() runs on the
+// script fiber when you've finished (at once when you said it into your microphone yourself, or your voice is off; 9 s
+// at the latest). Dispatch's lines said after this are heard after it.
+void call(const std::string& words, std::function<void()> then = nullptr, bool urgent = false, bool bare = false);
+// You say this to someone in front of you, then the same. loudspeaker: over your car's.
+void youSay(const std::string& words, std::function<void()> then = nullptr, bool loudspeaker = false);
+// You're still asking something (one question at a time).
+bool asking();
+// While one of these lives, what you'd say has been said already: by you, into the microphone.
+struct SaidIt
+{
+  SaidIt();
+  ~SaidIt();
+};
+// Another unit on the radio ("Medic unit", "Air one"): their own voice, from where they are.
+void unit(const std::string& who, const std::string& spoken);
+// "ABC 123" as it's read out: "Adam Boy Charles 1 2 3".
+std::string phonetic(const std::string& plate);
 // A person near you says this out loud (their own voice: male or female from the model, a pitch of their own;
 // quieter with distance, silent past 35 m).
 void pedSay(const Ped& p, const std::string& line, bool fallback = false);
@@ -89,6 +107,7 @@ void later(double seconds, std::function<void()> fn);
 void clearLater();
 
 extern bool voice, sounds, chatter;
+extern bool myVoice; // you say your side out loud (officer_voice)
 // How people talk: 0 the game's own voice lines, 1 Windows voices, 2 silent.
 extern int pedVoices;
 extern int volume; // 0..100

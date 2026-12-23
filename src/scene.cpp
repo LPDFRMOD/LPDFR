@@ -42,6 +42,11 @@ std::vector<Attacker> g_attackers;
 double g_nextAttackScan = 0;
 int g_lastHealth = -1;
 
+// Fists
+std::vector<Attacker> g_brawlers, g_grabbed; // grabbed: just grabbed (seen: when)
+double g_nextBrawl = 0, g_fistsUntil = 0, g_nextFistNote = 0;
+int g_brawlHealth = -1, g_fistNotes = 0;
+
 // Traffic control
 bool g_trafficStopped = false;
 Vector3 g_trafficAt{};
@@ -103,7 +108,9 @@ void attackersTick(double now)
   g_attackers.erase(std::remove_if(g_attackers.begin(), g_attackers.end(),
                                    [now](const Attacker& a) {
                                      return !game::exists(a.ped) || game::dead(a.ped) || contacts::inCustody(a.ped) ||
-                                            (contacts::isStopped(a.ped) && !game::armed(a.ped)) ||
+                                            // Stopped: no longer one a second after they last fired or fought
+                                            // (a gun still on them doesn't count: they gave up).
+                                            (contacts::isStopped(a.ped) && (!game::armed(a.ped) || now - a.seen > 1.0)) ||
                                             now - a.seen > kRememberAttacker;
                                    }),
                     g_attackers.end());
@@ -158,7 +165,121 @@ void attackersTick(double now)
         break;
       }
 }
+
+// What the game thinks of your fists, for the log: twice a fight at most, twelve times a session.
+void noteFists(const Ped& me, double now)
+{
+  if (now < g_nextFistNote || g_fistNotes >= 12)
+    return;
+  g_nextFistNote = now + 4.0;
+  ++g_fistNotes;
+  std::string on;
+  if (game::has(0x376D4AEC811ACEE7ull))
+    for (int f : {25, 131, 197, 724})
+      if (PED::GET_PED_CONFIG_FLAG(me, f) != FALSE)
+        on += core::fmt(" %d", f);
+  const uint32_t held = game::has(kHeldWeapon) ? uint32_t(vh::invoke<uint64_t>(kHeldWeapon, me)) : 0;
+  const uint32_t bare = game::has(0x12D191DEF700EF66ull) ? uint32_t(WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me)) : 0;
+  core::log("fists: you: in the hands %08X (bare hands are %08X), brawling style %08X, in melee %d, blocks set [%s ], health %d", held,
+            bare, game::has(0xBBA013AE1394A641ull) ? uint32_t(PED::_GET_PED_BRAWLING_STYLE(me)) : 0,
+            game::has(0xE152AEA6B1DF64D3ull) && PED::IS_PED_IN_MELEE_COMBAT(me) != FALSE ? 1 : 0, on.c_str(), game::health(me));
+}
+
+void brawlTick(double now)
+{
+  if (now < g_nextBrawl || !game::has(kInCombatWith))
+    return;
+  g_nextBrawl = now + 0.25;
+  g_brawlers.erase(std::remove_if(g_brawlers.begin(), g_brawlers.end(),
+                                  [now](const Attacker& a) {
+                                    return !game::exists(a.ped) || game::dead(a.ped) || contacts::inCustody(a.ped) ||
+                                           game::armed(a.ped) || now - a.seen > 12.0;
+                                  }),
+                   g_brawlers.end());
+  const Ped me = game::me();
+  const int health = game::health(me);
+  const bool hurt = g_brawlHealth >= 0 && health < g_brawlHealth;
+  g_brawlHealth = health;
+  std::vector<Ped> ours = backup::officers();
+  if (partner::present())
+    ours.push_back(partner::ped());
+  bool atYou = false;
+  for (const Ped& p : game::nearbyPeds(45.f, 40))
+  {
+    // (With a gun in the hand they're an attacker above. One of LPDFR's own people, a witness say, isn't one; someone
+    // you've stopped is as soon as they swing.)
+    if (!game::exists(p) || game::dead(p) || p == me || game::isPlayer(p) || !game::isHuman(p) || game::isCop(p) ||
+        game::armed(p) || game::inVehicle(p) || contacts::inCustody(p) || std::find(ours.begin(), ours.end(), p) != ours.end() ||
+        (game::claimed(p) && !contacts::known(p) && !pursuit::involves(p)))
+      continue;
+    const float d = game::distTo(p);
+    const bool struck = hurt && d < 4.f && game::has(kDamagedBy) && game::damagedBy(me, p);
+    const bool you = struck || (d < 25.f && yesB(vh::invoke<uint64_t>(kInCombatWith, p, me)));
+    bool us = you;
+    for (size_t i = 0; !us && i < ours.size(); ++i)
+      us = game::dist(game::pos(p), game::pos(ours[i])) < 12.f && yesB(vh::invoke<uint64_t>(kInCombatWith, p, ours[i]));
+    if (!us)
+      continue;
+    // Just grabbed: the game goes on calling it a fight for a moment. A real blow counts.
+    if (!struck && std::any_of(g_grabbed.begin(), g_grabbed.end(), [&](const Attacker& a) { return a.ped == p && now - a.seen < 4.0; }))
+      continue;
+    if (struck && game::has(0xB23102F044E65382ull))
+      ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(me); // seen to: the next scrape isn't put on them again
+    atYou = atYou || (you && d < 8.f);
+    auto it = std::find_if(g_brawlers.begin(), g_brawlers.end(), [&](const Attacker& a) { return a.ped == p; });
+    if (it != g_brawlers.end())
+      it->seen = now;
+    else
+    {
+      g_brawlers.push_back({p, now});
+      core::log("fists: %s goes for %s, %.0f m from you (%s%s; %d officer(s) and %s partner to help)", game::ref(p).c_str(),
+                you ? "you" : "an officer", d, contacts::isStopped(p) ? "you had them stopped" : contacts::known(p) ? "a suspect" : "nobody you know",
+                struck ? ", they hit you" : "", int(backup::officers().size()), partner::present() ? "a" : "no");
+    }
+  }
+  const bool melee = game::has(0xE152AEA6B1DF64D3ull) && PED::IS_PED_IN_MELEE_COMBAT(me) != FALSE;
+  if (!game::armed(me) && !game::inVehicle(me) && !game::dead(me) && (atYou || melee))
+  {
+    if (now >= g_fistsUntil)
+    {
+      // Nothing at all in the hands (a gun just holstered): bare hands are a weapon of their own to the game.
+      const uint32_t held = game::has(kHeldWeapon) ? uint32_t(vh::invoke<uint64_t>(kHeldWeapon, me)) : kUnarmed;
+      const uint32_t bare = game::has(0x12D191DEF700EF66ull) ? uint32_t(WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(me)) : 0;
+      if (held == 0 && bare != 0)
+        WEAPON::SET_CURRENT_PED_WEAPON(me, bare, TRUE, 0, FALSE, FALSE, 0);
+    }
+    g_fistsUntil = now + 4.0;
+    noteFists(me, now);
+  }
+}
 } // namespace
+
+std::vector<Ped> brawlers()
+{
+  std::vector<Ped> out;
+  for (const Attacker& a : g_brawlers)
+    if (game::exists(a.ped) && !game::dead(a.ped) && !contacts::inCustody(a.ped))
+      out.push_back(a.ped);
+  return out;
+}
+
+bool brawling(const Ped& p)
+{
+  return std::any_of(g_brawlers.begin(), g_brawlers.end(), [&](const Attacker& a) { return a.ped == p; });
+}
+
+void calmed(const Ped& p)
+{
+  const double now = core::now();
+  g_grabbed.erase(std::remove_if(g_grabbed.begin(), g_grabbed.end(), [&](const Attacker& a) { return a.ped == p || now - a.seen > 10.0; }), g_grabbed.end());
+  g_grabbed.push_back({p, now});
+  g_brawlers.erase(std::remove_if(g_brawlers.begin(), g_brawlers.end(), [&](const Attacker& a) { return a.ped == p; }), g_brawlers.end());
+}
+
+bool fistfight()
+{
+  return core::now() < g_fistsUntil && !game::armed(game::me());
+}
 
 std::vector<Ped> attackers()
 {
@@ -178,18 +299,20 @@ void shotsFired()
   core::log("shots fired: 10-99 called");
   api::emit("lpdfr.shots_fired", core::fmt("{\"district\":%s}", api::json(where).c_str()));
   callouts::set1099();
-  core::notify("Shots fired! Dispatch is sending Code 3 units to you.");
-  radio::say(core::fmt("Shots fired, shots fired! %s, ten ninety nine, officer needs assistance in %s!",
+  const int freeUnits = backup::freeUnits();
+  core::notify(freeUnits > 1    ? "Shots fired! Dispatch is sending Code 3 units to you."
+               : freeUnits == 1 ? "Shots fired! Dispatch is sending a Code 3 unit to you."
+                                : "Shots fired! Dispatch knows; every unit there is has already been sent to you.");
+  radio::call("Shots fired, shots fired! Officer needs assistance!", nullptr, true, true);
+  radio::say(core::fmt("All units, shots fired! %s is ten ninety nine, officer needs assistance in %s!",
                        radio::callsignSpoken().c_str(), where.c_str()));
   // One unit at a time, seconds apart: building two cars in the same moment is heavy on the game.
-  radio::later(3.0, [] {
-    if (backup::count() < 6)
-      backup::request(backup::Type::Patrol3);
-  });
-  radio::later(8.0, [] {
-    if (backup::count() < 6)
-      backup::request(backup::Type::Patrol3);
-  });
+  // Not any more once you're off duty, back 10-8 or died in between.
+  for (double wait : {3.0, 8.0})
+    radio::later(wait, [] {
+      if (duty::on() && callouts::in1099() && backup::freeUnits() > 0)
+        backup::request(backup::Type::Patrol3);
+    });
 }
 
 namespace
@@ -204,8 +327,13 @@ bool ignoredDriver(const Ped& d)
 void releaseTraffic()
 {
   for (const Held& h : g_held)
-    if (game::exists(h.v) && game::exists(h.driver) && !game::dead(h.driver) && !ignoredDriver(h.driver))
+    if (game::exists(h.v) && game::exists(h.driver) && !game::dead(h.driver) && !ignoredDriver(h.driver) &&
+        game::inVehicle(h.driver) && game::vehicleOf(h.driver) == h.v)
+    {
+      // Lifting the halt clears their tasks: they're told to drive on, or they'd stay sitting there.
       game::unhalt(h.driver, h.v);
+      game::driveWander(h.driver, h.v, 14.f, game::drive::kNormal);
+    }
   g_held.clear();
 }
 
@@ -219,7 +347,7 @@ void trafficTick(double now)
   {
     stopTraffic(false);
     core::notify("Traffic control ended: you left the area. The road is open.");
-    radio::say(core::fmt("%s, traffic is moving again, clearing the area.", radio::callsignSpoken().c_str()));
+    radio::call("traffic's moving again.");
     return;
   }
   const Vehicle mine = game::myVehicle();
@@ -267,8 +395,8 @@ void stopTraffic(bool on, float radius)
       game::blipColour(g_radiusBlip, {"color_red"});
     }
     core::log("traffic control: stopped within %.0f m of %.0f, %.0f", radius, g_trafficAt.x, g_trafficAt.y);
-    core::notify("Traffic stopped within %.0f m. Open the road from the radio page.", radius);
-    radio::say(core::fmt("%s, traffic is held at my location.", radio::callsignSpoken().c_str()));
+    core::notify("Traffic stopped within %s. Open the road from the radio page.", core::distance(radius).c_str());
+    radio::call("I'm holding traffic at my location.");
     return;
   }
   if (!g_trafficStopped)
@@ -306,6 +434,7 @@ void tick(double now)
     shotsTick(now);
   }
   attackersTick(now);
+  brawlTick(now);
   trafficTick(now);
 }
 
@@ -313,7 +442,9 @@ void clear()
 {
   stopTraffic(false);
   g_attackers.clear();
-  g_lastHealth = -1;
+  g_brawlers.clear();
+  g_lastHealth = g_brawlHealth = -1;
+  g_fistsUntil = 0;
 }
 
 void reload()

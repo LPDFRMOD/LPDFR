@@ -3,11 +3,20 @@
 #include "paints.inc"
 #include "paint_candidates.inc"
 #include "police.h"
+#include "rolling.h"
+
+namespace elights
+{
+void reload(); // elights.cpp: its lpdfr.ini switch is read again
+}
 
 namespace fleet
 {
 namespace
 {
+// lpdfr.ini whole_car_presets and backup_builder: -1 not read yet (or to be read again, reload()).
+int g_wholePresets = -1, g_useBuilder = -1;
+
 constexpr uint64_t kClosestNodeWithHeading = 0x34DBCCABDC3002B3ull;
 
 struct DeptChoice
@@ -39,14 +48,7 @@ constexpr uint64_t kItemsOn = 0xA94B764BC661FD57ull;
 constexpr uint64_t kModInstalled = 0x2A3EF9B7C56C783Aull; // _IS_MOD_INSTALLED_ON_VEHICLE
 bool readableMem(uint64_t p, size_t n)
 {
-  if (p < 0x10000 || p + n < p)
-    return false;
-  MEMORY_BASIC_INFORMATION mi;
-  for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-    if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-        (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-      return false;
-  return true;
+  return core::readable(p, n);
 }
 std::vector<uint32_t> itemsOn(const Vehicle& v)
 {
@@ -150,6 +152,27 @@ void paintsToSlots(Look& l)
     core::log("fleet: %d paint(s) of a %s look moved to its paint slots", moved, l.code.c_str());
 }
 
+// A look as a car is built from it: its paint in the paint slots, and no paint stand-ins.
+Look readyLook(Look l)
+{
+  paintsToSlots(l);
+  // No car the game built holds a paint stand-in (a factory paint, a paint type, a premix): the street cars read
+  // from saves carry only the paint parts they stand for. Fitted, Powder went on and the paint parts didn't.
+  l.parts.erase(std::remove_if(l.parts.begin(), l.parts.end(),
+                               [](const std::pair<uint32_t, uint32_t>& sp) {
+                                 switch (sp.first)
+                                 {
+                                 case 0x45080836u: case 0x1B060A0Cu: case 0x6111A819u: case 0x0EE0D415u:
+                                 case 0xAF7C31ECu: case 0x6B7CD98Du: case 0xFCC27E2Bu:
+                                   return true;
+                                 default:
+                                   return false;
+                                 }
+                               }),
+                l.parts.end());
+  return l;
+}
+
 Look parseLook(const std::string& code, const std::string& v)
 {
   Look l;
@@ -246,13 +269,14 @@ uint32_t liveryOf(const Vehicle& v)
   return partIn(v, kLiverySlot);
 }
 
-void noteLivery(uint32_t part)
+void noteLivery(uint32_t part, bool saved = false)
 {
   if (part && std::find(g_liveries.begin(), g_liveries.end(), part) == g_liveries.end())
   {
     g_liveries.push_back(part);
     g_liveriesChanged = true;
-    core::log("fleet: new police livery %08X", part);
+    if (!saved) // (not one read back from lpdfr.ini)
+      core::log("fleet: new police livery %08X", part);
   }
 }
 
@@ -384,6 +408,7 @@ struct Recheck
   int left;
   std::vector<uint32_t> tried; // parts given the game's add so far (twice each at most)
   int idle = 0;                // passes in a row that added nothing
+  double since = 0;            // its turn began (0: not yet)
 };
 std::vector<Recheck> g_recheck;
 
@@ -491,6 +516,7 @@ void fitOnce(const Vehicle& v, const std::vector<std::pair<uint32_t, uint32_t>>&
 
 double g_nextLearn = 0;
 Vehicle g_preview;
+std::vector<Vehicle> g_oldPreviews; // given up in your view: taken away once out of it
 
 // ---- Every agency's cars, as the game builds them (agencies.inc) ----
 struct AgencyCar
@@ -820,7 +846,7 @@ void load(const core::Ini& ini)
     else if (kv.first.rfind("dept_model_", 0) == 0)
       g_learned.push_back({kv.first.substr(11), std::strtoull(kv.second.c_str(), nullptr, 16)});
     else if (kv.first.rfind("livpart_", 0) == 0 || kv.first.rfind("livery_", 0) == 0)
-      noteLivery(uint32_t(std::strtoul(kv.first.c_str() + kv.first.size() - 8, nullptr, 16)));
+      noteLivery(uint32_t(std::strtoul(kv.first.c_str() + kv.first.size() - 8, nullptr, 16)), true);
     else if (kv.first.rfind("saved_cars_", 0) == 0)
     {
       // Once: the Highway Patrol's saved cars are dropped (a real LHP car copied without its paint, and old livery
@@ -845,12 +871,12 @@ void load(const core::Ini& ini)
     }
     else if (kv.first == "police_liveries")
       for (size_t i = 0; i + 8 <= kv.second.size(); i += 9)
-        noteLivery(uint32_t(std::strtoul(kv.second.substr(i, 8).c_str(), nullptr, 16)));
+        noteLivery(uint32_t(std::strtoul(kv.second.substr(i, 8).c_str(), nullptr, 16)), true);
     else if (kv.first.rfind("dept_look_", 0) == 0)
     {
       // model:slot=item,slot=item...
       Look l;
-      l.code = kv.first.substr(10);
+      l.code = kv.first.substr(10, kv.first.find('@') == std::string::npos ? std::string::npos : kv.first.find('@') - 10);
       const std::string& v = kv.second;
       l.model = std::strtoull(v.c_str(), nullptr, 16);
       size_t at = v.find(':');
@@ -861,7 +887,7 @@ void load(const core::Ini& ini)
           l.parts.push_back({slot, item});
         at = v.find(',', at + 1);
       }
-      if (l.model)
+      if (l.model && !lookFor(l.code, l.model))
         g_looks.push_back(l);
     }
   }
@@ -904,15 +930,22 @@ void save(core::Ini& ini)
       all += core::fmt("%s%08X", all.empty() ? "" : ",", part);
     ini.set("police_liveries", all);
   }
+  // One line a model ("dept_look_<code>@<model>"): with one a department, only the last model's look was kept and the
+  // others were learned again every session. The old lines are emptied (their looks are written the new way below).
   for (const std::string& code : g_forgotten)
-    ini.set("dept_look_" + code, "");
+    for (auto& kv : ini.kv)
+      if (kv.first == "dept_look_" + code || kv.first.rfind("dept_look_" + code + "@", 0) == 0)
+        kv.second.clear();
   g_forgotten.clear();
+  for (auto& kv : ini.kv)
+    if (kv.first.rfind("dept_look_", 0) == 0 && kv.first.find('@') == std::string::npos)
+      kv.second.clear();
   for (const Look& l : g_looks)
   {
     std::string v = core::fmt("%016llX:", (unsigned long long)l.model);
     for (size_t i = 0; i < l.parts.size(); ++i)
       v += core::fmt("%s%08X=%08X", i ? "," : "", l.parts[i].first, l.parts[i].second);
-    ini.set("dept_look_" + l.code, v);
+    ini.set("dept_look_" + l.code + core::fmt("@%016llX", (unsigned long long)l.model), v);
   }
 }
 
@@ -985,7 +1018,6 @@ void learnTick(double now, const std::string&)
           g_looks.push_back(l);
           core::log("fleet: the %s %s look: %d part(s), livery %08X", code.c_str(), k.name, int(l.parts.size()),
                     partIn(v, kLiverySlot));
-          core::notify("LPDFR learned this department's patrol car livery.");
         }
       }
       return;
@@ -1121,9 +1153,56 @@ const char* modelName(uint64_t key)
   return "car";
 }
 
+// A car you're in or used last is never taken away.
+bool yours(const Vehicle& v)
+{
+  return game::myVehicle() == v || contacts::lastVehicle() == v;
+}
+
+// Room for the next preview, which is made in the same place: the one shown before goes at once, in view or not (you
+// asked for another in its stead).
+void makeRoom()
+{
+  g_oldPreviews.push_back(g_preview);
+  g_preview = Vehicle{};
+  for (Vehicle& v : g_oldPreviews)
+    if (game::exists(v))
+    {
+      if (yours(v))
+        game::release(v);
+      else
+        game::removeVehicle(v);
+    }
+  g_oldPreviews.clear();
+}
+
+// Every tick: a preview you walked away from, or left when you went off duty, is given up; one given up in your view
+// is taken away once you can't see it.
+void previewTick()
+{
+  static bool s_wasOn = false;
+  const bool on = duty::on();
+  if (g_preview.valid() && ((s_wasOn && !on) || !game::exists(g_preview) || game::distTo(g_preview) > 80.f))
+    clearPreview();
+  s_wasOn = on;
+  for (size_t i = 0; i < g_oldPreviews.size();)
+  {
+    Vehicle& v = g_oldPreviews[i];
+    const bool there = game::exists(v);
+    if (there && !yours(v) && game::inSight(v))
+    {
+      ++i;
+      continue;
+    }
+    if (there && !yours(v))
+      game::removeVehicle(v);
+    g_oldPreviews.erase(g_oldPreviews.begin() + long(i));
+  }
+}
+
 void showAhead(uint64_t model, const std::string& rollKey)
 {
-  clearPreview();
+  makeRoom();
   Model m{};
   for (const Model& c : choices())
     if (c.key == model)
@@ -1263,6 +1342,13 @@ void prewarm(double now)
     return;
   }
   const std::string key = duty::departmentKey(), code = duty::departmentCode();
+  static std::string s_key;
+  if (key != s_key)
+  {
+    s_key = key;
+    s_queue.clear(); // another department: its cars and crews, not the last one's
+    s_nextModels = s_nextParts = 0;
+  }
   if (now >= s_nextModels)
   {
     s_nextModels = now + 5.0;
@@ -1280,6 +1366,15 @@ void prewarm(double now)
         if (k && std::find(want.begin(), want.end(), k) == want.end())
           want.push_back(k);
       }
+    // What isn't wanted any more (the last department's) isn't held in memory for the rest of the shift.
+    for (size_t i = 0; i < s_held.size();)
+      if (std::find(want.begin(), want.end(), s_held[i]) == want.end())
+      {
+        game::releaseModel(s_held[i]);
+        s_held.erase(s_held.begin() + long(i));
+      }
+      else
+        ++i;
     for (uint64_t k : want)
     {
       game::requestModel(k);
@@ -1470,9 +1565,18 @@ void keysTick(double now)
   }
 }
 
+namespace
+{
+void burstTick(double now); // (with watchDrive, below)
+void rollTick(double now);
+}
+
 void upkeep(double now)
 {
+  burstTick(now);
+  rollTick(now);
   keysTick(now);
+  previewTick();
   // Cars given a whole part list as one preset: is it on? The car's own part list says (the game's list, else the
   // native's). The livery tells the department's car from the model's default (what the preset native falls back
   // to when it doesn't know a number).
@@ -1774,6 +1878,15 @@ void upkeep(double now)
     Recheck& r = g_recheck[i];
     if (!game::exists(r.v))
     {
+      g_recheck.erase(g_recheck.begin() + long(i));
+      continue;
+    }
+    // Every other car waits for this one: half a minute at most, whatever holds it up.
+    if (r.since == 0)
+      r.since = now;
+    if (now - r.since > 30.0)
+    {
+      core::log("fleet: a car's parts weren't done in 30 s: left as it is, the next car's turn");
       g_recheck.erase(g_recheck.begin() + long(i));
       continue;
     }
@@ -2122,10 +2235,31 @@ void labShowSaved(const std::string& dept, int i)
     return;
   if (game::inVehicle(game::me()))
     return core::notify("Get out of your vehicle to see the cars.");
-  const Look copy = *l;
-  showAhead(copy.model, "");
-  if (game::exists(g_preview))
-    fitLook(g_preview, copy.parts);
+  // Built as the units are from it: its parts put on by the same steps (a preset of the model's and only the slot parts,
+  // as it was, showed another car).
+  const Look look = readyLook(*l);
+  makeRoom();
+  Model m{};
+  for (const Model& c : choices())
+    if (c.key == look.model)
+      m = c;
+  if (!m.key || !game::loadModel(m.key, 4000))
+    return core::notify("That car could not be made here.");
+  const Vector3 at = game::offset(game::me(), 0.f, 7.f, 0.5f);
+  Vehicle car;
+  const bool made = game::createVehicle(m.key, at, game::heading(game::me()) + 90.f, &car);
+  game::releaseModel(m.key);
+  if (!made)
+    return core::notify("That car could not be made here.");
+  g_preview = car;
+  g_ours.push_back(car);
+  game::keep(car);
+  keyless(car);
+  core::log("fleet: showing saved car %d of %s (%d parts, %d others)", i + 1, dept.c_str(), int(look.parts.size()),
+            int(look.extra.size()));
+  dressOld(car, m, &look, dept, "");
+  elights::watch(car);
+  lightsOnly(car);
 }
 
 void labDeleteSaved(const std::string& dept, int i)
@@ -2142,15 +2276,31 @@ void labDeleteSaved(const std::string& dept, int i)
 void clearPreview()
 {
   if (game::exists(g_preview))
-    game::removeVehicle(g_preview);
+  {
+    if (yours(g_preview))
+      game::release(g_preview); // you took it: it's a car of the world's now
+    else if (game::inSight(g_preview))
+    {
+      game::release(g_preview);
+      g_oldPreviews.push_back(g_preview);
+    }
+    else
+      game::removeVehicle(g_preview);
+  }
   g_preview = Vehicle{};
+}
+
+void reload()
+{
+  g_wholePresets = g_useBuilder = -1;
+  elights::reload();
 }
 
 void preview(const std::string& code, const std::string& uniform, bool sheriff)
 {
-  clearPreview();
   if (game::inVehicle(game::me()))
     return core::notify("Get out of your vehicle to see a preview.");
+  makeRoom();
   // Each preview the agency's next model (all of them in turn), else the first car it would get.
   std::vector<Model> m = agencyKnown(code) ? agencyModels(code) : forDepartment(code, uniform, sheriff);
   if (m.empty())
@@ -2163,7 +2313,7 @@ void preview(const std::string& code, const std::string& uniform, bool sheriff)
   {
     game::keep(g_preview);
     lightsOnly(g_preview);
-    core::notify("Preview: %s (%d of %d). Show it again for the next one; it goes when you leave Settings.", pick.name,
+    core::notify("Preview: %s (%d of %d). Show it again for the next one; it goes once you walk away from it.", pick.name,
                  (s_next - 1) % int(m.size()) + 1, int(m.size()));
   }
   else
@@ -2381,6 +2531,37 @@ bool onHighway(Vector3 node)
   return highway;
 }
 
+bool roadNode(Vector3 at, safespot::Node* out)
+{
+  constexpr uint64_t kNodeId = 0x58088992BEEB1557ull, kNodeLimit = 0x59394921903842F9ull, kNodeProps = 0x578EFCBCA05A775Eull;
+  Vector3 node;
+  float h = 0.f;
+  if (!roadAt(at, &node, &h))
+    return false;
+  *out = {};
+  out->x = node.x, out->y = node.y, out->z = node.z, out->h = h;
+  if (game::has(kNodeProps))
+  {
+    alignas(16) int32_t density[4] = {}, flags[4] = {};
+    if (PATHFIND::GET_VEHICLE_NODE_PROPERTIES(node, Any(reinterpret_cast<uintptr_t>(density)), Any(reinterpret_cast<uintptr_t>(flags))))
+      out->density = density[0], out->flags = unsigned(flags[0]);
+  }
+  if (game::has(kNodeId) && game::has(kNodeLimit))
+  {
+    alignas(16) float heading[4] = {};
+    alignas(16) int32_t lanes[4] = {};
+    const int32_t id = int32_t(vh::invoke<uint64_t>(kNodeId, node, int32_t(1), reinterpret_cast<Any>(heading),
+                                                     reinterpret_cast<Any>(lanes), int32_t(1), 3.f, FALSE));
+    if (id != 0 && id != -1)
+    {
+      const float ms = vh::invoke<float>(kNodeLimit, id, FALSE);
+      if (ms > 1.f && ms < 80.f)
+        out->mph = ms * 2.237f;
+    }
+  }
+  return true;
+}
+
 bool curbNear(Vector3 around, Vector3* out)
 {
   if (!game::has(kClosestNodeWithHeading))
@@ -2411,9 +2592,18 @@ void bringClose(const Vehicle& v, Vector3 around)
   if (!findAway(around, 40.f, 80.f, 35.f, true, &at, &h) && !findAway(around, 80.f, 140.f, 50.f, true, &at, &h))
   {
     where = "in sight (nowhere out of sight)";
-    h = game::heading(game::me());
-    if (!curbNear(around, &at) && !roadNear(around, 30.f, &at, &h))
+    // Along the road at the curb (it had your heading, across the road as often as not), and not onto another car.
+    Vector3 node;
+    const std::vector<Vehicle> cars = game::nearbyVehicles(120.f, 48);
+    const Vehicle mine = game::myVehicle();
+    auto taken = [&](Vector3 p) {
+      return (game::exists(mine) && mine != v && game::dist(game::pos(mine), p) < 5.f) ||
+             std::any_of(cars.begin(), cars.end(), [&](const Vehicle& c) { return c != v && game::dist(game::pos(c), p) < 5.f; });
+    };
+    const bool curb = curbNear(around, &at) && roadAt(around, &node, &h) && !taken(at);
+    if (!curb && !roadNear(around, 30.f, &at, &h))
     {
+      h = game::heading(game::me());
       const Vector3 behind = game::offset(game::me(), 0.f, -30.f, 0.f);
       at = game::vec(behind.x, behind.y, around.z);
     }
@@ -2523,6 +2713,7 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     if (!made)
       continue;
     g_ours.push_back(car);
+    keepRolling(car);
     // A car you saved (or LPDFR learned from a real one) for this department: rebuilt exactly, with no random
     // preset first (the game puts a preset's parts on over several frames, after ours, and they'd mix).
     std::vector<const Look*> mine;
@@ -2553,22 +2744,7 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     Look built;
     if (pick)
     {
-      built = *pick;
-      paintsToSlots(built);
-      // No car the game built holds a paint stand-in (a factory paint, a paint type, a premix): the street cars read
-      // from saves carry only the paint parts they stand for. Fitted, Powder went on and the paint parts didn't.
-      built.parts.erase(std::remove_if(built.parts.begin(), built.parts.end(),
-                                       [](const std::pair<uint32_t, uint32_t>& sp) {
-                                         switch (sp.first)
-                                         {
-                                         case 0x45080836u: case 0x1B060A0Cu: case 0x6111A819u: case 0x0EE0D415u:
-                                         case 0xAF7C31ECu: case 0x6B7CD98Du: case 0xFCC27E2Bu:
-                                           return true;
-                                         default:
-                                           return false;
-                                         }
-                                       }),
-                        built.parts.end());
+      built = readyLook(*pick);
       pick = &built;
     }
     if (pick)
@@ -2580,15 +2756,14 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     // and adds the rest itself, as it does with a preset of its own. upkeep looks at the car a moment later and
     // dresses it the older way if the game didn't take the list.
     // lpdfr.ini whole_car_presets = 0 turns it off (straight to the older way), should the game ever object to it.
-    static int s_whole = -1;
-    if (s_whole < 0)
+    if (g_wholePresets < 0)
     {
       core::Ini ini;
       ini.load(core::iniPath());
-      s_whole = ini.geti("whole_car_presets", 1) != 0 ? 1 : 0;
+      g_wholePresets = ini.geti("whole_car_presets", 1) != 0 ? 1 : 0;
     }
     uint32_t own = 0;
-    if (s_whole && agencyBuild && pick && pick->spec && !pick->whole.empty())
+    if (g_wholePresets && agencyBuild && pick && pick->spec && !pick->whole.empty())
       own = game::makePreset(pick->spec, pick->whole);
     if (own)
     {
@@ -2641,6 +2816,287 @@ Ped spawnPed(const std::vector<std::string>& models, Vector3 at, float heading)
   return Ped{};
 }
 
+bool Drive::steer(const Ped& driver, const Vehicle& v, Vector3 goal, float speed, int how, float stopRange, double now)
+{
+  const bool first = at < 0;
+  if (first || game::speed(v) > 1.f)
+    movingAt = now;
+  const double age = now - at;
+  // (Slower at once; faster only after a while, or a car near the edge of two speeds is told again and again.)
+  const bool due = first || game::dist2d(goal, to) > 6.f || how != style || speed < cruise - 0.5f ||
+                   (speed > cruise + 0.5f && age > 15.0) || (now - movingAt > 5.0 && age > 6.0);
+  if (!due || !game::driveTo(driver, v, goal, speed, how, stopRange))
+    return false;
+  to = goal, cruise = speed, style = how, at = now;
+  return true;
+}
+
+namespace
+{
+// A car that stopped dead, looked at frame by frame for a second and a bit: a car that is braked loses speed over
+// many frames, one that is reset loses it in one, one that is held in place doesn't move at all.
+struct Burst
+{
+  Vehicle v;
+  std::string who, text;
+  Vector3 at{};
+  double from = 0, last = 0;
+  int waiting = 0, unloaded = 0, frames = 0, drops = 0;
+  float speed = 0.f;
+};
+Burst g_burst;
+int g_bursts = 0;
+
+// ---- Kept rolling ----
+struct Roller
+{
+  Vehicle v;
+  std::string who;
+  rolling::State s;
+  Vector3 at{}, way{};
+  bool real = false;       // told to keep the real physics, not the cheap far-away one
+  bool pushed = false;     // its speed was given back this frame (for the frame by frame line)
+  int said = 0;
+  double saidAt = -100;
+};
+std::vector<Roller> g_rollers;
+int g_keepRolling = -1;    // lpdfr.ini units_keep_rolling
+
+Roller* rollerOf(const Vehicle& v)
+{
+  for (Roller& r : g_rollers)
+    if (r.v == v)
+      return &r;
+  return nullptr;
+}
+
+// Somebody or something right in front of it: it stopped for them, whatever stopped it.
+bool inFrontOf(const Vehicle& car, Vector3 at, Vector3 way)
+{
+  const float half = game::halfLength(car, 2.5f);
+  auto close = [&](Vector3 p, float room, float width) {
+    const float x = p.x - at.x, y = p.y - at.y;
+    const float ahead = x * way.x + y * way.y, side = std::fabs(x * way.y - y * way.x);
+    return ahead > 0.f && ahead < half + room && side < width && std::fabs(p.z - at.z) < 3.f;
+  };
+  const float reach = game::distTo(car) + 15.f;
+  for (const Vehicle& o : game::nearbyVehicles(reach, 160))
+    if (o != car && close(game::pos(o), game::halfLength(o, 2.5f) + 1.f, 2.f))
+      return true;
+  const Vehicle mine = game::myVehicle();
+  if (game::exists(mine) && mine != car && close(game::pos(mine), game::halfLength(mine, 2.5f) + 1.f, 2.f))
+    return true;
+  for (const Ped& p : game::nearbyPeds(reach, 160))
+    if (!game::inVehicle(p) && close(game::pos(p), 1.5f, 1.4f))
+      return true;
+  return !game::inVehicle(game::me()) && close(game::pos(game::me()), 1.5f, 1.4f);
+}
+
+void rollTick(double now)
+{
+  constexpr uint64_t kInput = 0x2FB102F52A8CC950ull, kHalted = 0xFC25F193BFBAD843ull, kBody = 0x81CC3E91BDEEC47Aull,
+                     kForward = 0x60ED09180606D50Bull, kVelocity = 0x91692E90E3664484ull, kNoCheap = 0x2646BDFDE8E92878ull;
+  if (g_rollers.empty())
+    return;
+  if (g_keepRolling < 0)
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    g_keepRolling = ini.geti("units_keep_rolling", 1) != 0 ? 1 : 0;
+  }
+  g_rollers.erase(std::remove_if(g_rollers.begin(), g_rollers.end(), [](const Roller& r) { return !game::exists(r.v); }),
+                  g_rollers.end());
+  if (!g_keepRolling || !game::has(kForward))
+    return;
+  static int s_said = 0;
+  for (Roller& r : g_rollers)
+  {
+    r.pushed = false;
+    const Ped driver = game::driverOf(r.v);
+    if (!game::exists(driver) || driver == game::me() || game::isPlayer(driver) || game::dead(driver) || held(r.v) ||
+        game::halting(r.v))
+    {
+      r.s.on = false;
+      r.s.asked = 0.f;
+      continue;
+    }
+    // SET_DISABLE_SUPERDUMMY(vehicle, true): in the executable it sets one flag on the car and nothing else. Far away
+    // the game drives cars with a cheaper physics; units on their way keep the real one, within 200 m of you (further
+    // out the ground under them may not be loaded: there it's the game's choice again).
+    const Vector3 at = game::pos(r.v), tip = game::offset(r.v, 0.f, 1.f, 0.f);
+    const float away = game::distTo(r.v);
+    if (r.real ? away > 260.f : away < 200.f)
+    {
+      r.real = !r.real;
+      if (game::has(kNoCheap))
+        VEHICLE::SET_DISABLE_SUPERDUMMY(r.v, r.real ? TRUE : FALSE);
+    }
+    rolling::Frame f;
+    f.t = now;
+    f.speed = game::speed(r.v);
+    f.ahead = r.s.on ? (at.x - r.at.x) * r.way.x + (at.y - r.at.y) * r.way.y + (at.z - r.at.z) * r.way.z : 0.f;
+    f.health = game::has(kBody) ? VEHICLE::GET_VEHICLE_BODY_HEALTH(r.v) : 1000.f;
+    if (f.speed > 1.f && game::has(kInput))
+    {
+      alignas(16) float out[4] = {};
+      if (vh::invoke<uint64_t>(kInput, r.v, uint64_t(0x0E83633Cu), reinterpret_cast<Any>(out)) & 0xFF)
+        f.brake = out[0];
+    }
+    r.at = at;
+    r.way = game::vec(tip.x - at.x, tip.y - at.y, tip.z - at.z);
+    const int gaveUp = r.s.failed;
+    const float speed = rolling::look(r.s, f);
+    if (r.s.failed != gaveUp && s_said < 60)
+    {
+      ++s_said;
+      core::log("kept rolling: %s doesn't take its speed back, left alone for 2 s", r.who.empty() ? "a unit" : r.who.c_str());
+    }
+    if (speed <= 0.f)
+      continue;
+    if ((game::has(kHalted) && (vh::invoke<uint64_t>(kHalted, r.v) & 0xFF) != 0) || inFrontOf(r.v, at, r.way))
+    {
+      rolling::leave(r.s);
+      continue;
+    }
+    if (r.s.other && game::has(kVelocity))
+      ENTITY::SET_ENTITY_VELOCITY(r.v, game::vec(r.way.x * speed, r.way.y * speed, r.way.z * speed));
+    else
+      VEHICLE::SET_VEHICLE_FORWARD_SPEED(r.v, speed, FALSE);
+    rolling::given(r.s, speed);
+    r.pushed = true;
+    if (s_said < 60 && (r.said == 0 || now - r.saidAt > 8.0))
+    {
+      ++s_said, ++r.said;
+      r.saidAt = now;
+      core::log("kept rolling: %s lost all its speed in one frame (%.0f km/h, %.0f m from you, brake %.1f): given back; "
+                "%d time(s) so far, %d kept it",
+                r.who.empty() ? "a unit" : r.who.c_str(), speed * 3.6f, game::distTo(r.v), r.s.last.brake, r.s.lost, r.s.back);
+    }
+  }
+}
+
+void burstTick(double now)
+{
+  constexpr uint64_t kWaiting = 0x23CEEE22A1E33D17ull, kLoaded = 0xAD4630A3414E9FF6ull;
+  Burst& b = g_burst;
+  if (b.from == 0)
+    return;
+  if (!game::exists(b.v))
+  {
+    b = Burst{};
+    return;
+  }
+  const Vector3 at = game::pos(b.v);
+  const float s = game::speed(b.v) * 3.6f;
+  const Roller* r = rollerOf(b.v);
+  if (b.frames)
+    b.text += core::fmt(" %s%.0f:%.1f/%.0f", r && r->pushed ? "R" : "", (now - b.last) * 1000.0, s, game::dist(at, b.at) * 100.f);
+  b.drops += b.frames && b.speed - s > 4.f ? 1 : 0;
+  b.waiting += game::has(kWaiting) && ENTITY::IS_ENTITY_WAITING_FOR_WORLD_COLLISION(b.v) ? 1 : 0;
+  b.unloaded += game::has(kLoaded) && !ENTITY::HAS_COLLISION_LOADED_AROUND_ENTITY(b.v) ? 1 : 0;
+  b.at = at, b.last = now, b.speed = s;
+  ++b.frames;
+  if (now - b.from < 1.3)
+    return;
+  core::log("drive watch: %s frame by frame, %.0f m from you (%d frames; %d sudden drops; waiting for the ground in %d, "
+            "the ground not loaded in %d), ms:km/h/cm moved (R: its speed was given back the frame before):%s",
+            b.who.c_str(), game::distTo(b.v), b.frames, b.drops, b.waiting, b.unloaded, b.text.c_str());
+  b = Burst{};
+}
+} // namespace
+
+void watchDrive(const Vehicle& v, const Ped& driver, const char* who, float want, double now)
+{
+  constexpr uint64_t kInput = 0x2FB102F52A8CC950ull, kBurnout = 0x03F9F3B7C0AFD657ull, kWheels = 0xD69AB11FF2A2EE6Aull,
+                     kHalted = 0xFC25F193BFBAD843ull, kMission = 0x1A12B354ACB51459ull;
+  struct Sample
+  {
+    float speed, throttle, brake, hand;
+    int mission;
+    bool burnout, wheels, halted;
+  };
+  struct Watch
+  {
+    Vehicle v;
+    std::vector<Sample> last;
+    double next = 0, said = -100, slowSince = 0;
+  };
+  static std::vector<Watch> s_all;
+  static int s_said = 0;
+  if (Roller* r = rollerOf(v))
+    if (r->who.empty())
+      r->who = who;
+  if (s_said >= 60 || !game::exists(v) || !game::exists(driver) || game::driverOf(v) != driver)
+    return; // (the inputs are only there with a driver at the wheel)
+  auto it = std::find_if(s_all.begin(), s_all.end(), [&](const Watch& w) { return w.v == v; });
+  if (it == s_all.end())
+  {
+    s_all.erase(std::remove_if(s_all.begin(), s_all.end(), [](const Watch& w) { return !game::exists(w.v); }), s_all.end());
+    s_all.push_back({v});
+    it = s_all.end() - 1;
+  }
+  Watch& w = *it;
+  if (now < w.next)
+    return;
+  w.next = now + 0.25;
+  auto input = [&](uint32_t key) {
+    alignas(16) float out[4] = {};
+    if (!game::has(kInput) || !(vh::invoke<uint64_t>(kInput, v, uint64_t(key), reinterpret_cast<Any>(out)) & 0xFF))
+      return -9.f;
+    return out[0];
+  };
+  auto flag = [&](uint64_t native) { return game::has(native) && (vh::invoke<uint64_t>(native, v) & 0xFF) != 0; };
+  w.last.push_back({game::speed(v), input(0xEA0151DCu), input(0x0E83633Cu), input(0x281E61A5u),
+                    game::has(kMission) ? int(uint32_t(vh::invoke<uint64_t>(kMission, v))) : -1, flag(kBurnout), flag(kWheels),
+                    flag(kHalted)});
+  if (w.last.size() > 14)
+    w.last.erase(w.last.begin());
+  const float s = w.last.back().speed;
+  if (s >= 3.f || want < 8.f)
+    w.slowSince = now;
+  float top = 0.f;
+  for (const Sample& x : w.last)
+    top = std::max(top, x.speed);
+  const bool dead = s < 4.f && top > 9.f, stuck = now - w.slowSince > 3.0;
+  if (want < 8.f || (!dead && !stuck) || now - w.said < 8.0)
+    return;
+  w.said = now;
+  ++s_said;
+  if (g_burst.from == 0 && g_bursts < 8)
+  {
+    ++g_bursts;
+    g_burst.v = v;
+    g_burst.who = who;
+    g_burst.from = now;
+  }
+  std::string text;
+  for (const Sample& x : w.last)
+    text += core::fmt(" %.0f:%.1f/%.1f/%.1f%s%s%s", x.speed * 3.6f, x.throttle, x.brake, x.hand, x.burnout ? "B" : "",
+                      x.wheels ? "" : "a", x.halted ? "H" : "");
+  core::log("drive watch: %s %s (asked for %.0f km/h, mission %d, engine %.2f), each 0.25 s km/h:throttle/brake/handbrake "
+            "(B burnout, a not on all wheels, H halted):%s",
+            who, dead ? "stopped dead" : "isn't getting going", want * 3.6f, w.last.back().mission, game::engineHealth(v),
+            text.c_str());
+}
+
+void keepRolling(const Vehicle& v)
+{
+  if (game::exists(v) && !rollerOf(v))
+    g_rollers.push_back({v});
+}
+
+bool driveStraight(const Ped& driver, const Vehicle& car, Vector3 at, float speed)
+{
+  // TASK_VEHICLE_DRIVE_STRAIGHT_TO_POINT(driver, vehicle, point, speed m/s, radius 2.0, 0, false): VISE drove cars
+  // with it in game (the driver steers at the point and holds the speed).
+  constexpr uint64_t kStraight = 0x69A0F5D6F7600D04ull;
+  if (!game::exists(driver) || !game::exists(car) || !game::has(kStraight))
+    return false;
+  game::noteDrive(car);
+  vh::invoke<void>(kStraight, driver, car, at, speed, 2.0f, 0, FALSE);
+  return true;
+}
+
 void lightsOnly(const Vehicle& v)
 {
   constexpr uint64_t kMutedSirens = 0xA8F21F3C1960BF50ull;
@@ -2689,16 +3145,15 @@ void inBackground(std::function<void()> job)
   if (!job)
     return;
   // lpdfr.ini backup_builder = 0: everything on the main script, as before (should the builder fiber ever misbehave).
-  static int s_use = -1;
-  if (s_use < 0)
+  if (g_useBuilder < 0)
   {
     core::Ini ini;
     ini.load(core::iniPath());
-    s_use = ini.geti("backup_builder", 1) != 0 ? 1 : 0;
-    if (!s_use)
+    g_useBuilder = ini.geti("backup_builder", 1) != 0 ? 1 : 0;
+    if (!g_useBuilder)
       core::log("fleet: backup_builder = 0: units are made on the main script");
   }
-  if (!s_use)
+  if (!g_useBuilder)
   {
     job();
     return;

@@ -23,16 +23,7 @@ int g_slot = -1;
 
 bool readable(uint64_t p, size_t n)
 {
-  if (p < 0x10000 || p + n < p)
-    return false;
-  MEMORY_BASIC_INFORMATION mi;
-  for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-  {
-    if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-        (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-      return false;
-  }
-  return true;
+  return core::readable(p, n);
 }
 uint64_t rd64(uint64_t p)
 {
@@ -192,7 +183,7 @@ bool giveItem(const Ped& p, uint32_t item, uint64_t fit, std::string* why)
         *why = core::fmt("status %u", st);
       return st == 5;
     }
-    WAIT(0);
+    game::waitFrame();
   }
   *why = "still running";
   return true;
@@ -215,7 +206,8 @@ void fillAmmo(const Ped& p, uint32_t w)
   WEAPON::SET_PED_AMMO_BY_TYPE(p, ammo, mx, 0);
 }
 
-bool give(const Ped& p, uint32_t w, bool force)
+// keepOnly: never make room by taking out something the ped has.
+bool give(const Ped& p, uint32_t w, bool force, bool keepOnly = false)
 {
   if (!force && carried(p, w))
   {
@@ -225,10 +217,12 @@ bool give(const Ped& p, uint32_t w, bool force)
   std::string why;
   for (uint64_t fit : {kFitKeep, kFitSwapRemove})
   {
+    if (keepOnly && fit != kFitKeep)
+      break;
     why.clear();
     const bool started = giveItem(p, w, fit, &why);
     for (int i = 0; i < 30 && !carried(p, w); ++i)
-      WAIT(0);
+      game::waitFrame();
     // Forced (after a respawn): only a give the game actually ran counts.
     if (carried(p, w) && (!force || started))
     {
@@ -322,7 +316,9 @@ int equip(const Ped& p, bool force)
   if (text.empty())
     text = kDefaultLoadout;
   int given = 0;
-  std::string names;
+  std::string names, missing;
+  // In your own clothes the weapons go to your own character: theirs are never swapped out for duty ones.
+  const bool own = p == game::me() && !uniform::wearing();
   for (const std::vector<uint32_t>& slot : parseLoadout(text))
   {
     // Hashes the game calls weapons first; the others only if none of those could be given (a failed
@@ -333,18 +329,27 @@ int equip(const Ped& p, bool force)
     for (uint32_t h : later)
       core::log("duty weapon %08X: the game doesn't list it as a weapon, tried last", h);
     order.insert(order.end(), later.begin(), later.begin() + long(std::min<size_t>(later.size(), 2)));
+    bool got = false;
     for (uint32_t h : order)
-      if (give(p, h, force))
+      if (give(p, h, force, own))
       {
+        got = true;
         ++given;
         const char* n = weaponName(h);
         names += (names.empty() ? "" : ", ") + (n ? std::string(n) : core::fmt("%08X", h));
         core::log("duty weapon: %08X (%s)", h, n ? n : "?");
         break;
       }
+    if (!got)
+    {
+      const char* n = weaponName(slot.front());
+      missing += (missing.empty() ? "" : ", ") + (n ? std::string(n) : core::fmt("%08X", slot.front()));
+    }
   }
   if (!names.empty())
     core::notify("Issued: %s.", names.c_str());
+  if (own && !missing.empty())
+    core::notify("Not issued: %s. The game didn't take them beside your own weapons, which were left alone.", missing.c_str());
   // The K17's weapon light (Tactical frame + Brighthour Compact), fitted the way the game fits parts.
   if (given && weaponparts::dutyLight(p))
     core::notify("Your K17 has its weapon light.");

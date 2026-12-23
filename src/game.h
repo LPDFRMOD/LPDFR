@@ -28,6 +28,14 @@ float dist2d(Vector3 a, Vector3 b);
 float distTo(const Entity& e);
 std::string ref(const Entity& e);
 
+// Waits MS milliseconds (0: one frame). On the main script the HUD goes on being drawn and an open menu keeps the
+// keys, frame by frame; on another fiber it is a plain wait.
+void waitFrame(int ms = 0);
+// Milliseconds the main script has spent in waitFrame so far: the game runs on meanwhile, so it isn't LPDFR's work.
+double waited();
+// What waitFrame runs each frame; called once from the main script's own fiber.
+void setFrameHook(void (*hook)());
+
 uint64_t modelKey(const char* name);
 bool loadModel(uint64_t key, int timeoutMs);
 void releaseModel(uint64_t key);
@@ -114,6 +122,11 @@ void armBasic(const Ped& p);
 void setAccuracy(const Ped& p, int accuracy);
 bool removePed(Entity& p);
 void haltVehicle(const Vehicle& v, const Ped& driver);
+// The driver brakes for MS milliseconds.
+void brake(const Ped& driver, const Vehicle& v, int ms);
+// TRUE while a car was told to stop (haltVehicle, brake) and not to drive since. noteDrive: it was told to drive.
+bool halting(const Vehicle& v);
+void noteDrive(const Vehicle& v);
 
 Entity aimedAt();
 // The gameplay camera: where it is and the unit vector it looks along.
@@ -209,6 +222,10 @@ bool driveWander(const Ped& driver, const Vehicle& v, float speed, int style);
 bool driveFlee(const Ped& driver, const Vehicle& v, const Ped& from, float speed);
 // Chase a ped by car (police chase task, or vehicle mission "follow" when that is missing).
 bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target);
+// Follow a ped by car: the vehicle mission a fleeing suspect drives with (driveFlee), as "follow".
+bool driveFollow(const Ped& driver, const Vehicle& v, const Ped& target, float speed, int style, float behind);
+// How fast the driver's present task drives, without giving the task again (Kerosene's Auto Drive does this).
+void cruiseSpeed(const Ped& driver, float speed);
 void indicators(const Vehicle& v, bool left, bool right);
 // Emergency lights and siren (cars with a light bar; VISE's SET_VEHICLE_SIREN).
 void siren(const Vehicle& v, bool on);
@@ -236,7 +253,7 @@ void unhalt(const Ped& driver, const Vehicle& v);
 // roadside position). FALSE when the game has none (then just stop).
 bool roadsideSpot(const Vehicle& v, Vector3* out);
 void engine(const Vehicle& v, bool on);
-float engineHealth(const Vehicle& v);
+float engineHealth(const Vehicle& v); // 0 (dead) to 1 (new) in this game, not GTA V's 0 to 1000
 bool stopped(const Vehicle& v);
 bool goTo(const Ped& p, const Entity& target, float stopDistance, float pace);
 bool enterVehicle(const Ped& p, const Vehicle& v, int seat, float pace);

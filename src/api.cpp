@@ -10,11 +10,22 @@
 
 #include "../sdk/lpdfr/lpdfr.h"
 
+#include <psapi.h>
+
 #include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <vector>
+
+#ifdef _MSC_VER
+#include <intrin.h>
+#define LPDFR_CALLER() _ReturnAddress()
+#else
+#define LPDFR_CALLER() __builtin_return_address(0)
+#endif
 
 extern HMODULE g_module;
 
@@ -421,11 +432,42 @@ int fGetBackupCount()
   return backup::count();
 }
 
+// The calls each plugin registered in the callouts.ini format: they go with it. The call has no plugin in it, so it's
+// told by where the call came from, or by who is being loaded.
+struct IniCall
+{
+  HMODULE plugin = nullptr;
+  std::string id;
+};
+std::vector<IniCall> g_iniCalls;
+HMODULE g_loading = nullptr;     // whose LpdfrPluginLoad is running
+bool isPlugin(HMODULE m);        // one of mods\lpdfr\plugins
+
 int fRegisterCalloutsIni(const char* ini, const char* source)
 {
+  HMODULE from = nullptr;
+  GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                     reinterpret_cast<LPCWSTR>(LPDFR_CALLER()), &from);
   if (!ini)
     return 0;
-  return callouts::registerIni(ini, source && *source ? source : "a plugin");
+  const HMODULE plugin = isPlugin(from) ? from : g_loading;
+  const std::string text = ini;
+  for (size_t at = 0; plugin && at < text.size();)
+  {
+    const size_t end = std::min(text.find('\n', at), text.size());
+    const size_t open = text.find_first_not_of(" \t", at);
+    if (open < end && text[open] == '[')
+    {
+      const size_t close = std::min(text.find(']', open), end);
+      const std::string id = text.substr(open + 1, close - open - 1);
+      // An id registered again belongs to whoever did it last.
+      g_iniCalls.erase(std::remove_if(g_iniCalls.begin(), g_iniCalls.end(), [&id](const IniCall& c) { return c.id == id; }),
+                       g_iniCalls.end());
+      g_iniCalls.push_back({plugin, id});
+    }
+    at = end + 1;
+  }
+  return callouts::registerIni(text, source && *source ? source : plugin ? moduleName(plugin) : "a plugin");
 }
 
 int fRegisterCallout(HMODULE plugin, const LpdfrCallout* c)
@@ -675,12 +717,50 @@ struct Sub
 };
 std::vector<Sub> g_subs;
 
+// ViceHook's bus takes an event's whole name, or "*" for every event. "lpdfr.*" is every event for the bus, and this
+// passes on the ones that begin that way. Never freed before LPDFR goes: the bus may be calling it as it's dropped.
+struct Filter
+{
+  int id = 0;
+  HMODULE owner = nullptr; // the module the handler is in
+  std::string prefix;
+  void (*handler)(const char*, const char*, void*) = nullptr; // nullptr: dropped
+  void* ctx = nullptr;
+};
+std::vector<std::unique_ptr<Filter>> g_filters;
+
+void onFiltered(const char* name, const char* json, void* ctx)
+{
+  const Filter* f = static_cast<const Filter*>(ctx);
+  if (name && f->handler && strncmp(name, f->prefix.c_str(), f->prefix.size()) == 0 &&
+      alive(f->owner, reinterpret_cast<const void*>(f->handler)))
+    f->handler(name, json, f->ctx);
+}
+
 int fSubscribe(HMODULE plugin, const char* event, void (*handler)(const char*, const char*, void*), void* ctx)
 {
   using Fn = int (*)(HMODULE, const char*, void (*)(const char*, const char*, void*), void*);
   static Fn sub = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "eventSubscribe"));
   if (!sub || !event || !*event || !handler)
     return 0;
+  const size_t len = strlen(event);
+  if (len > 1 && event[len - 1] == '*')
+  {
+    std::unique_ptr<Filter> f(new Filter);
+    f->prefix.assign(event, len - 1);
+    f->handler = handler, f->ctx = ctx;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(handler), &f->owner))
+      return 0;
+    // Under LPDFR's name: the code the bus calls is LPDFR's, so it goes when LPDFR does.
+    f->id = sub(g_module, "*", onFiltered, f.get());
+    if (f->id <= 0)
+      return 0;
+    const int id = f->id;
+    g_filters.push_back(std::move(f));
+    g_subs.push_back({id, plugin});
+    return id;
+  }
   int id = sub(plugin ? plugin : g_module, event, handler, ctx);
   if (id <= 0 && plugin && plugin != g_module)
     id = sub(g_module, event, handler, ctx); // a module ViceHook didn't load itself: held under LPDFR's name
@@ -693,6 +773,9 @@ void dropSub(int id)
 {
   using Fn = BOOL (*)(int);
   static Fn unsub = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "eventUnsubscribe"));
+  for (const std::unique_ptr<Filter>& f : g_filters)
+    if (f->id == id)
+      f->handler = nullptr;
   if (unsub && id > 0)
     unsub(id);
 }
@@ -732,6 +815,41 @@ struct Plugin
 };
 std::vector<Plugin> g_plugins;
 std::wstring g_pluginDir, g_copyDir;
+
+bool isPlugin(HMODULE m)
+{
+  return m && (m == g_loading ||
+               std::any_of(g_plugins.begin(), g_plugins.end(), [m](const Plugin& p) { return p.module == m; }));
+}
+
+// Everything a plugin registered or made goes: its scripts, events, menu rows, callouts, people and vehicles. TRUE when
+// it had callouts.
+bool forget(HMODULE m)
+{
+  scriptUnregister(m);
+  for (const Sub& x : g_subs)
+    if (x.plugin == m)
+      dropSub(x.id);
+  g_subs.erase(std::remove_if(g_subs.begin(), g_subs.end(), [m](const Sub& x) { return x.plugin == m; }), g_subs.end());
+  g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(), [m](const MenuRow& r) { return r.plugin == m; }), g_rows.end());
+  bool calls = false;
+  for (Script& sc : g_scripts)
+    if (!sc.removed && sc.plugin == m)
+    {
+      sc.removed = calls = true;
+      callouts::removeById(sc.id);
+    }
+  for (const IniCall& c : g_iniCalls)
+    if (c.plugin == m)
+    {
+      calls = true;
+      callouts::removeById(c.id);
+    }
+  g_iniCalls.erase(std::remove_if(g_iniCalls.begin(), g_iniCalls.end(), [m](const IniCall& c) { return c.plugin == m; }),
+                   g_iniCalls.end());
+  cleanUp(m);
+  return calls;
+}
 
 std::string narrow(const std::wstring& w)
 {
@@ -814,22 +932,19 @@ void loadOne(Plugin& pl)
     pl.version = str(info.version), pl.author = str(info.author), pl.description = str(info.description);
   }
   pl.module = m;
+  g_loading = m;
+  const bool ran = load && load(&kApi, m);
+  g_loading = nullptr;
   if (!load)
     pl.status = "not an LPDFR plugin (no LpdfrPluginLoad)";
-  else if (!load(&kApi, m))
+  else if (!ran)
     pl.status = "turned itself off";
   else
     pl.status = "loaded";
   if (pl.status != "loaded")
   {
     // Nothing of it runs: what it may have set up goes, and the copy is let go (nothing of it is running).
-    scriptUnregister(m);
-    for (const Sub& x : g_subs)
-      if (x.plugin == m)
-        dropSub(x.id);
-    g_subs.erase(std::remove_if(g_subs.begin(), g_subs.end(), [m](const Sub& x) { return x.plugin == m; }), g_subs.end());
-    g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(), [m](const MenuRow& r) { return r.plugin == m; }), g_rows.end());
-    cleanUp(m);
+    forget(m);
     FreeLibrary(m);
     pl.module = nullptr;
     pl.unload = nullptr;
@@ -840,11 +955,11 @@ void loadOne(Plugin& pl)
 
 // Takes everything of a plugin away: its call (ended), its own unload, its scripts, events, menu rows and callouts,
 // and the people and vehicles it made. Its copy stays mapped (never FreeLibrary'd: ViceHook may still hold the fiber
-// of a script that just ended); turning it on again loads a fresh copy.
-void unloadOne(Plugin& pl, const char* why)
+// of a script that just ended); turning it on again loads a fresh copy. TRUE when it had callouts.
+bool unloadOne(Plugin& pl, const char* why)
 {
   if (!pl.module)
-    return;
+    return false;
   const HMODULE m = pl.module;
   {
     callouts::Info call;
@@ -858,22 +973,11 @@ void unloadOne(Plugin& pl, const char* why)
   }
   if (pl.unload)
     pl.unload();
-  scriptUnregister(m);
-  for (const Sub& x : g_subs)
-    if (x.plugin == m)
-      dropSub(x.id);
-  g_subs.erase(std::remove_if(g_subs.begin(), g_subs.end(), [m](const Sub& x) { return x.plugin == m; }), g_subs.end());
-  g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(), [m](const MenuRow& r) { return r.plugin == m; }), g_rows.end());
-  for (Script& sc : g_scripts)
-    if (!sc.removed && sc.plugin == m)
-    {
-      sc.removed = true;
-      callouts::removeById(sc.id);
-    }
-  cleanUp(m);
+  const bool calls = forget(m);
   core::log("plugin %s unloaded (%s)", narrow(pl.file).c_str(), why);
   pl.module = nullptr;
   pl.unload = nullptr;
+  return calls;
 }
 
 void loadPlugins()
@@ -943,7 +1047,9 @@ void setPluginOn(size_t i, bool on)
   }
   else if (!on && pl.module)
   {
-    unloadOne(pl, "turned off in the menu");
+    // A call of LPDFR's own that the plugin had replaced comes back (loading ends a call in progress, so not then).
+    if (unloadOne(pl, "turned off in the menu") && !callouts::active() && !callouts::pending())
+      callouts::load();
     pl.status = "off";
     core::notify("%s is off. Everything it added has been removed.", pl.name.c_str());
   }
@@ -952,38 +1058,79 @@ void setPluginOn(size_t i, bool on)
 }
 
 // ---- Requests over the event bus (Lua and JS mods; plugins may use them too) ----
-std::string field(const std::string& j, const char* key)
+// Where the value of KEY starts in a JSON text (npos: it isn't there). Only a key counts, not a text that reads the same.
+size_t valueOf(const std::string& j, const std::string& key)
 {
-  const std::string k = std::string("\"") + key + "\"";
-  size_t at = j.find(k);
-  if (at == std::string::npos)
-    return std::string();
-  at = j.find(':', at + k.size());
-  if (at == std::string::npos)
-    return std::string();
-  at = j.find_first_not_of(" \t\r\n", at + 1);
-  if (at == std::string::npos)
-    return std::string();
-  if (j[at] != '"')
+  for (size_t i = 0; i < j.size(); ++i)
   {
-    const size_t end = j.find_first_of(",}", at);
-    std::string v = j.substr(at, end == std::string::npos ? std::string::npos : end - at);
-    while (!v.empty() && (v.back() == ' ' || v.back() == '\r' || v.back() == '\n'))
-      v.pop_back();
-    return v;
+    if (j[i] != '"')
+      continue;
+    const size_t from = ++i;
+    while (i < j.size() && j[i] != '"')
+      i += j[i] == '\\' ? 2 : 1;
+    if (i >= j.size())
+      break;
+    const size_t colon = j.find_first_not_of(" \t\r\n", i + 1);
+    if (colon != std::string::npos && j[colon] == ':' && j.compare(from, i - from, key) == 0)
+      return j.find_first_not_of(" \t\r\n", colon + 1);
   }
+  return std::string::npos;
+}
+
+// The JSON string whose opening quote is at AT, as UTF-8.
+std::string stringAt(const std::string& j, size_t at)
+{
   std::string out;
   for (size_t i = at + 1; i < j.size() && j[i] != '"'; ++i)
   {
-    if (j[i] == '\\' && i + 1 < j.size())
+    if (j[i] != '\\' || i + 1 >= j.size())
     {
-      const char e = j[++i];
-      out += e == 'n' ? '\n' : e == 't' ? '\t' : e;
+      out += j[i];
+      continue;
+    }
+    const char e = j[++i];
+    if (e == 'n' || e == 't' || e == 'r' || e == 'b' || e == 'f')
+      out += e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : ' ';
+    else if (e == 'u' && i + 4 < j.size())
+    {
+      unsigned long c = strtoul(j.substr(i + 1, 4).c_str(), nullptr, 16);
+      i += 4;
+      if (c >= 0xD800 && c < 0xDC00 && i + 6 < j.size() && j[i + 1] == '\\' && j[i + 2] == 'u')
+      {
+        const unsigned long low = strtoul(j.substr(i + 3, 4).c_str(), nullptr, 16);
+        if (low >= 0xDC00 && low < 0xE000)
+          c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00), i += 6;
+      }
+      if (!c || (c >= 0xD800 && c < 0xE000))
+        c = '?'; // half a pair, or a zero that would end the text
+      if (c < 0x80)
+        out += char(c);
+      else if (c < 0x800)
+        out += char(0xC0 | (c >> 6)), out += char(0x80 | (c & 0x3F));
+      else if (c < 0x10000)
+        out += char(0xE0 | (c >> 12)), out += char(0x80 | ((c >> 6) & 0x3F)), out += char(0x80 | (c & 0x3F));
+      else
+        out += char(0xF0 | (c >> 18)), out += char(0x80 | ((c >> 12) & 0x3F)), out += char(0x80 | ((c >> 6) & 0x3F)),
+            out += char(0x80 | (c & 0x3F));
     }
     else
-      out += j[i];
+      out += e;
   }
   return out;
+}
+
+// A field of a request, as text ("" when it isn't there).
+std::string field(const std::string& j, const char* key)
+{
+  const size_t at = valueOf(j, key);
+  if (at == std::string::npos)
+    return std::string();
+  if (j[at] == '"')
+    return stringAt(j, at);
+  std::string v = j.substr(at, std::min(j.find_first_of(",}", at), j.size()) - at);
+  while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r' || v.back() == '\n'))
+    v.pop_back();
+  return v;
 }
 
 struct Request
@@ -1059,7 +1206,52 @@ bool g_ready = false;
 int g_lastStatus = -1;
 bool g_wasOnDuty = false;
 double g_nextPrune = 0;
+bool g_gone = false; // a reload has taken this LPDFR apart; it's only still mapped until its threads end
+
+// The table of another LPDFR in the process, or nullptr.
+const LpdfrApi* otherTable(uint32_t version)
+{
+  static HMODULE s_found = nullptr;
+  static bool s_asking = false; // two that are both gone would ask each other for ever
+  if (s_asking)
+    return nullptr;
+  s_asking = true;
+  auto ask = [version](HMODULE m) -> const LpdfrApi* {
+    HMODULE held = nullptr; // held while it's asked: it may be on its way out as well
+    if (!m || m == g_module ||
+        !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, reinterpret_cast<LPCWSTR>(m), &held))
+      return nullptr;
+    const auto get = reinterpret_cast<LpdfrGetApiFn>(GetProcAddress(held, "LpdfrGetApi"));
+    const LpdfrApi* table = get ? get(version) : nullptr;
+    FreeLibrary(held);
+    return table;
+  };
+  const LpdfrApi* table = ask(s_found);
+  if (!table)
+  {
+    std::vector<HMODULE> all(2048);
+    DWORD bytes = 0;
+    if (!K32EnumProcessModules(GetCurrentProcess(), all.data(), DWORD(all.size() * sizeof(HMODULE)), &bytes))
+      bytes = 0;
+    all.resize(std::min(all.size(), size_t(bytes / sizeof(HMODULE))));
+    for (HMODULE m : all)
+      if ((table = ask(m)) != nullptr)
+      {
+        s_found = m;
+        break;
+      }
+  }
+  s_asking = false;
+  return table;
+}
 } // namespace
+
+const LpdfrApi* table(uint32_t version)
+{
+  if (g_gone)
+    return otherTable(version);
+  return version <= LPDFR_API_VERSION ? &kApi : nullptr;
+}
 
 void bindScript()
 {
@@ -1165,8 +1357,14 @@ void unloadPlugins()
   // Just before a reload unloads LPDFR: every plugin is taken away with all it added and made.
   for (Plugin& pl : g_plugins)
     unloadOne(pl, "reload");
+  // What .asi plugins subscribed to by a prefix runs through LPDFR's code: it ends with it. They subscribe again on
+  // the next lpdfr.ready.
+  for (const std::unique_ptr<Filter>& f : g_filters)
+    if (f->handler)
+      dropSub(f->id);
   g_subs.clear();
   g_rows.clear();
+  g_gone = true;
 }
 
 void addPluginRows(ui::Items& items)
@@ -1210,7 +1408,8 @@ int pluginCount()
 void addRows(ui::Items& items)
 {
   bool header = false;
-  for (const MenuRow& r : g_rows)
+  const std::vector<MenuRow> rows = g_rows; // a plugin's visible() may add or remove rows
+  for (const MenuRow& r : rows)
   {
     const LpdfrMenuItem it = r.item;
     const HMODULE plugin = r.plugin;
@@ -1317,8 +1516,9 @@ bool calloutAutoEnd(int i)
 }
 } // namespace api
 
-// The one export plugins look up: GetProcAddress(GetModuleHandleW(L"LPDFR.asi"), "LpdfrGetApi").
+// The one export plugins look up: GetProcAddress(GetModuleHandleW(L"LPDFR.asi"), "LpdfrGetApi"). Just after a reload
+// that finds the old LPDFR while its threads are still ending: it then answers with the new one's table.
 extern "C" __declspec(dllexport) const LpdfrApi* LpdfrGetApi(uint32_t version)
 {
-  return version <= LPDFR_API_VERSION ? &api::kApi : nullptr;
+  return api::table(version);
 }

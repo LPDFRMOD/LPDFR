@@ -47,14 +47,7 @@ bool pointerLike(uint64_t p)
 
 bool readable(uint64_t p, size_t n)
 {
-  if (!pointerLike(p) || p + n < p)
-    return false;
-  MEMORY_BASIC_INFORMATION mi;
-  for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-    if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-        (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-      return false;
-  return true;
+  return pointerLike(p) && core::readable(p, n);
 }
 
 // Readable ranges, remembered: the item database is one big block, so most reads hit the last range.
@@ -62,9 +55,10 @@ struct Range
 {
   uint64_t lo = 0, hi = 0;
 };
-// Ranges known readable (the item database's regions, the parts' heap): a VirtualQuery only for an address outside
-// all of them. Kept for a few seconds (memory can be freed), at most 64.
+// Ranges known readable (pieces of the item database and the parts' heap): a check only for an address outside
+// all of them. Kept for a few seconds (memory can be freed), in order of address.
 std::vector<Range> g_ranges;
+size_t g_lastRange = 0; // the one that answered last: mostly the next one too
 double g_rangesAt = 0;
 bool readableFast(uint64_t p, size_t n)
 {
@@ -74,21 +68,33 @@ bool readableFast(uint64_t p, size_t n)
     g_ranges.clear();
     g_rangesAt = now;
   }
-  for (const Range& r : g_ranges)
-    if (p >= r.lo && p + n <= r.hi)
-      return true;
+  if (g_lastRange < g_ranges.size() && p >= g_ranges[g_lastRange].lo && p + n <= g_ranges[g_lastRange].hi)
+    return true;
+  auto after = std::upper_bound(g_ranges.begin(), g_ranges.end(), p, [](uint64_t a, const Range& r) { return a < r.lo; });
+  if (after != g_ranges.begin() && p + n <= (after - 1)->hi)
+  {
+    g_lastRange = size_t(after - 1 - g_ranges.begin());
+    return true;
+  }
   if (!pointerLike(p))
     return false;
-  MEMORY_BASIC_INFORMATION mi;
-  if (!VirtualQuery(reinterpret_cast<void*>(p), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-      (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-    return false;
+  // The 64 KB around it when all of that is readable, else its own page.
   Range r;
-  r.lo = reinterpret_cast<uint64_t>(mi.BaseAddress);
-  r.hi = r.lo + mi.RegionSize;
-  if (g_ranges.size() >= 64)
-    g_ranges.erase(g_ranges.begin());
-  g_ranges.push_back(r);
+  r.lo = p & ~uint64_t(0xFFFF);
+  r.hi = r.lo + 0x10000;
+  if (!core::readable(r.lo, 0x10000))
+  {
+    r.lo = p & ~uint64_t(0xFFF);
+    r.hi = r.lo + 0x1000;
+    if (!core::readable(p, 1))
+      return false;
+  }
+  // What it overlaps is out of date (or the same region again).
+  const auto from = std::find_if(g_ranges.begin(), g_ranges.end(), [&](const Range& o) { return o.hi > r.lo; });
+  auto to = from;
+  while (to != g_ranges.end() && to->lo < r.hi)
+    ++to;
+  g_ranges.insert(g_ranges.erase(from, to), r);
   return p + n <= r.hi || readable(p, n);
 }
 
@@ -202,39 +208,63 @@ uint64_t defFor(uint32_t hash)
 // Hashes the catalog was searched for and doesn't have: never searched again this session.
 std::vector<uint32_t> g_notInCatalog;
 
-// The catalog's mod items by hash, built a slice a frame (it holds up to 262,144 entries: walked in one frame it froze
-// the game for a moment each time a unit was built).
+// The catalog's mod items by hash, built a slice a frame, by the clock: 12,000 entries a frame took up to 66 ms. It is
+// built soon after LPDFR starts, a little a frame, so it's there before you go on duty; when a car is waiting for it
+// (or you're on duty) the slices are bigger.
 std::unordered_map<uint32_t, uint64_t> g_index;
 uint32_t g_indexAt = 0;
 bool g_indexDone = false, g_indexFailed = false;
+bool g_indexAsked = false; // a car is waiting for it (also off duty: a car shown from the menu)
 
-void indexStep(uint32_t budget)
+// Where the catalog is now. The index is of one catalog: if the game puts another in its place, it's built again.
+struct Catalog
 {
-  if (g_indexDone || g_indexFailed || !check())
-    return;
-  if (!readable(g_base + kModItemCatalogRva, 8) || !readable(g_base + kItemDatabaseBaseRva, 8))
-  {
-    g_indexFailed = true;
-    return;
-  }
+  uint64_t db = 0, offsetsAt = 0;
+  uint32_t count = 0;
+  bool operator==(const Catalog& o) const { return db == o.db && offsetsAt == o.offsetsAt && count == o.count; }
+};
+Catalog g_indexOf;
+
+bool catalogNow(Catalog* out)
+{
+  if (!check() || !readable(g_base + kModItemCatalogRva, 8) || !readable(g_base + kItemDatabaseBaseRva, 8))
+    return false;
   const uint64_t cat = *reinterpret_cast<const uint64_t*>(g_base + kModItemCatalogRva);
-  const uint64_t db = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
-  if (!readable(cat + 0x14, 0xC) || !pointerLike(db))
+  out->db = *reinterpret_cast<const uint64_t*>(g_base + kItemDatabaseBaseRva);
+  if (!readable(cat + 0x14, 0xC) || !pointerLike(out->db))
+    return false;
+  out->count = *reinterpret_cast<const uint32_t*>(cat + 0x14);
+  out->offsetsAt = *reinterpret_cast<const uint64_t*>(cat + 0x18);
+  return out->count != 0 && out->count <= 262144 && readable(out->offsetsAt, size_t(out->count) * 4);
+}
+
+// MS: how long this frame may take. NEEDED: somebody waits for it. FALSE when the catalog can't be read (for good when
+// it was needed: every car waiting for the index would wait for ever; before that it may only not be there yet).
+bool indexStep(double ms, bool needed)
+{
+  if (g_indexDone || g_indexFailed)
+    return true;
+  Catalog c;
+  if (!catalogNow(&c))
   {
-    g_indexFailed = true;
-    return;
+    g_indexFailed = needed;
+    return false;
   }
-  const uint32_t count = *reinterpret_cast<const uint32_t*>(cat + 0x14);
-  const uint64_t offsetsAt = *reinterpret_cast<const uint64_t*>(cat + 0x18);
-  if (count == 0 || count > 262144 || !readable(offsetsAt, size_t(count) * 4))
+  if (!(c == g_indexOf))
   {
-    g_indexFailed = true;
-    return;
+    g_indexOf = c;
+    g_index.clear();
+    g_index.reserve(c.count);
+    g_indexAt = 0;
   }
-  const auto* offsets = reinterpret_cast<const uint32_t*>(offsetsAt);
-  const uint32_t end = std::min(count, g_indexAt + budget);
-  for (; g_indexAt < end; ++g_indexAt)
+  const uint64_t db = c.db;
+  const uint32_t count = c.count;
+  const auto* offsets = reinterpret_cast<const uint32_t*>(c.offsetsAt);
+  const double until = core::now() + ms / 1000.0;
+  for (uint32_t done = 1; g_indexAt < count; ++g_indexAt, ++done)
   {
+    if (done % 32 == 0 && core::now() >= until)
+      break;
     const uint32_t off = offsets[g_indexAt];
     if (!off || !readableFast(db + off, 0x24))
       continue;
@@ -248,6 +278,7 @@ void indexStep(uint32_t budget)
     g_indexDone = true;
     core::log("parts: the item catalog read (%u entries, %d mod items)", count, int(g_index.size()));
   }
+  return true;
 }
 
 // The catalog's definitions for these hashes (from the index; nothing until it's built).
@@ -324,14 +355,34 @@ void learnAround()
 
 void tick()
 {
-  // On duty: the catalog index a slice a frame (about 20 frames), ready before the first unit is built.
-  if (duty::on())
-    indexStep(12000);
+  static double s_early = 0;
+  static bool s_wasOn = false;
+  const double now = core::now();
+  const bool on = duty::on();
+  if (on && !s_wasOn && g_indexDone)
+  {
+    Catalog c;
+    if (catalogNow(&c) && !(c == g_indexOf))
+    {
+      core::log("parts: the game's item catalog has changed: read again");
+      g_indexDone = false;
+    }
+  }
+  s_wasOn = on;
+  if (on || g_indexAsked)
+    indexStep(3.0, true);
+  else if (s_early == 0)
+    s_early = now + 5.0; // the world has just loaded
+  else if (now >= s_early && !indexStep(0.7, false))
+    s_early = now + 10.0; // not there yet
 }
 
 bool ready()
 {
-  return g_indexDone || g_indexFailed;
+  if (g_indexDone || g_indexFailed)
+    return true;
+  g_indexAsked = true;
+  return false;
 }
 
 bool slotItem(const Vehicle& v, uint32_t slot, uint32_t* out)

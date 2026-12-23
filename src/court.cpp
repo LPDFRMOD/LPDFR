@@ -44,8 +44,10 @@ int weight(const std::string& charge)
   static const Rule rules[] = {
       {"attempted murder", 9}, {"murder", 10}, {"homicide", 10}, {"kidnap", 9},       {"armed robbery", 7},
       {"robbery", 6},     {"carjack", 6},    {"shots", 6},            {"shooting", 6},     {"assault on a police", 5},
+      {"battery on a law", 5}, {"discharging a firearm", 6}, {"controlled substance", 4},
       {"burglary", 4},    {"break-in", 4},   {"felony evading", 4},   {"stolen vehicle", 4}, {"grand theft", 4},
       {"trafficking", 5}, {"drug deal", 4},  {"weapon", 3},           {"brandish", 3},     {"assault", 3},
+      {"firearm", 3},
       {"battery", 3},     {"domestic", 3},   {"dui", 3},              {"warrant", 3},      {"hit and run", 4},
       {"contraband", 2},  {"possession", 2}, {"resisting", 2},        {"vandalism", 2},    {"trespass", 1},
       {"shoplift", 1},    {"disorderly", 1}, {"license", 1},          {"drunk", 1},        {"panhandl", 1},

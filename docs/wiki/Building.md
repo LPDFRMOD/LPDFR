@@ -36,13 +36,20 @@ pinned official ViceHook (downloaded once and checked against the release's SHA-
 | `armory.cpp`, `weaponparts.cpp`, `holster.cpp` | Duty weapons, the K17's weapon light, holster animations. |
 | `contacts.cpp`, `persona.cpp`, `questions.cpp`, `records.cpp` | Stops, people, questions, records, arrests and booking. |
 | `callouts.cpp` | Calls and the callouts API. |
+| `cases.cpp`, `stories.inc` | Investigations: what really happened on a call, who says what, what there is to find. |
 | `api.cpp` | The plugin API (`sdk/lpdfr/lpdfr.h`, [SDK](../SDK.md)): the function table, events, plugins' menu rows and callouts. |
 | `pursuit.cpp` | Pursuits. |
-| `backup.cpp`, `transport.cpp`, `tow.cpp` | Units. |
+| `backup.cpp`, `transport.cpp`, `tow.cpp`, `coroner.cpp` | Units. |
+| `approach.cpp`, `pathdrive.h` | How units drive in along the road you came by, to their place behind your car. |
+| `rolling.h` | When a unit's speed was taken off its car from one frame to the next, and is to be given back (used by `fleet.cpp`). |
+| `safespot.h` | Follows the road ahead and finds a better place for a stopped driver: a side street, a lot, else further on; nothing of the game in it. |
+| `menurows.h` | How the menu's rows are laid out: long texts go on over the next line, and the page scrolls by the rows' heights (used by `ui.cpp`). |
+| `wayin.h` | Finds a drivable way over open ground (round trees, walls, water and steep banks) and drives a unit along it; nothing of the game in it. |
+| `offroad.cpp` | Asks the game about the ground for `wayin.h` and steers backup, EMS, the K9, transport, the coroner and the tow truck in to you off the road, and out again. |
 | `fleet.cpp`, `vparts.cpp`, `elights.cpp`, `lightbar.cpp` | Police vehicles: models, looks, parts, lights. |
 | `scene.cpp` | Calm streets, shots fired, attackers, traffic control. |
 | `voice.cpp` | Voice commands (SAPI). |
-| `radio.cpp`, `eleven.cpp`, `lines.cpp` | The radio, voices, what people say. |
+| `radio.cpp`, `radiofx.h`, `eleven.cpp`, `lines.cpp` | The radio, voices, what people say. |
 | `ui.cpp`, `input.cpp` | The overlay UI, button icons, input and bindings. |
 | `game.cpp` | Wrappers around the game's natives. |
 

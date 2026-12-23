@@ -1,7 +1,8 @@
 # Controls
 
 LPDFR works fully with a controller or with keyboard and mouse. On a controller, LPDFR's actions are
-**LT + D-pad**, so they never clash with the game's own buttons.
+**LT + D-pad**. On duty, the D-pad, A and B are kept from the game while you hold LT; off duty only the
+menu's own button is.
 
 ## The main actions
 
@@ -9,7 +10,7 @@ LPDFR works fully with a controller or with keyboard and mouse. On a controller,
 | --- | :---: | :---: |
 | Police menu | **M** | **LT + D-pad →** |
 | Interact: talk to the person you face or aim at | **Y** | **LT + D-pad ↑** |
-| Pull over the car in front of you, or open the traffic stop | **B** | **LT + D-pad ←** |
+| Pull over the car in front of you, or open the traffic stop (from your car: the loudspeaker) | **B** | **LT + D-pad ←** |
 | Radio: answer a call, backup, pursuit units, transport | **T** | **LT + D-pad ↓** |
 | Prompts in the world (locker room, motor pool) | **E** | **LT + A** |
 | Push to talk: speak to dispatch or the person in front of you | hold **K** | hold **R3** |
@@ -47,6 +48,8 @@ PlayStation) when you use a pad, key caps and the mouse when you use keyboard an
 as you touch the other device. See [On-screen UI](On-Screen-UI.md).
 
 ## Rebinding
-**Menu → Controls**: pick an action, then press the new key or button. On a controller you can also
-change the modifier (LT by default). Bindings are saved in `lpdfr.ini` (see [Settings](Settings.md)).
+**Menu → Controls**: pick an action, then press the new key or button (Esc cancels). The keys the menus use
+(arrows, Enter, Backspace, Numpad 0, 2, 4, 5, 6 and 8) and 1 to 5 can't be taken, and you're told when a key or
+button already does something else in LPDFR. The controller's modifier (LT by default) is `pad_modifier` in
+`lpdfr.ini`, where the bindings are saved too (see [Settings](Settings.md)).
 The defaults stay clear of F5 to F10 (VODKA and larp hotkeys) and of keys VODKA turns into pad buttons.

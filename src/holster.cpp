@@ -113,13 +113,11 @@ bool streamed(double now)
   {
     if (g_ready[i] && yes(vh::invoke<uint64_t>(kDictLoaded, dicts[i])))
       continue;
-    g_ready[i] = false;
-    all = false;
     if (g_requestUntil == 0)
       g_requestUntil = now + 15.0;
     vh::invoke<void>(kRequestDict, dicts[i]);
-    if (yes(vh::invoke<uint64_t>(kDictLoaded, dicts[i])))
-      g_ready[i] = true;
+    g_ready[i] = yes(vh::invoke<uint64_t>(kDictLoaded, dicts[i]));
+    all = all && g_ready[i];
   }
   if (all)
   {
@@ -218,12 +216,14 @@ void tick(double now)
   const Ped p = game::me();
   if (!g_enabled || !duty::on() || !available() || !game::exists(p))
   {
+    g_requestUntil = 0; // the wait for the animations starts again when they're asked for again
     if (g_move && game::exists(p))
       finish(p, true);
     return;
   }
   if (game::dead(p) || game::inVehicle(p) || (game::has(kRagdoll) && yes(vh::invoke<uint64_t>(kRagdoll, p))))
   {
+    g_requestUntil = 0;
     finish(p, true);
     return;
   }
@@ -232,7 +232,9 @@ void tick(double now)
 
   const uint32_t held = uint32_t(vh::invoke<uint64_t>(kHeldWeapon, p));
   const uint32_t hand = weaponAt(p, 0), hip = weaponAt(p, 2);
-  const bool empty = held == 0 || held == kUnarmed;
+  // (Bare hands have a number of their own for some people.)
+  const bool empty = held == 0 || held == kUnarmed ||
+                     (game::has(0x12D191DEF700EF66ull) && held == uint32_t(WEAPON::_GET_DEFAULT_UNARMED_WEAPON_HASH(p)));
 
   if (g_move)
   {
@@ -241,8 +243,9 @@ void tick(double now)
     // Another weapon picked from the wheel: let the game have it.
     if (!empty && held != m.weapon)
     {
+      const Move ended = m;
       g_move.reset();
-      stopClip(p, m);
+      stopClip(p, ended);
       return;
     }
     const bool on = playing(p, m);

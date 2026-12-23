@@ -19,7 +19,7 @@
 #include "main.h"
 
 #define MOD_NAME "LPDFR"
-#define MOD_VERSION "0.9.2"
+#define MOD_VERSION "0.9.5"
 #define MOD_DIR L"lpdfr"
 
 extern HMODULE g_module;
@@ -27,6 +27,8 @@ extern HMODULE g_module;
 namespace core
 {
 std::string fmt(const char* f, ...);
+// TRUE when all N bytes at P can be read. Asks Windows once a region, not once a page.
+bool readable(uint64_t p, size_t n);
 void log(const char* f, ...);
 // Writes buffered log lines out: at most every 250 ms (called each frame), or now with force (shutdown).
 void flushLog(bool force = false);
@@ -42,6 +44,7 @@ bool chance(float p);
 // Units for everything shown or said (lpdfr.ini units = imperial / metric; imperial by default: mph, feet, miles).
 bool metric();
 void setMetric(bool on);
+void reloadUnits(); // read from lpdfr.ini again the next time they're asked for
 std::string distance(float metres);       // "320 ft", "0.4 mi" / "250 m", "1.2 km"
 std::string spokenDistance(float metres); // "about 300 feet", "about 2.5 miles" / "about 300 metres"
 float speedValue(float ms);               // m/s in mph or km/h
@@ -59,6 +62,7 @@ std::string toUtf8(const std::wstring& w);
 struct Ini
 {
   std::vector<std::pair<std::string, std::string>> kv;
+  bool unread = false; // load() found the file but couldn't read it: save() leaves it alone
   bool load(const std::wstring& path);
   bool save(const std::wstring& path) const;
   std::string get(const std::string& k, const std::string& def = "") const;

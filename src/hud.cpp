@@ -744,8 +744,9 @@ void statusBar(const Status& s)
       t.pop_back();
     return t + "...";
   };
-  const std::string title = fitTo(s.title.empty() ? "Available for calls" : s.title, 0.0165f, room);
-  text((s.code3 ? "CODE 3  \xC2\xB7  " : "") + title, tx, y + 0.008f, 0.0165f, 0xFFFFFFFF);
+  const std::string title =
+      fitTo((s.code3 ? "CODE 3  \xC2\xB7  " : "") + (s.title.empty() ? std::string("Available for calls") : s.title), 0.0165f, room);
+  text(title, tx, y + 0.008f, 0.0165f, 0xFFFFFFFF);
   const std::string where = fitTo(s.where, 0.0122f, room - (s.state == State::Dispatch ? 0.06f : 0.f));
   if (!s.key.empty() && s.state == State::Dispatch)
   {

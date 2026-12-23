@@ -13,6 +13,7 @@
 
 #include <cctype>
 #include <cstring>
+#include <deque>
 #include <random>
 
 namespace callouts
@@ -76,11 +77,15 @@ struct Def
   int minSuspects = 0, maxSuspects = 0; // single and group calls: how many (0: the kind's own number)
   std::vector<Event> events;
   bool eventsSet = false; // any event= line (event=none clears): without one, a replacement keeps the old twists
+  bool gone = false;  // removed: dropped once no call is on
   std::string source; // where it came from (built-in, callouts.ini, a pack, a mod)
   int script = -1;    // Kind::Script: the plugin call's index in api.cpp
   // Title and details are still LPDFR's own (callouts.ini starts as a copy of them): at a named place they're swapped
   // for text that fits the place. Someone's own text is left as they wrote it.
   bool stockText = false;
+  std::string caseId; // case=: whose story it has ("" its own id's, "none" no investigation)
+  std::vector<PlaceKind> places; // place=: the kinds of named place it happens at (none with placesSet: on a street)
+  bool placesSet = false;
 };
 
 const char* const kDefaults = R"(# LPDFR callouts. Each [section] is one call dispatch can send you.
@@ -107,6 +112,8 @@ const char* const kDefaults = R"(# LPDFR callouts. Each [section] is one call di
 #   suspects  how many people (single and group calls), like 2 or 1-3
 #   title / details / on_scene can hold variants: Burglary|Break-in  (one is picked each time), and
 #             {district} {direction} {distance} {desc} {callsign} {place} are filled in
+#   place     where it happens (people on foot): store, gas, bar, food, bank, park, venue, home, gym or
+#             street, one or several like store,gas (left out: LPDFR's own choice for that call)
 #   event     a twist, as many lines as you like:  event=<when> [chance%] -> <what>[:<text>]
 #             when:  arrive | after:<seconds> | near:<metres> | stopped
 #             what:  flee | fight | surrender | comply | arm   (add :all for every suspect)
@@ -406,7 +413,7 @@ flee=40
 fight=30
 weight=6
 code=3
-event=stopped 30% -> fight:all
+event=stopped 10% -> fight
 
 [wrongway]
 title=Wrong-way driver|Vehicle driving against traffic
@@ -541,7 +548,9 @@ weight=4
 code=3
 )";
 
-std::vector<Def> g_defs;
+// A deque, and calls are only marked when they're removed (dropped between calls, in the tick): plugins may add and
+// remove calls from their callbacks while a definition is in use, and neither moves it.
+std::deque<Def> g_defs;
 std::vector<Def> g_apiDefs; // calls other mods registered (kept when the files are loaded again)
 struct Inbox
 {
@@ -596,6 +605,8 @@ struct Suspect
   bool resolved = false;
   const char* outcome = nullptr;
   double farSince = 0, nextAim = 0;
+  bool yields = false; // still driving, and will pull over for your lights or your signal
+  double behindSince = 0;
 };
 
 enum class State
@@ -612,6 +623,8 @@ struct Call
   int def = 0;
   std::vector<Suspect> suspects;
   Ped victim;    // assault victim or attacked officer
+  Ped witness;   // someone who saw it (cases.cpp)
+  bool parked = false; // two drivers who have pulled over and got out before you get there
   double offeredAt = 0, acceptedAt = 0;
   // A call away from you: the people are made at the scene when you get close.
   bool atScene = false, spawned = false;
@@ -619,6 +632,10 @@ struct Call
   float sceneHeading = 0.f;
   int sceneBlip = 0;
   std::vector<uint64_t> pedModels, carModels; // what people and cars look like around here
+  // Their models are asked for on the way there, so making them doesn't hold up LPDFR's script (and the HUD it draws).
+  bool castChosen = false, castLoaded = false;
+  double nextPrefetch = 0, castWaitSince = 0;
+  std::string officerModel; // "officer needs assistance": who the officer will be
   std::string title, details, onScene;        // this call's text (a variant, placeholders filled)
   std::vector<char> fired;                    // the definition's events that already happened
   std::vector<char> globalFired;              // the twists every call can have
@@ -649,9 +666,14 @@ bool engaged()
          ambient::status(&crime) || transport::busy() || g_1099;
 }
 double g_nextOffer = 0;
+void giveStory(bool moving);
+bool parkBoth();
 bool spawnActors(); // the people of a call away from you, made when you get close
+void prefetch(double now);
+bool castReady(double now, float away);
 void startScene();
 bool g_waypoint = false; // LPDFR set the map waypoint for this call
+bool g_ending = false;   // a plugin call's onEnded is running: ending the call from there does nothing more
 std::string g_endHow;    // how the call ended, for a plugin call's onEnded ("Cancelled" when it was just dropped)
 Vector3 g_waypointAt{};
 double g_nextWaypoint = 0;
@@ -679,19 +701,28 @@ bool drivers(Kind k)
   return k == Kind::Driver || k == Kind::Racers;
 }
 
-Kind kindOf(const std::string& s)
+// FALSE: no such kind.
+bool kindOf(const std::string& s, Kind* out)
 {
-  if (s == "assault")
-    return Kind::Assault;
-  if (s == "group")
-    return Kind::Group;
-  if (s == "driver")
-    return Kind::Driver;
-  if (s == "racers")
-    return Kind::Racers;
-  if (s == "officer")
-    return Kind::Officer;
-  return Kind::Single;
+  static const std::pair<const char*, Kind> k[] = {{"single", Kind::Single}, {"assault", Kind::Assault},
+                                                   {"group", Kind::Group},   {"driver", Kind::Driver},
+                                                   {"racers", Kind::Racers}, {"officer", Kind::Officer}};
+  for (const auto& e : k)
+    if (s == e.first)
+      return *out = e.second, true;
+  return false;
+}
+
+bool placeOf(const std::string& s, PlaceKind* out)
+{
+  static const std::pair<const char*, PlaceKind> k[] = {
+      {"store", PlaceKind::Store}, {"gas", PlaceKind::Gas},   {"bar", PlaceKind::Bar},
+      {"food", PlaceKind::Food},   {"bank", PlaceKind::Bank}, {"park", PlaceKind::Park},
+      {"venue", PlaceKind::Venue}, {"home", PlaceKind::Home}, {"gym", PlaceKind::Gym}};
+  for (const auto& e : k)
+    if (s == e.first)
+      return *out = e.second, true;
+  return false;
 }
 
 std::string lower(std::string s)
@@ -757,13 +788,26 @@ bool parseEvent(const std::string& line, Event* e)
   return true;
 }
 
-std::vector<Def> parse(const std::string& text)
+// SOURCE (a file or a mod) is for the log: whatever isn't understood is reported with its line.
+std::vector<Def> parse(const std::string& text, const std::string& source)
 {
   std::vector<Def> out;
   Def* cur = nullptr;
-  size_t at = 0;
+  int lineNo = 0;
+  auto wrong = [&](const char* what, const std::string& line) {
+    core::log("callouts: %s line %d%s%s%s: %s: %s", source.c_str(), lineNo, cur ? " [" : "", cur ? cur->id.c_str() : "",
+              cur ? "]" : "", what, line.substr(0, 120).c_str());
+  };
+  if (text.size() >= 2 && ((text[0] == '\xFF' && text[1] == '\xFE') || (text[0] == '\xFE' && text[1] == '\xFF')))
+  {
+    core::log("callouts: %s is saved as UTF-16 and can't be read: save it as UTF-8", source.c_str());
+    return out;
+  }
+  // Some editors put a mark in front of UTF-8 text: with it the first [section] wasn't seen as one.
+  size_t at = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0;
   while (at <= text.size())
   {
+    ++lineNo;
     size_t end = text.find('\n', at);
     if (end == std::string::npos)
       end = text.size();
@@ -784,11 +828,16 @@ std::vector<Def> parse(const std::string& text)
       cur = &out.back();
       cur->id = line.substr(1, close == std::string::npos ? std::string::npos : close - 1);
       cur->title = cur->id;
+      if (close == std::string::npos)
+        wrong("a section without its ]", line);
       continue;
     }
     const size_t eq = line.find('=');
     if (!cur || eq == std::string::npos)
+    {
+      wrong(cur ? "not a key=value line" : "a line before the first [section]", line);
       continue;
+    }
     std::string k = line.substr(0, eq), v = line.substr(eq + 1);
     while (!k.empty() && (k.back() == ' ' || k.back() == '\t'))
       k.pop_back();
@@ -808,8 +857,27 @@ std::vector<Def> parse(const std::string& text)
       std::string lv = v;
       for (char& c : lv)
         c = char(tolower(static_cast<unsigned char>(c)));
-      cur->kind = kindOf(lv);
+      if (!kindOf(lv, &cur->kind))
+        wrong("no such kind (single is used)", v);
     }
+    else if (k == "place")
+    {
+      cur->placesSet = true;
+      const std::string list = lower(v);
+      for (size_t p = 0; p <= list.size();)
+      {
+        const size_t comma = std::min(list.find(',', p), list.size());
+        const std::string name = trim(list.substr(p, comma - p));
+        PlaceKind pk;
+        if (placeOf(name, &pk))
+          cur->places.push_back(pk);
+        else if (!name.empty() && name != "street")
+          wrong("no such place", name);
+        p = comma + 1;
+      }
+    }
+    else if (k == "case")
+      cur->caseId = lower(v);
     else if (k == "comply")
       cur->comply = std::max(0, n);
     else if (k == "flee")
@@ -846,15 +914,17 @@ std::vector<Def> parse(const std::string& text)
       if (parseEvent(v, &e))
         cur->events.push_back(e);
       else
-        core::log("callouts: [%s] event not understood: %s", cur->id.c_str(), v.c_str());
+        wrong("event not understood", v);
     }
+    else
+      wrong("no such key", k);
   }
   return out;
 }
 
 bool usable(const Def& d)
 {
-  return d.enabled && d.weight >= 0 && d.comply + d.flee + d.fight > 0; // weight 0: only offered on request
+  return !d.gone && d.enabled && d.weight >= 0 && d.comply + d.flee + d.fight > 0; // weight 0: only offered on request
 }
 
 const char* compass(Vector3 from, Vector3 to)
@@ -895,18 +965,47 @@ void scheduleNext(double now)
   g_nextOffer = now + base * double(core::randFloat(0.7f, 1.3f));
 }
 
+void emit(const char* name, const std::string& json);
+std::string jsonText(const std::string& s);
+
 void releaseAll()
 {
-  if (scripted())
+  if (g_ending)
+    return;
+  // However it ends (over, declined, timed out, dropped by your death or the end of the shift), other mods hear it.
+  if (g.state != State::None)
   {
-    const int script = def().script;
     const std::string how = g_endHow.empty() ? "Cancelled" : g_endHow;
-    g_endHow.clear();
-    api::calloutEnded(script, how.c_str()); // before the call is cleared: getCallout still sees it
+    emit("lpdfr.callout.ended", core::fmt("{\"id\":%s,\"title\":%s,\"outcome\":%s}", jsonText(def().id).c_str(),
+                                          jsonText(g.title).c_str(), jsonText(how).c_str()));
+    if (scripted())
+    {
+      const int script = def().script;
+      g_ending = true;
+      api::calloutEnded(script, how.c_str()); // before the call is cleared: getCallout still sees it
+      g_ending = false;
+    }
+  }
+  if (g.castChosen) // asked for on the way: no longer needed
+  {
+    for (uint64_t m : g.pedModels)
+      game::releaseModel(m);
+    for (uint64_t m : g.carModels)
+      game::releaseModel(m);
+    if (!g.officerModel.empty())
+      game::releaseModel(game::modelKey(g.officerModel.c_str()));
   }
   g_endHow.clear();
   dropWaypoint();
   game::blipRemove(g.sceneBlip);
+  if (game::exists(g.witness) && !contacts::known(g.witness))
+  {
+    game::ignoreWorld(g.witness, false);
+    game::clearTasks(g.witness, false);
+    game::wander(g.witness);
+    game::release(g.witness);
+  }
+  cases::clear();
   for (Suspect& s : g.suspects)
   {
     game::blipRemove(s.blip);
@@ -920,6 +1019,19 @@ void releaseAll()
       game::clearTasks(s.ped, false);
       if (game::inVehicle(s.ped))
         game::driveWander(s.ped, game::vehicleOf(s.ped), 14.f, game::drive::kNormal);
+      else if (g.parked && game::exists(s.car) && game::enterVehicle(s.ped, s.car, -1, 1.f))
+      {
+        // Back to the car they got out of, and away.
+        const Ped who = s.ped;
+        const Vehicle theirs = s.car;
+        game::indicators(theirs, false, false);
+        for (double t : {5.0, 10.0, 15.0})
+          radio::later(t, [who, theirs] {
+            if (game::exists(who) && game::exists(theirs) && !contacts::known(who) && !pursuit::involves(who) &&
+                game::inVehicle(who) && game::vehicleOf(who) == theirs && game::speed(theirs) < 1.f)
+              game::resumeDriving(who, theirs);
+          });
+      }
       else
         game::wander(s.ped);
       game::release(s.ped);
@@ -939,9 +1051,10 @@ void releaseAll()
     g = Call{};
     return;
   }
-  if (g.victim.valid())
+  if (g.victim.valid() && g.state != State::None && def().kind == Kind::Officer)
     game::unclaim(g.victim); // even if the game deleted them (the claim list would keep a stale handle)
-  if (game::exists(g.victim))
+  // Not a victim you stopped or have in cuffs: they're yours until you let them go.
+  if (game::exists(g.victim) && !contacts::known(g.victim))
   {
     game::ignoreWorld(g.victim, false);
     game::release(g.victim);
@@ -1123,6 +1236,8 @@ const std::vector<PlaceKind>& placesFor(const Def& d)
   static const std::vector<K> none;
   if (drivers(d.kind))
     return none;
+  if (d.placesSet)
+    return d.places;
   struct Row
   {
     const char* id;
@@ -1137,7 +1252,9 @@ const std::vector<PlaceKind>& placesFor(const Def& d)
       {"drugdeal", {K::Park, K::Venue, K::Gas}},      {"noise", {K::Bar, K::Venue, K::Home}},
       {"domestic", {K::Home}},                        {"trespass", {K::Venue, K::Park, K::Store}},
       {"shots", {K::Park, K::Venue, K::Bar}},         {"warrant", {K::Food, K::Store, K::Gas, K::Bar}},
-      {"officer", {K::Gas, K::Store, K::Park}},
+      {"officer", {K::Gas, K::Store, K::Park}},        {"robbery", {K::Store, K::Gas, K::Store}},
+      {"barfight", {K::Bar}},                         {"harassment", {K::Store, K::Food, K::Park, K::Bar}},
+      {"felon", {K::Store, K::Gas, K::Food}},         {"crisis", {K::Park, K::Store, K::Gas}},
   };
   for (const Row& r : rows)
     if (d.id == r.id)
@@ -1229,6 +1346,20 @@ bool placeText(const std::string& id, PlaceKind k, std::string* title, std::stri
       {"warrant", -1, nullptr,
        "A person with an outstanding warrant was seen at {place}.|Staff at {place} recognised a wanted person."},
       {"officer", -1, nullptr, "An officer is being attacked at {place}. All available units respond."},
+      {"robbery", -1, nullptr,
+       "The clerk at {place} reports a robbery at gunpoint. The suspect is still nearby.|A person with a gun just "
+       "robbed {place}."},
+      {"barfight", -1, nullptr,
+       "Bouncers at {place} report a brawl spilling into the street.|Several drunk patrons are fighting outside "
+       "{place}."},
+      {"harassment", -1, nullptr,
+       "A caller at {place} reports someone following them and shouting at them.|A caller says someone keeps grabbing "
+       "people's arms outside {place}."},
+      {"felon", -1, nullptr,
+       "A person who walked away from a work program was seen at {place}.|A wanted felon was recognised at {place}."},
+      {"crisis", -1, nullptr,
+       "A caller reports a person shouting and talking to themselves outside {place}.|Staff at {place} ask for someone "
+       "to check on a distressed person outside."},
   };
   for (const Row& r : rows)
     if (id == r.id && (r.kind < 0 || r.kind == int(k)))
@@ -1278,6 +1409,45 @@ bool placeScene(const Def& d, Call& c, float lo, float hi)
   return false;
 }
 
+// The people and cars around you now (their models): looked at once for all the calls tried in the same moment.
+struct Around
+{
+  double at = -100;
+  std::vector<uint64_t> peds, cars;
+};
+const Around& modelsAround()
+{
+  static Around a;
+  if (core::now() - a.at < 2.0)
+    return a;
+  a = Around{};
+  a.at = core::now();
+  auto add = [](std::vector<uint64_t>& to, uint64_t m) {
+    if (m && std::find(to.begin(), to.end(), m) == to.end())
+      to.push_back(m);
+  };
+  for (const Ped& p : game::nearbyPeds(120.f, 48))
+    if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p) && !game::storyPed(p) &&
+        !game::storyModel(game::model(p)))
+      add(a.peds, game::model(p));
+  for (const Vehicle& v : game::nearbyVehicles(160.f, 32))
+  {
+    const Ped dr = game::driverOf(v);
+    if (game::exists(dr) && !game::isCop(dr))
+      add(a.cars, game::model(v));
+  }
+  // No traffic right here: parked cars will do (not police cars), so driving calls aren't skipped for it.
+  if (a.cars.empty())
+    for (const Vehicle& v : game::nearbyVehicles(200.f, 32))
+      if (!game::exists(game::driverOf(v)) && v != game::vehicleOf(game::me()) && elights::lightBar(v) != 1)
+        add(a.cars, game::model(v));
+  return a;
+}
+
+std::string g_noSpot;        // why the last call tried couldn't be set up (for the log)
+bool g_searched = false;     // ... and whether places or people were searched for it (that's the slow part)
+double g_noStreetAt = -100;  // no street spot was found then: the other calls of the same moment don't look again
+
 // A call away from you: a scene at a fitting place (or on a road) some distance off, with the kind of people and cars
 // seen here.
 bool buildScene(int index)
@@ -1287,13 +1457,29 @@ bool buildScene(int index)
   const Vector3 here = game::pos(game::me());
   float lo = 0, hi = 0;
   distanceBand(&lo, &hi);
-  const Def& sd = g_defs[size_t(index)];
+  const Def sd = g_defs[size_t(index)]; // a copy: a plugin's callback below may register calls (the list moves)
   bool found = false;
+  // Nobody (or no car) around to make the people from: known before anything is searched for.
+  if (sd.kind != Kind::Script)
+  {
+    const Around& a = modelsAround();
+    c.pedModels = a.peds, c.carModels = a.cars;
+    if (a.peds.empty() || (drivers(sd.kind) && a.cars.empty()))
+    {
+      g_noSpot = a.peds.empty() ? "nobody around to go by" : "no cars around to go by";
+      return false;
+    }
+    g_searched = true;
+  }
   if (sd.kind == Kind::Script)
   {
     // A plugin's call: may it be offered now, and does it pick its own spot?
     if (!api::calloutCan(sd.script))
+    {
+      if (g_noSpot.empty())
+        g_noSpot = "its plugin doesn't want it now";
       return false;
+    }
     Vector3 at{};
     float h = 0.f;
     if (api::calloutPick(sd.script, &at, &h))
@@ -1302,7 +1488,8 @@ bool buildScene(int index)
   else
     found = placeScene(sd, c, lo, hi);
   int highways = 0;
-  for (int tries = 0; tries < 32 && !found; ++tries)
+  const bool lookOnStreets = !found && core::now() - g_noStreetAt > 2.0;
+  for (int tries = 0; tries < 32 && !found && lookOnStreets; ++tries)
   {
     const float a = core::randFloat(0.f, 6.2832f), d = core::randFloat(lo, hi);
     const Vector3 probe = game::vec(here.x + std::cos(a) * d, here.y + std::sin(a) * d, here.z);
@@ -1321,38 +1508,15 @@ bool buildScene(int index)
       found = true;
     }
   }
-  if (highways)
-    core::log("callout: %d highway spot(s) skipped", highways);
   if (!found)
-    return false;
-  for (const Ped& p : game::nearbyPeds(120.f, 48))
-    if (game::isHuman(p) && !game::isCop(p) && !game::isPlayer(p) && !game::dead(p) && !game::storyPed(p))
-    {
-      const uint64_t m = game::model(p);
-      if (m && !game::storyModel(m) && std::find(c.pedModels.begin(), c.pedModels.end(), m) == c.pedModels.end())
-        c.pedModels.push_back(m);
-    }
-  for (const Vehicle& v : game::nearbyVehicles(160.f, 32))
   {
-    const Ped dr = game::driverOf(v);
-    if (game::exists(dr) && !game::isCop(dr))
+    if (lookOnStreets)
     {
-      const uint64_t m = game::model(v);
-      if (m && std::find(c.carModels.begin(), c.carModels.end(), m) == c.carModels.end())
-        c.carModels.push_back(m);
+      g_noStreetAt = core::now();
+      g_noSpot = highways ? "only highways at that distance" : "no street at that distance";
     }
-  }
-  // No traffic right here: parked cars will do (not police cars), so driving calls aren't skipped for it.
-  if (c.carModels.empty())
-    for (const Vehicle& v : game::nearbyVehicles(200.f, 32))
-    {
-      const uint64_t m = game::model(v);
-      if (m && !game::exists(game::driverOf(v)) && v != game::vehicleOf(game::me()) && elights::lightBar(v) != 1 &&
-          std::find(c.carModels.begin(), c.carModels.end(), m) == c.carModels.end())
-        c.carModels.push_back(m);
-    }
-  if (sd.kind != Kind::Script && (c.pedModels.empty() || (drivers(sd.kind) && c.carModels.empty())))
     return false;
+  }
   c.atScene = true;
   c.state = State::Pending;
   c.offeredAt = core::now();
@@ -1367,10 +1531,8 @@ bool build(int index)
   if (buildScene(index))
     return true;
   if (distance != 0 || g_defs[size_t(index)].kind == Kind::Script)
-  {
-    core::log("callout: no spot %s away found for this call; dispatch will try again", distance == 2 ? "far" : "medium");
     return false;
-  }
+  g_searched = true;
   return buildNear(index);
 }
 
@@ -1424,9 +1586,6 @@ std::string fill(std::string text)
       text.replace(p, strlen(k.first), k.second);
   return text;
 }
-
-void emit(const char* name, const std::string& json);
-std::string jsonText(const std::string& s);
 
 // Offers call INDEX (FALSE when it can't be set up here). Announced on screen, on the radio and on the bus.
 // The calls offered lately (ids, newest last): held back so the same few don't come round again and again. Kept
@@ -1521,8 +1680,23 @@ bool offerIndex(int index)
   return true;
 }
 
-bool offer()
+// No call could be set up where you are.
+void noCallHere()
 {
+  // Tried again every 20 s: logged every ten minutes, or after two when the reason is a new one.
+  static std::string s_told;
+  static double s_toldAt = -1e9;
+  if (core::now() - s_toldAt > (g_noSpot != s_told ? 120.0 : 600.0))
+  {
+    s_told = g_noSpot, s_toldAt = core::now();
+    core::log("callout: no call can be set up here (%s); dispatch keeps trying", g_noSpot.c_str());
+  }
+}
+
+// SPREAD: stops once it has taken a few milliseconds (*more is TRUE then: there are calls left to try).
+bool offer(bool spread = false, bool* more = nullptr)
+{
+  const double began = core::now();
   if (g_defs.empty())
     return false;
   loadRecent();
@@ -1532,13 +1706,13 @@ bool offer()
   // Weights are softened (square root) so a weight 12 call isn't three times a weight 4 one.
   int usable = 0;
   for (const Def& d : g_defs)
-    usable += d.weight > 0;
+    usable += d.weight > 0 && !d.gone;
   const long blocked = std::min<long>(12, usable / 3);
   std::vector<std::pair<float, int>> order;
   for (int i = 0; i < int(g_defs.size()); ++i)
   {
     const Def& d = g_defs[size_t(i)];
-    if (d.weight <= 0)
+    if (d.weight <= 0 || d.gone)
       continue;
     float w = std::sqrt(float(d.weight));
     float tier = 1.f; // 0: held back (tried only after every other call failed to set up)
@@ -1559,14 +1733,31 @@ bool offer()
   std::sort(order.begin(), order.end(), [](const std::pair<float, int>& a, const std::pair<float, int>& b) {
     return a.first > b.first;
   });
+  // A handful of searches at a time (each asks the game for dozens of spots): the rest get their turn next time.
+  int searches = 0;
+  g_noSpot.clear();
   for (const auto& o : order)
+  {
+    g_searched = false;
     if (offerIndex(o.second))
       return true;
+    if (g_searched && ++searches >= 10)
+      break;
+    if (spread && searches && core::now() - began > 0.004)
+    {
+      *more = true;
+      return false;
+    }
+  }
+  noCallHere();
   return false;
 }
 
 Act roll(const Def& d)
 {
+  // They've pulled over and got out to have it out with each other: mostly they'll talk to you.
+  if (g.parked)
+    return core::chance(0.84f) ? Act::Comply : core::chance(0.5f) ? Act::Flee : Act::Fight;
   const int total = d.comply + d.flee + d.fight;
   const int r = core::randInt(0, std::max(1, total) - 1);
   if (r < d.comply)
@@ -1585,8 +1776,19 @@ void act(Suspect& s, Act a)
   case Act::Comply:
     // They wait for you (facing you, or pulled up in their car): you stop them yourself when you get there (no
     // "you stopped X" or 10-11 from 50 m away, and their "stopped" twists fire when you do).
+    // A driver keeps driving, calmly, until your lights are behind them or you signal them (they used to brake to a
+    // stop in the lane the moment you came near).
     if (game::inVehicle(s.ped))
-      game::haltVehicle(game::vehicleOf(s.ped), s.ped);
+    {
+      const Vehicle car = game::vehicleOf(s.ped);
+      if (def().id == "asleep")
+        game::haltVehicle(car, s.ped);
+      else
+      {
+        game::driveWander(s.ped, car, 12.f, game::drive::kNormal);
+        s.yields = true;
+      }
+    }
     else
     {
       game::clearTasks(s.ped, false);
@@ -1630,6 +1832,10 @@ void resolve(Suspect& s, const char* outcome)
     return;
   s.resolved = true;
   s.outcome = outcome;
+  if (strcmp(outcome, "Suspect neutralized") == 0)
+    cases::dealt(s.ped, cases::Deal::Dead);
+  else if (strcmp(outcome, "Suspect escaped") == 0 || strcmp(outcome, "Suspect left the area") == 0)
+    cases::dealt(s.ped, cases::Deal::Gone);
   game::blipRemove(s.blip);
   core::log("callout suspect %s: %s", game::ref(s.ped).c_str(), outcome);
   emit("lpdfr.callout.suspect", core::fmt("{\"id\":%s,\"outcome\":%s}", jsonText(def().id).c_str(),
@@ -1747,18 +1953,24 @@ void accomplice(const std::string& what)
   const bool made = !p.valid();
   if (made)
   {
-    if (g.pedModels.empty())
-      for (const Ped& c : game::nearbyPeds(120.f, 32))
-        if (game::isHuman(c) && !game::isCop(c) && !game::isPlayer(c) && !game::dead(c) && !game::storyPed(c))
-          g.pedModels.push_back(game::model(c));
-    for (int tries = 0; tries < 10 && !p.valid(); ++tries)
+    // Only someone whose model is loaded now (no waiting for one in the middle of the scene): the call's own people,
+    // else whoever is around.
+    std::vector<uint64_t> ready;
+    for (uint64_t m : g.pedModels)
+      if (game::loadModel(m, 0))
+        ready.push_back(m);
+    if (ready.empty())
+      for (uint64_t m : modelsAround().peds)
+        if (game::loadModel(m, 0))
+          ready.push_back(m);
+    for (int tries = 0; tries < 10 && !p.valid() && !ready.empty(); ++tries)
     {
       const float a = core::randFloat(0.f, 6.283f), r = core::randFloat(40.f, 60.f);
       const Vector3 probe = game::vec(around.x + std::cos(a) * r, around.y + std::sin(a) * r, around.z);
       Vector3 spot;
       if (!fleet::footSpot(probe, &spot) || seen(spot) || game::dist(spot, game::pos(game::me())) < 30.f)
         continue;
-      p = spawnKey(anyOf(g.pedModels), spot, core::randFloat(0.f, 360.f));
+      p = spawnKey(anyOf(ready), spot, core::randFloat(0.f, 360.f));
     }
   }
   if (!game::exists(p))
@@ -1821,6 +2033,7 @@ void apply(const Event& e)
   case Action::VictimFlee:
     if (game::exists(g.victim) && !game::dead(g.victim) && !game::isCop(g.victim))
     {
+      cases::left(g.victim);
       game::ignoreWorld(g.victim, true);
       game::fleeFrom(g.victim, t >= 0 ? game::pos(g.suspects[size_t(t)].ped) : game::pos(game::me()));
     }
@@ -1866,7 +2079,7 @@ const std::vector<Event>& globalTwists()
     add(Trigger::Near, 5.f, 5, Action::Fight, "");           // swings when you get close
     add(Trigger::Stopped, 0.f, 6, Action::Accomplice, "flee"); // a friend turns up and runs for it
     add(Trigger::After, 50.f, 6, Action::Flee, "");          // runs while you're busy with it
-    add(Trigger::Stopped, 0.f, 10, Action::Surrender, "");   // gives up at once
+    add(Trigger::Near, 12.f, 10, Action::Surrender, "");     // gives up as you walk up
     return v;
   }();
   return k;
@@ -2103,7 +2316,7 @@ void subscribeApi()
 int indexOf(const std::string& id)
 {
   for (size_t i = 0; i < g_defs.size(); ++i)
-    if (g_defs[i].id == id)
+    if (g_defs[i].id == id && !g_defs[i].gone)
       return int(i);
   return -1;
 }
@@ -2133,7 +2346,8 @@ void handleApi(const Inbox& m)
   {
     std::string ids;
     for (const Def& d : g_defs)
-      ids += (ids.empty() ? "" : ",") + jsonText(d.id);
+      if (!d.gone)
+        ids += (ids.empty() ? "" : ",") + jsonText(d.id);
     emit("lpdfr.callouts", "{\"ids\":[" + ids + "]}");
   }
 }
@@ -2151,6 +2365,7 @@ void addApiDef(const Def& d)
   if (at >= 0 && g.state != State::None && g.def == at)
   {
     // The call in progress keeps its old definition until it ends; the new one goes in after it.
+    g_defs[size_t(at)].gone = true;
     g_defs.push_back(d);
     return;
   }
@@ -2163,11 +2378,15 @@ void addApiDef(const Def& d)
 int registerIni(const std::string& ini, const std::string& source)
 {
   int added = 0;
-  for (Def d : parse(ini))
+  for (Def d : parse(ini, source))
   {
     d.source = source;
     if (!usable(d))
+    {
+      core::log("callouts: %s [%s] left out: %s", source.c_str(), d.id.c_str(),
+                d.enabled ? "comply, flee and fight are all 0" : "enabled=0");
       continue;
+    }
     addApiDef(d);
     ++added;
   }
@@ -2197,14 +2416,9 @@ void removeById(const std::string& id)
 {
   g_apiDefs.erase(std::remove_if(g_apiDefs.begin(), g_apiDefs.end(), [&id](const Def& d) { return d.id == id; }),
                   g_apiDefs.end());
-  for (int at = int(g_defs.size()) - 1; at >= 0; --at)
-  {
-    if (g_defs[size_t(at)].id != id || (g.state != State::None && g.def == at))
-      continue;
-    g_defs.erase(g_defs.begin() + at);
-    if (g.state != State::None && g.def > at)
-      --g.def;
-  }
+  for (Def& d : g_defs)
+    if (d.id == id)
+      d.gone = true;
 }
 
 const char* offerById(const std::string& id)
@@ -2212,15 +2426,17 @@ const char* offerById(const std::string& id)
   // The last definition with that id (a replacement added while the old one was in progress comes after it).
   int at = -1;
   for (int i = 0; i < int(g_defs.size()); ++i)
-    if (g_defs[size_t(i)].id == id)
+    if (g_defs[size_t(i)].id == id && !g_defs[size_t(i)].gone)
       at = i;
+  g_noSpot.clear();
   const char* why = !duty::on() ? "off duty" : g.state != State::None ? "busy with a call" : at < 0 ? "unknown id" : holdReason();
   if (!why && !offerIndex(at))
+  {
     why = "no place for it here";
+    core::log("callout: %s can't be set up here (%s)", id.c_str(), g_noSpot.c_str());
+  }
   if (why)
     emit("lpdfr.callout.refused", core::fmt("{\"id\":%s,\"why\":%s}", jsonText(id).c_str(), jsonText(why).c_str()));
-  else
-    g_nextOffer = 1e18;
   return why;
 }
 
@@ -2287,12 +2503,12 @@ void load()
         all.push_back(d);
     }
   };
-  merge(parse(kDefaults), "built-in");
-  merge(parse(kExtra), "built-in");
+  merge(parse(kDefaults, "built-in"), "built-in");
+  merge(parse(kExtra, "built-in"), "built-in");
   const std::wstring path = core::dataDir() + L"callouts.ini";
   std::string text;
   if (readText(path, &text))
-    merge(parse(text), "callouts.ini");
+    merge(parse(text, "callouts.ini"), "callouts.ini");
   else if (FILE* out = _wfopen(path.c_str(), L"wb"))
   {
     fwrite(kDefaults, 1, strlen(kDefaults), out);
@@ -2318,15 +2534,18 @@ void load()
     std::string pack;
     if (!readText(dir + L"\\" + f, &pack))
       continue;
-    const std::string name(f.begin(), f.end());
-    const std::vector<Def> defs = parse(pack);
+    const std::string name = core::toUtf8(f);
+    const std::vector<Def> defs = parse(pack, "pack " + name);
     core::log("callout pack %s: %d call(s)", name.c_str(), int(defs.size()));
     merge(defs, "pack " + name);
   }
   for (const Def& d : g_apiDefs)
     merge({d}, d.source);
+  for (const Def& d : all)
+    if (d.enabled && !usable(d))
+      core::log("callouts: %s [%s] left out: comply, flee and fight are all 0", d.source.c_str(), d.id.c_str());
   all.erase(std::remove_if(all.begin(), all.end(), [](const Def& d) { return !usable(d); }), all.end());
-  g_defs = all;
+  g_defs.assign(all.begin(), all.end());
   subscribeApi();
   core::log("%d callouts loaded", int(g_defs.size()));
 }
@@ -2353,6 +2572,7 @@ std::string questioned(const Ped& p, int topic)
   const bool hostile = r.attitude == 2, nervous = r.attitude == 1, calm = r.attitude == 0;
   const bool hiding = r.contraband || r.armed || !r.warrant.empty();
   const bool bold = r.nerve >= 60;
+  const bool story = cases::part(p); // whether they did it, and own up to it, is the call's story
   const int roll = core::randInt(1, 100);
   persona::Conduct& c = persona::conduct(p);
   auto say = [&](const std::string& line) {
@@ -2376,9 +2596,12 @@ std::string questioned(const Ped& p, int topic)
       return swings();
     if ((nervous || hostile) && hiding && roll <= 25)
       return runs();
-    if ((calm || nervous) && roll <= (hiding ? 30 : 15))
+    if (!story && (calm || nervous) && roll <= (hiding ? 30 : 15))
     {
-      c.extra.push_back("Admitted to " + g.title);
+      // Charged with what the call was about; a call that isn't a crime (a welfare check) has nothing to charge.
+      const std::string charge = chargeFor(def().id);
+      if (!charge.empty() && std::find(c.extra.begin(), c.extra.end(), charge) == c.extra.end())
+        c.extra.push_back(charge);
       return say(core::chance(0.5f) ? "Okay, okay. Yes. It was me. I'm sorry." : "Fine. I did it. Happy now?") +
              "  (They confess.)";
     }
@@ -2428,6 +2651,12 @@ std::string questioned(const Ped& p, int topic)
       return say("Okay. Okay, I'll cooperate. Just tell me what you need.") + "  (They calm down.)";
     }
     break;
+  case 4: // what you found, put to them
+    if (hostile && roll <= (bold ? 18 : 8))
+      return swings();
+    if (hiding && roll <= 12)
+      return runs();
+    break;
   default:
     break;
   }
@@ -2450,7 +2679,7 @@ std::string chargeFor(const std::string& id)
   static const std::pair<const char*, const char*> k[] = {
       {"shoplifter", "Retail theft"},          {"burglary", "Burglary"},
       {"assault", "Assault and battery"},      {"fight", "Affray (fighting in public)"},
-      {"armed", "Armed robbery"},              {"brandishing", "Brandishing a firearm"},
+      {"armed", "Unlawful carrying of a firearm"}, {"brandishing", "Brandishing a firearm"},
       {"shots", "Discharging a firearm in public"}, {"drunk", "Drunk and disorderly"},
       {"domestic", "Domestic battery"},        {"trespass", "Trespassing"},
       {"vandalism", "Criminal mischief"},      {"drugdeal", "Sale of a controlled substance"},
@@ -2458,12 +2687,30 @@ std::string chargeFor(const std::string& id)
       {"reckless", "Reckless driving"},        {"racing", "Street racing"},
       {"hitrun", "Leaving the scene of a crash"}, {"hitrunped", "Hit and run causing injury"},
       {"panhandler", "Aggressive panhandling"}, {"officer", "Battery on a law enforcement officer"},
-      {"wrongway", "Reckless driving (wrong way)"},
+      {"wrongway", "Reckless driving (wrong way)"}, {"robbery", "Armed robbery"},
+      {"getaway", "Armed robbery"},            {"barfight", "Affray (fighting in public)"},
+      {"driveoff", "Fuel theft"},              {"harassment", "Harassment"},
+      {"roadrage", "Reckless driving (road rage)"}, {"streettakeover", "Reckless driving (street takeover)"},
   };
   for (const auto& e : k)
     if (id == e.first)
       return e.second;
   return std::string();
+}
+
+std::string placeName()
+{
+  return g.place.empty() ? "the scene" : g.place;
+}
+
+bool officerCall()
+{
+  return g.state != State::None && def().kind == Kind::Officer;
+}
+
+bool parkedScene()
+{
+  return g.parked;
 }
 
 int definitionCount()
@@ -2477,7 +2724,7 @@ void tick(double now)
   if (onDuty && !g_wasOnDuty)
     g_nextOffer = now + 30.0;
   if (!onDuty)
-    g_1099 = false, g_owe108 = false;
+    g_1099 = false, g_owe108 = false, g_busy = false; // the next shift starts 10-8
   g_wasOnDuty = onDuty;
   // Back 10-8: anything going on keeps the clock at now; a minute after the last of it, dispatch shows you 10-8
   // (calls and crimes on patrol wait until then). A 10-99 is yours to clear.
@@ -2502,6 +2749,8 @@ void tick(double now)
     g_inbox.erase(g_inbox.begin());
     handleApi(m);
   }
+  if (g.state == State::None) // nothing uses them now
+    g_defs.erase(std::remove_if(g_defs.begin(), g_defs.end(), [](const Def& d) { return d.gone; }), g_defs.end());
   for (size_t i = 0; i < g_leaving.size();)
   {
     Leaving& l = g_leaving[i];
@@ -2528,10 +2777,19 @@ void tick(double now)
       g_nextOffer = now + 60.0;
     if (duty::autoCallouts && now >= g_nextOffer && !pursuit::active() && !holdReason())
     {
-      if (!offer())
-        g_nextOffer = now + 20.0;
-      else
-        g_nextOffer = 1e18;
+      // Once offered, the next one is timed when this one ends (however it ends).
+      // Looking for a spot is heavy: a little at a time over the next moments, then a rest of 20 s.
+      static int s_parts = 0;
+      bool more = false;
+      if (offer(true, &more) || !more)
+        s_parts = 0;
+      else if (++s_parts >= 8)
+      {
+        noCallHere();
+        s_parts = 0, more = false;
+      }
+      if (g.state == State::None)
+        g_nextOffer = now + (more ? 0.2 : 20.0);
     }
     return;
   }
@@ -2552,6 +2810,9 @@ void tick(double now)
 
   const Ped self = game::me();
   const Vector3 here = game::pos(self);
+  if (g.state == State::EnRoute)
+    cases::enRoute(now - g.acceptedAt);
+  cases::tick(now);
   if (g.atScene && !g.spawned)
   {
     // Accepted long ago and never gone to: another unit takes it (or no new call would ever come).
@@ -2561,10 +2822,12 @@ void tick(double now)
       finish("Handled by another unit");
       return;
     }
-    // On the way: the people appear when you're close enough for the game to have the area loaded.
-    if (g_waypoint && now >= g_nextWaypoint)
-      g_nextWaypoint = now + 10.0;
-    if (game::dist2d(g.scene, here) < 170.f && !spawnActors() && g.state != State::None)
+    // On the way: the people appear when you're close enough for the game to have the area loaded. Their models are
+    // asked for before that.
+    const float away = game::dist2d(g.scene, here);
+    if (away < 400.f && def().kind != Kind::Script)
+      prefetch(now);
+    if (away < 170.f && castReady(now, away) && !spawnActors() && g.state != State::None)
     {
       core::notify("Dispatch: the caller hung up. Nothing found at the location.");
       finish("Nothing found");
@@ -2607,6 +2870,9 @@ void tick(double now)
       game::blipRemove(s.blip); // the pursuit has its own blip
       continue;
     }
+    // Stopped (by you, at gunpoint, after a chase): no longer fighting or running, whoever stopped them.
+    if ((s.act == Act::Fight || s.act == Act::Flee) && contacts::isStopped(s.ped))
+      s.act = Act::Comply;
     if (!s.blip)
       s.blip = game::blipAdd(game::pos(s.ped), "blip_style_heat_vehicle",
                              game::inVehicle(s.ped) ? "blip_car" : "blip_npc_target"); // back after a chase ended
@@ -2628,6 +2894,51 @@ void tick(double now)
     else
       s.farSince = 0;
 
+    // Still driving, and willing to stop: they pull over once your lights have been behind them a moment, or when the
+    // other driver of the call has been stopped.
+    if (s.yields && (contacts::isStopped(s.ped) || !game::inVehicle(s.ped)))
+      s.yields = false;
+    if (s.yields && g.state == State::OnScene)
+    {
+      const Vehicle mine = game::myVehicle();
+      bool behind = false, other = false;
+      if (game::exists(mine) && lightbar::car() == mine && lightbar::stage() > 0 && d < 35.f)
+      {
+        const Vector3 fwd = game::offset(mine, 0.f, 1.f, 0.f);
+        behind = (at.x - here.x) * (fwd.x - here.x) + (at.y - here.y) * (fwd.y - here.y) > 0.4f * d;
+      }
+      for (const Suspect& o : g.suspects)
+        other = other || (&o != &s && contacts::isStopped(o.ped) && game::dist(game::pos(o.ped), at) < 120.f);
+      if (!behind && !other)
+        s.behindSince = 0;
+      else if (s.behindSince == 0)
+        s.behindSince = now;
+      else if (now - s.behindSince > (other ? 2.5 : 1.5))
+      {
+        s.yields = false;
+        core::log("callout suspect %s: pulls over (%s)", game::ref(s.ped).c_str(), other ? "the other one has" : "your lights");
+        contacts::stop(s.ped, false);
+      }
+    }
+
+    // Down on the ground (tased) with you or an officer near: they give up, as in a chase. The nearest officer cuffs
+    // them, else you do.
+    if (s.act == Act::Fight && game::ragdoll(s.ped))
+    {
+      Ped nearest;
+      float nd = 25.f;
+      for (const Ped& o : backup::officers())
+        if (!game::inVehicle(o) && game::dist(game::pos(o), at) < nd)
+          nd = game::dist(game::pos(o), at), nearest = o;
+      if (nearest.valid() || d < 25.f)
+      {
+        core::log("callout suspect %s: down (tased): gives up", game::ref(s.ped).c_str());
+        surrender(s);
+        if (nearest.valid())
+          backup::takeIntoCustody(nearest, s.ped);
+        continue;
+      }
+    }
     if (s.act == Act::Fight && now >= s.nextAim)
     {
       s.nextAim = now + 1.5;
@@ -2635,6 +2946,20 @@ void tick(double now)
       if (aimed && core::chance(0.25f))
         surrender(s);
     }
+  }
+
+  // Over before you got there (every suspect dead, gone or caught): you were never on scene.
+  if (g.state == State::EnRoute && def().kind != Kind::Script && !g.suspects.empty() &&
+      std::all_of(g.suspects.begin(), g.suspects.end(), [](const Suspect& s) { return s.resolved; }))
+    return complete();
+  // Accepted long ago, the people are there, and you went somewhere else: another unit takes it.
+  if (g.state == State::EnRoute && g.acceptedAt > 0 && now - g.acceptedAt > 600.0 && focusDistance() > 320.f &&
+      std::none_of(g.suspects.begin(), g.suspects.end(),
+                   [](const Suspect& s) { return pursuit::involves(s.ped) || contacts::isStopped(s.ped); }))
+  {
+    core::notify("Dispatch: another unit has taken that call.");
+    finish("Handled by another unit");
+    return;
   }
 
   // The waypoint follows a scene that moves (a driver on the road).
@@ -2648,14 +2973,14 @@ void tick(double now)
       game::setWaypoint(at);
     }
   }
-  const float sceneRange = drivers(def().kind) ? 60.f : 35.f;
+  const float sceneRange = drivers(def().kind) && !g.parked ? 60.f : 35.f;
   if (g.state == State::EnRoute && focusDistance() < sceneRange)
   {
     g.state = State::OnScene;
     g.onSceneAt = now;
     dropWaypoint();
     core::log("callout on scene: %s", g.title.c_str());
-    radio::chirp();
+    radio::call("I'm on scene.");
     radio::say(core::fmt("Copy %s, on scene at %s.", radio::callsignSpoken().c_str(), radio::district(focus()).c_str()));
     {
       const Vector3 at = focus();
@@ -2674,8 +2999,12 @@ void tick(double now)
     else
       // The fight stops when you arrive: everyone reacts to you instead.
       for (Suspect& s : g.suspects)
-        if (!s.resolved && !pursuit::involves(s.ped))
+        if (!s.resolved && !pursuit::involves(s.ped) && !contacts::isStopped(s.ped))
           act(s, roll(def()));
+    cases::arrived();
+    if (g.onScene.empty() &&
+        std::any_of(g.suspects.begin(), g.suspects.end(), [](const Suspect& s) { return s.yields; }))
+      core::notify("They're still driving. Get behind them with your lights on, or signal them to pull over.");
     if (game::exists(g.victim) && !game::isCop(g.victim))
     {
       game::ignoreWorld(g.victim, false);
@@ -2699,7 +3028,7 @@ void tick(double now)
   bool all = true;
   for (const Suspect& s : g.suspects)
     all = all && s.resolved;
-  if (all)
+  if (all && !cases::unfinished(now))
     complete();
 }
 
@@ -2780,8 +3109,11 @@ void startScene()
   for (size_t i = 0; i < g.suspects.size(); ++i)
   {
     Suspect& s = g.suspects[i];
-    s.blip = game::blipAdd(game::pos(s.ped), "blip_style_heat_vehicle", drivers(d.kind) ? "blip_car" : "blip_npc_target");
+    s.blip = game::blipAdd(game::pos(s.ped), "blip_style_heat_vehicle",
+                           game::inVehicle(s.ped) ? "blip_car" : "blip_npc_target");
     contacts::addSuspect(s.ped);
+    if (g.parked && game::exists(s.car))
+      contacts::setCar(s.ped, s.car);
     if (d.armed > 0 && core::randInt(0, 99) < d.armed)
     {
       game::armBasic(s.ped);
@@ -2811,6 +3143,133 @@ void startScene()
   }
   else if (drivers(d.kind))
     driveScene(d);
+}
+
+// Who the people (and cars) of the call will be is chosen on the way there, and their models asked for every half
+// second until they're loaded.
+void prefetch(double now)
+{
+  if (now < g.nextPrefetch)
+    return;
+  g.nextPrefetch = now + 0.5;
+  if (!g.castChosen)
+  {
+    g.castChosen = true;
+    std::mt19937 rng(unsigned(core::randInt(0, 1 << 30)));
+    std::shuffle(g.pedModels.begin(), g.pedModels.end(), rng);
+    std::shuffle(g.carModels.begin(), g.carModels.end(), rng);
+    if (g.pedModels.size() > 4)
+      g.pedModels.resize(4);
+    if (!drivers(def().kind))
+      g.carModels.clear();
+    else if (g.carModels.size() > 2)
+      g.carModels.resize(2);
+    if (def().kind == Kind::Officer)
+      g.officerModel = duty::officerModel();
+  }
+  g.castLoaded = true;
+  for (uint64_t m : g.pedModels)
+    g.castLoaded = game::loadModel(m, 0) && g.castLoaded; // 0: asks for it and looks, no wait
+  for (uint64_t m : g.carModels)
+    g.castLoaded = game::loadModel(m, 0) && g.castLoaded;
+  if (!g.officerModel.empty())
+    g.castLoaded = game::loadModel(game::modelKey(g.officerModel.c_str()), 0) && g.castLoaded;
+}
+
+// The people can be made now: every model is loaded, or it has taken long enough (then those that are loaded will do,
+// or the people around you, whose models are).
+bool castReady(double now, float away)
+{
+  if (def().kind == Kind::Script || g.castLoaded)
+    return true;
+  if (g.castWaitSince == 0)
+    g.castWaitSince = now;
+  if (now - g.castWaitSince < 5.0 && away > 110.f)
+    return false;
+  auto keepLoaded = [](std::vector<uint64_t>& v, const std::vector<uint64_t>& instead) {
+    auto missing = [](uint64_t m) {
+      if (game::loadModel(m, 0))
+        return false;
+      game::releaseModel(m); // no longer asked for
+      return true;
+    };
+    v.erase(std::remove_if(v.begin(), v.end(), missing), v.end());
+    if (!v.empty())
+      return;
+    v = instead;
+    v.erase(std::remove_if(v.begin(), v.end(), missing), v.end());
+  };
+  keepLoaded(g.pedModels, modelsAround().peds);
+  if (drivers(def().kind))
+    keepLoaded(g.carModels, modelsAround().cars);
+  core::log("callout: some models still weren't loaded %.0f m from the scene: going with %d kind(s) of people, %d of cars",
+            away, int(g.pedModels.size()), int(g.carModels.size()));
+  return true;
+}
+
+// The call's story gets its people.
+void giveStory(bool moving)
+{
+  std::vector<Ped> cast;
+  for (const Suspect& s : g.suspects)
+    cast.push_back(s.ped);
+  Vector3 at = game::pos(cast.front());
+  if (g.atScene && !g.parked)
+    at = g.scene;
+  cases::setCast(cast, g.victim, g.witness, moving, at);
+}
+
+// The two drivers have pulled in at the roadside, one behind the other, and stand between the cars having it out.
+// Done as they're made, out of your sight. FALSE: no room (they're left driving).
+bool parkBoth()
+{
+  const Vehicle cars[2] = {g.suspects[0].car, g.suspects[1].car};
+  Vector3 spot;
+  if (!game::exists(cars[0]) || !game::exists(cars[1]) || !game::roadsideSpot(cars[0], &spot))
+    return false;
+  // Along the road there, the way they were going.
+  float h = g.sceneHeading, rh = 0.f;
+  Vector3 node;
+  if (fleet::roadAt(spot, &node, &rh) && game::dist2d(node, spot) < 20.f)
+  {
+    const float off = std::fabs(std::remainder(rh - h, 360.f));
+    h = off <= 90.f ? rh : rh + 180.f;
+  }
+  const float a = h * 0.0174533f, gap = game::halfLength(cars[0], 2.4f) + game::halfLength(cars[1], 2.4f) + 2.2f;
+  const Vector3 second = game::vec(spot.x + std::sin(a) * gap, spot.y - std::cos(a) * gap, spot.z);
+  for (const Vehicle& v : game::nearbyVehicles(game::dist(spot, game::pos(game::me())) + 30.f, 64))
+    if (v != cars[0] && v != cars[1] &&
+        (game::dist2d(game::pos(v), spot) < 5.f || game::dist2d(game::pos(v), second) < 5.f))
+    {
+      core::log("callout: a car stands where the drivers would pull over: they keep driving");
+      return false;
+    }
+  if (seen(spot) || seen(second))
+    return false;
+  for (int i = 0; i < 2; ++i)
+  {
+    const Vector3 to = i ? second : spot;
+    game::teleport(cars[i], game::vec(to.x, to.y, to.z + 0.5f));
+    game::setHeading(cars[i], h);
+    game::haltVehicle(cars[i], Ped{});
+    game::indicators(cars[i], true, true); // hazards
+  }
+  for (int i = 0; i < 2; ++i)
+  {
+    // On the kerb side, by the gap between the two cars.
+    game::teleport(g.suspects[size_t(i)].ped,
+                   game::offset(cars[0], 1.9f, -game::halfLength(cars[0], 2.4f) - (i ? 1.7f : 0.3f), 0.2f));
+  }
+  for (int i = 0; i < 2; ++i)
+  {
+    const Ped p = g.suspects[size_t(i)].ped;
+    game::ignoreWorld(p, true);
+    game::turnToFace(p, g.suspects[size_t(1 - i)].ped);
+    game::standStill(p, -1);
+  }
+  g.scene = game::pos(g.suspects[0].ped);
+  core::log("callout: both drivers have pulled over and got out, %.0f m from you", game::distTo(g.suspects[0].ped));
+  return true;
 }
 
 // You're close to the scene: the people of the call are made there.
@@ -2844,20 +3303,23 @@ bool spawnActors()
     Vehicle car;
     const uint64_t cm = anyOf(g.carModels);
     if (!cm || !game::loadModel(cm, 4000))
-      return Ped{};
+      return Suspect{};
     game::createVehicle(cm, at, h, &car);
     game::releaseModel(cm);
     if (!game::exists(car))
-      return Ped{};
+      return Suspect{};
     Ped p = spawnKey(anyOf(g.pedModels), game::offset(car, -2.f, 0.f, 0.f), h);
     if (!game::exists(p))
     {
       game::removeVehicle(car);
-      return Ped{};
+      return Suspect{};
     }
-    game::seatIn(p, car, -1);
+    if (!g.parked) // (parkBoth stands them beside it)
+      game::seatIn(p, car, -1);
     game::keep(car);
-    return p; // how they drive is the call's (startScene)
+    Suspect made;
+    made.ped = p, made.car = car;
+    return made; // how they drive is the call's (startScene)
   };
   switch (d.kind)
   {
@@ -2880,11 +3342,11 @@ bool spawnActors()
     break;
   }
   case Kind::Driver:
-    g.suspects.push_back({driver(0.f)});
+    g.suspects.push_back(driver(0.f));
     break;
   case Kind::Racers:
-    g.suspects.push_back({driver(12.f)}); // the one in front leads, the other follows
-    g.suspects.push_back({driver(0.f)});
+    g.suspects.push_back(driver(12.f)); // the one in front leads, the other follows
+    g.suspects.push_back(driver(0.f));
     break;
   case Kind::Script:
     break; // made by the plugin (above)
@@ -2893,7 +3355,8 @@ bool spawnActors()
     g.suspects.push_back({onFoot(0.f, 0.f)});
     Vector3 spot = node;
     fleet::footSpot(game::vec(node.x + 2.f, node.y, node.z), &spot);
-    g.victim = fleet::spawnPed({duty::officerModel(), "s_m_x_vb_policeambient_00"}, spot, 0.f);
+    g.victim = fleet::spawnPed({g.officerModel.empty() ? duty::officerModel() : g.officerModel, "s_m_x_vb_policeambient_00"},
+                                spot, 0.f);
     if (game::exists(g.victim))
     {
       // Armed to defend themselves, but a poor shot: with a full loadout and the game's aim they killed the
@@ -2908,6 +3371,12 @@ bool spawnActors()
   g.suspects.erase(std::remove_if(g.suspects.begin(), g.suspects.end(),
                                   [](const Suspect& s) { return !game::exists(s.ped); }),
                    g.suspects.end());
+  if (g.parked && !(g.suspects.size() == 2 && parkBoth()))
+  {
+    g.parked = false;
+    for (const Suspect& s : g.suspects)
+      game::seatIn(s.ped, s.car, -1);
+  }
   for (Suspect& s : g.suspects)
     if (game::inVehicle(s.ped))
       s.car = game::vehicleOf(s.ped); // made (and kept) for them: let go when the call ends
@@ -2933,7 +3402,28 @@ bool spawnActors()
   game::blipRemove(g.sceneBlip);
   if (g.suspects.empty())
     return false;
+  // Someone who saw it, a little way off (well away from a gun), watching.
+  const bool moving = drivers(d.kind) && !g.parked;
+  if (!moving && cases::wantsWitness())
+  {
+    const Vector3 at = game::pos(g.suspects[0].ped);
+    const float a = core::randFloat(0.f, 6.283f), r = d.armed >= 50 ? 24.f : 9.f;
+    Vector3 spot;
+    if (fleet::footSpot(game::vec(at.x + std::cos(a) * r, at.y + std::sin(a) * r, at.z), &spot) &&
+        game::dist(spot, at) > 5.f && game::dist(spot, at) < 45.f && std::fabs(spot.z - at.z) < 4.f)
+      g.witness = spawnKey(anyOf(g.pedModels), spot, core::randFloat(0.f, 360.f));
+    if (game::exists(g.witness))
+    {
+      game::keep(g.witness);
+      game::ignoreWorld(g.witness, true);
+      game::turnToFace(g.witness, g.suspects[0].ped);
+      game::standStill(g.witness, 60000);
+    }
+    else
+      g.witness = Ped{};
+  }
   prepare(g, d);
+  giveStory(moving);
   startScene();
   core::log("callout scene: %d people made at the scene", int(g.suspects.size()));
   return true;
@@ -2947,6 +3437,16 @@ void accept()
   g.state = State::EnRoute;
   g.acceptedAt = core::now();
   const Def& d = def();
+  if (d.kind != Kind::Script)
+  {
+    static const char* const kKinds[] = {"*single", "*assault", "*group", "*driver", "*racers", "officer"};
+    const std::string id = d.caseId.empty() ? d.id : d.caseId;
+    // Two drivers who got into it: mostly they've pulled over by the time you get there.
+    g.parked = g.atScene && d.kind == Kind::Racers && id == "roadrage" && core::chance(0.75f);
+    cases::open(id, kKinds[int(d.kind)], g.title);
+    if (!g.atScene)
+      giveStory(drivers(d.kind));
+  }
   if (g.atScene)
     g.sceneBlip = game::blipAdd(g.scene, "blip_style_heat_vehicle", "blip_npc_target");
   else
@@ -2956,7 +3456,7 @@ void accept()
   game::setWaypoint(g_waypointAt);
   g_waypoint = true;
   g_nextWaypoint = core::now() + 10.0;
-  radio::chirp();
+  radio::call(d.code == 3 ? "show me en route, code three." : "show me en route.");
   radio::say(core::fmt("Copy %s, show you en route%s.", radio::callsignSpoken().c_str(), d.code == 3 ? ", code three" : ""));
   emit("lpdfr.callout.accepted", core::fmt("{\"id\":%s,\"title\":%s}", jsonText(d.id).c_str(), jsonText(g.title).c_str()));
   if (d.kind == Kind::Script)
@@ -2976,22 +3476,34 @@ void decline()
 
 void finish(const char* how)
 {
-  if (g.state == State::None)
+  if (g.state == State::None || g_ending)
     return;
+  // Everyone dealt with, or statements taken, when you call it: that's a call you handled.
+  if (strcmp(how, "Code 4") == 0 && g.state == State::OnScene)
+  {
+    for (const Suspect& s : g.suspects)
+      if (s.outcome)
+        how = s.outcome;
+    if (strcmp(how, "Code 4") == 0 && cases::worked())
+      how = "Report taken";
+  }
   // A call nobody dealt with (another unit took it, nothing was found) isn't one you handled: no code four, not
   // counted.
   const bool unhandled = strcmp(how, "Handled by another unit") == 0 || strcmp(how, "Nothing found") == 0;
   const bool counted = (g.state == State::EnRoute || g.state == State::OnScene) && !unhandled;
   g_endHow = how;
   core::notify("Callout over (%s): %s.", g.title.c_str(), how);
-  emit("lpdfr.callout.ended", core::fmt("{\"id\":%s,\"title\":%s,\"outcome\":%s}", jsonText(def().id).c_str(),
-                                        jsonText(g.title).c_str(), jsonText(how).c_str()));
   if (counted)
+  {
+    radio::call("code four, I'm clear.");
     radio::say(core::fmt("Copy %s, code four, back in service.", radio::callsignSpoken().c_str()));
+  }
   else if (unhandled)
     radio::say(core::fmt("%s, disregard, that call is closed.", radio::callsignSpoken().c_str()));
   if (counted && strcmp(how, "Code 4") != 0)
     duty::countCallout();
+  if (counted && g.state == State::OnScene)
+    cases::debrief();
   releaseAll();
   scheduleNext(core::now());
 }
@@ -3003,9 +3515,13 @@ void released(const Ped& p)
       resolve(s, "Subject released");
 }
 
+// You died, or the shift is over: the call is dropped, and without a word you're neither 10-6 nor 10-99 any more (you
+// come back in service; both held every call for the rest of the shift). The next call is timed from now.
 void clear()
 {
   releaseAll();
+  g_busy = g_1099 = g_owe108 = false;
+  scheduleNext(core::now());
 }
 
 bool demandSurrender(const Ped& p)
@@ -3036,14 +3552,23 @@ std::vector<Person> people()
     Person p{s.ped, "SUSPECT", contacts::known(s.ped) ? contacts::status(s.ped) : "Talk to them", ui::kAmber};
     if (s.act == Act::Fight)
       p.tag = "HOSTILE", p.sub = "Fighting", p.accent = ui::kRed;
-    else if (s.act == Act::Flee || pursuit::involves(s.ped))
+    else if (pursuit::involves(s.ped))
       p.tag = "FLEEING", p.sub = "Stop them", p.accent = ui::kRed;
     out.push_back(p);
   }
   if (game::exists(g.victim) && !game::dead(g.victim) && !contacts::inCustody(g.victim))
     out.push_back({g.victim, officerCall ? "OFFICER" : "VICTIM",
-                   contacts::known(g.victim) ? contacts::status(g.victim) : (officerCall ? "Needs help" : "Talk to them"),
+                   contacts::known(g.victim)      ? contacts::status(g.victim)
+                   : officerCall                  ? "Needs help"
+                   : cases::spokenTo(g.victim)    ? "Statement taken"
+                                                  : "Talk to them",
                    officerCall ? ui::kBlue : ui::kGreen});
+  if (game::exists(g.witness) && !game::dead(g.witness) && !contacts::inCustody(g.witness))
+    out.push_back({g.witness, "WITNESS",
+                   contacts::known(g.witness)     ? contacts::status(g.witness)
+                   : cases::spokenTo(g.witness)   ? "Statement taken"
+                                                  : "Talk to them",
+                   ui::kGreen});
   return out;
 }
 
@@ -3054,7 +3579,7 @@ std::vector<Ped> hostiles()
     return out;
   for (const Suspect& s : g.suspects)
     if (!s.resolved && s.act == Act::Fight && game::exists(s.ped) && !game::dead(s.ped) &&
-        !contacts::inCustody(s.ped))
+        !contacts::inCustody(s.ped) && !contacts::isStopped(s.ped))
       out.push_back(s.ped);
   return out;
 }
@@ -3064,18 +3589,17 @@ void setBusy(bool busy)
   if (g_busy == busy)
     return;
   g_busy = busy;
-  radio::chirp();
   if (busy)
   {
     core::notify("10-6: you're busy. Dispatch holds your calls until you go 10-8.");
-    radio::say(core::fmt("%s, ten six.", radio::callsignSpoken().c_str()));
-    radio::later(2.5, [] { radio::say(core::fmt("Copy %s, ten six.", radio::callsignSpoken().c_str())); });
+    radio::call("show me ten six.");
+    radio::say(core::fmt("Copy %s, ten six.", radio::callsignSpoken().c_str()));
   }
   else
   {
     core::notify("10-8: back in service. Calls resume.");
-    radio::say(core::fmt("%s, ten eight.", radio::callsignSpoken().c_str()));
-    radio::later(2.5, [] { radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str())); });
+    radio::call("show me ten eight.");
+    radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str()));
     scheduleNext(core::now());
   }
 }
@@ -3113,12 +3637,9 @@ void clear1099()
   g_1099 = false;
   g_clearAt = core::now() - 60.0; // you said you're clear: no minute's wait on top
   g_owe108 = false;
-  radio::chirp();
   core::notify("10-8: back in service after the 10-99.");
-  radio::say(core::fmt("%s, ten eight, scene is code four.", radio::callsignSpoken().c_str()), true);
-  radio::later(2.5, [] {
-    radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str()), true);
-  });
+  radio::call("ten eight, scene is code four.");
+  radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str()), true);
 }
 
 void requestCall(const std::string& id);
@@ -3148,6 +3669,7 @@ void addRows(ui::Items& items)
                                 }),
                                 ui::kAmber));
     items.push_back(ui::action("Decline the call", "Let another unit take it.", [] {
+      radio::call("I can't take that one, send another unit.");
       decline();
     }));
     return;
@@ -3161,13 +3683,14 @@ void addRows(ui::Items& items)
           return core::fmt("%s  %s", g.state == State::OnScene ? "on scene" : "en route", core::distance(focusDistance()).c_str());
         },
         g.details));
+    cases::addRows(items);
     items.push_back(ui::action("Code 4: end the call", "End this callout now.", [] {
       finish("Code 4");
     }));
     return;
   }
-  items.push_back(ui::action("Request a callout", "Ask dispatch for a call close you.", [] {
-    request();
+  items.push_back(ui::action("Request a callout", "Ask dispatch for a call close to you.", [] {
+    radio::call("I'm available. Got anything for me?", [] { request(); });
   }));
   items.push_back(ui::link("Choose a callout...", "Pick the call you want and dispatch sends it to you.", [] {
     ui::push({"Choose a callout", [](ui::Items& list) {
@@ -3204,9 +3727,12 @@ void requestCall(const std::string& id)
   const int at = indexOf(id);
   if (at < 0)
     return core::notify("That call is no longer in the list.");
+  g_noSpot.clear();
   if (!offerIndex(at))
+  {
+    core::log("callout: %s can't be set up here (%s)", id.c_str(), g_noSpot.c_str());
     return core::notify("Dispatch: no place for that call around here. Try again, or somewhere busier.");
-  g_nextOffer = 1e18; // as with any offered call, the next one is timed once this one ends
+  }
   ui::close();
 }
 

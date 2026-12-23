@@ -86,6 +86,7 @@ void washCar(const Vehicle& v, double now, float range, bool two)
 
 // The police cars with their lights on around you: looked for every 3/4 s, at most 4 besides yours.
 std::vector<Vehicle> g_units;
+Vehicle g_mine; // the emergency car you drove last (the light bar module only knows it while you're in it)
 double g_nextScan = 0;
 struct Known
 {
@@ -177,9 +178,14 @@ void tick(double now)
 {
   if (!g_loaded)
     load();
-  const Vehicle mine = lightbar::car();
+  const Vehicle driven = lightbar::car();
   if (lightbar::active())
-    factoryPattern(mine, lightbar::stage(), now);
+    factoryPattern(driven, lightbar::stage(), now);
+  if (game::exists(driven))
+    g_mine = driven;
+  else if (!game::exists(g_mine))
+    g_mine = Vehicle{};
+  const Vehicle mine = g_mine;
   if (!enabled || !game::has(kDrawLight))
     return;
   if (now >= g_nextScan)

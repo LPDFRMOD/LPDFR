@@ -10,9 +10,22 @@ namespace
 {
 std::string vformat(const char* f, va_list ap)
 {
+  // Most texts fit the buffer; a longer one (a plugin event with many charges) is written again at its own length.
   char buf[1024];
-  vsnprintf(buf, sizeof(buf), f, ap);
-  return buf;
+  va_list again;
+  va_copy(again, ap);
+  const int n = vsnprintf(buf, sizeof(buf), f, ap);
+  std::string out;
+  if (n >= int(sizeof(buf)))
+  {
+    out.resize(size_t(n) + 1);
+    vsnprintf(&out[0], out.size(), f, again);
+    out.resize(size_t(n));
+  }
+  else if (n >= 0)
+    out.assign(buf, size_t(n));
+  va_end(again);
+  return out;
 }
 
 std::mt19937& rng()
@@ -48,6 +61,22 @@ void flushLocked()
   g_logFlushed = now();
 }
 
+// Opens the log. One past 5 MB is kept as lpdfr.log.old first (one old log only; if another copy of LPDFR has the
+// file open, it just goes on). The lines carry the time only, so the date goes in once here.
+void openLocked(const SYSTEMTIME& t)
+{
+  const std::wstring path = dataDir() + L"lpdfr.log";
+  WIN32_FILE_ATTRIBUTE_DATA info{};
+  if (GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info) &&
+      (info.nFileSizeHigh || info.nFileSizeLow > 5u * 1024u * 1024u))
+    MoveFileExW(path.c_str(), (path + L".old").c_str(), MOVEFILE_REPLACE_EXISTING);
+  g_logFile = _wfopen(path.c_str(), L"a");
+  if (!g_logFile)
+    return;
+  setvbuf(g_logFile, nullptr, _IOFBF, 16384);
+  fprintf(g_logFile, "---- %04d-%02d-%02d, " MOD_NAME " v" MOD_VERSION " ----\n", t.wYear, t.wMonth, t.wDay);
+}
+
 // Closes the file when the plugin is unloaded (static objects go after every thread holding the module is done).
 struct LogCloser
 {
@@ -73,11 +102,7 @@ void log(const char* f, ...)
   GetLocalTime(&t);
   std::lock_guard<std::mutex> lock(g_logMx);
   if (!g_logFile && !g_logClosed)
-  {
-    g_logFile = _wfopen((dataDir() + L"lpdfr.log").c_str(), L"a");
-    if (g_logFile)
-      setvbuf(g_logFile, nullptr, _IOFBF, 16384);
-  }
+    openLocked(t);
   if (!g_logFile)
     return;
   fprintf(g_logFile, "[%02d:%02d:%02d.%03d] %s\n", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds, s.c_str());
@@ -160,6 +185,11 @@ void setMetric(bool on)
   ini.load(iniPath());
   ini.set("units", on ? "metric" : "imperial");
   ini.save(iniPath());
+}
+
+void reloadUnits()
+{
+  g_metric = -1;
 }
 
 std::string distance(float m)
@@ -286,12 +316,78 @@ std::wstring iniPath()
   return dataDir() + L"lpdfr.ini";
 }
 
+bool readable(uint64_t p, size_t n)
+{
+  if (p < 0x10000 || p + n < p)
+    return false;
+  // One byte of each page, read through the system (a bad address fails, it doesn't fault). VirtualQuery was used
+  // here: it measures the whole region an address is in, and on the game's heap (gigabytes) one call took 9 ms.
+  const HANDLE self = GetCurrentProcess();
+  for (uint64_t q = p; q < p + n; q = (q & ~uint64_t(0xFFF)) + 0x1000)
+  {
+    char byte = 0;
+    SIZE_T got = 0;
+    if (!ReadProcessMemory(self, reinterpret_cast<const void*>(q), &byte, 1, &got) || got != 1)
+      return false;
+  }
+  return true;
+}
+
+namespace
+{
+// The settings as last read from disk. Dozens of places read lpdfr.ini: the file is only opened again when its time or
+// size changed.
+struct IniCache
+{
+  std::mutex mx; // the update check reads the settings on its own thread
+  bool valid = false;
+  std::wstring path;
+  FILETIME written{};
+  uint64_t size = 0;
+  std::vector<std::pair<std::string, std::string>> kv;
+} g_ini;
+
+bool stampOf(const std::wstring& path, FILETIME* written, uint64_t* size)
+{
+  WIN32_FILE_ATTRIBUTE_DATA info{};
+  if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &info))
+    return false;
+  *written = info.ftLastWriteTime;
+  *size = uint64_t(info.nFileSizeHigh) << 32 | info.nFileSizeLow;
+  return true;
+}
+
+// With g_ini.mx held.
+bool cachedLocked(const std::wstring& path, const FILETIME& written, uint64_t size)
+{
+  return g_ini.valid && g_ini.size == size && CompareFileTime(&g_ini.written, &written) == 0 && g_ini.path == path;
+}
+} // namespace
+
 bool Ini::load(const std::wstring& path)
 {
   kv.clear();
+  unread = false;
+  // The stamp is taken before the file is read: a change made meanwhile shows as another stamp the next time.
+  FILETIME written{};
+  uint64_t size = 0;
+  const bool stamped = stampOf(path, &written, &size);
+  if (stamped)
+  {
+    std::lock_guard<std::mutex> lock(g_ini.mx);
+    if (cachedLocked(path, written, size))
+    {
+      kv = g_ini.kv;
+      return true;
+    }
+  }
   FILE* fp = _wfopen(path.c_str(), L"r");
   if (!fp)
+  {
+    // There, but another program has it: what it holds isn't known, so save() must not write over it.
+    unread = GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
     return false;
+  }
   // Lines of any length (a saved police car's full part list runs past 2,000 characters: a 1,024-byte buffer cut it
   // and turned the rest into junk lines).
   std::string s;
@@ -328,19 +424,52 @@ bool Ini::load(const std::wstring& path)
     };
     kv.emplace_back(trim(s.substr(0, eq)), trim(s.substr(eq + 1)));
   }
+  unread = ferror(fp) != 0;
   fclose(fp);
-  return true;
+  if (stamped && !unread)
+  {
+    std::lock_guard<std::mutex> lock(g_ini.mx);
+    g_ini.path = path, g_ini.written = written, g_ini.size = size, g_ini.kv = kv;
+    g_ini.valid = true;
+  }
+  return !unread;
 }
 
 bool Ini::save(const std::wstring& path) const
 {
-  FILE* fp = _wfopen(path.c_str(), L"w");
-  if (!fp)
+  if (unread)
+  {
+    log("settings: lpdfr.ini could not be read, so it is left as it is (this change is not saved)");
     return false;
+  }
+  {
+    // Nothing changed since it was read: nothing to write.
+    FILETIME written{};
+    uint64_t size = 0;
+    const bool stamped = stampOf(path, &written, &size);
+    std::lock_guard<std::mutex> lock(g_ini.mx);
+    if (stamped && cachedLocked(path, written, size) && g_ini.kv == kv)
+      return true;
+    g_ini.valid = false; // read again from the new file
+  }
+  // Written beside the file and then put in its place: a crash half way leaves the old settings whole.
+  const std::wstring temp = path + L".tmp";
+  FILE* fp = _wfopen(temp.c_str(), L"w");
+  if (!fp)
+  {
+    log("settings: could not write lpdfr.ini.tmp (this change is not saved)");
+    return false;
+  }
   fprintf(fp, "# " MOD_NAME " settings, key bindings and career stats. Edit while the game is closed.\n");
   for (const auto& p : kv)
     fprintf(fp, "%s=%s\n", p.first.c_str(), p.second.c_str());
-  fclose(fp);
+  const bool failed = ferror(fp) != 0;
+  if (fclose(fp) != 0 || failed || !MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
+  {
+    log("settings: lpdfr.ini could not be replaced (error %lu; this change is not saved)", GetLastError());
+    DeleteFileW(temp.c_str());
+    return false;
+  }
   return true;
 }
 

@@ -7,7 +7,8 @@
 // Recognition is Windows' own speech recogniser (SAPI, offline), listening only while the button is held, for a
 // fixed list of phrases built each time you press it (so it knows the questions for the person you face). The
 // recogniser runs on its own thread; what it heard is carried out on the script thread.
-// lpdfr.ini: voice = 0 turns it off; voice_min_confidence (0-1, default 0.3).
+// lpdfr.ini: voice = 0 turns it off; voice_min_confidence (0-1, default 0.3); voice_log_speech = 1 writes what free
+// speech heard in lpdfr.log (off by default: it's whatever was said in the room, and logs get shared).
 #include "police.h"
 #include "radio.h"
 #include "input.h"
@@ -61,7 +62,12 @@ enum Cmd
   kRunName,
   kAck,
   kRadar,
+  kRadarOn,
+  kRadarOff,
   kRadarLock,
+  kLookScene,
+  kCallBack,
+  kNotes,
   kRadioCount,
   // the person in front of you (100+)
   kPersonBase = 100,
@@ -145,6 +151,14 @@ const std::vector<RadioCmd>& radioCmds()
         "officer involved shooting", "shooting in progress", "gun gun gun", "he's got a gun", "she's got a gun",
         "suspect is armed", "suspect has a weapon", "send everyone", "all units respond", "ten thirty three",
         "emergency traffic", "I need help now", "help me"}},
+      {kLookScene,
+       {"look over the scene", "search the scene", "check the scene", "look for evidence", "search the area",
+        "check for evidence", "look around the scene"}},
+      {kCallBack,
+       {"call the caller back", "get the caller back on the line", "call back the caller", "ring the caller back",
+        "can you call the caller back", "what else did the caller say", "contact the caller"}},
+      {kNotes,
+       {"case notes", "check my notes", "show my case notes", "open my notebook", "open the case notes"}},
       {kBusy,
        {"ten six", "show me ten six", "I'm ten six", "show me busy", "I'm busy", "show me out of service",
         "out of service", "I'm out of service", "hold my calls", "hold calls", "no calls", "show me unavailable",
@@ -215,8 +229,13 @@ const std::vector<RadioCmd>& radioCmds()
        {"ten four", "copy", "copy that", "copy dispatch", "roger", "roger that", "affirmative", "understood",
         "acknowledged", "received", "loud and clear", "ten four dispatch", "okay dispatch"}},
       {kRadar,
-       {"radar on", "radar off", "turn on the radar", "turn off the radar", "turn the radar on", "turn the radar off",
-        "switch on the radar", "switch the radar off", "radar", "toggle radar", "start the radar", "stop the radar"}},
+       {"radar", "toggle radar"}},
+      {kRadarOn,
+       {"radar on", "turn on the radar", "turn the radar on", "switch on the radar", "switch the radar on",
+        "start the radar"}},
+      {kRadarOff,
+       {"radar off", "turn off the radar", "turn the radar off", "switch off the radar", "switch the radar off",
+        "stop the radar"}},
       {kRadarLock,
        {"lock it", "lock him", "lock her", "lock the radar", "lock radar", "lock that car", "lock the target",
         "radar lock", "unlock the radar", "release the lock", "clear the lock", "lock that speed"}},
@@ -241,6 +260,9 @@ const std::vector<PersonCmd>& personCmds()
         "I need to see your ID", "I need your license", "driver's license", "what's your name", "what is your name",
         "who are you", "can I get your name", "give me your name", "what's your date of birth"},
        {"Ask for identification"}},
+      {{"let me have a look at you", "let me take a look at you",
+        "I'm going to take a look at your car", "let me look at your car"},
+       {"Look them over"}},
       {{"step out of the vehicle", "step out of the car", "step outside the vehicle", "get out of the car",
         "get out of the vehicle", "out of the car", "out of the vehicle", "exit the vehicle", "exit the car",
         "step out", "get out", "come out of the car", "I need you to step out of the car",
@@ -304,7 +326,22 @@ const std::vector<PersonCmd>& personCmds()
         "don't go anywhere", "hey stop", "come here", "come over here", "can I talk to you", "can I speak with you",
         "I need to talk to you", "pull over", "pull over now", "pull the car over", "pull it over", "stop the car",
         "stop the vehicle", "pull to the side"},
-       {"Stop", "Pull over"}},
+       {"Stop", "Pull over", "Stop right there"}},
+      {{"that's good right there", "that's far enough", "right there is good", "stop there", "pull in there",
+        "that's good stop there", "park there", "park it there"},
+       {"Stop right there"}},
+      {{"move to a safer place", "drive to a safer place", "pull over somewhere safe", "pull over somewhere safer",
+        "find somewhere safe to pull over", "stop somewhere safe", "this isn't a safe place to stop",
+        "it's not safe to stop here", "you can't stop here", "don't stop here", "move up to the next parking lot",
+        "pull into the parking lot", "pull into that parking lot", "pull into the next parking lot",
+        "turn onto the next side street", "take the next right and stop", "turn off up ahead and stop",
+        "get off the main road", "get off the highway", "take the next exit and stop", "move the car to a safer place",
+        "keep going and find somewhere safe", "go somewhere safer"},
+       {"Move to a safer place"}},
+      {{"pull a little further ahead", "pull up a little", "pull up a bit", "pull forward", "pull forward a little",
+        "move up a little", "move up a bit", "move the car up", "move forward a bit", "drive on a little",
+        "a little further", "keep going a little", "go a bit further"},
+       {"Pull a little further ahead"}},
       {{"follow me", "come with me", "walk with me", "this way", "come this way", "let's go", "let's walk",
         "come along", "follow behind me", "stay with me", "you're coming with me now"},
        {"Follow me"}},
@@ -490,6 +527,7 @@ struct Heard
   float confidence;
   int level; // SAPI's own: -1 low, 0 normal, 1 high
   std::string text;
+  ULONGLONG at; // when (GetTickCount64)
 };
 
 std::mutex g_mx;
@@ -512,6 +550,17 @@ std::vector<Mic> g_mics;
 std::wstring g_micId;
 std::string g_micName = "Windows default";
 std::atomic<bool> g_restart{false};
+std::atomic<bool> g_retry{false}; // it stopped for want of a microphone: worth trying again
+// The last frame the script ran (GetTickCount64). When the game stops running it (paused, suspended) with push to talk
+// held, nobody is left to say stop: the recogniser thread closes the microphone by itself.
+std::atomic<ULONGLONG> g_beat{0};
+constexpr ULONGLONG kStalledMs = 1500, kStaleMs = 2000;
+
+bool stalled()
+{
+  const ULONGLONG beat = g_beat; // read first: the clock is then never behind it
+  return GetTickCount64() - beat > kStalledMs;
+}
 std::atomic<bool> g_freeSpeech{true}; // free speech too (dictation), matched to the nearest command
 
 std::wstring widen(const std::string& s)
@@ -542,15 +591,17 @@ template <typename T> void release(T*& p)
   p = nullptr;
 }
 
-void fail(const char* why, HRESULT hr)
+void fail(const char* why, HRESULT hr, bool retry = false)
 {
+  g_retry = retry;
   std::lock_guard<std::mutex> lock(g_mx);
   g_failure = core::fmt("%s (0x%08lX)", why, (unsigned long)hr);
   g_state = -1;
 }
 
 constexpr ULONGLONG kInterest = (1ULL << SPEI_RECOGNITION) | (1ULL << SPEI_FALSE_RECOGNITION) |
-                                (1ULL << SPEI_SR_AUDIO_LEVEL) | (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2);
+                                (1ULL << SPEI_SR_AUDIO_LEVEL) | (1ULL << SPEI_END_SR_STREAM) |
+                                (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2);
 std::atomic<int> g_level{0}; // the microphone's level (0..100) while listening
 
 void recogniser()
@@ -634,7 +685,7 @@ void recogniser()
   }
   if (FAILED(hr))
   {
-    fail("no microphone", hr);
+    fail("no microphone", hr, true);
     release(audio), release(micToken), release(audioCat), release(token), release(cat), release(reco);
     CoUninitialize();
     return;
@@ -674,7 +725,9 @@ void recogniser()
   g_state = 1;
   const HANDLE ev = ctx->GetNotifyEventHandle();
   bool listening = false;
-  while (!g_quit)
+  bool cut = false;       // the microphone was closed on you (game stalled or not in front): what it heard is dropped
+  HRESULT lost = S_OK;    // the microphone went away
+  while (!g_quit && SUCCEEDED(lost))
   {
     std::vector<Phrase> fresh;
     bool rebuild = false;
@@ -736,21 +789,33 @@ void recogniser()
       }
       listening = false; // re-armed below
     }
-    const bool want = g_listen;
+    const bool asked = g_listen;
+    const bool want = asked && !stalled() && game::gameFocused();
+    if (asked && !want)
+      cut = true;
+    else if (want)
+      cut = false;
     if (want != listening)
     {
       listening = want;
       grammar->SetRuleState(nullptr, nullptr, want ? SPRS_ACTIVE : SPRS_INACTIVE);
       if (dictation)
         dictation->SetDictationState(want ? SPRS_ACTIVE : SPRS_INACTIVE);
-      reco->SetRecoState(want ? SPRST_ACTIVE : SPRST_INACTIVE);
+      const HRESULT set = reco->SetRecoState(want ? SPRST_ACTIVE : SPRST_INACTIVE);
+      if (want && FAILED(set))
+        lost = set;
     }
     WaitForSingleObject(ev, 40);
     SPEVENT e;
     ULONG got = 0;
     while (SUCCEEDED(ctx->GetEvents(1, &e, &got)) && got == 1)
     {
-      if (e.eEventId == SPEI_RECOGNITION && e.elParamType == SPET_LPARAM_IS_OBJECT && e.lParam)
+      if (e.eEventId == SPEI_END_SR_STREAM)
+      {
+        if (listening && FAILED(HRESULT(e.lParam)))
+          lost = HRESULT(e.lParam); // unplugged while listening
+      }
+      else if (e.eEventId == SPEI_RECOGNITION && e.elParamType == SPET_LPARAM_IS_OBJECT && e.lParam && !cut)
       {
         ISpRecoResult* r = reinterpret_cast<ISpRecoResult*>(e.lParam);
         SPPHRASE* ph = nullptr;
@@ -760,6 +825,19 @@ void recogniser()
           h.id = ph->ullGrammarID == 2 ? -2 : ph->pProperties ? int(ph->pProperties->vValue.lVal) : -1;
           h.confidence = ph->Rule.SREngineConfidence;
           h.level = ph->Rule.Confidence;
+          h.at = GetTickCount64();
+          if (h.id == -2)
+          {
+            // Dictation has no phrase of ours behind it: how sure it is of its words, on average. 1 when it doesn't say.
+            float sum = 0.f;
+            const ULONG n = ph->pElements ? ph->Rule.ulCountOfElements : 0;
+            for (ULONG i = 0; i < n; ++i)
+              sum += ph->pElements[i].SREngineConfidence;
+            if (sum > 0.f)
+              h.confidence = sum / float(n);
+            else if (h.confidence <= 0.f)
+              h.confidence = 1.f;
+          }
           wchar_t* text = nullptr;
           if (SUCCEEDED(r->GetText(SP_GETWHOLEPHRASE, SP_GETWHOLEPHRASE, TRUE, &text, nullptr)) && text)
           {
@@ -773,10 +851,10 @@ void recogniser()
       }
       else if (e.eEventId == SPEI_SR_AUDIO_LEVEL)
         g_level = int(e.wParam);
-      else if (e.eEventId == SPEI_FALSE_RECOGNITION)
+      else if (e.eEventId == SPEI_FALSE_RECOGNITION && !cut)
       {
         std::lock_guard<std::mutex> lock(g_mx);
-        g_heard.push_back({-3, 0.f, -1, ""});
+        g_heard.push_back({-3, 0.f, -1, "", GetTickCount64()});
       }
       // Free what the event holds (SpClearEvent).
       if (e.elParamType == SPET_LPARAM_IS_OBJECT || e.elParamType == SPET_LPARAM_IS_TOKEN)
@@ -788,6 +866,8 @@ void recogniser()
         CoTaskMemFree(reinterpret_cast<void*>(e.lParam));
     }
   }
+  if (FAILED(lost))
+    fail("the microphone stopped working", lost, true);
   reco->SetRecoState(SPRST_INACTIVE);
   release(dictation), release(grammar), release(ctx), release(audio), release(micToken), release(audioCat), release(token),
       release(cat), release(reco);
@@ -803,7 +883,14 @@ float g_minConfidence = 0.3f;
 bool g_held = false;
 double g_stopAt = 0;
 bool g_reportedState = false;
+bool g_logSpeech = false;     // voice_log_speech
+bool g_toldOff = false;       // the player was told why holding the button does nothing
+double g_retryAt = 0;         // when to look for a microphone again
+bool g_quickRetry = true;     // the first time soon (it was only just unplugged), then every half minute
+std::string g_loggedFailure;  // so trying again doesn't write the same line each time
 Ped g_talkingTo;
+Ped g_loudTo; // not near enough to talk to, but they hear your car's loudspeaker
+bool g_loudMoving = false;
 std::vector<std::string> g_questions;
 // The phrase list as built (for matching free speech), who it was built for, and when to look again.
 struct Known
@@ -813,7 +900,8 @@ struct Known
   std::string text;
 };
 std::vector<Known> g_known;
-Ped g_builtFor;
+Ped g_builtFor, g_builtLoud;
+bool g_builtMoving = false;
 bool g_built = false;
 double g_nextBuild = 0;
 
@@ -849,6 +937,7 @@ void loadSettings()
   g_padButton = padBit(ini.get("voice_pad", "RS"));
   g_minConfidence = float(std::atof(ini.get("voice_min_confidence", "0.3").c_str()));
   g_freeSpeech = ini.geti("voice_free_speech", 1) != 0;
+  g_logSpeech = ini.geti("voice_log_speech", 0) != 0;
   {
     std::lock_guard<std::mutex> lock(g_mx);
     g_micId = widen(ini.get("voice_mic", ""));
@@ -856,12 +945,31 @@ void loadSettings()
   g_loaded = true;
 }
 
+// ViceHook passes no keys on while its console is open: a K typed there isn't push to talk. So the press itself has to
+// have come through ViceHook, not only the key be down.
+std::atomic<bool> g_keyCame{false};
+bool g_keysAsked = false;
+
+void onKey(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL, BOOL isUp)
+{
+  if (int(key) == g_key)
+    g_keyCame = !isUp;
+}
+
 bool pttHeld()
 {
+  if (!g_keysAsked)
+  {
+    g_keysAsked = true;
+    keyboardHandlerRegister(onKey);
+  }
   bool held = g_key && game::gameFocused() && game::keyDown(g_key);
+  if (!held)
+    g_keyCame = false; // its release may have gone to the console
+  held = held && g_keyCame;
   // The pad button, unless it's VODKA turning a key you hold into pad buttons (that kept push to talk on while you
   // ran or crouched on the keyboard).
-  if (!held && g_padButton && padFn() && !input::keyboardEcho())
+  if (!held && g_padButton && game::gameFocused() && padFn() && !input::keyboardEcho())
   {
     VhPad pad = {};
     if (padFn()(&pad) && (pad.buttons & g_padButton))
@@ -965,11 +1073,15 @@ int nearest(const std::string& said, std::string* phrase, float* score)
   if (a.empty())
     return -1;
   const bool radioOnly = radioIntent(said);
+  const std::string whole = " " + spoken(said) + " ";
   int best = -1;
   float bestScore = 0.f;
   for (const Known& k : g_known)
   {
     if (k.words.empty() || (radioOnly && k.id >= kRadioCount))
+      continue;
+    // One telling word isn't enough ("in" isn't "in you go", "down" isn't "get down"): the whole phrase was said.
+    if (k.words.size() == 1 && whole.find(" " + k.text + " ") == std::string::npos)
       continue;
     int common = 0;
     for (const std::string& w : k.words)
@@ -996,6 +1108,7 @@ void buildGrammar(bool log = true)
     known.push_back({keyWords(k), id, k});
   };
   g_talkingTo = contacts::voiceTarget();
+  g_loudTo = contacts::loudspeakerTarget(&g_loudMoving);
   g_questions.clear();
   if (game::exists(g_talkingTo))
   {
@@ -1013,6 +1126,16 @@ void buildGrammar(bool log = true)
             add(alt, int(kQuestionBase + i), 2);
     }
   }
+  // Over the loudspeaker: only where to stop.
+  else if (game::exists(g_loudTo))
+    for (size_t i = 0; i < personCmds().size(); ++i)
+    {
+      const auto& labels = personCmds()[i].labels;
+      auto does = [&](const char* l) { return std::find(labels.begin(), labels.end(), std::string(l)) != labels.end(); };
+      if (g_loudMoving ? does("Stop right there") : (does("Move to a safer place") || does("Pull a little further ahead")))
+        for (const char* p : personCmds()[i].phrases)
+          add(p, int(kPersonBase + i), 1);
+    }
   for (const RadioCmd& c : radioCmds())
     for (const char* p : c.phrases)
       add(p, int(c.id), 0);
@@ -1021,10 +1144,23 @@ void buildGrammar(bool log = true)
               game::exists(g_talkingTo) ? core::fmt(" (talking to %s)", persona::name(g_talkingTo).c_str()).c_str() : "");
   g_known.swap(known);
   g_builtFor = g_talkingTo;
+  g_builtLoud = g_loudTo;
+  g_builtMoving = g_loudMoving;
   g_built = true;
   std::lock_guard<std::mutex> lock(g_mx);
   g_grammar.swap(list);
   g_grammarNew = true;
+}
+
+// The list no longer fits who you're facing: someone else, or other questions for the same person (they were stopped or
+// arrested since).
+bool listStale(const Ped& t)
+{
+  bool moving = false;
+  const Ped loud = contacts::loudspeakerTarget(&moving);
+  if (!(loud == g_builtLoud) || (loud.valid() && moving != g_builtMoving))
+    return true;
+  return !g_built || !(t == g_builtFor) || contacts::voiceQuestions(t) != g_questions;
 }
 
 void runRadio(int id)
@@ -1045,16 +1181,19 @@ void runRadio(int id)
     break;
   case kTow: tow::requestLooking(); break;
   case kShots: scene::shotsFired(); break;
+  case kLookScene: cases::searchScene(); break;
+  case kCallBack: cases::callBack(); break;
+  case kNotes: cases::openNotes(); break;
   case kBusy: callouts::setBusy(true); break;
   case kAvailable: callouts::setBusy(false); break;
   case kCode4:
-    if (backup::count() > 0)
+    if (backup::count() + backup::emsCount() > 0) // an ambulance alone too
       backup::dismiss();
     else
       radio::say(core::fmt("Copy %s, code four.", radio::callsignSpoken().c_str()), true);
     break;
   case kCancel:
-    if (backup::count() > 0)
+    if (backup::count() + backup::emsCount() > 0)
       backup::dismiss();
     else
       radio::say(core::fmt("Copy %s, disregard.", radio::callsignSpoken().c_str()));
@@ -1074,17 +1213,22 @@ void runRadio(int id)
   case kRadar:
     radar::toggle();
     break;
+  case kRadarOn:
+  case kRadarOff:
+    if (radar::on() != (Cmd(id) == kRadarOn))
+      radar::toggle();
+    else
+      core::notify(radar::on() ? "The radar is already on." : "The radar is already off.");
+    break;
   case kRadarLock:
     radar::lock();
     break;
   case kTrafficStop:
   {
     const Ped target = contacts::interactionTarget();
-    if (game::exists(target) && game::inVehicle(target) && !contacts::known(target) && !pursuit::involves(target))
-    {
-      radio::say(core::fmt("Copy %s, show you on a traffic stop.", radio::callsignSpoken().c_str()));
-      contacts::stop(target);
-    }
+    if (game::exists(target) && game::inVehicle(target) && !contacts::isStopped(target) && !contacts::inCustody(target) &&
+        !pursuit::involves(target)) // (as the Traffic key: a call's suspect too)
+      contacts::stop(target); // dispatch answers from there (and not when the driver takes off instead)
     else
       core::notify("No car in front of you to pull over.");
     break;
@@ -1182,8 +1326,8 @@ bool rpReply(const std::string& said)
   std::string line;
   if (has({"thank", "thanks", "appreciate"}))
     line = pick({"Copy, anytime.", "Anytime.", "Copy that."});
-  else if (has({"status", "check", "okay", "ok", "good", "fine"}))
-    line = core::fmt("%s, copy. Show you code four.", cs.c_str());
+  else if (has({"radio"}) && has({"check"}))
+    line = core::fmt("%s, loud and clear.", cs.c_str());
   else
     line = pick({"Copy.", "Ten four.", "Copy that, standing by.", "Dispatch copies."});
   if (line.find(cs) == std::string::npos && core::chance(0.5f))
@@ -1195,6 +1339,7 @@ bool rpReply(const std::string& said)
 
 void carryOut(Heard h)
 {
+  const radio::SaidIt said; // your own voice did the talking
   if (h.id == -3)
   {
     core::log("voice: heard something, but no command");
@@ -1207,7 +1352,19 @@ void carryOut(Heard h)
     std::string phrase;
     float score = 0.f;
     const int id = nearest(h.text, &phrase, &score);
-    core::log("voice: free speech \"%s\" -> %s (match %.2f)", h.text.c_str(), id >= 0 ? phrase.c_str() : "nothing", score);
+    const bool unsure = h.level < 0 && h.confidence < g_minConfidence;
+    const std::string said = g_logSpeech ? " \"" + h.text + "\"" : std::string();
+    if (unsure)
+      core::log("voice: free speech%s not understood (confidence %.2f)", said.c_str(), h.confidence);
+    else if (id < 0)
+      core::log("voice: free speech%s is no command", said.c_str());
+    else
+      core::log("voice: free speech%s -> %s (match %.2f, confidence %.2f)", said.c_str(), phrase.c_str(), score, h.confidence);
+    if (unsure)
+    {
+      hud::heard("", false);
+      return;
+    }
     if (id < 0)
     {
       // Not a command: roleplay. The person in front of you (or dispatch) answers in kind.
@@ -1236,7 +1393,13 @@ void carryOut(Heard h)
     return;
   }
   if (!game::exists(g_talkingTo))
+  {
+    const size_t i = size_t(h.id - kPersonBase);
+    if (h.id < kQuestionBase && i < personCmds().size() && game::exists(g_loudTo) &&
+        !contacts::voiceAction(g_loudTo, personCmds()[i].labels))
+      core::notify("That can't be done with them right now.");
     return;
+  }
   if (h.id >= kQuestionBase)
   {
     const size_t i = size_t(h.id - kQuestionBase);
@@ -1254,8 +1417,24 @@ void tick(double now)
 {
   if (!g_loaded)
     loadSettings();
+  const bool wasStalled = g_beat != 0 && stalled();
+  g_listen = g_listen && !wasStalled; // before the beat: the recogniser thread mustn't open the microphone again
+  g_beat = GetTickCount64();
+  if (!g_enabled || g_state != 1)
+    g_held = g_listen = false; // or the radio would wait for you to finish for good
   if (!g_enabled)
     return;
+  if (wasStalled)
+  {
+    if (g_held)
+      core::log("voice: the game stood still while you held push to talk: the microphone was closed");
+    g_held = false;
+    std::lock_guard<std::mutex> lock(g_mx);
+    g_heard.clear();
+  }
+  // No microphone, or it was unplugged: looked for again now and then.
+  if (g_state == -1 && g_reportedState && g_retry && !g_running && now >= g_retryAt)
+    g_restart = true;
   // A new microphone: the old recogniser thread finishes, then a new one starts with it.
   if (g_restart && !g_running)
   {
@@ -1298,18 +1477,34 @@ void tick(double now)
     g_reportedState = true;
     if (g_state == 1)
     {
+      g_quickRetry = true;
+      g_toldOff = false;
       std::lock_guard<std::mutex> lock(g_mx);
+      g_loggedFailure.clear();
       core::log("voice: ready, microphone: %s, free speech %s (hold %c or the pad's push-to-talk button and speak)",
                 g_micName.c_str(), g_freeSpeech ? "on" : "off", g_key);
     }
     else
     {
+      g_retryAt = now + (g_quickRetry ? 3.0 : 30.0);
+      g_quickRetry = false;
       std::lock_guard<std::mutex> lock(g_mx);
-      core::log("voice: off: %s", g_failure.c_str());
+      if (g_failure != g_loggedFailure)
+        core::log("voice: off: %s%s", g_failure.c_str(), g_retry ? "; looking for one again every 30 s" : "");
+      g_loggedFailure = g_failure;
     }
   }
   if (g_state != 1)
+  {
+    // Said once: the button does nothing, and why.
+    if (g_state == -1 && !g_toldOff && duty::on() && pttHeld())
+    {
+      g_toldOff = true;
+      core::notify(g_retry ? "Voice commands: no microphone found. Plug one in, or pick another in Settings."
+                           : "Voice commands are off: Windows' speech recognition isn't available (see lpdfr.log).");
+    }
     return;
+  }
 
   const bool held = duty::on() && pttHeld();
   // The phrase list is kept ready while you're on duty (rebuilt when the person in front of you changes), so
@@ -1319,13 +1514,12 @@ void tick(double now)
   if (duty::on() && !held && !g_held && !g_listen && now >= g_nextBuild)
   {
     g_nextBuild = now + 0.5;
-    const Ped t = contacts::voiceTarget();
-    if (!g_built || !(t == g_builtFor))
+    if (listStale(contacts::voiceTarget()))
       buildGrammar(false);
   }
   if (held && !g_held)
   {
-    if (!g_built || !(contacts::voiceTarget() == g_builtFor))
+    if (listStale(contacts::voiceTarget()))
       buildGrammar(true);
     g_listen = true;
     radio::chirp();
@@ -1337,22 +1531,36 @@ void tick(double now)
     hud::listening(game::exists(g_talkingTo) ? persona::name(g_talkingTo) : std::string(), g_level.load());
   else
     g_level = 0;
-  if (!held && g_listen && now >= g_stopAt)
+  // Let go: the last words are still heard. Not when the menu opened or you left the game's window.
+  const bool away = ui::isOpen() || !game::gameFocused();
+  if (!held && g_listen && (now >= g_stopAt || away))
+  {
     g_listen = false;
+    g_nextBuild = std::max(g_nextBuild, now + 0.6); // what's still coming in belongs to the list it was heard with
+  }
 
   std::vector<Heard> heard;
   {
     std::lock_guard<std::mutex> lock(g_mx);
     heard.swap(g_heard);
   }
+  if (!game::gameFocused())
+    heard.clear(); // you're in another window: nothing said is meant for the game
+  const ULONGLONG ms = GetTickCount64();
   for (const Heard& h : heard)
-    carryOut(h);
+    if (h.at + kStaleMs >= ms) // said long ago (the script was held up): no longer meant
+      carryOut(h);
 }
 
 void shutdown(bool wait)
 {
   g_quit = true;
   g_listen = false;
+  if (g_keysAsked)
+  {
+    g_keysAsked = false;
+    keyboardHandlerUnregister(onKey);
+  }
   // Before a reload (outside the loader lock): let the recogniser close the microphone and finish.
   for (int waited = 0; wait && g_running && waited < 2000; waited += 10)
     Sleep(10);

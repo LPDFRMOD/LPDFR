@@ -136,8 +136,25 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
   };
 
   // ---- About the call that brought you here ----
+  // The call's own story when it has one (what they saw, what they say they did), else a question or two by its kind.
+  const std::vector<Question> story = cases::questionsFor(p);
+  if (!story.empty())
+  {
+    q = story;
+    if (call.empty() && !stopped && !custody) // the victim or a witness: nobody you stopped
+    {
+      add("Are you hurt?", callouts::reasonFor(p).empty() && p != cases::witness()
+                               ? one({"I'll be okay. I'm just shaken up.", "A bit sore. Nothing's broken."}, 47)
+                               : one({"No, I'm fine. I only saw it.", "Me? No. I kept my distance."}, 47));
+      add("Would you be willing to give a statement?",
+          one({"Yes. Whatever you need.", "If it helps, sure.", "Do I have to go to court? Okay. Yes."}, 48));
+      return q;
+    }
+  }
   const size_t callFrom = q.size();
-  if (call == "assault" || call == "domestic")
+  if (!story.empty())
+    ;
+  else if (call == "assault" || call == "domestic")
     add("What happened here?",
         hostile ? one({"Nothing happened. Mind your business.", "They had it coming.", "Ask them, not me.",
                        "Nothing you need to worry about."},
@@ -210,7 +227,9 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
                 : one({"I panicked, okay?", "I didn't know he was a cop!"}, 11));
 
   // More about the call: a second question for each kind, a general one for the rest.
-  if (call == "assault" || call == "domestic" || call == "fight")
+  if (!story.empty())
+    ;
+  else if (call == "assault" || call == "domestic" || call == "fight")
     add("Did you hit anyone?", hostile ? one({"So what if I did?", "Prove it.", "They deserved worse."}, 30)
                                : nervous ? uh(one({"Only to get them off me!", "I... maybe. Once.", "No! Well, sort of."}, 30), true)
                                          : one({"No, I never touched anybody.", "I pushed him away, that's all."}, 30));
@@ -430,7 +449,7 @@ std::string deliver(const Ped& p, const Question& q, bool* changed)
   const int asked = bumpAsked(p, q.text);
   std::string a = q.answer;
 
-  if (asked > 1)
+  if (asked > 1 && q.fact < 1000) // (what you put to them can get another answer the second time)
   {
     std::vector<std::string> other;
     for (const std::string& s : q.alts)
@@ -481,7 +500,8 @@ std::string deliver(const Ped& p, const Question& q, bool* changed)
     }
     break;
   case persona::kCurt:
-    a = firstSentence(a);
+    if (q.fact < 0) // (the call's story is told in full)
+      a = firstSentence(a);
     break;
   case persona::kSarcastic:
     if (r.attitude != 1 && core::chance(0.45f))

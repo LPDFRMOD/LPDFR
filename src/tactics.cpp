@@ -32,6 +32,10 @@ struct Made
   Entity e;
   bool ped = false;
   double madeAt = 0;
+  // An officer: has a gun, who they are after, whether they fight them, and since when they are cuffing them.
+  bool armed = false, fighting = false, down = false;
+  Ped target;
+  double nextTask = 0, cuffAt = 0;
 };
 std::vector<Made> g_made;
 std::vector<int> g_blockBlips;
@@ -118,9 +122,138 @@ Ped makeOfficer(Vector3 at, float heading, bool armed)
       game::setAccuracy(p, 40);
     }
     game::standStill(p, 120000);
-    g_made.push_back({p, true, core::now()});
+    Made m{p, true, core::now()};
+    m.armed = armed;
+    m.nextTask = m.madeAt + 100.0; // stood there again before that runs out
+    g_made.push_back(m);
   }
   return p;
+}
+
+// Taken out of the world where you can't see it; in your view (and the car you're in or drove last) only let go.
+void takeAway(Made& m, bool evenInView)
+{
+  if (m.ped)
+    game::unclaim(m.e);
+  else
+    elights::keep(Vehicle(m.e), false);
+  if (!game::exists(m.e))
+    return;
+  const bool yours = !m.ped && (Vehicle(m.e) == game::myVehicle() || Vehicle(m.e) == contacts::lastVehicle());
+  if (yours || (!evenInView && game::inSight(m.e)))
+  {
+    if (m.ped)
+      game::ignoreWorld(m.e, false);
+    if (m.ped && !game::dead(m.e))
+      game::wander(m.e);
+    game::release(m.e);
+  }
+  else if (m.ped)
+    game::removePed(m.e);
+  else
+  {
+    Vehicle v(m.e);
+    game::removeVehicle(v);
+  }
+}
+
+// An officer at a roadblock or a spike strip: takes on whoever is shooting near them, runs down a suspect on foot
+// near them and cuffs them (they used to stand there whatever happened in front of them).
+constexpr float kReach = 40.f, kGiveUp = 100.f; // starts on someone this near, stays after them this far
+void officerTick(Made& m, double now, const std::vector<Ped>& threats, const std::vector<Ped>& runners)
+{
+  const Ped me = m.e;
+  if (game::dead(me))
+  {
+    if (!m.down)
+    {
+      m.down = true;
+      game::noteCasualty(me);
+      core::notify("Officer down!");
+      core::log("tactics: officer %s is down", game::ref(me).c_str());
+    }
+    return;
+  }
+  const Vector3 here = game::pos(me);
+  // (Someone who gave up is no target, whatever they did before.)
+  auto nearest = [&](const std::vector<Ped>& from) {
+    Ped best;
+    float bestD = kReach;
+    for (const Ped& p : from)
+      if (game::exists(p) && !game::dead(p) && !contacts::inCustody(p) && !contacts::isStopped(p) &&
+          game::dist(game::pos(p), here) < bestD)
+        bestD = game::dist(game::pos(p), here), best = p;
+    return best;
+  };
+  auto listed = [](const std::vector<Ped>& in, const Ped& p) { return std::find(in.begin(), in.end(), p) != in.end(); };
+  // Cuffing someone they caught.
+  if (m.cuffAt != 0)
+  {
+    if (!game::exists(m.target) || game::dead(m.target) || !contacts::isStopped(m.target))
+      m.cuffAt = 0, m.nextTask = now; // somebody else has them, or they are gone
+    else if (game::cuffed(m.target) || now - m.cuffAt > 7.0)
+    {
+      contacts::arrest(m.target, true);
+      core::log("tactics: officer %s cuffed %s", game::ref(me).c_str(), game::ref(m.target).c_str());
+      m.cuffAt = 0, m.nextTask = now;
+    }
+    else
+      return;
+  }
+  if (m.target.valid())
+  {
+    const bool still = game::exists(m.target) && !game::dead(m.target) && !contacts::isStopped(m.target) &&
+                       !contacts::inCustody(m.target) &&
+                       game::dist(game::pos(m.target), here) < kGiveUp &&
+                       listed(m.fighting ? threats : runners, m.target);
+    if (!still)
+    {
+      m.target = Ped{};
+      m.fighting = false;
+      game::clearTasks(me, false);
+      game::standStill(me, 120000);
+      m.nextTask = now + 100.0;
+    }
+  }
+  // Someone shooting comes before someone running.
+  const Ped threat = m.armed ? nearest(threats) : Ped{};
+  const Ped next = threat.valid() ? threat : m.target.valid() ? m.target : nearest(runners);
+  if (next.valid() && (next != m.target || (threat.valid() && !m.fighting)))
+  {
+    m.target = next;
+    m.fighting = threat.valid();
+    m.nextTask = now;
+    core::log("tactics: officer %s %s %s", game::ref(me).c_str(), m.fighting ? "fights" : "runs after",
+              game::ref(next).c_str());
+  }
+  if (!m.target.valid())
+  {
+    if (now >= m.nextTask)
+    {
+      game::standStill(me, 120000);
+      m.nextTask = now + 100.0;
+    }
+    return;
+  }
+  if (!m.fighting && game::dist(game::pos(m.target), here) < 2.4f && pursuit::forceSurrender(m.target))
+  {
+    game::clearTasks(me, false);
+    game::arrestAnim(me, m.target);
+    m.cuffAt = now;
+    return;
+  }
+  if (now < m.nextTask)
+    return;
+  if (m.fighting)
+  {
+    game::fight(me, m.target);
+    m.nextTask = now + 8.0;
+  }
+  else
+  {
+    game::goTo(me, m.target, 1.0f, 3.f);
+    m.nextTask = now + 2.0;
+  }
 }
 
 void addStrip(Vector3 mid, float roadHeading, double seconds)
@@ -187,22 +320,26 @@ void spikesAhead()
   const Vehicle v = suspectCar(&driver);
   if (!game::exists(v))
     return core::notify("Spikes are for a suspect in a vehicle.");
-  const float kmh = game::speed(v) * 3.6f;
+  const float kmh = game::speed(v) * 3.6f; // for how far ahead only
   Vector3 at;
   float h = 0.f;
   if (!roadAhead(v, std::max(140.f, std::min(280.f, kmh * 2.2f)), &at, &h))
     return core::notify("Dispatch: no unit can get ahead of the suspect right now. Try again in a moment.");
-  addStrip(at, h, 150.0);
   // The unit that laid them, on the shoulder beside the strip, lights on, an officer standing back.
   float rx = 0, ry = 0;
   across(h, &rx, &ry);
   const Vector3 carAt = game::vec(at.x + rx * 8.f, at.y + ry * 8.f, at.z);
   const Vehicle car = makeCar(carAt, h);
-  if (game::exists(car))
-    makeOfficer(game::offset(car, 2.5f, -1.f, 0.f), h + 90.f, false);
+  if (!game::exists(car))
+  {
+    core::log("tactics: no car could be made for the spikes");
+    return core::notify("Dispatch: no unit can get ahead of the suspect right now. Try again in a moment.");
+  }
+  makeOfficer(game::offset(car, 2.5f, -1.f, 0.f), h + 90.f, false);
+  addStrip(at, h, 150.0);
   radio::chirp();
-  core::notify("Spike strip going down %.0f m ahead of the suspect (yellow on the map). Stay off it.",
-               game::dist2d(at, game::pos(v)));
+  core::notify("Spike strip going down %s ahead of the suspect (yellow on the map).",
+               core::distance(game::dist2d(at, game::pos(v))).c_str());
   radio::say(core::fmt("%s, unit is deploying spikes ahead of the suspect in %s.", radio::callsignSpoken().c_str(),
                        radio::district(at).c_str()));
   core::log("tactics: spikes ahead at %.0f, %.0f", at.x, at.y);
@@ -219,7 +356,7 @@ void spikesHere()
     return core::notify("Stand at the road to lay a spike strip across it.");
   addStrip(at, h, 120.0);
   core::notify("Spike strip laid across the road. Step back.");
-  radio::say(core::fmt("%s, spikes deployed at my location.", radio::callsignSpoken().c_str()));
+  radio::call("spikes are down at my location.");
 }
 
 void requestPit()
@@ -230,14 +367,17 @@ void requestPit()
     return core::notify("PIT is for a suspect in a vehicle.");
   radio::chirp();
   const float kmh = game::speed(v) * 3.6f;
-  radio::say(core::fmt("%s, requesting PIT authorization.", radio::callsignSpoken().c_str()));
   if (kmh > 140.f)
   {
-    core::notify("Dispatch: PIT denied, speeds too high (%.0f km/h). Ask again when they slow down.", kmh);
+    core::notify("Dispatch: PIT denied, speeds too high (%s). Ask again when they slow down.",
+                 core::speed(game::speed(v)).c_str());
     radio::say(core::fmt("%s, negative on the PIT, speeds are too high.", radio::callsignSpoken().c_str()));
     return;
   }
   g_pit = true;
+  // A bump from before doesn't count as the PIT.
+  if (game::has(kClearDamage))
+    ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(v);
   core::notify("Dispatch: PIT authorized. Match their speed and nudge a rear corner of their car.");
   radio::say(core::fmt("%s, PIT is authorized, use caution.", radio::callsignSpoken().c_str()));
 }
@@ -255,18 +395,26 @@ void roadblock()
   float rx = 0, ry = 0;
   across(h, &rx, &ry);
   // Two cars nose to nose across the road, an officer behind each.
+  int cars = 0;
   for (int side : {-1, 1})
   {
     const Vector3 c = game::vec(at.x + rx * 2.6f * float(side), at.y + ry * 2.6f * float(side), at.z);
     const Vehicle car = makeCar(c, h + 90.f * float(side));
-    if (game::exists(car))
-      makeOfficer(game::offset(car, 0.f, -3.2f, 0.f), h + 180.f, true);
+    if (!game::exists(car))
+      continue;
+    ++cars;
+    makeOfficer(game::offset(car, 0.f, -3.2f, 0.f), h + 180.f, true);
+  }
+  if (!cars)
+  {
+    core::log("tactics: no car could be made for the roadblock");
+    return core::notify("Dispatch: no unit can get ahead of the suspect right now.");
   }
   const int blip = game::blipAdd(at, "blip_style_objective_minor", "blip_car");
   game::blipColour(blip, {"color_blue"});
   g_blockBlips.push_back(blip);
   radio::chirp();
-  core::notify("Roadblock set up %.0f m ahead of the suspect.", game::dist2d(at, game::pos(v)));
+  core::notify("Roadblock set up %s ahead of the suspect.", core::distance(game::dist2d(at, game::pos(v))).c_str());
   radio::say(core::fmt("%s, units have a roadblock up ahead of the suspect in %s.", radio::callsignSpoken().c_str(),
                        radio::district(at).c_str()));
   core::log("tactics: roadblock at %.0f, %.0f", at.x, at.y);
@@ -287,17 +435,17 @@ void addRows(ui::Items& items)
   }
   items.push_back(ui::action("Spike strip ahead", "A unit lays spikes across the road ahead of the suspect.", [] {
     ui::close();
-    spikesAhead();
+    radio::call("I need spikes ahead of this vehicle!", [] { spikesAhead(); }, true);
   }));
   items.push_back(ui::action("Roadblock ahead", "Two units block the road ahead of the suspect.", [] {
     ui::close();
-    roadblock();
+    radio::call("I need a roadblock up ahead!", [] { roadblock(); }, true);
   }));
   if (!g_pit)
     items.push_back(ui::action("Request PIT authorization", "Dispatch decides; at lower speeds they usually say yes.",
                                [] {
                                  ui::close();
-                                 requestPit();
+                                 radio::call("requesting PIT authorization.", [] { requestPit(); });
                                }));
   else
     items.push_back(ui::colored(ui::info("PIT authorized", [] { return std::string(); },
@@ -332,12 +480,13 @@ void tick(double now)
       if (game::exists(p) && game::inVehicle(p))
       {
         const Vehicle v = game::vehicleOf(p);
-        if (segDist(game::pos(v), s.a, s.b) < 2.2f)
+        // (At its height: not a car on the bridge over it.)
+        if (segDist(game::pos(v), s.a, s.b) < 2.2f && std::fabs(game::pos(v).z - s.a.z) < 4.f)
         {
           burst(v);
           s.until = now; // used up
           core::notify("Spikes hit! The suspect's tyres are shredded.");
-          radio::say(core::fmt("%s, spikes were effective, suspect is on the rims.", radio::callsignSpoken().c_str()));
+          radio::call("good hit on the spikes, suspect's on the rims!", nullptr, true);
           core::log("tactics: spikes hit %s", game::ref(v).c_str());
           break;
         }
@@ -364,24 +513,31 @@ void tick(double now)
       const float along = dx * fx + dy * fy, side = dx * fy - dy * fx;
       if (along < 1.0f && game::has(kAngular))
       {
-        ENTITY::SET_ENTITY_ANGULAR_VELOCITY(v, game::vec(0.f, 0.f, side > 0.f ? 2.6f : -2.6f));
+        // Hit on the right rear, the tail goes left and the nose right: clockwise from above (below 0); on the left
+        // the other way.
+        const float spin = side > 0.f ? -2.6f : 2.6f;
+        ENTITY::SET_ENTITY_ANGULAR_VELOCITY(v, game::vec(0.f, 0.f, spin));
         if (game::has(kEngineHealth))
           VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 0.15f); // 0..1 in this build (200 meant "like new")
         core::notify("PIT! The suspect's car spins out.");
-        radio::say(core::fmt("%s, PIT successful.", radio::callsignSpoken().c_str()));
-        core::log("tactics: PIT on %s", game::ref(v).c_str());
+        radio::call("PIT successful!", nullptr, true);
+        core::log("tactics: PIT on %s: you were %.1f m to its %s, %.1f m behind its middle; spin %.1f (below 0: "
+                  "clockwise)",
+                  game::ref(v).c_str(), std::fabs(side), side > 0.f ? "right" : "left", -along, spin);
       }
     }
     // Where they're going, every half minute or so.
-    if (game::exists(v) && now >= g_nextUpdate)
+    if (game::exists(v) && now >= g_nextUpdate && !pursuit::hidden(v))
     {
-      g_nextUpdate = now + core::randFloat(22.f, 34.f);
       Vector3 air;
       const bool heli = backup::airPosition(&air);
-      const float kmh = game::speed(v) * 3.6f;
-      if (kmh > 15.f)
+      g_nextUpdate = now + (heli ? core::randFloat(13.f, 19.f) : core::randFloat(22.f, 34.f)); // (overhead: more often)
+      if (heli)
+        pursuit::airCalledOut(game::pos(v));
+      const float sp = game::speed(v);
+      if (sp > 4.2f)
         radio::say(core::fmt("%s, suspect vehicle %sbound in %s, speed %d.", heli ? "Air One to all units" : "All units",
-                             compass(game::heading(v)), radio::district(game::pos(v)).c_str(), int(kmh / 5.f) * 5));
+                             compass(game::heading(v)), radio::district(game::pos(v)).c_str(), int(core::speedValue(sp) / 5.f) * 5));
       else
         radio::say(core::fmt("%s, suspect vehicle has slowed in %s.", heli ? "Air One to all units" : "All units",
                              radio::district(game::pos(v)).c_str()));
@@ -389,6 +545,20 @@ void tick(double now)
   }
   else
     g_nextUpdate = now + 15.0;
+
+  // Their officers act on what happens near them.
+  static double s_nextOfficers = 0;
+  if (now >= s_nextOfficers && !g_made.empty())
+  {
+    s_nextOfficers = now + 0.3;
+    std::vector<Ped> threats = scene::attackers();
+    for (const Ped& p : pursuit::fighters())
+      threats.push_back(p);
+    const std::vector<Ped> runners = pursuit::runnersOnFoot();
+    for (Made& m : g_made)
+      if (m.ped && game::exists(m.e))
+        officerTick(m, now, threats, runners);
+  }
 
   // Spike and roadblock units are taken away once the chase is over and you're well clear (or after 4 minutes
   // and out of sight).
@@ -398,22 +568,21 @@ void tick(double now)
     const bool gone = !game::exists(m.e);
     const float d = gone ? 0.f : game::distTo(m.e);
     // (After the chase a roadblock went once you were 90 m off, in view or not: now only out of your view, or 250 m off.)
-    if (gone || (!active && d > 90.f && (!game::inSight(m.e) || d > 250.f)) || (now - m.madeAt > 240.0 && d > 150.f))
+    const bool busy = m.cuffAt != 0 || (m.target.valid() && active);
+    if (gone || busy)
     {
-      if (!gone)
+      if (gone)
       {
-        if (m.ped)
-        {
-          game::unclaim(m.e);
-          game::removePed(m.e);
-        }
-        else
-        {
-          Vehicle v(m.e);
-          elights::keep(v, false);
-          game::removeVehicle(v);
-        }
+        game::unclaim(m.e);
+        g_made.erase(g_made.begin() + long(i));
       }
+      else
+        ++i;
+      continue;
+    }
+    if ((!active && d > 90.f && (!game::inSight(m.e) || d > 250.f)) || (now - m.madeAt > 240.0 && d > 150.f))
+    {
+      takeAway(m, true);
       g_made.erase(g_made.begin() + long(i));
       continue;
     }
@@ -437,20 +606,7 @@ void clear()
     game::blipRemove(b);
   g_blockBlips.clear();
   for (Made& m : g_made)
-    if (game::exists(m.e))
-    {
-      if (m.ped)
-      {
-        game::unclaim(m.e);
-        game::removePed(m.e);
-      }
-      else
-      {
-        Vehicle v(m.e);
-        elights::keep(v, false);
-        game::removeVehicle(v);
-      }
-    }
+    takeAway(m, false);
   g_made.clear();
   g_pit = false;
 }

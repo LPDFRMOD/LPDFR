@@ -6,8 +6,14 @@ Dispatch talks to you over the radio, by your callsign:
 - ID and plate results, a few seconds after you run them;
 - traffic stops, pursuits, backup, transport and "shots fired" calls.
 
-Between calls you hear other traffic in the county (**Radio chatter**). The voice is Windows text-to-speech,
-filtered to sound like a handheld radio, with key-up chirps and squelch.
+Between calls you hear other traffic in the county (**Radio chatter**). Backup, medics, the air unit, transport and
+the tow truck answer in voices of their own, with the road or the rotor behind them. It all comes through a police
+radio's narrow channel, with its hiss and squelch: fuller from the car's speaker, thinner from the one on your shoulder.
+
+## You talk too
+Your officer says their side out loud: the questions you ask, and what you tell or ask dispatch from the Radio page.
+The answer comes, and the units are sent, when you've finished talking. What you say into the microphone yourself isn't
+said again. **Settings → Radio & sound → Your voice** turns it off.
 
 ## People talk back
 Drivers greet you, answer your questions out loud and react when they're searched, cited, arrested, chased
@@ -22,12 +28,15 @@ voices instead of the Windows ones:
 1. close the game;
 2. add `elevenlabs_key=YOUR_KEY` to `lpdfr.ini`.
 
-- **Voices:** LPDFR reads the voices in your account and gives each person a male or female one. It's the
-  same voice every time you meet them.
+- **Voices:** LPDFR uses the **American** voices in your account and gives each person one that fits their sex and
+  age. It's the same voice every time you meet them, and nobody else has the dispatcher's.
+  Voices labelled "neutral" are only used for women: they sound like one.
+- **Delivery:** people sound like they feel: nervous, annoyed, shouting, drunk.
 - **Credits:** each new line costs ElevenLabs credits. Lines are saved in `lpdfr\voices`, so a repeat is free.
 - **Fallback:** no internet, a wrong key or no credits: the Windows voices take over.
-- Optional: `elevenlabs_model` (default `eleven_flash_v2_5`), `elevenlabs_dispatcher_voice`,
-  `elevenlabs_male_voices`, `elevenlabs_female_voices` (comma-separated voice IDs), `elevenlabs = 0`.
+- Optional: `elevenlabs_model` (default `eleven_v4_turbo`; an account without it gets
+  `eleven_flash_v2_5`), `elevenlabs_dispatcher_voice`, `elevenlabs_my_voice` (your officer),
+  `elevenlabs_male_voices`, `elevenlabs_female_voices` (comma-separated voice IDs, any accent), `elevenlabs = 0`.
 
 The words people say are sent to ElevenLabs to be spoken. **Keep your key out of anything you share**,
 including bug reports.

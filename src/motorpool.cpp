@@ -1,6 +1,6 @@
-// Motor pool: an officer outside the station assigns you a patrol car from the lot while you are on duty.
-// GTA VI's police car model names are not known, so you show the mod one: sit in a police car and
-// pick Settings, Use this vehicle as patrol car.
+// Motor pool: an officer outside the station assigns you a patrol car while you are on duty: one parked on the lot
+// of a model you put on file (sit in a police car and pick Settings, Use this vehicle as patrol car), else one is
+// built for you as your department's cars are.
 #include "police.h"
 #include "fleet.h"
 
@@ -137,12 +137,6 @@ bool carInUse()
 // motor pool assigns one of the police cars parked on the station's lot instead of making one.
 void issueCar()
 {
-  if (g_models.empty())
-  {
-    core::notify("Motor pool: no patrol car on file yet. Sit in a police car and pick Settings > Use this vehicle "
-                 "as patrol car.");
-    return;
-  }
   if (carInUse())
   {
     core::notify("Motor pool: your patrol car is still out.");
@@ -167,10 +161,8 @@ void issueCar()
   if (!game::exists(best))
   {
     // None parked: one is built for you, as your department's cars are (the real car's look, light bar, sirens).
-    core::log("motor pool: no patrol car parked within %.0f m: one is built", kLotRange);
-    duty::newPatrolCar();
-    if (!game::exists(duty::patrolCar()))
-      core::notify("Motor pool: no patrol car on the lot right now. Try again later.");
+    core::log("motor pool: no patrol car on file (%d) parked within %.0f m: one is built", int(g_models.size()), kLotRange);
+    duty::newPatrolCar(); // says so itself when it can't
     return;
   }
   if (game::exists(g_car) && g_car != best)
@@ -254,6 +246,14 @@ void tick(double now)
   keepClerk(now);
   if (g_carBlip && (!game::exists(g_car) || game::vehicleOf(game::me()) == g_car))
     game::blipRemove(g_carBlip);
+  // The shift is over: the car is the world's again.
+  if (!duty::on() && g_car.valid())
+  {
+    game::blipRemove(g_carBlip);
+    game::release(g_car);
+    g_car = Vehicle{};
+    core::log("motor pool: off duty, the assigned car is handed back");
+  }
   if (!game::exists(g_clerk) || game::dead(g_clerk) || game::inVehicle(game::me()) ||
       game::distTo(g_clerk) > kRange)
     return;
@@ -269,7 +269,16 @@ void tick(double now)
 
 void shutdown()
 {
-  game::removePed(g_clerk);
+  // Gone when you can't see the officer, else one of the game's people again.
+  if (game::exists(g_clerk) && game::inSight(g_clerk))
+  {
+    game::setInvincible(g_clerk, false);
+    game::ignoreWorld(g_clerk, false);
+    game::release(g_clerk);
+  }
+  else
+    game::removePed(g_clerk);
+  g_clerk = Ped{};
   // The car belongs to the world: hand it back, never delete it.
   game::blipRemove(g_carBlip);
   if (game::exists(g_car))

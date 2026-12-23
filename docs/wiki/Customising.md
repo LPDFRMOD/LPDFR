@@ -42,4 +42,5 @@ clothes. Your own character waits hidden and comes back when you go off duty.
 ## The console (ViceHook)
 - `lpdfr`: starts LPDFR (when **Start with the game** is off);
 - `lpdfr off`: stops it and cleans up;
-- `lpdfr reload`: reads the settings and callouts again.
+- `lpdfr reload`: reads the settings and callouts again (a few, such as crimes on patrol and Discord, are only
+  read when the game starts).

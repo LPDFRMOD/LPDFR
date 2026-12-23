@@ -1,7 +1,10 @@
 #include "ui.h"
 
-#include "radio.h"
 #include "hud.h"
+#include "menurows.h"
+#include "radio.h"
+
+#include <unordered_map>
 
 namespace ui
 {
@@ -12,6 +15,9 @@ struct Level
   Page page;
   int sel = 0;
   int scroll = 0;
+  // The highlighted row as it was last shown: its label, and which one of the rows with that label.
+  std::string label;
+  int nth = 0;
 };
 std::vector<Level> g_stack;
 Page g_root;
@@ -19,7 +25,8 @@ bool g_open = false;
 
 constexpr float kX = 0.015f, kY = 0.20f, kW = 0.25f;
 constexpr float kHeaderH = 0.064f, kSubH = 0.030f, kRowH = 0.031f;
-constexpr int kVisible = 13;
+constexpr int kVisible = 13; // rows of one line; fewer when some take more
+constexpr float kLineH = 0.0228f; // each further line of a row
 constexpr float kText = 0.0205f;
 
 constexpr uint32_t kNavy = 0x0A1A3FF2;
@@ -45,20 +52,77 @@ float textWidth(const std::string& s, float size)
   return float(s.size()) * size * 0.31f;
 }
 
-// Shortens text to fit a width, ending in "..".
+// Text width from the overlay itself when it can tell, else the estimate.
+float measure(const std::string& s, float size)
+{
+  const float w = getTextWidth(s.c_str(), size);
+  return w > 0.f ? w : textWidth(s, size);
+}
+
+// What was measured is kept (a page of notes is a few hundred words, drawn every frame) until the window changes size.
+struct Measured
+{
+  std::unordered_map<std::string, float> words;
+  std::unordered_map<std::string, menurows::Row> rows;
+  std::unordered_map<std::string, std::vector<std::string>> texts;
+  float check = -1.f;
+};
+Measured g_measured;
+
+void measuredTick()
+{
+  const float now = measure("Leonida 0123", kText);
+  if (std::fabs(now - g_measured.check) > 1e-6f || g_measured.words.size() > 4000 || g_measured.rows.size() > 500 ||
+      g_measured.texts.size() > 200)
+    g_measured = Measured{};
+  g_measured.check = now;
+}
+
+menurows::Measure measureAt(float size)
+{
+  return [size](const std::string& s) {
+    const std::string key = core::fmt("%.5f|", size) + s;
+    const auto it = g_measured.words.find(key);
+    return it != g_measured.words.end() ? it->second : g_measured.words[key] = measure(s, size);
+  };
+}
+
+// Words into lines no wider than that.
+const std::vector<std::string>& wrapped(const std::string& s, float size, float width)
+{
+  const std::string key = core::fmt("%.5f|%.4f|", size, width) + s;
+  const auto it = g_measured.texts.find(key);
+  return it != g_measured.texts.end() ? it->second : g_measured.texts[key] = menurows::wrap(s, width, measureAt(size));
+}
+
+const menurows::Row& rowOf(const std::string& label, const std::string& value, float fixed, float room)
+{
+  const std::string key = core::fmt("%.4f|%.4f|", fixed, room) + label + '\x1f' + value;
+  const auto it = g_measured.rows.find(key);
+  return it != g_measured.rows.end() ? it->second
+                                     : g_measured.rows[key] = menurows::row(label, value, fixed, room, 0.010f, measureAt(kText));
+}
+
+// Shortens text to fit a width, ending in ".." (where there is only one line for it).
 std::string fit(const std::string& s, float size, float width)
 {
-  if (textWidth(s, size) <= width)
+  if (measure(s, size) <= width)
     return s;
-  size_t keep = size_t(std::max(1, int(width / (size * 0.31f)) - 2));
-  while (keep > 0 && keep < s.size() && (static_cast<unsigned char>(s[keep]) & 0xC0) == 0x80)
-    --keep; // don't cut a UTF-8 character in half
+  size_t keep = std::min(s.size(), size_t(std::max(1, int(width / (size * 0.24f)))));
+  auto whole = [&] {
+    while (keep > 0 && keep < s.size() && (static_cast<unsigned char>(s[keep]) & 0xC0) == 0x80)
+      --keep; // don't cut a UTF-8 character in half
+  };
+  whole();
+  while (keep > 1 && measure(s.substr(0, keep) + "..", size) > width)
+    --keep, whole();
   return s.substr(0, keep) + "..";
 }
 
-void textAt(const std::string& s, float x, float rowY, float rowH, uint32_t rgba, int align)
+// "Case notes..." opens a page: the arrow says so, and the dots look like text that was cut off.
+std::string withoutDots(const std::string& s)
 {
-  drawText(s.c_str(), x, rowY + (rowH - kText) * 0.5f, kText, rgba, align);
+  return s.size() > 3 && s.compare(s.size() - 3, 3, "...") == 0 ? s.substr(0, s.size() - 3) : s;
 }
 
 // A soft shadow under a card: two dark rectangles a little down and to the right.
@@ -113,6 +177,58 @@ void fixSelection(Level& lv, const Items& items, int dir)
     lv.sel = (lv.sel + (dir >= 0 ? 1 : -1) + n) % n;
 }
 
+// A label without what changes in it: "Release units (2)" -> "Release units ", "Interact: Ana Ruiz" -> "Interact".
+std::string stem(const std::string& label)
+{
+  std::string s;
+  for (char c : label)
+  {
+    if (c == ':' || c == '(')
+      break;
+    if (c < '0' || c > '9')
+      s += c;
+  }
+  return s;
+}
+
+void remember(Level& lv, const Items& items)
+{
+  if (lv.sel < 0 || lv.sel >= int(items.size()))
+    return;
+  lv.label = items[size_t(lv.sel)].label;
+  lv.nth = 0;
+  for (int i = 0; i < lv.sel; ++i)
+    lv.nth += items[size_t(i)].label == lv.label ? 1 : 0;
+}
+
+// Rows come and go while a page is open (a call comes in, a prisoner is booked): the highlight stays on the row it was
+// on, wherever that is now. FALSE: that row is gone (the highlight is then on another one).
+bool follow(Level& lv, const Items& items)
+{
+  if (lv.label.empty())
+    return true;
+  auto same = [&](int i, bool exact) {
+    const Item& it = items[size_t(i)];
+    return !it.header && (exact ? it.label == lv.label : !stem(lv.label).empty() && stem(it.label) == stem(lv.label));
+  };
+  int seen = 0;
+  for (int i = 0; i < int(items.size()); ++i)
+    if (same(i, true) && seen++ == lv.nth)
+    {
+      lv.sel = i;
+      return true;
+    }
+  // Its text changed (a count, a name): the row like it nearest to where it was.
+  int best = -1;
+  for (int i = 0; i < int(items.size()); ++i)
+    if (same(i, false) && (best < 0 || std::abs(i - lv.sel) < std::abs(best - lv.sel)))
+      best = i;
+  if (best < 0)
+    return false;
+  lv.sel = best;
+  return true;
+}
+
 void move(Level& lv, const Items& items, int dir)
 {
   const int n = int(items.size());
@@ -124,34 +240,6 @@ void move(Level& lv, const Items& items, int dir)
     if (!items[size_t(lv.sel)].header)
       break;
   }
-}
-
-std::vector<std::string> wrap(const std::string& d, size_t perLine)
-{
-  std::vector<std::string> lines;
-  std::string line, word;
-  auto flush = [&] {
-    if (!line.empty())
-      lines.push_back(line);
-    line.clear();
-  };
-  for (size_t i = 0; i <= d.size(); ++i)
-  {
-    if (i == d.size() || d[i] == ' ' || d[i] == '\n')
-    {
-      if (!line.empty() && line.size() + word.size() + 1 > perLine)
-        flush();
-      if (!word.empty())
-        line += (line.empty() ? "" : " ") + word;
-      word.clear();
-      if (i < d.size() && d[i] == '\n')
-        flush();
-    }
-    else
-      word += d[i];
-  }
-  flush();
-  return lines;
 }
 }
 
@@ -266,20 +354,20 @@ void open(const Page& root)
 {
   g_root = root;
   g_stack.clear();
-  g_stack.push_back({root, 0, 0});
+  g_stack.push_back({root});
   g_open = true;
 }
 
 void show(const Page& page)
 {
   g_stack.clear();
-  g_stack.push_back({page, 0, 0});
+  g_stack.push_back({page});
   g_open = true;
 }
 
 void push(const Page& page)
 {
-  g_stack.push_back({page, 0, 0});
+  g_stack.push_back({page});
   g_open = true;
 }
 
@@ -316,7 +404,7 @@ void toggle()
   if (!g_open)
   {
     g_stack.clear();
-    g_stack.push_back({g_root, 0, 0});
+    g_stack.push_back({g_root});
   }
   g_open = !g_open;
   radio::sfx(g_open ? radio::Sfx::Open : radio::Sfx::Close);
@@ -672,23 +760,29 @@ void drawHints()
 {
   // One capsule along the bottom of the screen: each prompt is its button (the pad's own, or the key / mouse on
   // keyboard and mouse) and what it does, divided by thin lines. It fades and rises in when the prompts change.
-  static std::string s_key;
-  static double s_since = 0;
-  if (g_hints.empty())
+  // They stay for a moment after the last frame that asked for them and then fade: one frame without any (the person in
+  // front of you changing, the script waiting for the game) used to take them away and fade them in again.
+  static std::vector<Hint> s_shown;
+  static double s_asked = -100, s_drawn = 0;
+  static float s_level = 0.f;
+  const double now = core::now();
+  const float dt = float(std::min(0.1, std::max(0.0, now - s_drawn)));
+  s_drawn = now;
+  if (!g_hints.empty())
   {
-    s_key.clear();
+    s_shown.swap(g_hints);
+    s_asked = now;
+  }
+  g_hints.clear();
+  const bool asked = now - s_asked < 0.35;
+  s_level = asked ? std::min(1.f, s_level + dt / 0.22f) : std::max(0.f, s_level - dt / 0.18f);
+  if (s_shown.empty() || (!asked && (s_level <= 0.f || isOpen())))
+  {
+    s_shown.clear();
+    s_level = 0.f;
     return;
   }
-  std::string key;
-  for (const Hint& hn : g_hints)
-    key += hn.button + "|" + hn.text + ";";
-  const double now = core::now();
-  // Fades in when it appears: changes while it's showing (a name, a distance) never restart it (no flashing).
-  if (s_key.empty())
-    s_since = now;
-  s_key = key;
-  const float t = std::min(1.f, float(now - s_since) / 0.22f);
-  const float in = 1.f - (1.f - t) * (1.f - t) * (1.f - t);
+  const float in = 1.f - (1.f - s_level) * (1.f - s_level) * (1.f - s_level);
   auto fadeA = [&](uint32_t c) {
     const uint32_t al = uint32_t(float(c & 0xFF) * in);
     return (c & 0xFFFFFF00u) | al;
@@ -699,7 +793,7 @@ void drawHints()
     return w > 0.f ? w * 0.94f : textWidth(s, size);
   };
   float total = pad;
-  for (const Hint& hn : g_hints)
+  for (const Hint& hn : s_shown)
     total += buttonIcons(hn.button, 0.f, 0.f, icon, false) + gap + textW(hn.text) + pad * 2.f;
   total -= pad;
   const float x0 = 0.5f - total * 0.5f, y = 0.902f + (1.f - in) * 0.012f;
@@ -707,16 +801,15 @@ void drawHints()
   rounded(x0, y, total, h, 0.012f, fadeA(0x0A1122E8));
   rounded(x0 + 0.002f, y + 0.002f, total - 0.004f, h * 0.48f, 0.010f, fadeA(0xFFFFFF0A));
   float x = x0 + pad;
-  for (size_t i = 0; i < g_hints.size(); ++i)
+  for (size_t i = 0; i < s_shown.size(); ++i)
   {
-    const Hint& hn = g_hints[i];
+    const Hint& hn = s_shown[i];
     if (i > 0)
       drawRect(x - pad, y + h * 0.24f, 0.0011f, h * 0.52f, fadeA(0xFFFFFF26));
     const float iw = buttonIcons(hn.button, x, y + (h - icon) * 0.5f, icon, in > 0.4f);
     drawTextFont(hn.text.c_str(), x + iw + gap, y + (h - size) * 0.5f - 0.001f, size, fadeA(0xE6ECF5FF), 0, 3);
     x += iw + gap + textW(hn.text) + pad * 2.f;
   }
-  g_hints.clear();
 }
 
 void commandPanel(const std::string& title, const std::string& status,
@@ -727,25 +820,40 @@ void commandPanel(const std::string& title, const std::string& status,
   constexpr float w = 0.205f, size = 0.0185f, rowH = 0.036f, headH = 0.062f;
   const bool card = hud::cardShowing();
   const float x = card ? 0.70f - w - 0.012f : 0.775f;
-  float y = card ? 0.30f : 0.54f;
-  const float h = headH + 0.006f + rowH * float(rows.size()) + 0.010f;
+  // What doesn't fit on a line goes on over the next one.
+  measuredTick();
+  constexpr float lineH = 0.0205f, statusH = 0.017f;
+  const std::vector<std::string>& says = wrapped(status, 0.0145f, w - 0.024f);
+  const float head = headH + statusH * float(says.size() - 1);
+  std::vector<const std::vector<std::string>*> texts;
+  float h = head + 0.006f + 0.010f;
+  for (const auto& r : rows)
+  {
+    const float at = 0.018f + (r.first.empty() ? 0.f : buttonIcons(r.first, 0.f, 0.f, 0.022f, false) + 0.008f);
+    texts.push_back(&wrapped(withoutDots(r.second), size, w - at - 0.024f));
+    h += rowH + lineH * float(texts.back()->size() - 1);
+  }
+  float y = std::min(card ? 0.30f : 0.54f, 0.965f - h);
   rounded(x + 0.004f, y + 0.006f, w, h, 0.012f, 0x00000070);
   rounded(x, y, w, h, 0.012f, 0x0A1122EE);
   // header
-  rounded(x, y, w, headH, 0.012f, 0x163266F2);
-  drawRect(x, y + headH * 0.5f, w, headH * 0.5f, 0x0E244CF2);
-  drawRect(x, y + 0.002f, 0.0032f, headH - 0.002f, 0xE8C25AFF);
+  rounded(x, y, w, head, 0.012f, 0x163266F2);
+  drawRect(x, y + head * 0.5f, w, head * 0.5f, 0x0E244CF2);
+  drawRect(x, y + 0.002f, 0.0032f, head - 0.002f, 0xE8C25AFF);
   drawTextFont(fit(title, 0.024f, w - 0.024f).c_str(), x + 0.012f, y + 0.007f, 0.024f, kWhite, 0, 2);
-  drawText(fit(status, 0.0145f, w - 0.024f).c_str(), x + 0.012f, y + 0.036f, 0.0145f, 0xA9C1E6FF, 0);
-  lightBar(x, y + headH - 0.003f, w, 0.003f);
-  y += headH + 0.006f;
+  for (size_t k = 0; k < says.size(); ++k)
+    drawText(says[k].c_str(), x + 0.012f, y + 0.036f + statusH * float(k), 0.0145f, 0xA9C1E6FF, 0);
+  lightBar(x, y + head - 0.003f, w, 0.003f);
+  y += head + 0.006f;
   for (size_t i = 0; i < rows.size(); ++i)
   {
     const auto& r = rows[i];
     const bool sel = int(i) == selected;
+    const std::vector<std::string>& lines = *texts[i];
+    const float tall = rowH + lineH * float(lines.size() - 1);
     if (sel)
     {
-      rounded(x + 0.006f, y + 0.002f, w - 0.012f, rowH - 0.004f, 0.007f, 0x2D63D8F2);
+      rounded(x + 0.006f, y + 0.002f, w - 0.012f, tall - 0.004f, 0.007f, 0x2D63D8F2);
       rounded(x + 0.006f, y + 0.002f, w - 0.012f, (rowH - 0.004f) * 0.5f, 0.007f, 0xFFFFFF14);
     }
     float tx = x + 0.018f;
@@ -754,11 +862,12 @@ void commandPanel(const std::string& title, const std::string& status,
       const float iw = buttonIcons(r.first, tx, y + (rowH - 0.022f) * 0.5f, 0.022f, true);
       tx += iw + 0.008f;
     }
-    drawTextFont(fit(r.second, size, x + w - tx - 0.024f).c_str(), tx, y + (rowH - size) * 0.5f - 0.001f, size,
-                 sel ? 0xFFFFFFFF : 0xC2CCDAFF, 0, 3);
+    for (size_t k = 0; k < lines.size(); ++k)
+      drawTextFont(lines[k].c_str(), tx, y + (rowH - size) * 0.5f - 0.001f + lineH * float(k), size,
+                   sel ? 0xFFFFFFFF : 0xC2CCDAFF, 0, 3);
     if (sel)
-      drawTextFont(">", x + w - 0.016f, y + (rowH - size) * 0.5f - 0.001f, size, 0xFFFFFFFF, 1, 2);
-    y += rowH;
+      drawTextFont(">", x + w - 0.016f, y + (tall - size) * 0.5f - 0.001f, size, 0xFFFFFFFF, 1, 2);
+    y += tall;
   }
 }
 
@@ -784,13 +893,6 @@ void worldMarker(float x, float y, const std::string& label)
 
 namespace
 {
-// Text width from the overlay itself when it can tell, else the estimate.
-float measure(const std::string& s, float size)
-{
-  const float w = getTextWidth(s.c_str(), size);
-  return w > 0.f ? w : textWidth(s, size);
-}
-
 // The colour with its alpha scaled (0..1).
 uint32_t fade(uint32_t c, float a)
 {
@@ -874,7 +976,7 @@ void edgeMarker(float angle, const Plate& p)
   const float y = std::clamp(0.5f - cy * 0.40f, 0.10f, 0.88f);
   const float size = 0.0138f;
   const std::string label = p.tag.empty() ? p.name : p.tag;
-  const std::string dist = core::fmt("%.0f m", p.distance);
+  const std::string dist = core::distance(p.distance);
   const float h = 0.030f, disc = h * 0.5f;
   const float discW = disc * aspect() * 2.f;
   const float w = discW + 0.010f + measure(label, size) * 0.92f + 0.008f + measure(dist, size) * 0.92f + 0.012f;
@@ -917,19 +1019,33 @@ void tick(double)
 {
   if (input::pressed(input::Action::Menu) && !g_stack.empty())
     toggle();
+  // The key that closed the menu is still down for a moment: the game must not take it for its own (Esc its pause menu).
+  static bool s_wasOpen = false;
+  static double s_closingUntil = 0;
   if (!g_open || g_stack.empty())
+  {
+    if (s_wasOpen)
+      s_closingUntil = core::now() + 2.0;
+    s_wasOpen = false;
+    if (core::now() < s_closingUntil && !input::blockHeldMenuKeys())
+      s_closingUntil = 0;
     return;
+  }
+  s_wasOpen = true;
 
   blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
-  const input::Nav in = input::nav();
+  input::Nav in = input::nav();
 
   Level& lv = g_stack.back();
   Items items = current(lv);
+  if (!follow(lv, items))
+    in.ok = in.left = in.right = false; // the row you were on just went: a press meant for it does nothing
   fixSelection(lv, items, 1);
   for (int i = 0; i < std::min(in.upN, 8); ++i)
     move(lv, items, -1);
   for (int i = 0; i < std::min(in.downN, 8); ++i)
     move(lv, items, 1);
+  remember(lv, items);
   bool changed = false; // a value changed or an action ran: the page is built again to show it
   if (in.up || in.down)
     radio::sfx(radio::Sfx::Move);
@@ -964,19 +1080,52 @@ void tick(double)
   if (changed)
   {
     items = current(top);
+    follow(top, items);
     fixSelection(top, items, 1);
+    remember(top, items);
   }
   const int n = int(items.size());
-  if (top.sel < top.scroll)
-    top.scroll = top.sel;
-  if (top.sel >= top.scroll + kVisible)
-    top.scroll = top.sel - kVisible + 1;
-  top.scroll = std::max(0, std::min(top.scroll, std::max(0, n - kVisible)));
+  // The rows as they are laid out: a text too long for one line goes on over the next ones.
+  measuredTick();
+  struct Shown
+  {
+    std::string value;
+    bool toggle = false, link = false;
+    const menurows::Row* row = nullptr;
+  };
+  std::vector<Shown> rows(items.size());
+  std::vector<float> heights(items.size(), kRowH);
+  std::vector<bool> headings(items.size(), false);
+  const float listH = kRowH * float(kVisible);
+  float allH = 0.f;
+  for (int i = 0; i < n; ++i)
+  {
+    const Item& it = items[size_t(i)];
+    Shown& s = rows[size_t(i)];
+    headings[size_t(i)] = it.header;
+    if (!it.header)
+    {
+      s.value = it.value ? it.value() : std::string();
+      s.toggle = s.value == "ON" || s.value == "OFF";
+      s.link = s.value == ">";
+      if (s.value.size() > 4 && s.value.front() == '<' && s.value.back() == '>')
+        s.value = "\xE2\x80\xB9 " + s.value.substr(2, s.value.size() - 4) + " \xE2\x80\xBA";
+      s.row = &rowOf(it.select ? withoutDots(it.label) : it.label, s.toggle || s.link ? std::string() : s.value,
+                     s.toggle ? 0.040f : s.link ? 0.012f : 0.f, kW - 0.014f - 0.016f);
+      heights[size_t(i)] = std::min(listH, kRowH + kLineH * float(s.row->lines - 1));
+    }
+    allH += heights[size_t(i)];
+  }
+  const int visible = menurows::window(heights, headings, top.sel, listH, &top.scroll);
+  const bool more = visible < n;
+  float shownH = 0.f;
+  for (int i = top.scroll; i < top.scroll + visible; ++i)
+    shownH += heights[size_t(i)];
 
   // ---- Drawing ----
   const double now = core::now();
   static double s_lastFrame = 0, s_openAt = 0;
-  static float s_selY = -1.f;
+  static float s_selY = -1.f, s_selH = kRowH;
   static std::string s_page;
   if (now - s_lastFrame > 0.3)
     s_openAt = now, s_selY = -1.f; // just opened: slide in, put the highlight in place
@@ -984,10 +1133,9 @@ void tick(double)
   const float openT = std::min(1.f, float(now - s_openAt) / 0.2f);
   const float slide = 1.f - (1.f - openT) * (1.f - openT) * (1.f - openT);
   const float X = kX - (1.f - slide) * 0.035f;
-  const int shown = std::min(n, kVisible);
   const float footH = 0.032f;
   const float rowsTop = kY + kHeaderH + kSubH;
-  const float totalH = kHeaderH + kSubH + kRowH * float(shown) + 0.006f + footH;
+  const float totalH = kHeaderH + kSubH + shownH + 0.006f + footH;
   const float r = 0.012f;
 
   // Card and its shadow.
@@ -1046,20 +1194,25 @@ void tick(double)
   y += kSubH;
 
   // The highlight glides to the selected row (it jumps on a new page).
-  const float selTarget = rowsTop + kRowH * float(top.sel - top.scroll);
+  float selTarget = rowsTop;
+  for (int i = top.scroll; i < top.sel && i < n; ++i)
+    selTarget += heights[size_t(i)];
+  const float selH = n > 0 ? heights[size_t(top.sel)] : kRowH;
   if (s_page != top.page.title || s_selY < 0.f)
-    s_selY = selTarget, s_page = top.page.title;
+    s_selY = selTarget, s_selH = selH, s_page = top.page.title;
   s_selY += (selTarget - s_selY) * 0.38f;
-  if (n > 0 && top.sel >= top.scroll && top.sel < top.scroll + kVisible && !items[size_t(top.sel)].header)
+  s_selH += (selH - s_selH) * 0.38f;
+  if (n > 0 && !items[size_t(top.sel)].header)
   {
-    rounded(X + 0.006f, s_selY + 0.003f, kW - 0.012f - (n > kVisible ? 0.006f : 0.f), kRowH - 0.006f, 0.008f, 0x2D63D8F4);
-    rounded(X + 0.006f, s_selY + 0.003f, kW - 0.012f - (n > kVisible ? 0.006f : 0.f), (kRowH - 0.006f) * 0.48f, 0.008f,
-            0xFFFFFF16);
+    const float w = kW - 0.012f - (more ? 0.006f : 0.f);
+    rounded(X + 0.006f, s_selY + 0.003f, w, s_selH - 0.006f, 0.008f, 0x2D63D8F4);
+    rounded(X + 0.006f, s_selY + 0.003f, w, (kRowH - 0.006f) * 0.48f, 0.008f, 0xFFFFFF16);
   }
 
-  for (int i = top.scroll; i < n && i < top.scroll + kVisible; ++i)
+  for (int i = top.scroll; i < top.scroll + visible; ++i)
   {
     const Item& it = items[size_t(i)];
+    const float rowH = heights[size_t(i)];
     const bool sel = i == top.sel;
     if (it.header)
     {
@@ -1080,55 +1233,48 @@ void tick(double)
     else
     {
       const uint32_t col = sel ? kWhite : (it.color ? it.color : 0xD6DEEAFF);
-      const float right = X + kW - (n > kVisible ? 0.016f : 0.012f);
-      const float room = right - (X + 0.014f);
-      std::string value = it.value ? it.value() : std::string();
-      const bool toggle = value == "ON" || value == "OFF";
-      const bool link = value == ">";
-      const bool choice = value.size() > 4 && value.front() == '<' && value.back() == '>';
-      if (choice)
-        value = "\xE2\x80\xB9 " + value.substr(2, value.size() - 4) + " \xE2\x80\xBA";
-      float valueW = 0.f;
-      if (toggle)
-        valueW = 0.040f;
-      else if (link)
-        valueW = 0.012f;
-      else if (!value.empty())
+      const float right = X + kW - (more ? 0.016f : 0.012f);
+      const Shown& s = rows[size_t(i)];
+      const float text = y + (kRowH - kText) * 0.5f;
+      for (size_t k = 0; k < s.row->label.size(); ++k)
+        drawText(s.row->label[k].c_str(), X + 0.014f, text + kLineH * float(k), kText, col, 0);
+      if (s.toggle)
       {
-        valueW = std::min(textWidth(value, kText), std::max(room * 0.36f, room - textWidth(it.label, kText)));
-        value = fit(value, kText, valueW);
-      }
-      const std::string label = fit(it.label, kText, room - valueW - 0.010f);
-      textAt(label, X + 0.014f, y, kRowH, col, 0);
-      if (toggle)
-      {
-        const bool onv = value == "ON";
-        const float pw = 0.036f, ph = 0.019f, px = right - pw, py = y + (kRowH - ph) * 0.5f;
+        const bool onv = s.value == "ON";
+        const float pw = 0.036f, ph = 0.019f, px = right - pw, py = y + (rowH - ph) * 0.5f;
         rounded(px, py, pw, ph, ph * 0.5f, onv ? 0x2FBF71FF : 0x3A4456FF);
-        drawTextFont(value.c_str(), px + pw * 0.5f, py + (ph - 0.0118f) * 0.5f - 0.0004f, 0.0118f,
+        drawTextFont(s.value.c_str(), px + pw * 0.5f, py + (ph - 0.0118f) * 0.5f - 0.0004f, 0.0118f,
                      onv ? 0x06140CFF : 0xB8C4D6FF, 1, 2);
       }
-      else if (link)
+      else if (s.link)
       {
-        const float cx = right - 0.004f, cy = y + kRowH * 0.5f, k = 0.0055f;
+        const float cx = right - 0.004f, cy = y + rowH * 0.5f, k = 0.0055f;
         drawLine(cx - k * aspect() * 1.2f, cy - k, cx, cy, 0.0022f, sel ? kWhite : 0x7F8DA3FF);
         drawLine(cx, cy, cx - k * aspect() * 1.2f, cy + k, 0.0022f, sel ? kWhite : 0x7F8DA3FF);
       }
-      else if (!value.empty())
-        textAt(value, right, y, kRowH, sel ? 0xE6ECF5FF : 0x9FB0C8FF, 2);
+      else
+        for (size_t k = 0; k < s.row->value.size(); ++k)
+          drawText(s.row->value[k].c_str(), right, text + kLineH * float(s.row->valueFrom + int(k)), kText,
+                   sel ? 0xE6ECF5FF : 0x9FB0C8FF, 2);
+      // A fine line under a row of several lines: where the next one begins.
+      if (s.row->lines > 1 && !sel && i + 1 < top.scroll + visible && !items[size_t(i + 1)].header && i + 1 != top.sel)
+        drawRect(X + 0.014f, y + rowH, kW - 0.030f, 0.0010f, 0xFFFFFF14);
     }
-    y += kRowH;
+    y += rowH;
   }
   // A slim scrollbar when the page runs past the screen.
-  if (n > kVisible)
+  if (more)
   {
-    const float trackY = rowsTop + 0.004f, trackH = kRowH * float(kVisible) - 0.008f;
+    float above = 0.f;
+    for (int i = 0; i < top.scroll; ++i)
+      above += heights[size_t(i)];
+    const float trackY = rowsTop + 0.004f, trackH = shownH - 0.008f;
     drawRect(X + kW - 0.007f, trackY, 0.0022f, trackH, 0xFFFFFF14);
-    const float thumbH = std::max(0.02f, trackH * float(kVisible) / float(n));
-    const float thumbY = trackY + (trackH - thumbH) * float(top.scroll) / float(std::max(1, n - kVisible));
+    const float thumbH = std::max(0.02f, trackH * shownH / allH);
+    const float thumbY = trackY + (trackH - thumbH) * above / std::max(0.001f, allH - shownH);
     rounded(X + kW - 0.0075f, thumbY, 0.0032f, thumbH, 0.002f, 0x6F9CFFC0);
   }
-  y = rowsTop + kRowH * float(shown) + 0.006f;
+  y = rowsTop + shownH + 0.006f;
 
   // Button help for the device you're using.
   const bool canAdjust = n > 0 && items[size_t(top.sel)].adjust;
@@ -1159,7 +1305,7 @@ void tick(double)
   // What the selected row does, on a card below.
   if (n > 0 && !items[size_t(top.sel)].desc.empty())
   {
-    const std::vector<std::string> lines = wrap(items[size_t(top.sel)].desc, 46);
+    const std::vector<std::string>& lines = wrapped(items[size_t(top.sel)].desc, 0.0158f, kW - 0.030f - 0.012f);
     const float lh = 0.019f;
     const float h = lh * float(lines.size()) + 0.016f;
     y += 0.008f;

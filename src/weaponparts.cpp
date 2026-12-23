@@ -121,14 +121,7 @@ int g_state = 0, g_addState = 0; // 0 not checked, 1 usable, -1 not
 
 bool readable(uint64_t p, size_t n)
 {
-  if (p < 0x10000 || p + n < p)
-    return false;
-  MEMORY_BASIC_INFORMATION mi;
-  for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-    if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-        (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-      return false;
-  return true;
+  return core::readable(p, n);
 }
 bool peek(uint64_t p, void* out, size_t n)
 {
@@ -564,7 +557,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot)
       r = 0;
     for (int i = 0; r == 0 && i < 20 && !have; ++i)
     {
-      WAIT(i ? 100 : 0);
+      game::waitFrame(i ? 100 : 0);
       have = childIn(g.inv, owner, part, slot, &f);
     }
     if (!have)
@@ -576,7 +569,7 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot)
     equip(g.inv, f.guid, true, f.slot);
     for (int i = 0; i < 10 && !on; ++i)
     {
-      WAIT(i ? 50 : 0);
+      game::waitFrame(i ? 50 : 0);
       Rec rec;
       on = recOf(g.inv, f.guid, &rec) && rec.fitted();
     }
@@ -600,8 +593,8 @@ void redraw(const Ped& p, uint32_t weapon)
   if (uint32_t(cur) != weapon)
     return;
   WEAPON::SET_CURRENT_PED_WEAPON(p, 0xA2719263u, TRUE, 0, FALSE, FALSE, 0);
-  WAIT(0);
-  WAIT(0);
+  game::waitFrame();
+  game::waitFrame();
   WEAPON::SET_CURRENT_PED_WEAPON(p, weapon, TRUE, 0, FALSE, FALSE, 0);
 }
 
@@ -653,6 +646,8 @@ constexpr uint64_t kSetLight = 0xF293FF178DF6CD4Bull;     // _SET_FLASHLIGHT_ON_
 int g_aimLight = -1;     // lpdfr.ini aim_light, read once
 bool g_weLit = false;    // the light is on because LPDFR put it on (so LPDFR may put it off again)
 Entity g_litObject{};
+bool g_seenOn = false;   // it was on earlier in this aim
+bool g_leftOff = false;  // you switched it off while aiming: left off until you aim again
 double g_aimEnded = 0;
 double g_nextCheck = 0;
 bool g_logged = false;
@@ -675,6 +670,13 @@ void lightOff()
 
 void aimTick(double now)
 {
+  if (!duty::on())
+  {
+    if (g_weLit)
+      lightOff();
+    g_seenOn = g_leftOff = false;
+    return;
+  }
   if (g_aimLight < 0)
   {
     core::Ini ini;
@@ -697,8 +699,30 @@ void aimTick(double now)
     const Entity gun = vh::invoke<Entity>(kWeaponObject, p, int32_t(0));
     if (!gun.valid() || !(ENTITY::DOES_ENTITY_EXIST(gun) & 0xFF))
       return;
-    if (!(vh::invoke<uint64_t>(kLightIsOn, gun) & 0xFF))
+    if (gun != g_litObject)
+      g_seenOn = false; // the game made the gun anew
+    if (vh::invoke<uint64_t>(kLightIsOn, gun) & 0xFF)
     {
+      g_seenOn = true;
+      g_litObject = gun;
+    }
+    else
+    {
+      constexpr uint64_t kReloading = 0x739BA6AEDB4EFF39ull; // IS_PED_RELOADING
+      if (game::has(kReloading) && PED::IS_PED_RELOADING(p))
+      {
+        g_seenOn = false; // the game may put it out for a reload: that isn't you
+        return;
+      }
+      if (g_seenOn)
+      {
+        g_seenOn = false;
+        g_weLit = false;
+        g_leftOff = true;
+        core::log("weapon parts: K17 light switched off while aiming: left off until the next aim");
+      }
+      if (g_leftOff)
+        return;
       vh::invoke<void>(kSetLight, gun, TRUE);
       g_weLit = true;
       g_litObject = gun;
@@ -712,12 +736,15 @@ void aimTick(double now)
     return;
   }
   // Off half a second after you lower the gun (not between shots or a quick re-aim), and only if LPDFR put it on.
-  if (!g_weLit)
+  if (!g_weLit && !g_seenOn && !g_leftOff)
     return;
   if (g_aimEnded == 0)
     g_aimEnded = now;
   else if (now - g_aimEnded > 0.5)
+  {
     lightOff();
+    g_seenOn = g_leftOff = false;
+  }
 }
 
 void clear()

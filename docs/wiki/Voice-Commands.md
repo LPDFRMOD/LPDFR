@@ -10,12 +10,18 @@ uses Windows' own speech recognition, offline, and only listens while you hold t
 "on scene", "I'm in pursuit", "give me a traffic break" / "open the road", "show me on a traffic stop",
 "run a plate", "run a name", "ten four", "radar on" / "radar off", "lock it" (the radar's front target).
 
+On a call you can also ask to search the scene, have dispatch call the person who reported it back, or open your
+case notes ([Investigating a call](Playing-a-Shift.md)).
+
 ## Talking to the person in front of you
 "License and registration", "step out of the car", "keys on the dash", "hands where I can see them", "get on
 the ground", "drop the weapon", "turn around", "hands on the hood", "you're under arrest", "blow into this",
 "sit on the curb", "follow me", "watch your head", "I'm writing you a ticket", "I'll let you off with a
 warning", "drive safe", and every question on their **Ask questions** page, in their words or yours
 ("do you know why I pulled you over", "where you headed", "any weapons in the car", "you been drinking").
+
+From your police car, over its **loudspeaker**, to a driver you've stopped (up to 80 m): "move to a safer place", "pull into
+the next parking lot", "you can't stop here", "pull a little further ahead", and once they're moving "stop right there".
 
 Any of these can start with "dispatch", "control", "sir", "ma'am" or "hey" and end with "please", "over" or
 "right now". Well over a thousand wordings are understood.

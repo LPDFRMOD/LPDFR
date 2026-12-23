@@ -41,6 +41,27 @@ near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad �
   dispatch sends it to you. **Request a callout** gets you a random one now.
 - 35 calls ship with LPDFR, and dispatch won't give you the same few over and over. Add your own: [Customising](Customising.md).
 
+### Investigating a call
+Behind every call is something that really happened, and it's a different story from one time to the next. The people
+there may be lying about it, and sometimes nobody did anything wrong.
+- **Ask everyone:** the suspects, the victim and the **witness** (each has a name plate). Their questions are about
+  this call. Dispatch may have more for you on the way there.
+- **Look them over** (hold LT on them, or their page): their hands, their clothes, their car.
+- **Look over the scene** and **Call the caller back** are on the radio page while you're on the call.
+- **Put it to them.** Once something points at somebody who has told you their side, a new question at the top of
+  their list confronts them with it. With enough against them they admit it; if they don't budge, find more.
+- **Case notes** (radio page) keep what you've been told, what you've found and what's left to do.
+- Then decide: an arrest, a ticket (what you found out is the first violation on the list) or let them go. When the
+  suspects are dealt with, the call stays open while someone there still has something to tell you, until you go
+  **Code 4** or leave.
+- **Case closed** tells you what really happened, how much of it you found out, and whether you got it right.
+
+**Drivers** keep driving when you arrive. Get behind them with your lights on, or signal them, and they pull over; when
+two are in it, the other one stops too. In a road rage they have mostly pulled over already and are out of their cars,
+having it out (dispatch tells you).
+
+`investigations = 0` in `lpdfr.ini` turns this off.
+
 **Calls happen where they would.** A shoplifter at a store or gas station, a drunk at a bar, a fight at a bar or a
 venue, a domestic at a residence, a break-in at a store or bank, a drug deal in a park... out of the game's own
 958 named places (dispatch names it: "report of a shoplifter at 247 Gas - Belville, Belville"). Driving calls
@@ -59,6 +80,12 @@ Walk up and talk to them (**Y** / **LT + D-pad ↑**, or hold LT for the command
   breathalyzer, order them out, pat them down or search the car (people carry everything from sunscreen and
   hotel keycards to fake IDs, card skimmers and ghost guns; trunks hold surfboards or pill presses);
 - then write a ticket with the actual violations, give a warning, arrest them or let them go.
+
+**A safer place to stop.** They stopped on a highway, in a tunnel or at a junction? From your police car (or beside it)
+open the traffic stop (**B** / **LT + D-pad ←**) and pick **Move to a safer place**: you say it over the car's
+**loudspeaker**, and they drive on to a side street or a lot near by, else further along the road. Their car is on your map
+while it moves; follow them and pull in behind. **Pull a little further ahead** moves them just a bit, and **Stop right
+there** stops them on the way. On foot within 20 m it's in the **LT** panel too, and you simply say it. One who was thinking of running may take the chance.
 
 <img src="../ui/radar.svg" alt="The traffic radar" width="100%">
 
@@ -89,7 +116,8 @@ position when you can't.
   suspect, drawn in yellow; a car crossing it loses its tyres), **Lay a spike strip here** (on foot, at the road),
   **Request PIT authorization** (once given, nudge a rear corner of their car to spin it out; denied over
   140 km/h) and **Roadblock ahead** (two units across the road). Air One or dispatch calls out the suspect's
-  direction and speed every half minute.
+  direction and speed every half minute (every 15 seconds or so with an air unit up). Each time Air One does, the
+  spot is **marked on your map**, with a route to it when you're more than 200 m away.
 - A **K9 unit** on scene can be sent after a runner on foot: the dog brings them down and holds them.
 
 ## 5. When it turns violent
@@ -104,7 +132,7 @@ Cuff the suspect, then:
 - with someone in custody sitting in your car, the waypoint goes to the nearest station for booking: booked there,
   they get out and walk in;
 - or call a **transport unit** from the radio: it drives in Code 3, parks beside you, seats your prisoners
-  and drives off to jail.
+  and drives off to jail (they can be standing with you or sitting in your car).
 
 Charges come from what happened: warrants, DUI, contraband, evading, assaulting an officer.
 
@@ -120,4 +148,4 @@ every case of the game is under **Court cases** on the radio page. Convictions a
 - The **police computer** lists everyone and every vehicle you ran.
 - The **shift report** shows this shift's stats and your career.
 - **Dying on duty** puts you back at the station as a new officer, with your duty weapons.
-- **Go off duty** from the menu to get back into your own clothes.
+- **Go off duty** from the menu (it asks first) to get back into your own clothes.

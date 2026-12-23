@@ -10,6 +10,12 @@
 
 #include <cmath>
 
+namespace contacts
+{
+// (contacts.cpp) The car someone who gave up on foot left behind becomes theirs to search and tow, and is kept.
+bool takeCar(const Ped& p, const Vehicle& v);
+}
+
 namespace pursuit
 {
 namespace
@@ -34,7 +40,10 @@ struct Runner
   // driver's car, so the flee task doesn't walk them straight back into it (in, out, in, out). Unlocked at the end.
   Vehicle abandoned;
   bool abandonedLocked = false;
+  bool carGiven = false; // contacts keeps that car now
   double stallSince = 0;
+  int stuckTries = 0;   // told to run this many times without getting anywhere
+  Vector3 stuckAt{};
   // Out of sight too long: an air unit searches before they count as escaped.
   bool searching = false, spotted = false;
   double searchUntil = 0, nextSpot = 0;
@@ -58,6 +67,19 @@ bool g_airSearch = true; // pursuit_air_search in lpdfr.ini
 constexpr float kVisual = 140.f;    // closer than this you see the suspect: the blip follows them
 constexpr float kLoseRange = 480.f; // farther than this for kLoseTime and they got away
 constexpr double kLoseTime = 25.0;
+
+// Where the air unit last called a suspect out (airCalledOut).
+int g_airBlip = 0;
+Vector3 g_airAt{};
+bool g_airRoute = false; // the waypoint is its
+
+void dropAirMark()
+{
+  game::blipRemove(g_airBlip);
+  if (g_airRoute)
+    game::clearWaypoint();
+  g_airRoute = false;
+}
 
 Runner* find(const Ped& p)
 {
@@ -128,6 +150,9 @@ void fleeTask(Runner& r, double now)
     core::log("pursuit: runners given a spot to run to don't move: they flee from you instead from now on");
   }
   r.lastTaskAt = game::pos(r.ped);
+  if (game::dist(r.lastTaskAt, r.stuckAt) > 15.f)
+    r.stuckAt = r.lastTaskAt, r.stuckTries = 0;
+  ++r.stuckTries;
   if (noMove || !(g_runToWorks && pickEscape(r) && game::runTo(r.ped, r.escapeTo)))
   {
     r.hasEscape = false;
@@ -135,12 +160,15 @@ void fleeTask(Runner& r, double now)
   }
   game::sprint(r.ped);
   r.stallSince = 0;
-  if (r.hasEscape)
+  // (Said the first times only: one who had nowhere to go was told every 3 s for six minutes.)
+  if (r.stuckTries > 4)
+    ;
+  else if (r.hasEscape)
     core::log("pursuit %s: on foot, runs for a spot %.0f m off (try %d)", game::ref(r.ped).c_str(),
               game::dist(game::pos(r.ped), r.escapeTo), r.taskTries);
   else
     core::log("pursuit %s: on foot, flees from you (try %d)", game::ref(r.ped).c_str(), r.taskTries);
-  r.nextTask = now + 3.0;
+  r.nextTask = now + (r.stuckTries > 4 ? 8.0 : 3.0);
 }
 
 void resolve(Runner& r, const char* outcome)
@@ -151,6 +179,48 @@ void resolve(Runner& r, const char* outcome)
   r.outcome = outcome;
   game::blipRemove(r.blip);
   core::log("pursuit %s: %s", game::ref(r.ped).c_str(), outcome);
+}
+
+void unlockAbandoned(Runner& r)
+{
+  if (r.abandonedLocked && game::exists(r.abandoned))
+    VEHICLE::SET_VEHICLE_DOORS_LOCKED(r.abandoned, 1);
+  r.abandonedLocked = false;
+}
+
+// A chase's car back to the game: not one you drive, nor one contacts or the tow truck has.
+void dropCar(const Vehicle& v)
+{
+  if (game::exists(v) && v != game::myVehicle() && v != tow::target() && !contacts::ownerOf(v).valid())
+    game::release(v);
+}
+
+// The car they are leaving now. One left earlier in the chase is unlocked and let go (it used to stay locked for good,
+// and the new one was taken for locked already).
+void leaveCar(Runner& r)
+{
+  if (!game::exists(r.vehicle) || r.vehicle == r.abandoned)
+    return;
+  unlockAbandoned(r);
+  dropCar(r.abandoned);
+  r.abandoned = r.vehicle;
+}
+
+// TRUE while P fights you, your partner or one of your officers.
+bool inCombat(const Ped& p)
+{
+  constexpr uint64_t kInCombatWith = 0x9959D871B7A60E03ull; // IS_PED_IN_COMBAT(ped, target), as scene.cpp
+  if (!game::has(kInCombatWith))
+    return false;
+  auto with = [&](const Ped& t) {
+    return game::exists(t) && (vh::invoke<uint64_t>(kInCombatWith, p, t) & 0xFF) != 0;
+  };
+  if (with(game::me()) || with(partner::ped()))
+    return true;
+  for (const Ped& o : backup::officers())
+    if (with(o))
+      return true;
+  return false;
 }
 
 void surrender(Runner& r)
@@ -171,6 +241,13 @@ void surrender(Runner& r)
   {
     game::handsUp(p, game::me(), 20000);
     contacts::hold(p, 20.0);
+    if (game::exists(r.abandoned))
+    {
+      unlockAbandoned(r);
+      r.carGiven = contacts::takeCar(p, r.abandoned);
+      if (r.carGiven)
+        core::log("pursuit %s: the car they left is kept for them", game::ref(p).c_str());
+    }
   }
   resolve(r, "Suspect surrendered");
 }
@@ -191,18 +268,10 @@ bool forceSurrender(const Ped& p)
 
 namespace
 {
-void unlockAbandoned(Runner& r)
-{
-  if (r.abandonedLocked && game::exists(r.abandoned))
-    VEHICLE::SET_VEHICLE_DOORS_LOCKED(r.abandoned, 1);
-  r.abandonedLocked = false;
-}
-
 void bailOut(Runner& r, double now)
 {
   r.onFoot = true;
-  if (game::exists(r.vehicle))
-    r.abandoned = r.vehicle;
+  leaveCar(r);
   r.bailedAt = now;
   game::leaveVehicle(r.ped);
   r.nextTask = now + 2.0; // the flee task once they are out
@@ -308,6 +377,8 @@ void start(const Ped& suspect, const char* reason)
                                                api::entity(suspect).c_str(), api::json(g_reason).c_str(),
                                                game::inVehicle(suspect) ? "true" : "false"));
   const Vector3 at = game::pos(suspect);
+  if (fresh) // (two racers taking off at once: you call it in once, dispatch puts out both)
+    radio::call(r.onFoot ? "I've got a runner! In foot pursuit!" : "vehicle's failing to yield, I'm in pursuit!", nullptr, true);
   radio::say(core::fmt("All units, %s in pursuit of %s %s, heading %s in %s.", radio::callsignSpoken().c_str(),
                        r.onFoot ? "a suspect on foot," : "a vehicle,",
                        radio::describe(suspect, persona::of(suspect).age).c_str(),
@@ -430,6 +501,15 @@ void tick(double now)
     return;
   const Ped self = game::me();
   const Vector3 here = game::pos(self);
+  if (g_airBlip)
+  {
+    // Done with once you're there or can see them yourself (their own marker follows them then).
+    bool close = game::dist2d(here, g_airAt) < 60.f;
+    for (const Runner& r : g_runners)
+      close = close || (!r.resolved && game::exists(r.ped) && game::dist(game::pos(r.ped), here) < kVisual);
+    if (close)
+      dropAirMark();
+  }
   for (Runner& r : g_runners)
   {
     if (r.resolved)
@@ -482,7 +562,7 @@ void tick(double now)
         if (!r.spotted)
         {
           core::notify("Air one has eyes on %s. Waypoint set.", persona::name(r.ped).c_str());
-          radio::say(core::fmt("Air one, we have the suspect in %s, %s.", radio::district(at).c_str(),
+          radio::unit("Air one", core::fmt("Air one, we have the suspect in %s, %s.", radio::district(at).c_str(),
                                game::inVehicle(r.ped) ? "still mobile" : "on foot"));
         }
         r.spotted = true;
@@ -490,13 +570,13 @@ void tick(double now)
         game::blipMove(r.blip, at);
         r.lastSeen = at;
         r.nextBlip = now + 6.0;
-        game::setWaypoint(at);
+        airCalledOut(at);
       }
       else if (r.spotted && now - (r.searchUntil - kSearchTime) > 10.0)
       {
         r.spotted = false;
         r.searchFrom = now; // round where they were last seen again, from close in
-        radio::say("Air one, we've lost visual. Continuing the search.");
+        radio::unit("Air one", "Air one, we've lost visual. Continuing the search.");
       }
     }
 
@@ -578,8 +658,7 @@ void tick(double now)
     if (!r.onFoot && !game::inVehicle(r.ped))
     {
       r.onFoot = true;
-      if (game::exists(r.vehicle))
-        r.abandoned = r.vehicle;
+      leaveCar(r);
       r.nextTask = now + 0.5;
       game::blipRemove(r.blip);
       r.blip = game::blipAdd(at, "blip_style_enemy", "blip_npc_target");
@@ -610,12 +689,10 @@ void tick(double now)
         {
           r.fighting = true;
           persona::conduct(r.ped).fought = true;
-          game::leaveVehicle(r.ped);
-          game::fight(r.ped, self);
+          game::leaveVehicle(r.ped); // the fight once they're out (given at once it took the place of getting out)
           r.onFoot = true;
-          if (game::exists(r.vehicle))
-            r.abandoned = r.vehicle;
-          r.nextTask = now + 10.0;
+          leaveCar(r);
+          r.nextTask = now + 2.0;
           core::notify("The suspect is getting out to fight!");
           radio::react(r.ped, radio::Line::Fighting);
         }
@@ -663,8 +740,38 @@ void tick(double now)
       else
         r.stallSince = 0;
       const bool stalled = r.stallSince != 0 && now - r.stallSince > 1.5;
+      // Nowhere left to run: told four times and still in the same place, with you or an officer close by.
+      if (stalled && r.stuckTries >= 4 && now >= r.nextTask)
+      {
+        bool close = d < 30.f;
+        for (const Ped& o : backup::officers())
+          close = close || game::dist(game::pos(o), at) < 30.f;
+        if (close)
+        {
+          core::log("pursuit %s: cornered on foot (%d tries in the same place): gives up", game::ref(r.ped).c_str(),
+                    r.stuckTries);
+          surrender(r);
+          continue;
+        }
+      }
       if (now >= r.nextTask && (arrived || stalled))
         fleeTask(r, now);
+    }
+
+    // Fighting: out of the car first, then at you; given again when they aren't fighting anyone (any more).
+    if (r.fighting && now >= r.nextTask && !game::ragdoll(r.ped))
+    {
+      if (game::inVehicle(r.ped))
+      {
+        game::leaveVehicle(r.ped);
+        r.nextTask = now + 2.5;
+      }
+      else
+      {
+        if (!inCombat(r.ped))
+          game::fight(r.ped, self);
+        r.nextTask = now + 5.0;
+      }
     }
 
     // Giving up: caught up with on foot, or held at gunpoint.
@@ -721,6 +828,7 @@ void tick(double now)
         r.fighting = true;
         persona::conduct(r.ped).fought = true;
         game::fight(r.ped, self);
+        r.nextTask = now + 5.0;
         core::notify("The suspect is fighting back!");
         radio::react(r.ped, radio::Line::Fighting);
       }
@@ -741,6 +849,7 @@ bool airSearchFor(const Ped& runner, Vector3* lastSeen, double* searchingFor)
 
 void end(const char* how)
 {
+  dropAirMark();
   if (!g_active)
     return;
   api::emit("lpdfr.pursuit.ended", core::fmt("{\"outcome\":%s}", api::json(how ? how : "").c_str()));
@@ -748,6 +857,8 @@ void end(const char* how)
   {
     game::blipRemove(r.blip);
     unlockAbandoned(r);
+    if (!r.resolved && r.searching)
+      game::clearWaypoint(); // called off in the middle of the air search
     const bool held = game::exists(r.ped) && (contacts::inCustody(r.ped) || contacts::isStopped(r.ped));
     if (game::exists(r.ped) && !held)
     {
@@ -756,22 +867,56 @@ void end(const char* how)
       game::ignoreWorld(r.ped, false);
       game::release(r.ped);
     }
-    // A stopped driver still sitting in the car: the traffic stop owns the car now.
-    const bool stoppedInCar = held && contacts::isStopped(r.ped) && game::inVehicle(r.ped) &&
-                              game::vehicleOf(r.ped) == r.vehicle;
-    if (game::exists(r.vehicle) && !stoppedInCar)
-      game::release(r.vehicle);
+    // (A stopped driver's car is the stop's now, dropCar sees to that; so is one contacts took over.)
+    if (r.vehicle != r.abandoned)
+      dropCar(r.vehicle);
+    if (!r.carGiven)
+      dropCar(r.abandoned);
   }
   const int secs = int(core::now() - g_startedAt);
-  core::notify("Pursuit over (%s) after %d:%02d. Units released.", how, secs / 60, secs % 60);
+  core::notify("Pursuit over (%s) after %d:%02d.", how, secs / 60, secs % 60);
   g_runners.clear();
   g_active = false;
   if (!duty::on())
     game::storyPaused(false);
 }
 
+bool hidden(const Vehicle& v)
+{
+  for (const Runner& r : g_runners)
+    if (!r.resolved && r.searching && !r.spotted && game::inVehicle(r.ped) && game::vehicleOf(r.ped) == v)
+      return true;
+  return false;
+}
+
+void airCalledOut(Vector3 at)
+{
+  g_airAt = at;
+  if (game::blipExists(g_airBlip))
+    game::blipMove(g_airBlip, at);
+  else
+  {
+    g_airBlip = game::blipAdd(at, "blip_style_objective_minor", "blip_npc_target");
+    game::blipColour(g_airBlip, {"color_red"});
+    game::blipScale(g_airBlip, 1.5f);
+  }
+  const float d = game::dist2d(at, game::pos(game::me()));
+  if (d > 200.f)
+  {
+    game::setWaypoint(at);
+    g_airRoute = true;
+  }
+  else if (g_airRoute)
+  {
+    game::clearWaypoint();
+    g_airRoute = false;
+  }
+  core::log("pursuit: air unit's call-out marked on the map, %.0f m from you%s", d, d > 200.f ? ", with a route" : "");
+}
+
 void clear()
 {
+  dropAirMark();
   for (Runner& r : g_runners)
   {
     game::blipRemove(r.blip);
@@ -781,8 +926,10 @@ void clear()
       game::ignoreWorld(r.ped, false);
       game::release(r.ped);
     }
-    if (game::exists(r.vehicle))
-      game::release(r.vehicle);
+    if (r.vehicle != r.abandoned)
+      dropCar(r.vehicle);
+    if (!r.carGiven)
+      dropCar(r.abandoned);
   }
   g_runners.clear();
   g_lost.clear();
@@ -808,10 +955,10 @@ void addRows(ui::Items& items)
                                   ui::kRed));
     }
   tactics::addRows(items);
-  if (backup::count() < 4)
+  if (backup::freeUnits() > 0)
     items.push_back(ui::action(core::fmt("Request pursuit units (%d with you)", backup::count()),
                                "Police cars and officers nearby join the chase.", [] {
-                                 requestUnits();
+                                 radio::call("I need more units on this pursuit!", [] { requestUnits(); }, true);
                                }));
   items.push_back(ui::action("Call off the pursuit", "Stop chasing. The suspect gets away.", [] {
     end("Called off");
@@ -853,7 +1000,8 @@ bool status(std::string* title, std::string* detail)
   else
     *title = "Foot chase";
   *detail = bestD < kVisual ? core::fmt("Suspect in sight, %s ahead%s", core::distance(bestD).c_str(), with.c_str())
-                            : core::fmt("Suspect out of sight, last seen %s away%s", core::distance(bestD).c_str(),
+                            : core::fmt("Suspect out of sight, last seen %s away%s",
+                                        core::distance(game::dist(best->lastSeen, game::pos(game::me()))).c_str(),
                                         with.c_str());
   return true;
 }
@@ -881,7 +1029,8 @@ std::string hudLine(uint32_t* color)
   const bool seen = bestD < kVisual;
   const float sp = game::speed(game::inVehicle(best->ped) ? Entity(game::vehicleOf(best->ped)) : Entity(best->ped));
   return core::fmt("PURSUIT  %s  %s  %s  %s  units %d", game::inVehicle(best->ped) ? "vehicle" : "on foot",
-                   seen ? "IN SIGHT" : "LAST SEEN", core::distance(bestD).c_str(), core::speed(sp).c_str(),
+                   seen ? "IN SIGHT" : "LAST SEEN",
+                   core::distance(seen ? bestD : game::dist(best->lastSeen, game::pos(game::me()))).c_str(), core::speed(sp).c_str(),
                    backup::count());
 }
 }

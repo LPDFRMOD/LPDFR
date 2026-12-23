@@ -1,5 +1,7 @@
 #pragma once
 
+#include "safespot.h"
+
 // Units that come to you: police cars, a SWAT van, an ambulance and a helicopter, made out of sight on a
 // road near you, with their crews. Shared by backup and transport.
 
@@ -45,6 +47,8 @@ bool footSpot(Vector3 around, Vector3* out);
 void bringClose(const Vehicle& v, Vector3 around);
 // TRUE when the road at `node` looks like a highway: nowhere for a person to stand within 25 m (no pavement).
 bool onHighway(Vector3 node);
+// What the game knows about the road node nearest to AT (car parks and alleys too): where, which way, its limit, how busy.
+bool roadNode(Vector3 at, safespot::Node* out);
 // The right-hand curb of the road beside `around`.
 bool curbNear(Vector3 around, Vector3* out);
 
@@ -73,6 +77,30 @@ bool building(const Vehicle& v);
 // TRUE for a vehicle LPDFR made (your patrol car, units): police cars the game doesn't flag as police (a copy of a
 // real VCPD car is built on the model's own kit, so the game reports it as a plain SUV).
 bool madeHere(const Vehicle& v);
+// A car whose speed is watched every frame while somebody drives it, and given back when the game takes it off the car
+// from one frame to the next (rolling.h). Every car spawnVehicle makes is one; others are added with this.
+void keepRolling(const Vehicle& v);
+
+// A unit's drive to a point. Each new drive task makes the driver work the route out again: it brakes, then sets off
+// with the wheels spinning. So the task is given only when it's needed: the first time, when the point has moved, the
+// way of driving changes or it should go slower, and when the car has stood still for a while.
+struct Drive
+{
+  Vector3 to{};
+  float cruise = 0.f;
+  int style = 0;
+  double at = -1e9, movingAt = 0;
+  void reset() { at = -1e9; }
+  // Every tick or so; TRUE when the task was given.
+  bool steer(const Ped& driver, const Vehicle& v, Vector3 goal, float speed, int how, float stopRange, double now);
+};
+
+// A unit that should be driving at WANT m/s, called as it drives: its speed and what its driver does (throttle, brake,
+// handbrake) are kept for a few seconds and written to the log when it stops dead or doesn't get going.
+void watchDrive(const Vehicle& v, const Ped& driver, const char* who, float want, double now);
+
+// Straight at a point, no route planned: the driver steers at it and holds the speed (m/s).
+bool driveStraight(const Ped& driver, const Vehicle& car, Vector3 at, float speed);
 
 // Lights on with the siren quiet (a unit on scene).
 void lightsOnly(const Vehicle& v);
@@ -96,6 +124,8 @@ void inBackground(std::function<void()> job);
 // the police cars it sees in that department's area; you can pick the model and livery in Settings.
 void load(const core::Ini& ini);
 void save(core::Ini& ini);
+// lpdfr.ini's switches (whole_car_presets, backup_builder, drawn_unit_lights) are read again when next needed.
+void reload();
 // Every few seconds on duty: notes what the local police drive.
 void learnTick(double now, const std::string& code);
 // The department's car first (your choice, then the model seen in its area), then the defaults.
@@ -107,6 +137,8 @@ int& chosenLivery(const std::string& code);
 std::string learnedName(const std::string& uniform);
 // Parks a preview of the department's car in front of you (the last preview is removed).
 void preview(const std::string& code, const std::string& uniform, bool sheriff);
+// The preview is given up: out of your view it's taken away; in your view (or with you in it) it stays, the world's
+// from now on, and is taken away once you can't see it. Also done by upkeep when you walk off or go off duty.
 void clearPreview();
 // The preset of the department's last car has no working lights (a slicktop): never pick it again.
 bool markNoLights(const std::string& code);

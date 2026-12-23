@@ -12,6 +12,7 @@
 #include <cstring>
 #include "radio.h"
 #include "fleet.h"
+#include "offroad.h"
 
 namespace tow
 {
@@ -43,6 +44,7 @@ double g_deadline = 0, g_nextTask = 0, g_stageStart = 0, g_requestedAt = 0;
 Vector3 g_leaveFrom{};
 bool g_secured = false; // the car is on the deck (it goes with the truck)
 int g_leaveStalls = 0;
+double g_signalOff = 0; // when the signal it pulls out with goes off (0: it is off)
 
 // lpdfr.ini, how it drives and what is done for it (see "Getting there"): tow_style and tow_style_stuck (hex, the
 // game's driving flags), tow_clear_traffic, tow_clear_parked_in_view, tow_clear_held_traffic, tow_reverse,
@@ -112,6 +114,7 @@ void loadSettings()
 
 void resetLoad(); // loading stops; the truck's own preset number goes back to the game
 bool loadedOn();  // the car was put on the deck
+void driveOff(const Ped& driver);
 
 void release()
 {
@@ -119,18 +122,48 @@ void release()
   game::blipRemove(g_targetBlip);
   game::unclaim(g_driver);
   const bool playerInTruck = game::exists(g_truck) && game::myVehicle() == g_truck;
+  // Up on the deck, or hung behind the truck and leaving: it belongs with the truck. (Half way up the slope it doesn't.)
+  const bool aboard = game::attached(g_target) && (loadedOn() || g_stage == Stage::Back || g_stage == Stage::Leaving);
+  const bool inView = game::inSight(g_truck) || game::inSight(g_driver) || game::inSight(g_trailer) ||
+                      (game::attached(g_target) && game::inSight(g_target));
   resetLoad();
-  if (!playerInTruck)
+  if (!playerInTruck && inView)
   {
-    if (game::attached(g_target) || loadedOn())
+    // You can see it: nothing is taken away. The truck, its driver and the car on it are the world's from now on, and
+    // the driver drives off (or gets back in).
+    core::log("tow: let go in your view (nothing taken away); the car %s", aboard ? "stays on the truck" : "stays where it is");
+    if (!aboard)
+      game::detach(g_target);
+    if (game::exists(g_driver) && !game::dead(g_driver))
+    {
+      if (game::inVehicle(g_driver) && game::vehicleOf(g_driver) == g_truck)
+        driveOff(g_driver);
+      else
+      {
+        game::ignoreWorld(g_driver, false);
+        game::enterVehicle(g_driver, g_truck, -1, 1.f);
+        PED::SET_PED_KEEP_TASK(g_driver, TRUE);
+      }
+    }
+    game::indicators(g_truck, false, false);
+    game::release(g_driver);
+    game::release(g_trailer);
+    game::release(g_truck);
+  }
+  else if (!playerInTruck)
+  {
+    if (aboard || loadedOn())
       game::removeVehicle(g_target); // it went with the truck
+    else
+      game::detach(g_target); // not up yet: it stays
     game::removePed(g_driver);
     game::removeVehicle(g_trailer);
     game::removeVehicle(g_truck);
   }
   else
   {
-    game::detach(g_target);
+    if (!aboard)
+      game::detach(g_target);
     if (game::exists(g_driver))
     {
       game::ignoreWorld(g_driver, false);
@@ -310,7 +343,7 @@ void drawPicker()
     drawLine(x1, y1, x1 - lx, y1, th, c), drawLine(x1, y1, x1, y1 - ly, th, c);
     const Ped owner = contacts::ownerOf(v);
     const std::string label = "TOW  \xC2\xB7  " + (owner.valid() ? persona::name(owner) + "'s car" : std::string("This vehicle")) +
-                              core::fmt("  \xC2\xB7  %.0f m", game::distTo(v));
+                              "  \xC2\xB7  " + core::distance(game::distTo(v));
     const float cw = getTextWidth(label.c_str(), 0.016f) + 0.018f, cx = (x0 + x1) * 0.5f, cy = y0 - 0.036f;
     drawRect(cx - cw * 0.5f + 0.002f, cy + 0.003f, cw, 0.026f, 0x00000070);
     drawRect(cx - cw * 0.5f, cy, cw, 0.026f, 0x0B1220EE);
@@ -941,8 +974,10 @@ struct Drive
   Vector3 spot{}, taskedTo{}, reverseFrom{};
   bool spotSet = false, onRoad = false, lined = false, flipped = false, spotChecked = false, settle = false;
   bool waitSaid = false, wasStuck = false;
+  bool byRoad = false; // to where a way in to a car off the road begins
 };
 Drive g_drive;
+offroad::Ride g_off; // its way to a car off the road
 
 // The road's line at a place: the road's middle there (its node) and the way along it (one of the two ways).
 bool roadLine(Vector3 at, Vector3* node, float* rx, float* ry)
@@ -1089,6 +1124,7 @@ bool spawnTruck(const Vehicle& target)
       game::createVehicle(game::modelKey(m.c_str()), at, heading, &truck);
     if (game::exists(truck))
     {
+      fleet::keepRolling(truck);
       core::log("tow: truck %s", m.c_str());
       break;
     }
@@ -1510,13 +1546,19 @@ void lastResort(double now, float toCar, double age)
 void driveOff(const Ped& driver)
 {
   game::resumeDriving(driver, g_truck);
-  game::driveWander(driver, g_truck, 13.f, g_leaveStalls > 0 ? g_styleStuck : g_style);
+  offroad::seeOff("tow truck", driver, g_truck, 13.f, g_leaveStalls > 0 ? g_styleStuck : g_style); // (off the road: back to it first)
+  g_signalOff = core::now() + 4.0;
 }
 }
 
 bool busy()
 {
   return g_stage != Stage::None;
+}
+
+Vehicle target()
+{
+  return busy() && game::exists(g_target) ? g_target : Vehicle{};
 }
 
 void request(const Vehicle& v)
@@ -1535,18 +1577,24 @@ void request(const Vehicle& v)
     return core::notify("Dispatch: that vehicle is too long for the flatbed.");
   g_target = v;
   g_swaps = 0;
+  // Kept from here on: making the truck waits for its models, and the game could take the car away meanwhile. (Given
+  // back when no truck comes, unless it was somebody's already.)
+  constexpr uint64_t kIsMission = 0xB24B442EEC7E6F09ull;
+  const bool wasKept = !game::has(kIsMission) || ENTITY::IS_ENTITY_A_MISSION_ENTITY(v);
+  game::keep(g_target);
   if (!dispatchTruck())
   {
+    if (!wasKept)
+      game::release(g_target);
     g_target = Vehicle{};
     core::notify("Dispatch: no tow truck available right now.");
     radio::say(core::fmt("%s, negative, no tow available at this time.", radio::callsignSpoken().c_str()));
     return;
   }
-  game::keep(g_target);
   g_targetBlip = game::blipAdd(game::pos(g_target), "blip_style_objective_minor", "blip_car");
   radio::chirp();
   const float dist = game::distTo(g_truck);
-  core::notify("Dispatch: a tow truck is on its way, %.0f m out.", dist);
+  core::notify("Dispatch: a tow truck is on its way, %s out.", core::distance(dist).c_str());
   const int minutes = std::max(1, int(dist / 600.f));
   radio::say(core::fmt("Copy %s, tow truck en route to %s, E T A %d minute%s.", radio::callsignSpoken().c_str(),
                        radio::district(game::pos(g_target)).c_str(), minutes, minutes == 1 ? "" : "s"));
@@ -1570,6 +1618,7 @@ bool dispatchTruck()
   g_leaveStalls = 0;
   setStage(Stage::Driving, now, 600.0);
   g_drive = Drive{};
+  g_off = offroad::Ride{};
   clearway::summary(clearway::kTow); // (what was counted for the last truck is not this one's)
   startDrive(now);
   core::log("tow: setting off: %.0f m to its place, %.0f s allowed before it counts as late, driving style %08X%s, "
@@ -1579,6 +1628,11 @@ bool dispatchTruck()
             !g_clear ? "left alone (lpdfr.ini tow_clear_traffic = 0)"
                      : !clearway::enabled ? "left alone (Clear traffic for units is off)" : "cleared out of your view");
   return true;
+}
+
+void call(const Vehicle& v)
+{
+  radio::call("I need a tow truck at my location.", [v] { request(v); });
 }
 
 void requestLooking()
@@ -1631,9 +1685,9 @@ void openPicker()
                                          [v] {
                                            g_pick.clear();
                                            ui::close();
-                                           request(v);
+                                           call(v);
                                          });
-                it.value = [v] { return core::fmt("%.0f m  %s", game::distTo(v), whereFromMe(v).c_str()); };
+                it.value = [v] { return core::distance(game::distTo(v)) + "  " + whereFromMe(v); };
                 items.push_back(it);
               }
             }});
@@ -1642,6 +1696,14 @@ void openPicker()
 void tick(double now)
 {
   drawPicker();
+  // You're in the truck: it is yours, and nothing here drives or moves it any more.
+  if (g_stage != Stage::None && game::exists(g_truck) && game::myVehicle() == g_truck)
+  {
+    core::log("tow: you took the tow truck: the tow is off");
+    core::notify(g_stage == Stage::Leaving ? "You took the tow truck." : "Tow cancelled: you took the tow truck.");
+    release();
+    return;
+  }
   checkTruck(now);
   if (g_stage == Stage::None)
     return;
@@ -1653,9 +1715,21 @@ void tick(double now)
     return;
   }
   // (Once it's leaving, the car is its business: the game may well delete it on the way.)
-  if (g_stage != Stage::Leaving && (!game::exists(g_target) || game::myVehicle() == g_target))
+  // Somebody at the wheel again before it's loaded (the driver was let go and got back in): it isn't dragged off with them.
+  bool driven = false;
+  if ((g_stage == Stage::Driving || g_stage == Stage::Walking || g_stage == Stage::Hooking) && game::exists(g_target))
   {
-    core::notify(game::exists(g_target) ? "Tow cancelled: you took the vehicle." : "Tow cancelled: the vehicle is gone.");
+    const Ped at = game::driverOf(g_target);
+    driven = game::exists(at) && !game::dead(at) && !game::isPlayer(at) && !contacts::inCustody(at);
+  }
+  if (g_stage != Stage::Leaving && (!game::exists(g_target) || game::myVehicle() == g_target || driven))
+  {
+    core::notify(!game::exists(g_target)              ? "Tow cancelled: the vehicle is gone."
+                 : game::myVehicle() == g_target ? "Tow cancelled: you took the vehicle."
+                                                 : "Tow cancelled: someone is at the wheel of the vehicle again.");
+    core::log("tow: cancelled (%s)", !game::exists(g_target) ? "the car is gone" : driven ? "a driver is in the car again"
+                                                                                         : "you took the car");
+    game::blipRemove(g_targetBlip);
     g_drive.reverseUntil = 0;
     driveOff(g_driver);
     // Already hooked up (the truck was pulling away): let it go first, or you'd ride off on the truck.
@@ -1672,6 +1746,8 @@ void tick(double now)
     g_leaveFrom = game::pos(g_truck);
   }
   game::blipMove(g_blip, game::pos(g_truck));
+  if (g_targetBlip && game::exists(g_target))
+    game::blipMove(g_targetBlip, game::pos(g_target));
   const Ped driver = g_driver;
 
   switch (g_stage)
@@ -1681,6 +1757,38 @@ void tick(double now)
     Drive& g = g_drive;
     placeSpot(now);
     const Vector3 here = game::pos(g_truck), car = game::pos(g_target);
+    // The car stands off the road: by the road to where a way in leaves it, then steered along that, tail to the car.
+    // Beside a road: only when the truck drives on past its place.
+    offroad::Does off = offroad::Does::Not;
+    if (g.reverseUntil <= 0 && !g.lined && (!g.onRoad || g_off.way.busy() || game::dist2d(here, car) > g.past + 20.f))
+    {
+      offroad::Where w;
+      w.at = car;
+      w.ring = g_wantFlatbed ? 14.f : 9.f;
+      w.tow = g_wantFlatbed;
+      w.past = game::halfLength(g_target, 2.4f) + 3.8f - kDeckRear;
+      w.truck = true;
+      Vector3 by{};
+      off = offroad::drive(g_off, "tow truck", driver, g_truck, w, 6.f, now, &by);
+      if (off == offroad::Does::Road)
+        g.spot = by;
+      else if (off == offroad::Does::Not && g_off.off)
+      {
+        Vector3 node{};
+        if (fleet::roadAt(car, &node, nullptr))
+          g.spot = node; // no way in: as near as the road goes
+      }
+      else if (off == offroad::Does::There)
+      {
+        // Its place is where it stands: it is loaded from there.
+        const float x = here.x - car.x, y = here.y - car.y, l = std::max(1.f, std::sqrt(x * x + y * y));
+        g.dirX = x / l, g.dirY = y / l, g.past = l, g.shift = 0.f, g.onRoad = false;
+        g.spot = here;
+      }
+    }
+    const bool offWay = off == offroad::Does::Driving || off == offroad::Does::Road;
+    if ((off == offroad::Does::Road) != g.byRoad)
+      g.byRoad = !g.byRoad, g.best = 1e9f, g.progressAt = now; // measured to somewhere else now
     const float d = game::dist2d(here, g.spot), toCar = game::dist2d(here, car);
     const float along = (here.x - car.x) * g.dirX + (here.y - car.y) * g.dirY; // how far past the car it is
     const float carHalf = game::halfLength(g_target, 2.4f);
@@ -1695,15 +1803,26 @@ void tick(double now)
     clearFor(here, d);
     if (backingUp(now))
       break;
-    checkSpot(now, d);
+    if (off == offroad::Does::Driving && now - g_requestedAt < 420.0)
+    {
+      g.progressAt = g.stallAt = now, g.best = 1e9f, g.taskedAt = -1e9, g.stoppedSince = 0;
+      g_nextTask = now;
+      break;
+    }
+    if (!offWay && !g_off.off)
+      checkSpot(now, d);
 
     // ---- There? ----
     // (The flatbed passes the car to pull up beyond it: a stop short of the car counts only once another way round
     // has been tried and given 5 s.)
     const bool past = !g_wantFlatbed || along > carHalf + 3.f;
     const char* how = nullptr;
-    if (d < (!g_wantFlatbed ? 6.f : g.lined ? 2.2f : 3.5f))
-      how = "in its place";
+    if (off == offroad::Does::There)
+      how = "in its place off the road";
+    else if (off == offroad::Does::Road && now - g_requestedAt < 300.0)
+      ; // (at the roadside where its way in begins)
+    else if (d < (!g_wantFlatbed ? 6.f : g.lined ? 2.2f : 3.5f))
+      how = g_off.off && !offWay ? "as near as the road goes: no way in to the car" : "in its place";
     else if (g.lined && along > g.past - 1.f)
       how = "level with its place";
     else if (g.lined && stood > 2.0 && now - g.linedAt > 3.0)
@@ -1786,7 +1905,7 @@ void tick(double now)
     if (now < g_nextTask)
       break;
     const int style = styleNow();
-    if (g_wantFlatbed && !g.lined && along > carHalf + 3.f && d < 18.f)
+    if (g_wantFlatbed && !g.lined && !g_off.off && !offWay && along > carHalf + 3.f && d < 18.f)
     {
       g.lined = true;
       g.linedAt = now;
@@ -1884,10 +2003,20 @@ void tick(double now)
       g_leaveFrom = game::pos(g_truck);
       game::blipRemove(g_targetBlip);
       setStage(Stage::Leaving, now, 60.0);
+      if (!game::attached(g_target))
+      {
+        // It never got fixed to the truck: it stays here, and nobody says otherwise.
+        core::log("tow: the car isn't fixed to the truck: the truck leaves without it");
+        core::notify("The tow truck couldn't load the vehicle and is leaving without it.");
+        game::release(g_target);
+        g_target = Vehicle{};
+        g_secured = false;
+        break;
+      }
       core::log("tow: leaving with the car %.0f s after the call (on the deck %d), driving style %08X", now - g_requestedAt,
                 g_secured ? 1 : 0, unsigned(g_style));
       core::notify("The tow truck is taking the vehicle away.");
-      radio::say(core::fmt("%s, tow is clear with the vehicle.", radio::callsignSpoken().c_str()));
+      radio::unit("Tow truck", "Tow is loaded up and clear of the scene.");
     }
     break;
   case Stage::Leaving:
@@ -1903,8 +2032,18 @@ void tick(double now)
       release();
       break;
     }
+    if (g_signalOff > 0 && now >= g_signalOff)
+    {
+      g_signalOff = 0;
+      game::indicators(g_truck, false, false);
+    }
     if (backingUp(now))
       break;
+    if (offroad::leaving(g_truck))
+    {
+      g_nextTask = now + 3.0; // off the road: steered back to it first
+      break;
+    }
     // The lane ahead of it kept clear for the first half minute (out of your view, as ever).
     if (g_clear && now - g_stageStart < 30.0)
       clearway::routeFor(clearway::kTow, game::pos(g_truck), game::offset(g_truck, 0.f, 45.f, 0.f), false, false);
@@ -1937,7 +2076,6 @@ void clear()
 {
   if (g_stage == Stage::None)
     return;
-  game::detach(g_target);
   release();
 }
 
@@ -1946,7 +2084,7 @@ std::string hudLine()
   switch (g_stage)
   {
   case Stage::Driving:
-    return core::fmt("Tow truck en route  %.0f m", game::exists(g_truck) ? game::distTo(g_truck) : 0.f);
+    return "Tow truck en route  " + core::distance(game::exists(g_truck) ? game::distTo(g_truck) : 0.f);
   case Stage::Walking:
   case Stage::Hooking:
     return "Tow truck hooking up";

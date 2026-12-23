@@ -103,8 +103,11 @@ int keyCode(std::string s)
   return 'O';
 }
 
+void mute(const Vehicle& v, bool muted);
+
 void loadSettings()
 {
+  const bool staged = g_set.enabled && g_set.lightsOnly;
   core::Ini ini;
   ini.load(core::iniPath());
   auto flag = [&](const char* k, const char* d) { return std::atoi(ini.get(k, d).c_str()) != 0; };
@@ -118,6 +121,18 @@ void loadSettings()
     g_set.quickOff = 0.4;
   g_set.offKey = keyCode(ini.get("lightbar_off_key", "O"));
   g_loaded = true;
+  g_known.clear(); // lightbar_police_only may have changed
+  // The stages were just switched off while you drive: the car isn't left with the mute they put on it.
+  if (staged && !(g_set.enabled && g_set.lightsOnly) && g_inCar)
+  {
+    if (game::exists(g_car))
+      mute(g_car, false);
+    core::log("lightbar: the stages are off now: the car has its siren back");
+    g_car = {};
+    g_inCar = false;
+    g_stage = g_restoring = 0;
+    g_sirenAt = -1;
+  }
 }
 
 bool isEmergency(const Vehicle& v)
@@ -520,6 +535,29 @@ void reload()
 {
   g_loaded = false;
 }
+
+// LPDFR stops: the car you drive gets its siren back. (With lights only on it stays muted: the siren would start by
+// itself.)
+void clear()
+{
+  if (g_inCar && g_set.lightsOnly && g_stage != 1 && game::exists(g_car))
+  {
+    mute(g_car, false);
+    core::log("lightbar: stopped: the car has its siren back");
+  }
+  g_car = {};
+  g_inCar = false;
+  g_stage = g_restoring = 0;
+  g_sirenAt = -1;
+  g_known.clear();
+  g_head = Head{};
+}
+
+bool policeCar(const Vehicle& v)
+{
+  return game::exists(v) && isEmergency(v);
+}
+
 Vehicle car()
 {
   return game::exists(g_car) ? g_car : Vehicle{};

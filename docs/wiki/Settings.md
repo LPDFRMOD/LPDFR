@@ -58,7 +58,11 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `backup_clear_traffic` | `1` | Traffic in the way of a unit coming to you is taken off the road where you aren't looking (Settings > World > Clear traffic for units). Each car taken is logged as `clearway: ...`. `0`: off. |
 | `backup_style_code3` | `4018023F` | The driving flags (hex) of a unit responding Code 3: brakes for cars and people it can't get round, steers round and overtakes, doesn't wait at lights. |
 | `backup_style_code2` | `001040BF` | The same for Code 2: drives with the traffic, steers round what stands in its lane. |
-| `backup_chase_manners` | `1` | Pursuit units don't ram, spin out or cut in on the suspect's car. `0`: the game's own chase. |
+| `backup_your_road` | `1` | Units, the K9 car and the transport car drive in along the road you came by, behind your parked car (in the log: `approach: ...`). `0`: by the game's own route, as before. |
+| `units_keep_rolling` | `1` | A driven unit's speed is watched every frame: when the game takes all of it off the car in one frame (units stopped and set off again every half second), it is given back at once (in the log: `kept rolling: ...`). Not when it brakes, hits something, or somebody is in front of it. `0`: off. |
+| `units_off_road` | `1` | You (or the car to be towed, a patient, a body) are off the road: units come by road to where a way in leaves it, then drive in round the trees, and leave the same way. A unit that drives past you stops and comes from where it is. `0`: they only use roads and the crew walk the rest. In the log: `offroad: ...`. |
+| `backup_stop_lights` | `1` | A Code 2 unit puts its lights on (no siren) once it has parked behind a traffic stop. `0`: it stays dark. |
+| `backup_chase_manners` | `1` | Pursuit units don't ram or spin out the suspect's car when they drive by the game's own chase task (the last resort). `0`: left out. |
 | `backup_hold_until_built` | `0` | `1`: a unit's car stays hidden and still where it was made until every part is on (as your patrol car does), then sets off. |
 | `backup_builder` | `1` | `0`: backup cars and crews are made on LPDFR's main script, as before (the HUD may flash while a unit is made). |
 | `units_board_in_view` | `1` | A crew member who can't get back into their car is seated by hand where you can't see it; in your view they get half a minute more first. `0`: never in your view (the car goes without them after a minute). |
@@ -71,6 +75,9 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `ems_bag_right`, `ems_bag_forward`, `ems_bag_up` | `0.30`, `0.05`, `-0.50` | Where the bag sits beside the medic who carries it (m from their middle), if it looks off. |
 | `ems_transport` | `1` | Someone badly hurt (or brought back) walks to the ambulance with a medic and is driven to hospital. `0`: everyone is treated on scene. |
 | `ems_brief` | `1` | A medic walks over and tells you what they did before the unit leaves. `0`: a notice only. |
+| `coroner` | `1` | When EMS can't revive someone, the coroner is called and collects the body. `0`: the body stays. |
+| `coroner_in_view` | `1` | If the game won't let the body lie on the gurney, it's taken away while the attendants kneel over it, even with you watching. `0`: only when you aren't looking. |
+| `coroner_body_up` | `0` | Moves the body up (or down, negative) on the gurney, in metres. |
 | `ems_line_up` | `1` | At a traffic stop, or with your car parked along the road, the ambulance pulls up in line behind your car as backup does. `0`: it stops at the roadside near the patient. |
 | `k9_dog_rides` | `1` | The K9 rides in the back of the handler's car and gets out with them. `0`: it appears beside the car on arrival, as before. |
 | `booking_walk_in` | `1` | Someone you book at a station gets out of your car and walks in. `0`: they're taken away at once, as before. |
@@ -100,6 +107,9 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `voice_mic` | | The microphone (set it in the menu). Empty: Windows' default. |
 | `voice_free_speech` | `1` | Match free speech to the nearest command; roleplay replies. |
 | `voice_min_confidence` | `0.3` | How sure the recognizer must be (0 to 1). |
+| `investigations` | `1` | Every call has a story to work out: witnesses, evidence, people who lie, and what really happened at the end. `0`: calls without it. |
+| `voice_log_speech` | `0` | `1` writes what free speech heard in `lpdfr.log`. It is whatever was said in the room: leave it off if you share logs. |
+| `voice_cache_mb` | `300` | Disk space for saved ElevenLabs lines, in MB. Past it, those not heard for longest are deleted at start. `0`: no limit. |
 
 ## Radio and sound
 | Setting | Default | What it does |
@@ -107,6 +117,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `radio_voice` | `1` | The dispatcher speaks. |
 | `radio_chatter` | `1` | Other calls in the county between yours. |
 | `ped_voices` | `game` | People talk out loud. |
+| `officer_voice` | `1` | Your officer says your questions and radio calls out loud. |
 | `sounds` | `1` | Radio chirps, tones and menu sounds. |
 | `radio_volume` | `80` | Volume of the dispatcher and LPDFR's sounds (%). |
 | `elevenlabs_key` and others | | See [Radio and voices](Radio-and-Voices.md). |

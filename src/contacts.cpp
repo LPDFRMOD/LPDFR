@@ -3,6 +3,15 @@
 #include "police.h"
 #include "radio.h"
 #include "hud.h"
+#include "fleet.h"
+#include "safespot.h"
+
+namespace transport
+{
+// (transport.cpp) TRUE while the unit that is coming can still be sent back: nobody is in its car yet.
+bool canCancel();
+void cancel();
+}
 
 namespace contacts
 {
@@ -52,9 +61,21 @@ struct Contact
   double since = 0, nextTask = 0;
   double arrestUntil = 0; // the arrest animation runs until this time
   Vehicle vehicle;        // the car this person was pulled over in
+  bool carLocked = false; // that car was locked behind them (a felony stop): unlocked when they're dealt with
+  Vehicle leftCar;        // the car they left running from you: theirs to search and tow once they're in custody
+  Vehicle seatCar;        // the car they were told to get in, and the seat (nobody else is sent to that one)
+  int seatTo = -2;
+  double highRiskAt = 0;  // when they gave up
   Pull pull = Pull::None;
   double pullUntil = 0, pullStarted = 0, nextHold = 0;
   Vector3 pullSpot{};
+  // Sent on to a better place to stop: on the way there, since when, where from, how far it was, and until when being far
+  // from you doesn't count as left behind.
+  bool moving = false;
+  double movedAt = 0, stoodAt = 0, awayOk = 0;
+  Vector3 movedFrom{};
+  float moveLeft = 0.f;
+  std::string badPlace; // what's wrong with where they stopped ("" nothing), looked at once they're parked
   // Someone who went along with the stop may still run for it later, once you step away (rolled at the stop).
   bool mayBolt = false;
   double boltAfter = 0;
@@ -68,6 +89,8 @@ struct Contact
 };
 std::vector<Contact> g_list;
 bool g_quietRelease = false; // the caller already said something (a warning)
+int g_moveBlip = 0;          // on the car of a driver sent on
+Ped g_moveBlipFor;
 Vehicle g_lastVehicle;
 Ped g_cachedTarget;
 double g_targetAt = -1;
@@ -101,16 +124,27 @@ Contact& ensure(const Ped& p, Role role)
   return g_list.back();
 }
 
+// Their car goes back to the game, unlocked and with its signals off. Not the one you drive, and not one the tow truck
+// is there for (the tow keeps it).
+void letCarGo(const Contact& c)
+{
+  if (game::exists(c.vehicle))
+  {
+    if (c.carLocked)
+      VEHICLE::SET_VEHICLE_DOORS_LOCKED(c.vehicle, 1);
+    game::indicators(c.vehicle, false, false);
+  }
+  for (const Vehicle& v : {c.vehicle, c.leftCar})
+    if (game::exists(v) && v != game::myVehicle() && v != duty::patrolCar() && v != tow::target())
+      game::release(v);
+}
+
 void forget(const Ped& p)
 {
-  // Their car goes back to the game (unlocked), not kept for good (booked, handed over, let go...).
+  // Their car isn't kept for good (booked, handed over, let go...).
   for (const Contact& c : g_list)
-    if (c.ped == p && game::exists(c.vehicle) && c.vehicle != game::myVehicle() && c.vehicle != duty::patrolCar())
-    {
-      if (c.highRisk)
-        VEHICLE::SET_VEHICLE_DOORS_LOCKED(c.vehicle, 1);
-      game::release(c.vehicle);
-    }
+    if (c.ped == p)
+      letCarGo(c);
   g_list.erase(std::remove_if(g_list.begin(), g_list.end(),
                               [&](const Contact& c) {
                                 return c.ped == p;
@@ -123,13 +157,26 @@ bool usable(const Ped& p)
   return game::isPed(p) && !game::dead(p) && !game::isPlayer(p) && game::isHuman(p) && !game::isCop(p);
 }
 
-int freeRearSeat(const Vehicle& v)
+// A free seat for WHO: not one another prisoner is on their way to (two walking to your car were both sent to the
+// first seat, as it is free until the first one sits in it).
+int freeRearSeat(const Vehicle& v, const Ped& who)
 {
   for (int s : {1, 2, 0, 3, 4})
-    if (game::seatFree(v, s))
+  {
+    bool taken = false;
+    for (const Contact& c : g_list)
+      taken = taken || (c.ped != who && c.seatCar == v && c.seatTo == s && (c.boardUntil != 0 || c.walkInUntil != 0));
+    if (!taken && game::seatFree(v, s))
       return s;
+  }
   return -2;
 }
+
+std::string placeIsBad(const Vehicle& v);
+bool overLoudspeaker(const Ped& p);
+bool canMove(const Ped& p, std::string* why);
+void movingStep(Contact& c, double now, float d);
+void moveBlip();
 
 bool seatedIn(const Ped& p, const Vehicle& v)
 {
@@ -138,6 +185,9 @@ bool seatedIn(const Ped& p, const Vehicle& v)
 
 Vehicle carOf(const Ped& p, const Contact* c)
 {
+  // In custody they may sit in yours or a transport car: theirs is the one they were stopped in or left.
+  if (c && c->role == Role::Custody)
+    return game::exists(c->vehicle) ? c->vehicle : Vehicle{};
   if (game::inVehicle(p))
     return game::vehicleOf(p);
   return c && game::exists(c->vehicle) ? c->vehicle : Vehicle{};
@@ -255,7 +305,7 @@ std::string statusOf(const Ped& p)
   if (c->highRisk)
     return game::inVehicle(p) ? "Felony stop: in the car" : "Felony stop: hands up";
   if (c->pull == Pull::Pulling)
-    return "Pulling over";
+    return c->moving ? "Driving on to a better place to stop" : "Pulling over";
   if (game::exists(c->vehicle))
     return game::inVehicle(p) ? "Pulled over" : "Out of the car";
   return "Stopped";
@@ -324,6 +374,26 @@ bool within(const Ped& p, float reach = 3.5f)
     return false;
   }
   return true;
+}
+
+// Someone in a car you haven't stopped: rolling, they have to be pulled over first; standing still, this stops them
+// where they are. (Asking a driver on the move for their ID used to count them as stopped while they drove on, and
+// they couldn't be pulled over any more.) TRUE when they can be dealt with.
+bool stoppedFirst(const Ped& p)
+{
+  if (!game::inVehicle(p))
+    return true;
+  const Contact* c = find(p);
+  if (c && c->role != Role::Suspect)
+    return true;
+  if (game::speed(game::vehicleOf(p)) > 1.f)
+  {
+    core::notify("Pull %s over first.", persona::name(p).c_str());
+    return false;
+  }
+  stop(p, false);
+  c = find(p);
+  return c && c->role == Role::Stopped;
 }
 
 // Degrees between where P faces and the way to TARGET (0..180).
@@ -400,7 +470,7 @@ void felonyKneel(const Ped& p, bool again = false)
 
 void showId(const Ped& p, Contact& c)
 {
-  if (!within(p, 4.f))
+  if (!within(p, 6.f))
   {
     c.idChecked = false;
     return;
@@ -411,9 +481,8 @@ void showId(const Ped& p, Contact& c)
   // You read the name off the ID and over the radio; dispatch runs it and answers a few seconds later.
   persona::identify(p);
   hud::idCard(leonidaCard(p, r), 10.0);
-  radio::chirp();
   const Ped who = p;
-  radio::later(core::randFloat(2.5f, 4.0f), [who, r] {
+  auto result = [who, r] {
     if (game::exists(who))
     {
       persona::identify(who);
@@ -433,6 +502,10 @@ void showId(const Ped& p, Contact& c)
       core::notify("Dispatch: %s %s has an ACTIVE WARRANT for %s.", r.first.c_str(), r.last.c_str(), r.warrant.c_str());
     }
     radio::say(spoken);
+  };
+  radio::call(core::fmt("can you run a name for me? %s %s.", r.first.c_str(), r.last.c_str()), [result] {
+    radio::chirp();
+    radio::later(core::randFloat(2.5f, 4.0f), result);
   });
 }
 
@@ -500,10 +573,9 @@ void runVehicle(const Ped& p, Contact* c)
     pc.year = pc.expired ? 2024 + roll(2) : 2027 + roll(2);
     hud::plateCard(pc, 9.0);
   }
-  radio::chirp();
   const Ped who = p;
   const Vehicle car = v;
-  radio::later(core::randFloat(2.5f, 4.0f), [who, car, r, plate] {
+  auto result = [who, car, r, plate] {
     records::addVehicleRecord(r, car, plate);
     std::string spoken = core::fmt("%s, vehicle comes back registered to %s", radio::callsignSpoken().c_str(), r.owner.c_str());
     if (r.registration != "Valid")
@@ -518,6 +590,10 @@ void runVehicle(const Ped& p, Contact* c)
     else
       spoken += ", no stolen report.";
     radio::say(spoken);
+  };
+  radio::call("run a plate for me. " + radio::phonetic(plate) + ".", [result] {
+    radio::chirp();
+    radio::later(core::randFloat(2.5f, 4.0f), result);
   });
 }
 
@@ -561,24 +637,50 @@ void breathalyze(const Ped& p, Contact& c)
             8.0);
 }
 
+void breathTest(const Ped& p)
+{
+  if (within(p, 4.f) && stoppedFirst(p))
+    breathalyze(p, ensure(p, Role::Stopped));
+}
+
+void searchPerson(const Ped& p)
+{
+  if (!within(p))
+    return;
+  ensure(p, Role::Stopped).searched = true;
+  patDown(p);
+}
+
+// You ask it out loud, and only then do they answer (and does what they said count).
 void ask(const Ped& p, const questions::Question& q)
 {
+  if (radio::asking())
+    return; // let them answer first
   bool changed = false;
   const std::string said = questions::deliver(p, q, &changed);
-  radio::pedSay(p, said, true); // the game has no lines for answers: always spoken
-  std::vector<std::string> notes;
-  if (changed)
-    notes.push_back("(That's not what they said before.)");
-  // A question about the call can change what they do next.
-  if (q.topic >= 0)
-  {
-    const std::string after = callouts::questioned(p, q.topic);
-    if (!after.empty())
-      notes.push_back(after);
-  }
-  hud::dialogue(persona::name(p), persona::of(p).attitude, said, q.text, notes);
   core::log("question to %s: %s -> %s%s", persona::realName(p).c_str(), q.text.c_str(), said.c_str(),
             changed ? " (story changed)" : "");
+  auto answered = [p, q, said, changed] {
+    if (!game::exists(p) || game::dead(p))
+      return;
+    std::vector<std::string> notes;
+    if (changed)
+      notes.push_back("(That's not what they said before.)");
+    if (q.fact >= 0)
+      for (const std::string& n : cases::heard(p, q.fact))
+        notes.push_back(n);
+    // A question about the call can change what they do next.
+    if (q.topic >= 0)
+    {
+      const std::string after = callouts::questioned(p, q.topic);
+      if (!after.empty())
+        notes.push_back(after);
+    }
+    hud::dialogue(persona::name(p), persona::of(p).attitude, said, q.text, notes);
+  };
+  // The answer waits behind your question (its speech is fetched while you're talking).
+  radio::youSay(q.text, answered);
+  radio::pedSay(p, said, true); // the game has no lines for answers: always spoken
 }
 
 double g_notebookUntil = 0;
@@ -724,6 +826,9 @@ void openCitation(const Ped& p)
   g_citeReason = 0;
   ui::push({"Write a citation", [p, driving](ui::Items& items) {
               std::vector<std::string> reasons;
+              std::string why;
+              if (cases::grounds(p, &why) > 0 && !cases::charge(p).empty())
+                reasons.push_back(cases::charge(p)); // what you found out they did
               if (driving)
                 for (const char* r : kCiteDriving)
                   reasons.push_back(r);
@@ -781,7 +886,7 @@ Vehicle vehicleFor(const Ped& p)
   for (const Vehicle& v : game::nearbyVehicles(14.f, 16))
   {
     const float d = game::dist(game::pos(v), game::pos(p));
-    if (d < bestD && freeRearSeat(v) >= -1 && !game::exists(game::driverOf(v)))
+    if (d < bestD && freeRearSeat(v, p) >= -1 && !game::exists(game::driverOf(v)))
       bestD = d, best = v;
   }
   return best;
@@ -793,11 +898,14 @@ void putIn(const Ped& p)
   if (!c)
     return;
   const Vehicle v = vehicleFor(p);
-  const int seat = game::exists(v) ? freeRearSeat(v) : -2;
+  const int seat = game::exists(v) ? freeRearSeat(v, p) : -2;
   if (seat < -1)
     return core::notify("No vehicle with a free back seat next to %s.", persona::name(p).c_str());
   c->hold = Hold::Follow;
   c->placedIn = v;
+  c->walkInUntil = 0;
+  c->seatCar = v;
+  c->seatTo = seat;
   game::clearTasks(p, false);
   if (game::enterVehicle(p, v, seat, 1.f))
     c->boardUntil = core::now() + 7.0;
@@ -813,6 +921,7 @@ void takeOut(const Ped& p)
   if (c)
   {
     c->placedIn = Vehicle{};
+    c->boardUntil = c->walkInUntil = 0;
     c->hold = Hold::Stay;
     c->nextTask = core::now() + 3.0;
   }
@@ -823,7 +932,11 @@ void setHold(const Ped& p, Hold h)
   Contact* c = find(p);
   if (!c)
     return;
+  // By the arm means at arm's length (picked from the custody list they used to be put beside you from anywhere).
+  if (h == Hold::Drag && !within(p))
+    return;
   c->hold = h;
+  c->walkInUntil = 0;
   c->nextDrag = 0;
   c->nextTask = core::now();
   const std::string n = persona::name(p);
@@ -845,8 +958,11 @@ void uncuffPerson(const Ped& p)
   Contact* c = find(p);
   if (!c || c->role != Role::Custody)
     return;
+  if (c->arrestUntil != 0)
+    return core::notify("The cuffs are still going on.");
   if (game::inVehicle(p))
     game::leaveVehicle(p);
+  c->boardUntil = c->walkInUntil = 0;
   game::uncuff(p);
   game::showCuffs(p, false);
   c->cuffed = false;
@@ -859,15 +975,25 @@ void uncuffPerson(const Ped& p)
 
 void idCheck(const Ped& p)
 {
-  Contact& cc = ensure(p, Role::Stopped);
-  cc.idChecked = true;
-  writeNotes(4.0);
-  showId(p, cc);
+  if (!within(p, 4.f) || !stoppedFirst(p) || radio::asking())
+    return;
+  radio::youSay("Can I see some ID, please?", [p] {
+    if (!game::exists(p) || game::dead(p) || !within(p, 6.f))
+      return;
+    Contact& cc = ensure(p, Role::Stopped);
+    cc.idChecked = true;
+    writeNotes(4.0);
+    showId(p, cc);
+  });
 }
 
 void handsUpOrder(const Ped& p)
 {
+  if (!stoppedFirst(p))
+    return;
   Contact& c0 = ensure(p, Role::Stopped);
+  if (c0.role == Role::Suspect)
+    c0.role = Role::Stopped; // a suspect told to put their hands up is stopped, as with stop()
   if (c0.highRisk && !game::inVehicle(p))
     c0.felony = Felony::Hold; // stops a walk back where they are
   game::keep(p);
@@ -880,6 +1006,8 @@ void handsUpOrder(const Ped& p)
 
 void orderOut(const Ped& p)
 {
+  if (!stoppedFirst(p))
+    return;
   Contact& cc = ensure(p, Role::Stopped);
   if (!game::exists(cc.vehicle))
     cc.vehicle = game::vehicleOf(p);
@@ -979,14 +1107,22 @@ std::vector<ContextAction> baseActions(const Ped& p)
       out.push_back({"Hands up", [p] { handsUpOrder(p); }});
     out.push_back({"Ask for ID", [p] { idCheck(p); }});
     out.push_back({"Ask questions", [p] { openQuestions(p); }});
+    if (cases::canLook(p))
+      out.push_back({"Look them over", [p] { cases::look(p); }});
     return out;
   }
   if (c->role == Role::Stopped)
   {
     out.push_back({"Ask for ID", [p] { idCheck(p); }});
     out.push_back({"Ask questions", [p] { openQuestions(p); }});
+    if (cases::canLook(p))
+      out.push_back({"Look them over", [p] { cases::look(p); }});
     if (inCar)
     {
+      if (c->moving)
+        out.insert(out.begin(), {"Stop right there", [p] { stopThere(p); }});
+      if (!c->moving && canMove(p, nullptr))
+        out.push_back({"Move to a safer place", [p] { moveAlong(p, true); }});
       out.push_back({"Order out", [p] { orderOut(p); }});
       out.push_back({"Run the plate", [p] { runVehicle(p, find(p)); }});
     }
@@ -999,10 +1135,7 @@ std::vector<ContextAction> baseActions(const Ped& p)
         out.push_back({"Get on your knees", [p] { felonyKneel(p); }});
       }
       out.push_back({"Cuff", [p] { arrest(p); }});
-      out.push_back({"Pat down", [p] {
-                       ensure(p, Role::Stopped).searched = true;
-                       patDown(p);
-                     }});
+      out.push_back({"Pat down", [p] { searchPerson(p); }});
     }
     return out;
   }
@@ -1039,7 +1172,11 @@ std::vector<Suggestion> suggestions(const Ped& p)
     return out;
   Contact* c = find(p);
   if (!c || c->role == Role::Suspect)
+  {
+    if (cases::part(p) && !cases::spokenTo(p) && !game::inVehicle(p))
+      out.push_back({{"Ask questions", [p] { openQuestions(p); }}, "Get their side of what happened."});
     return out;
+  }
   const persona::Record r = persona::of(p);
   const persona::Conduct cd = persona::conduct(p);
   const Vehicle car = carOf(p, c);
@@ -1057,7 +1194,7 @@ std::vector<Suggestion> suggestions(const Ped& p)
     if (!game::inVehicle(p) && game::exists(vehicleFor(p)))
       add("Put in vehicle", [p] { putIn(p); }, "There's a car right here.");
     if (!transport::busy() && !duty::canBook())
-      add("Request a transport unit", [] { transport::request(); }, "Hand them over and stay on patrol.");
+      add("Request a transport unit", [] { transport::call(); }, "Hand them over and stay on patrol.");
     return out;
   }
 
@@ -1077,18 +1214,28 @@ std::vector<Suggestion> suggestions(const Ped& p)
   if (cd.weaponFound || cd.contrabandFound)
     add("Arrest: contraband found", [p] { arrest(p); }, cd.weaponFound ? "You found a weapon on them." : "You found contraband.");
 
+  std::string why;
+  const int grounds = cases::grounds(p, &why);
+  if (grounds == 2)
+    add("Arrest: " + (cases::charge(p).empty() ? std::string("what you found out") : cases::charge(p)),
+        [p] { arrest(p); }, why);
+  else if (grounds == 1)
+    add("Issue a citation", [p] { openCitation(p); }, why);
+
+  if (!c->badPlace.empty() && !c->moving && !c->idChecked && canMove(p, nullptr))
+    add("Move to a safer place", [p] { moveAlong(p, true); }, "They've stopped " + c->badPlace + ".");
+
   // Then what you haven't checked yet.
+  if (cases::part(p) && !cases::spokenTo(p))
+    add("Ask questions", [p] { openQuestions(p); }, "Get their side of what happened.");
   if (!c->idChecked)
     add("Ask for ID", [p] { idCheck(p); }, "You don't know who they are yet.");
   if (driving && !c->vehicleChecked)
     add("Run the plate", [p] { runVehicle(p, find(p)); }, "Check the car's owner, registration and stolen status.");
   if (driving && !c->breathTested && (r.bac > 0.04f || call == "dui" || call == "drunk"))
-    add("Breathalyzer", [p] { breathalyze(p, ensure(p, Role::Stopped)); }, "You can smell alcohol.");
+    add("Breathalyzer", [p] { breathTest(p); }, "You can smell alcohol.");
   if (!c->searched && !game::inVehicle(p) && (r.attitude == 1 || r.armed))
-    add("Pat down", [p] {
-          ensure(p, Role::Stopped).searched = true;
-          patDown(p);
-        },
+    add("Pat down", [p] { searchPerson(p); },
         r.armed ? "Something about the way they hold their jacket." : "They seem nervous.");
   if (driving && !c->vehicleSearched && !game::inVehicle(p) && (r.attitude == 1 || r.contraband))
     add("Search the vehicle", [p] { searchVehicle(p, find(p)); }, "They keep glancing at the car.");
@@ -1098,7 +1245,7 @@ std::vector<Suggestion> suggestions(const Ped& p)
       (!driving || c->vehicleChecked) && r.warrant.empty() && !cd.dui && !cd.stolenVehicle && !cd.contrabandFound &&
       !cd.weaponFound)
   {
-    if (cd.licenseIssue)
+    if (cd.licenseIssue && grounds != 1)
       add("Issue a citation", [p] { openCitation(p); }, "They were driving without a valid license.");
     else if (driving)
       add("Let go with a warning", [p] {
@@ -1176,9 +1323,28 @@ void addSuspect(const Ped& p)
     c.role = Role::Suspect;
 }
 
+void setCar(const Ped& p, const Vehicle& v)
+{
+  if (Contact* c = find(p))
+    c->vehicle = v;
+}
+
 void letGo(const Ped& p)
 {
   forget(p);
+}
+
+// (For pursuit.cpp.) The car someone who gave up on foot left behind in the chase: kept, and theirs to search, run
+// and tow once they're in custody. FALSE: they aren't yours or have a car already.
+bool takeCar(const Ped& p, const Vehicle& v)
+{
+  Contact* c = find(p);
+  if (!c || !game::exists(v) || game::exists(c->vehicle) || game::exists(c->leftCar) || v == game::myVehicle())
+    return false;
+  c->leftCar = v;
+  if (c->role == Role::Custody)
+    c->vehicle = v;
+  return true;
 }
 
 void dropSuspect(const Ped& p)
@@ -1201,9 +1367,13 @@ void stop(const Ped& p, bool mayFlee, bool parked)
     pursuit::start(p, game::inVehicle(p) ? "Failed to yield" : "Fled from a stop");
     return;
   }
+  bool onTraffic = false; // on a traffic stop already (the second car of the same one): dispatch knows
+  stoppedCount(&onTraffic);
   Contact& c = ensure(p, Role::Stopped);
   if (c.role == Role::Suspect)
     c.role = Role::Stopped;
+  if (parked)
+    c.highRiskAt = core::now();
   game::keep(p);
   game::ignoreWorld(p, true);
   const double now = core::now();
@@ -1260,9 +1430,12 @@ void stop(const Ped& p, bool mayFlee, bool parked)
       core::log("traffic stop %s: pulling over %.0f m ahead", game::ref(p).c_str(), game::dist(game::pos(v), spot));
     }
     core::notify("You signalled %s to pull over.", persona::name(p).c_str());
-    radio::chirp();
-    radio::say(core::fmt("Copy %s, show you ten eleven, traffic stop in %s.", radio::callsignSpoken().c_str(),
-                         radio::district(game::pos(v)).c_str()));
+    if (!onTraffic)
+    {
+      radio::call("traffic stop.");
+      radio::say(core::fmt("Copy %s, show you ten eleven, traffic stop in %s.", radio::callsignSpoken().c_str(),
+                           radio::district(game::pos(v)).c_str()));
+    }
     // 10-11: a call that was waiting for you goes to another unit.
     if (callouts::pending())
       callouts::decline();
@@ -1291,12 +1464,302 @@ void stop(const Ped& p, bool mayFlee, bool parked)
                                            api::json(persona::name(p)).c_str(), game::inVehicle(p) ? "true" : "false"));
 }
 
+// ---- Sent on to a better place to stop ----
+namespace
+{
+// What's wrong with stopping here; "" nothing much.
+std::string placeIsBad(const Vehicle& v)
+{
+  safespot::Node n;
+  const Vector3 at = game::pos(v);
+  if (!fleet::roadNode(at, &n) || game::dist2d(game::vec(n.x, n.y, n.z), at) > 14.f)
+    return {}; // off the road already
+  if (n.flags & safespot::kTunnel)
+    return "in a tunnel";
+  if (safespot::highway(n))
+    return "on a highway";
+  if (n.flags & safespot::kJunction)
+    return "at a junction";
+  if (n.mph >= 44.f && n.density >= 5)
+    return "on a fast, busy road";
+  return {};
+}
+
+// You're in your police car, or beside it and further from them than from its microphone.
+bool overLoudspeaker(const Ped& p)
+{
+  const Ped self = game::me();
+  if (game::inVehicle(self))
+    return lightbar::policeCar(game::vehicleOf(self));
+  const float d = game::distTo(p);
+  return d > 7.f && game::exists(g_lastVehicle) && game::distTo(g_lastVehicle) < 6.f && lightbar::policeCar(g_lastVehicle);
+}
+
+bool canMove(const Ped& p, std::string* why)
+{
+  auto no = [&](const char* text) {
+    if (why)
+      *why = text;
+    return false;
+  };
+  const Contact* c = find(p);
+  if (!c || c->role != Role::Stopped || c->highRisk || c->cuffed || c->pull == Pull::None || !game::exists(c->vehicle) ||
+      !(game::driverOf(c->vehicle) == p) || pursuit::involves(p))
+    return no("They aren't at the wheel of a car you've stopped.");
+  if (c->pull == Pull::Pulling && !c->moving)
+    return no("They're still pulling over.");
+  if (game::dead(c->vehicle) || game::engineHealth(c->vehicle) < 0.15f)
+    return no("Their car won't drive.");
+  if (tow::target() == c->vehicle)
+    return no("A tow truck is taking their car.");
+  if (game::distTo(p) > (overLoudspeaker(p) ? 80.f : 20.f)) // (20: as far as the LT panel opens)
+    return no("They can't hear you from here: get closer, or use your police car's loudspeaker.");
+  return true;
+}
+
+// Off at the side, near where they are now.
+void pullIn(Contact& c, double now)
+{
+  Vector3 spot;
+  c.moving = false;
+  c.awayOk = now + 60.0;
+  c.pullStarted = now;
+  c.pullUntil = now + 10.0;
+  game::indicators(c.vehicle, false, true);
+  if (game::speed(c.vehicle) >= 2.f && game::roadsideSpot(c.vehicle, &spot) &&
+      game::driveTo(c.ped, c.vehicle, spot, std::min(7.f, std::max(4.f, game::speed(c.vehicle) * 0.6f)), game::drive::kNormal, 2.f))
+    c.pullSpot = spot;
+  else
+  {
+    game::haltVehicle(c.vehicle, c.ped);
+    c.pullSpot = game::pos(c.vehicle);
+    c.pull = Pull::Parked;
+    c.nextHold = now + 15.0;
+    c.badPlace = placeIsBad(c.vehicle);
+  }
+}
+
+void arrived(Contact& c, double now, const char* how)
+{
+  game::haltVehicle(c.vehicle, c.ped);
+  c.moving = false;
+  c.pull = Pull::Parked;
+  c.nextHold = now + 15.0;
+  c.awayOk = now + 60.0;
+  c.badPlace = placeIsBad(c.vehicle);
+  core::log("move along %s: %s after %.0f m, %.0f s; %.0f m from the place, %.0f m from you%s%s", game::ref(c.ped).c_str(), how,
+            game::dist2d(game::pos(c.vehicle), c.movedFrom), now - c.movedAt, game::dist2d(game::pos(c.vehicle), c.pullSpot),
+            game::distTo(c.ped), c.badPlace.empty() ? "" : "; still not a good place: ", c.badPlace.c_str());
+  core::notify("%s has stopped. Pull in behind them.", persona::name(c.ped).c_str());
+}
+
+// On the way: there, stuck, lost, or taking too long.
+void movingStep(Contact& c, double now, float d)
+{
+  if (!game::exists(c.vehicle) || !seatedIn(c.ped, c.vehicle))
+  {
+    c.moving = false;
+    c.pull = Pull::Parked;
+    return;
+  }
+  const Vector3 at = game::pos(c.vehicle);
+  const float left = game::dist2d(at, c.pullSpot), speed = game::speed(c.vehicle);
+  c.awayOk = now + 60.0;
+  c.moveLeft = std::min(c.moveLeft, left);
+  if (left < 40.f)
+    game::indicators(c.vehicle, false, true);
+  if (speed > 1.f)
+    c.stoodAt = now;
+  if (left < 4.5f || (left < 14.f && now - c.stoodAt > 2.0))
+    return arrived(c, now, "there");
+  const bool gone = game::dist2d(at, c.movedFrom) > 6.f;
+  // Not out of the parking spot at all: something is in front of them. (A red light can take a while.)
+  if (now - c.stoodAt > (gone ? 40.0 : 18.0))
+  {
+    if (gone)
+      return arrived(c, now, "held up: stops there");
+    core::log("move along %s: can't get out (stood %.0f s), you're %.0f m away", game::ref(c.ped).c_str(), now - c.stoodAt, d);
+    core::notify("%s can't pull out: something is in the way.", persona::name(c.ped).c_str());
+    game::haltVehicle(c.vehicle, c.ped);
+    c.moving = false;
+    c.pull = Pull::Parked;
+    c.nextHold = now + 15.0;
+    return;
+  }
+  const bool wrongWay = left > c.moveLeft + 110.f;
+  if (wrongWay || now >= c.pullUntil)
+  {
+    core::log("move along %s: %s (%.0f m left, it was %.0f m at best): pulls in at the next place", game::ref(c.ped).c_str(),
+              wrongWay ? "the way there leads round" : "takes too long", left, c.moveLeft);
+    core::notify("%s is pulling over. Pull in behind them.", persona::name(c.ped).c_str());
+    pullIn(c, now);
+  }
+}
+
+// The car you're to follow, on the map while it moves.
+void moveBlip()
+{
+  const Contact* c = nullptr;
+  for (const Contact& o : g_list)
+    if (o.moving && game::exists(o.vehicle))
+      c = &o;
+  if (!c || !(c->ped == g_moveBlipFor))
+    game::blipRemove(g_moveBlip);
+  g_moveBlipFor = c ? c->ped : Ped{};
+  if (!c)
+    return;
+  if (!g_moveBlip)
+    g_moveBlip = game::blipAdd(game::pos(c->vehicle), "blip_style_heat_vehicle", "blip_car");
+  game::blipMove(g_moveBlip, game::pos(c->vehicle));
+}
+} // namespace
+
+Ped loudspeakerTarget(bool* moving)
+{
+  Ped best;
+  float bestD = 80.f;
+  for (const Contact& c : g_list)
+  {
+    const float d = game::exists(c.ped) ? game::distTo(c.ped) : 1e9f;
+    if (d < bestD && canMove(c.ped, nullptr) && overLoudspeaker(c.ped))
+    {
+      bestD = d, best = c.ped;
+      if (moving)
+        *moving = c.moving;
+    }
+  }
+  return best;
+}
+
+void moveAlong(const Ped& p, bool safer)
+{
+  std::string why;
+  if (!canMove(p, &why))
+  {
+    core::notify("%s", why.c_str());
+    return;
+  }
+  const Contact* was = find(p);
+  const Vehicle v = was->vehicle;
+  const Vector3 from = game::pos(v);
+  auto nearest = [](float x, float y, float z, safespot::Node* n) { return fleet::roadNode(game::vec(x, y, z), n); };
+  const std::vector<safespot::Spot> road = safespot::follow(from.x, from.y, from.z, game::heading(v), safer ? 420.f : 120.f, nearest);
+  safespot::Spot s;
+  const bool found = safer ? safespot::safer(road, nearest, &s) : safespot::further(road, &s);
+  Vector3 at;
+  if (found)
+  {
+    // At its side: right of the way they drive (off the road: where the lane runs, or a little to its right).
+    at = game::vec(s.node.x, s.node.y, s.node.z);
+    if (s.side == 0)
+    {
+      alignas(16) float side[4] = {0, 0, 0, 0};
+      const float rx = s.dirY, ry = -s.dirX;
+      const bool curb = game::has(0x737FF61BE90B904Eull) &&
+                        PATHFIND::GET_POSITION_BY_SIDE_OF_ROAD(at, -1, Any(reinterpret_cast<uintptr_t>(side))) != FALSE &&
+                        game::dist2d(game::vec(side[0], side[1], side[2]), at) < 16.f &&
+                        (side[0] - at.x) * rx + (side[1] - at.y) * ry > 0.5f;
+      at = curb ? game::vec(side[0], side[1], side[2]) : game::vec(at.x + rx * 3.5f, at.y + ry * 3.5f, at.z);
+    }
+    else if (!safespot::lot(s.node))
+    {
+      // In from the main road: the way they come in is away from it.
+      const float a = s.node.h * 0.0174533f;
+      const float hx = -std::sin(a), hy = std::cos(a), ox = s.dirY * float(s.side), oy = -s.dirX * float(s.side);
+      const float way = hx * ox + hy * oy >= 0.f ? 1.f : -1.f;
+      at = game::vec(at.x + hy * way * 2.2f, at.y - hx * way * 2.2f, at.z);
+    }
+  }
+  else if (!game::roadsideSpot(v, &at))
+  {
+    core::log("move along %s: nowhere to go (road followed for %.0f m)", game::ref(p).c_str(), road.empty() ? 0.f : road.back().along);
+    core::notify("There's nowhere better for them to go from here.");
+    return;
+  }
+  const bool horn = overLoudspeaker(p);
+  const char* sideWord = s.side < 0 ? "left" : "right";
+  std::string words, where;
+  if (found && safer && s.side != 0)
+  {
+    where = core::fmt("a quieter spot off the road, on the %s", sideWord);
+    words = core::fmt("%s this isn't a safe place to stop. Drive on slowly, turn off to the %s up ahead, and stop there. I'm right behind you.",
+                      horn ? "Driver," : "Listen,", sideWord);
+  }
+  else if (safer)
+  {
+    where = "a better place further along the road";
+    words = core::fmt("%s this isn't a safe place to stop. Drive on slowly, and pull over on the right where there's more room. I'm right behind you.",
+                      horn ? "Driver," : "Listen,");
+  }
+  else
+  {
+    where = "a little further up the road";
+    words = horn ? "Driver, pull a little further ahead for me, and stop on the right." : "Pull a little further ahead for me, and stop on the right.";
+  }
+  const float along = found ? s.along : game::dist2d(from, at);
+  core::log("move along %s: %s: %s, %.0f m on (road followed for %.0f m; node limit %.0f mph, density %d, flags %X), %s", game::ref(p).c_str(),
+            safer ? "a safer place" : "further ahead", where.c_str(), along, road.empty() ? 0.f : road.back().along, s.node.mph, s.node.density,
+            s.node.flags, horn ? "over the loudspeaker" : "said to them");
+  radio::youSay(words, [p, at, along, where] {
+    Contact* c = find(p);
+    if (!c || !canMove(p, nullptr))
+      return;
+    const double now = core::now();
+    const Vehicle car = c->vehicle;
+    c->engineOff = false;
+    game::unhalt(p, car);
+    game::ignoreWorld(p, true);
+    game::indicators(car, true, false);
+    if (!game::driveTo(p, car, at, 10.f, game::drive::kNormal, 2.5f))
+    {
+      game::haltVehicle(car, p);
+      core::notify("They can't drive on.");
+      return;
+    }
+    c->pull = Pull::Pulling;
+    c->moving = true;
+    c->pullSpot = at;
+    c->movedFrom = game::pos(car);
+    c->moveLeft = game::dist2d(c->movedFrom, at);
+    c->movedAt = c->stoodAt = c->pullStarted = now;
+    c->pullUntil = now + std::min(140.0, 30.0 + double(along) / 4.0);
+    c->awayOk = now + 60.0;
+    c->badPlace.clear();
+    // One who had it in mind to run: this is the moment.
+    if (c->mayBolt)
+      c->boltAfter = now + double(core::randInt(6, 14));
+    core::notify("%s is driving on to %s. Follow them.", persona::name(p).c_str(), where.c_str());
+  }, horn);
+}
+
+void stopThere(const Ped& p)
+{
+  Contact* c = find(p);
+  if (!c || !c->moving)
+    return;
+  const bool horn = overLoudspeaker(p);
+  if (!horn && game::distTo(p) > 25.f)
+  {
+    core::notify("They can't hear you from here.");
+    return;
+  }
+  radio::youSay(horn ? "Driver, that's good right there. Stop the vehicle." : "That's good right there. Stop the car.", [p] {
+    Contact* cc = find(p);
+    if (!cc || !cc->moving)
+      return;
+    core::log("move along %s: told to stop where they are, %.0f m on", game::ref(p).c_str(),
+              game::dist2d(game::pos(cc->vehicle), cc->movedFrom));
+    pullIn(*cc, core::now());
+  }, horn);
+}
+
 void releaseNow(const Ped& p, bool cited);
 
 void release(const Ped& p, bool cited)
 {
   const Contact* c = find(p);
   const bool trafficStop = c && c->role == Role::Stopped && game::exists(c->vehicle);
+  cases::dealt(p, cited ? cases::Deal::Cited : cases::Deal::LetGo);
   api::emit("lpdfr.ped.released", core::fmt("{\"ped\":%s,\"name\":%s,\"cited\":%s}", api::entity(p).c_str(),
                                             api::json(persona::name(p)).c_str(), cited ? "true" : "false"));
   releaseNow(p, cited);
@@ -1309,10 +1772,26 @@ void release(const Ped& p, bool cited)
       callouts::status(&t, &d, &w, &c3) < 2)
   {
     if (backup::count() > 0)
-      backup::dismiss();
+      backup::dismiss(true); // medics finish what they're doing first
     if (k9::onScene())
       k9::dismiss();
   }
+}
+
+// Let go without a car to go back to (the tow truck is there for it): they get out if they're in it and walk off.
+void walkOff(const Ped& who)
+{
+  if (game::inVehicle(who))
+    game::leaveVehicle(who);
+  core::log("released %s: the tow truck has their car, they walk off", game::ref(who).c_str());
+  radio::later(3.0, [who] {
+    if (!game::exists(who) || find(who) || pursuit::involves(who))
+      return;
+    if (!game::inVehicle(who))
+      game::wander(who);
+    game::ignoreWorld(who, false);
+    game::release(who);
+  });
 }
 
 // A driver let go at the roadside: after `wait` seconds, once you're not standing at their car (up to ~20 s more),
@@ -1320,6 +1799,10 @@ void release(const Ped& p, bool cited)
 void leaveAfter(const Ped& who, const Vehicle& car, double wait, int tries)
 {
   radio::later(wait, [who, car, tries] {
+    if (find(who) || pursuit::involves(who))
+      return; // stopped again (or running) since: theirs is a new story
+    if (game::exists(who) && !game::dead(who) && game::exists(car) && car == tow::target())
+      return walkOff(who);
     if (!game::exists(who) || !game::exists(car) || game::dead(who) || !game::inVehicle(who) ||
         game::vehicleOf(who) != car)
     {
@@ -1334,9 +1817,15 @@ void leaveAfter(const Ped& who, const Vehicle& car, double wait, int tries)
     }
     game::indicators(car, true, false);
     radio::later(2.0, [who, car] {
+      if (find(who) || pursuit::involves(who))
+        return;
+      if (game::exists(who) && !game::dead(who) && game::exists(car) && car == tow::target())
+        return walkOff(who);
       if (game::exists(who) && game::exists(car))
         game::resumeDriving(who, car);
       radio::later(6.0, [who, car] {
+        if (find(who) || pursuit::involves(who))
+          return;
         if (game::exists(car))
           game::indicators(car, false, false);
         game::release(who);
@@ -1353,6 +1842,8 @@ void releaseNow(const Ped& p, bool cited)
   g_quietRelease = false;
   Contact* c = find(p);
   const Vehicle car = c ? c->vehicle : Vehicle{};
+  const bool towed = game::exists(car) && car == tow::target();
+  const bool placed = c && c->role == Role::Custody && seatedIn(p, c->placedIn);
   if (c && c->cuffed)
   {
     game::uncuff(p);
@@ -1360,8 +1851,21 @@ void releaseNow(const Ped& p, bool cited)
   }
   if (game::exists(p))
   {
-    if (seatedIn(p, g_lastVehicle))
+    if (seatedIn(p, g_lastVehicle) || placed)
       game::leaveVehicle(p);
+    else if (towed)
+    {
+      walkOff(p);
+      if (cited)
+        duty::countCitation();
+      core::notify(cited ? "%s was cited and released, on foot: their car is being towed."
+                         : "%s was released, on foot: their car is being towed.",
+                   persona::name(p).c_str());
+      forget(p);
+      persona::forget(p);
+      callouts::released(p);
+      return;
+    }
     else if (game::exists(car) && seatedIn(p, car))
     {
       // Not off the moment the ticket is handed over: they sit a while (reading it, putting it away; less for a
@@ -1385,6 +1889,8 @@ void releaseNow(const Ped& p, bool cited)
       const Vehicle theirs = car;
       for (double t : {4.0, 8.0, 12.0, 16.0})
         radio::later(t, [who, theirs] {
+          if (find(who) || pursuit::involves(who) || theirs == tow::target())
+            return;
           if (game::exists(who) && game::exists(theirs) && game::inVehicle(who) && game::vehicleOf(who) == theirs &&
               game::speed(theirs) < 1.f)
             game::resumeDriving(who, theirs);
@@ -1395,8 +1901,6 @@ void releaseNow(const Ped& p, bool cited)
     game::ignoreWorld(p, false);
     game::release(p);
   }
-  if (game::exists(car))
-    game::release(car);
   if (cited)
     duty::countCitation();
   core::notify(cited ? "%s was cited and released." : "%s was released.", persona::name(p).c_str());
@@ -1409,15 +1913,6 @@ void arrest(const Ped& p, bool byOfficer)
 {
   if (!game::exists(p) || game::dead(p))
     return;
-  api::emit("lpdfr.ped.arrested", core::fmt("{\"ped\":%s,\"name\":%s,\"by_officer\":%s}", api::entity(p).c_str(),
-                                            api::json(persona::name(p)).c_str(), byOfficer ? "true" : "false"));
-  // A suspect of the call you're on: charged with what the call was about (a shoplifter with theft, not "no charges").
-  {
-    const std::string charge = callouts::chargeFor(callouts::reasonFor(p));
-    std::vector<std::string>& extra = persona::conduct(p).extra;
-    if (!charge.empty() && std::find(extra.begin(), extra.end(), charge) == extra.end())
-      extra.push_back(charge);
-  }
   // You cuff them yourself: out of your car, at arm's length, and they out of theirs.
   if (!byOfficer)
   {
@@ -1426,9 +1921,21 @@ void arrest(const Ped& p, bool byOfficer)
     if (!within(p))
       return;
   }
+  api::emit("lpdfr.ped.arrested", core::fmt("{\"ped\":%s,\"name\":%s,\"by_officer\":%s}", api::entity(p).c_str(),
+                                            api::json(persona::name(p)).c_str(), byOfficer ? "true" : "false"));
+  // A suspect of the call you're on: charged with what the call was about (a shoplifter with theft, not "no charges").
+  {
+    const std::string charge = cases::part(p) ? cases::charge(p) : callouts::chargeFor(callouts::reasonFor(p));
+    std::vector<std::string>& extra = persona::conduct(p).extra;
+    if (!charge.empty() && std::find(extra.begin(), extra.end(), charge) == extra.end())
+      extra.push_back(charge);
+  }
+  cases::dealt(p, cases::Deal::Arrested);
   Contact& c = ensure(p, Role::Custody);
   c.role = Role::Custody;
   c.pull = Pull::None;
+  if (!game::exists(c.vehicle) && game::exists(c.leftCar))
+    c.vehicle = c.leftCar; // the car they left in the chase: to search and tow
   game::keep(p);
   game::ignoreWorld(p, true);
   if (game::exists(c.vehicle))
@@ -1459,6 +1966,8 @@ void arrest(const Ped& p, bool byOfficer)
   else
     core::notify("%s is under arrest.", persona::name(p).c_str());
   radio::react(p, radio::Line::Arrested);
+  if (!byOfficer)
+    radio::call("one in custody.");
   radio::say(core::fmt("Copy %s, one in custody.", radio::callsignSpoken().c_str()));
 }
 
@@ -1536,6 +2045,15 @@ std::vector<Ped> custodyOnFoot()
   return out;
 }
 
+std::vector<Ped> custodyInCar()
+{
+  std::vector<Ped> out;
+  for (const Contact& c : g_list)
+    if (c.role == Role::Custody && c.arrestUntil == 0 && seatedIn(c.ped, g_lastVehicle))
+      out.push_back(c.ped);
+  return out;
+}
+
 Ped interactionTarget()
 {
   const double now = core::now();
@@ -1557,6 +2075,12 @@ Ped interactionTarget()
       if (keep < 1e8f && (!next.valid() || footScore(next, kPickCone) > keep - kSwitchBy))
         next = g_cachedTarget;
     }
+    // In your car: nobody in front for a moment (a bend, a car between) doesn't lose the one you were behind.
+    static double s_ahead = -100;
+    if (next.valid())
+      s_ahead = now;
+    else if (!onFoot && held && now - s_ahead < 0.8 && game::distTo(g_cachedTarget) < 45.f)
+      next = g_cachedTarget;
     g_cachedTarget = next;
   }
   if (!game::exists(g_cachedTarget) || game::dead(g_cachedTarget))
@@ -1661,7 +2185,7 @@ void buildPerson(const Ped& p, ui::Items& items)
   {
     items.push_back(ui::section("Pursuit"));
     items.push_back(ui::action("Request pursuit units", "Police cars nearby join the chase.", [] {
-      pursuit::requestUnits();
+      radio::call("I need more units on this pursuit!", [] { pursuit::requestUnits(); }, true);
     }));
     return;
   }
@@ -1691,6 +2215,20 @@ void buildPerson(const Ped& p, ui::Items& items)
                                  [p] {
                                    runVehicle(p, find(p));
                                  }));
+      if (canMove(p, nullptr))
+      {
+        const bool horn = overLoudspeaker(p);
+        if (c->moving)
+          items.push_back(ui::action("Stop right there", "They pull in where they are now.", [p] { stopThere(p); }));
+        else
+        {
+          items.push_back(ui::action("Move to a safer place",
+                                     horn ? "Over your loudspeaker: they drive on to a side street or a lot near by, and you follow."
+                                          : "They drive on to a side street or a lot near by, and you follow.",
+                                     [p] { moveAlong(p, true); }));
+          items.push_back(ui::action("Pull a little further ahead", "A bit further up this road, at the side.", [p] { moveAlong(p, false); }));
+        }
+      }
       if (inCar && stopped)
         items.push_back(ui::action("Turn off the engine", "The driver switches the engine off.", [p] {
           if (Contact* cc = find(p))
@@ -1714,7 +2252,7 @@ void buildPerson(const Ped& p, ui::Items& items)
         if (!tow::busy())
           items.push_back(ui::action("Tow the vehicle", "A tow truck comes and takes their car away.",
                                      [car] {
-                                       tow::request(car);
+                                       tow::call(car);
                                      }));
       }
     }
@@ -1723,16 +2261,16 @@ void buildPerson(const Ped& p, ui::Items& items)
   items.push_back(ui::section("Talk"));
   items.push_back(ui::action("Ask for identification", "Check their ID and run their name for warrants.",
                              [p] {
-                               Contact& cc = ensure(p, Role::Stopped);
-                               cc.idChecked = true;
-                               writeNotes(4.0);
-                               showId(p, cc);
+                               idCheck(p);
                              }));
   items.push_back(ui::link("Ask questions", "Where they're going, drinking, anything illegal...", [p] {
     openQuestions(p);
   }));
+  if (cases::canLook(p))
+    items.push_back(ui::action("Look them over", "Their hands, their clothes, their car: anything that fits the call.",
+                               [p] { cases::look(p); }));
   items.push_back(ui::action("Breathalyzer", "Test their blood alcohol.", [p] {
-    breathalyze(p, ensure(p, Role::Stopped));
+    breathTest(p);
   }));
   if (!custody)
     items.push_back(ui::action("Hands up", "Order the person to raise their hands.", [p] {
@@ -1740,9 +2278,7 @@ void buildPerson(const Ped& p, ui::Items& items)
     }));
   if (!inCar)
     items.push_back(ui::action("Pat down", "Search the person for weapons and contraband.", [p] {
-      Contact& cc = ensure(p, Role::Stopped);
-      cc.searched = true;
-      patDown(p);
+      searchPerson(p);
     }));
 
   items.push_back(ui::section(custody ? "Custody" : "Decide"));
@@ -1796,16 +2332,28 @@ void buildPerson(const Ped& p, ui::Items& items)
                                      putIn(p);
                                    }));
     }
-    items.push_back(ui::action("Uncuff", "Take the cuffs off. They stay detained until you let them go.", [p] {
-      uncuffPerson(p);
-    }));
+    if (c->arrestUntil == 0)
+      items.push_back(ui::action("Uncuff", "Take the cuffs off. They stay detained until you let them go.", [p] {
+        uncuffPerson(p);
+      }));
+    if (game::exists(car))
+    {
+      items.push_back(ui::action("Run the registration", "Owner, registration, insurance and stolen check of their car.",
+                                 [p] {
+                                   runVehicle(p, find(p));
+                                 }));
+      if (!tow::busy())
+        items.push_back(ui::action("Tow the vehicle", "A tow truck comes and takes their car away.", [car] {
+          tow::call(car);
+        }));
+    }
     const bool seated = seatedIn(p, g_lastVehicle);
     if (!seated && game::exists(g_lastVehicle) && game::dist(game::pos(g_lastVehicle), game::pos(p)) < 20.f)
       items.push_back(ui::action("Place in your vehicle", "Seat the suspect in the back of your vehicle.",
                                  [p] {
                                    // They walk to it and get in (seated by hand only if that stalls, as with any
                                    // car you put them in): not put in the seat from across the street.
-                                   const int s = freeRearSeat(g_lastVehicle);
+                                   const int s = freeRearSeat(g_lastVehicle, p);
                                    Contact* cc = find(p);
                                    if (s < -1)
                                      core::notify("No free seat in your vehicle.");
@@ -1813,6 +2361,9 @@ void buildPerson(const Ped& p, ui::Items& items)
                                    {
                                      cc->hold = Hold::Follow;
                                      cc->placedIn = g_lastVehicle;
+                                     cc->walkInUntil = 0;
+                                     cc->seatCar = g_lastVehicle;
+                                     cc->seatTo = s;
                                      cc->boardUntil = core::now() + 7.0 +
                                                       double(game::dist(game::pos(g_lastVehicle), game::pos(p)));
                                      cc->nextTask = cc->boardUntil + 1.0;
@@ -1838,12 +2389,17 @@ void buildPerson(const Ped& p, ui::Items& items)
     if (!transport::busy())
       items.push_back(ui::action("Request a transport unit", "Another unit takes the suspect to jail.",
                                  [] {
-                                   transport::request();
+                                   transport::call();
                                  }));
-    items.push_back(ui::action("Release", "Remove the handcuffs and let the person go.", [p] {
-      release(p, false);
-      ui::pop();
-    }));
+    else if (transport::canCancel())
+      items.push_back(ui::action("Cancel transport", "The transport unit goes back; your prisoners stay with you.", [] {
+        radio::call("cancel that transport, I'll take them in.", [] { transport::cancel(); });
+      }));
+    if (c->arrestUntil == 0)
+      items.push_back(ui::action("Release", "Remove the handcuffs and let the person go.", [p] {
+        release(p, false);
+        ui::pop();
+      }));
   }
 }
 
@@ -1997,8 +2553,7 @@ void tick(double now)
         game::noteCasualty(c.ped);
         game::release(c.ped);
       }
-      if (game::exists(c.vehicle))
-        game::release(c.vehicle);
+      letCarGo(c);
       // Callouts see for themselves that the suspect is dead or gone.
       g_list.erase(g_list.begin() + long(i));
       continue;
@@ -2010,7 +2565,8 @@ void tick(double now)
     }
     if (c.arrestUntil != 0)
     {
-      const bool done = game::cuffed(c.ped) && !game::beingArrested(c.ped);
+      const bool wasCuffed = game::cuffed(c.ped), arresting = game::beingArrested(c.ped);
+      const bool done = wasCuffed && !arresting;
       if (!done && now < c.arrestUntil)
       {
         ++i;
@@ -2020,26 +2576,31 @@ void tick(double now)
         game::cuff(c.ped);
       game::showCuffs(c.ped, true);
       c.cuffed = game::cuffed(c.ped);
-      core::log("arrest %s: animation %s, cuffed %d", game::ref(c.ped).c_str(), done ? "finished" : "timed out",
+      core::log("arrest %s: animation %s (cuffed before %d, still being arrested %d), cuffed %d",
+                game::ref(c.ped).c_str(), done ? "finished" : "timed out", wasCuffed ? 1 : 0, arresting ? 1 : 0,
                 c.cuffed ? 1 : 0);
       c.arrestUntil = 0;
       c.nextTask = now + 0.5;
     }
     const float d = game::distTo(c.ped);
-    if (c.role == Role::Stopped && d > 120.f)
+    // Left behind: let go. Not someone who has just given up far from you (your units caught them): the officer is
+    // still cuffing them, and what they did in the chase has to stay on their record.
+    if (c.role == Role::Stopped && d > (now < c.awayOk ? 600.f : 120.f) && !(c.highRisk && now - c.highRiskAt < 120.0))
     {
+      core::notify("You left %s behind: they've gone.", persona::name(c.ped).c_str());
+      core::log("stop %s: %.0f m from you, let go", game::ref(c.ped).c_str(), d);
       game::ignoreWorld(c.ped, false);
-      game::indicators(c.vehicle, false, false);
       game::release(c.ped);
-      if (game::exists(c.vehicle))
-        game::release(c.vehicle);
+      letCarGo(c);
       persona::forget(c.ped);
       g_list.erase(g_list.begin() + long(i));
       continue;
     }
 
     // Traffic stop: the driver pulls in, then stays put until you are done.
-    if (c.role == Role::Stopped && c.pull == Pull::Pulling && game::exists(c.vehicle))
+    if (c.role == Role::Stopped && c.pull == Pull::Pulling && c.moving)
+      movingStep(c, now, d);
+    else if (c.role == Role::Stopped && c.pull == Pull::Pulling && game::exists(c.vehicle))
     {
       const bool slow = now - c.pullStarted > 2.5 && game::speed(c.vehicle) < 0.6f;
       const bool there = (c.pullSpot.x != 0.f || c.pullSpot.y != 0.f) &&
@@ -2049,7 +2610,13 @@ void tick(double now)
         game::haltVehicle(c.vehicle, c.ped);
         c.pull = Pull::Parked;
         c.nextHold = now + 15.0;
-        core::log("traffic stop %s: parked (%s)", game::ref(c.ped).c_str(), slow ? "stopped" : "timed out");
+        c.badPlace = placeIsBad(c.vehicle);
+        core::log("traffic stop %s: parked (%s)%s%s", game::ref(c.ped).c_str(), slow ? "stopped" : "timed out",
+                  c.badPlace.empty() ? "" : ", not a good place: ", c.badPlace.c_str());
+        std::string why;
+        const bool can = canMove(c.ped, &why);
+        core::log("traffic stop %s: can be sent on to another place: %s (%.0f m from you, %s, engine %.2f)", game::ref(c.ped).c_str(),
+                  can ? "yes" : why.c_str(), d, overLoudspeaker(c.ped) ? "over the loudspeaker" : "by voice", game::engineHealth(c.vehicle));
       }
     }
     else if (c.role == Role::Stopped && c.pull == Pull::Parked && seatedIn(c.ped, c.vehicle) && now >= c.nextHold)
@@ -2068,7 +2635,7 @@ void tick(double now)
         c.boardUntil = 0;
         if (game::exists(c.placedIn))
         {
-          const int s = freeRearSeat(c.placedIn);
+          const int s = freeRearSeat(c.placedIn, c.ped);
           if (s >= -1)
             game::seatIn(c.ped, c.placedIn, s);
         }
@@ -2086,9 +2653,19 @@ void tick(double now)
         const Vector3 here = game::pos(c.ped);
         const Vector3 want = game::offset(self, 0.45f, 0.55f, 0.f);
         const float off = game::dist2d(here, want);
-        if (off > 6.f)
+        if (off > 25.f)
         {
-          // Stuck behind something: put them beside you, at the height they stand at now (never in the air).
+          // Lost your hold on them: they come after you as usual.
+          c.hold = Hold::Follow;
+          c.nextTask = now;
+          core::notify("You've lost hold of %s: they follow you.", persona::name(c.ped).c_str());
+          ++i;
+          continue;
+        }
+        if (off > 6.f && !game::inSight(c.ped) && std::fabs(here.z - want.z) < 1.5f)
+        {
+          // Stuck behind something: put beside you where you can't see it, at the height they stand at now (never in
+          // the air). In your view they run to catch up.
           game::teleport(c.ped, game::vec(want.x, want.y, here.z));
           game::setHeading(c.ped, game::heading(self));
           c.nextDrag = 0;
@@ -2122,10 +2699,10 @@ void tick(double now)
       {
         // High-risk: out of the car, walked back to you, hands up facing you until you cuff them; their car is
         // locked behind them (so they can't climb back in).
-        if (game::exists(c.vehicle) && !c.engineOff)
+        if (game::exists(c.vehicle) && !c.carLocked)
         {
           VEHICLE::SET_VEHICLE_DOORS_LOCKED(c.vehicle, 2);
-          c.engineOff = true;
+          c.carLocked = true;
         }
         switch (c.felony)
         {
@@ -2184,18 +2761,23 @@ void tick(double now)
       else if (c.role == Role::Custody)
       {
         const bool placed = game::exists(c.placedIn) && seatedIn(c.ped, c.placedIn);
+        // Not walking to your car (any more): the next walk to it gets its own time.
+        if (placed || c.hold == Hold::Stay || !game::exists(mine) || d >= 15.f || game::inVehicle(c.ped))
+          c.walkInUntil = 0;
         if (placed || c.hold == Hold::Stay)
           c.nextTask = now + 2.0; // where you left them
         else if (game::exists(mine) && !seatedIn(c.ped, mine) && d < 15.f && !game::inVehicle(c.ped))
         {
           // They walk to your car and get in the back (not put in from 15 m away); only if that stalls for 8 s
           // are they seated.
-          const int s = freeRearSeat(mine);
+          const int s = freeRearSeat(mine, c.ped);
           if (s >= -1)
           {
             if (c.walkInUntil == 0)
             {
               c.walkInUntil = now + 8.0;
+              c.seatCar = mine;
+              c.seatTo = s;
               game::enterVehicle(c.ped, mine, s, 1.f);
             }
             else if (now > c.walkInUntil)
@@ -2226,6 +2808,7 @@ void tick(double now)
     }
     ++i;
   }
+  moveBlip();
   for (const Ped& p : bolting)
   {
     if (!find(p))
@@ -2248,24 +2831,31 @@ void clearAll()
     if (game::exists(c.ped))
     {
       if (c.cuffed)
+      {
         game::uncuff(c.ped);
+        game::showCuffs(c.ped, false);
+      }
       game::ignoreWorld(c.ped, false);
       game::clearTasks(c.ped, false);
       game::release(c.ped);
     }
-    if (game::exists(c.vehicle))
-    {
-      game::indicators(c.vehicle, false, false);
-      game::release(c.vehicle);
-    }
+    letCarGo(c);
   }
   g_list.clear();
+  game::blipRemove(g_moveBlip);
   persona::clearAll();
-  // Anyone still on their way into the station goes now.
+  // Anyone still on their way into the station goes now (in your view they are only let go).
   for (Booked& b : g_booked)
   {
     game::unclaim(b.ped);
-    if (game::exists(b.ped))
+    if (!game::exists(b.ped))
+      continue;
+    if (game::inSight(b.ped))
+    {
+      game::ignoreWorld(b.ped, false);
+      game::release(b.ped);
+    }
+    else
       game::removePed(b.ped);
   }
   g_booked.clear();

@@ -3,6 +3,7 @@
 #include "radio.h"
 #include "fleet.h"
 #include "clearway.h"
+#include "offroad.h"
 #include "api.h"
 
 HMODULE g_module = nullptr;
@@ -37,6 +38,7 @@ bool owner()
   return g_shared && g_shared->owner == g_token;
 }
 
+// Nothing in here waits: it also runs in the handler before a reload, where a script can't.
 void shutdownWorld()
 {
   ambient::clear();
@@ -45,6 +47,7 @@ void shutdownWorld()
   partner::clear();
   pursuit::clear();
   transport::clear();
+  coroner::clear();
   tow::clear();
   holster::clear();
   weaponparts::clear();
@@ -58,6 +61,8 @@ void shutdownWorld()
     duty::set(false);
   duty::shutdown();
   motorpool::shutdown();
+  fleet::clearPreview();
+  lightbar::clear();
 }
 
 std::string yesNo(bool b)
@@ -116,15 +121,9 @@ void openControls()
 {
   ui::push({"Controls", [](ui::Items& items) {
               using input::Action;
-              if (input::capturing())
-              {
-                items.push_back(ui::colored(ui::info("Press the new key or button now", [] {
-                                              return std::string("Esc cancels");
-                                            }),
-                                            ui::kAmber));
-                return;
-              }
-              items.push_back(ui::section("Keyboard  (select to change)"));
+              // The page keeps its rows while it waits for a key, so you stay on the row you're changing.
+              items.push_back(ui::section(input::capturing() ? "Press the new one now  (Esc cancels)"
+                                                             : "Keyboard  (select to change)"));
               for (int i = 0; i < int(Action::Count); ++i)
               {
                 const Action a = Action(i);
@@ -132,7 +131,7 @@ void openControls()
                   input::beginCapture(a, false);
                 }));
                 items.back().value = [a] {
-                  return input::keyName(input::key(a));
+                  return input::capturing(a, false) ? std::string("press a key...") : input::keyName(input::key(a));
                 };
               }
               items.push_back(ui::section("Controller  (select to change)"));
@@ -146,7 +145,7 @@ void openControls()
                                              input::beginCapture(a, true);
                                            }));
                 items.back().value = [a] {
-                  return input::padName(a);
+                  return input::capturing(a, true) ? std::string("press a button...") : input::padName(a);
                 };
               }
               items.push_back(ui::section("In menus"));
@@ -163,7 +162,8 @@ void openControls()
 }
 
 // Where LPDFR's time goes each frame: every 30 s the average and worst frame, and the parts that cost the most,
-// go to ViceHook.log ("perf: ..."). Measured around each part of the script's loop (not the WAIT).
+// go to lpdfr.log ("perf: ..."). Measured around each part of the script's loop, without the time spent waiting for the
+// game (WAIT, game::waitFrame).
 namespace Perf
 {
 struct Slot
@@ -175,6 +175,9 @@ std::vector<Slot> g_slots;
 LARGE_INTEGER g_freq{}, g_frameStart{};
 double g_frameTotal = 0, g_frameWorst = 0, g_nextReport = 0;
 int g_frames = 0, g_menuFrames = 0;
+int* g_kept = nullptr; // frames drawn by the second fiber (hudKeeper)
+int g_gameSlow = 0;         // long frames that weren't LPDFR's, and the longest
+double g_gameLongest = 0, g_waitedAtStart = 0;
 const char* g_heavyName = nullptr; // the costliest section of this frame, and its time
 double g_heavyMs = 0;
 
@@ -198,7 +201,7 @@ void add(const char* name, double v)
 }
 
 // Long frames: the time from one script frame to the next (the game's whole frame, LPDFR's work and the game's).
-// One over 120 ms is logged with what LPDFR did in the frame before it, to tell its spikes from the game's.
+// One over 120 ms is logged when LPDFR had a part in it (5 ms or more); the game's own are only counted.
 LARGE_INTEGER g_lastStart{};
 double g_nextSlowLog = 0;
 
@@ -209,15 +212,21 @@ void frameStart()
   QueryPerformanceCounter(&g_frameStart);
   if (g_lastStart.QuadPart)
   {
-    const double gap = ms(g_lastStart, g_frameStart);
+    const double gap = ms(g_lastStart, g_frameStart) - (game::waited() - g_waitedAtStart);
     const double now = core::now();
-    if (gap > 120.0 && now >= g_nextSlowLog)
+    if (gap > 120.0 && g_heavyMs < 5.0)
+    {
+      ++g_gameSlow;
+      g_gameLongest = std::max(g_gameLongest, gap);
+    }
+    else if (gap > 120.0 && now >= g_nextSlowLog)
     {
       g_nextSlowLog = now + 0.5;
       core::log("slow frame: %.0f ms (LPDFR before it: %s %.1f ms)", gap, g_heavyName ? g_heavyName : "-", g_heavyMs);
     }
   }
   g_lastStart = g_frameStart;
+  g_waitedAtStart = game::waited();
   g_heavyName = nullptr;
   g_heavyMs = 0;
 }
@@ -226,7 +235,7 @@ void frameEnd(double now)
 {
   LARGE_INTEGER t;
   QueryPerformanceCounter(&t);
-  const double f = ms(g_frameStart, t);
+  const double f = ms(g_frameStart, t) - (game::waited() - g_waitedAtStart);
   g_frameTotal += f;
   g_frameWorst = std::max(g_frameWorst, f);
   ++g_frames;
@@ -237,12 +246,18 @@ void frameEnd(double now)
     return;
   std::sort(g_slots.begin(), g_slots.end(), [](const Slot& a, const Slot& b) { return a.total > b.total; });
   std::string top;
-  for (size_t i = 0; i < g_slots.size() && i < 5; ++i)
+  for (size_t i = 0; i < g_slots.size() && i < 10 && g_slots[i].total / g_frames >= 0.03; ++i)
     top += core::fmt(" %s %.2f (worst %.1f)", g_slots[i].name, g_slots[i].total / g_frames, g_slots[i].worst);
   // The game's frame rate too (script frames a second), and how many of them had the menu open, to tell a slow
   // game from a slow menu.
-  core::log("perf: %.2f ms a frame on average, worst %.1f ms, over %d frames (%.0f fps, menu open in %d); most:%s",
-            g_frameTotal / g_frames, g_frameWorst, g_frames, double(g_frames) / 30.0, g_menuFrames, top.c_str());
+  core::log("perf: %.2f ms a frame on average, worst %.1f ms, over %d frames (%.0f fps, menu open in %d%s%s); most:%s",
+            g_frameTotal / g_frames, g_frameWorst, g_frames, double(g_frames) / 30.0, g_menuFrames,
+            g_gameSlow ? core::fmt(", the game's own long frames %d, the longest %.0f ms", g_gameSlow, g_gameLongest).c_str() : "",
+            g_kept && *g_kept ? core::fmt(", HUD kept up through %d frames of waiting", *g_kept).c_str() : "", top.c_str());
+  if (g_kept)
+    *g_kept = 0;
+  g_gameSlow = 0;
+  g_gameLongest = 0;
   g_slots.clear();
   g_frameTotal = g_frameWorst = 0;
   g_frames = g_menuFrames = 0;
@@ -253,7 +268,8 @@ struct Scope
 {
   const char* name;
   LARGE_INTEGER t0;
-  explicit Scope(const char* n) : name(n)
+  double waited0;
+  explicit Scope(const char* n) : name(n), waited0(game::waited())
   {
     QueryPerformanceCounter(&t0);
   }
@@ -261,7 +277,7 @@ struct Scope
   {
     LARGE_INTEGER t1;
     QueryPerformanceCounter(&t1);
-    add(name, ms(t0, t1));
+    add(name, ms(t0, t1) - (game::waited() - waited0));
   }
 };
 }
@@ -352,6 +368,12 @@ void openVehicles()
             }});
 }
 
+void changeUnits()
+{
+  core::setMetric(!core::metric());
+  radar::reload(); // its limits and tolerance are in these units
+}
+
 void openSettings()
 {
   ui::push({"Settings", [](ui::Items& items) {
@@ -386,7 +408,10 @@ void openSettings()
                                          "Roughly how often something happens near you on patrol.",
                                          [] { ambient::saveSettings(); }));
               items.push_back(ui::choice("Callout distance", {"Near", "Medium", "Far"}, &callouts::distance,
-                                         "How far away calls happen: near 300-550 m, medium 550-1100 m, far 1000-1800 m."));
+                                         core::fmt("How far away calls happen: near %s to %s, medium %s to %s, far %s to %s.",
+                                                   core::distance(300.f).c_str(), core::distance(550.f).c_str(),
+                                                   core::distance(550.f).c_str(), core::distance(1100.f).c_str(),
+                                                   core::distance(1000.f).c_str(), core::distance(1800.f).c_str())));
               items.back().adjust = [](int dir) {
                 callouts::distance = (callouts::distance + dir + 3) % 3;
                 duty::save();
@@ -414,6 +439,11 @@ void openSettings()
                                          "Dispatch speaks over the radio, radio filtered: your ElevenLabs voice when "
                                          "elevenlabs_key is set in lpdfr.ini, the Windows voice otherwise.", [] {
                                            radio::resetVoice();
+                                           duty::save();
+                                         }));
+              items.push_back(ui::toggle("Your voice", &radio::myVoice,
+                                         "Your officer says your questions and your radio calls out loud, and the answer "
+                                         "comes when you've finished. What you say into the microphone isn't said twice.", [] {
                                            duty::save();
                                          }));
               items.push_back(ui::toggle("Radio chatter", &radio::chatter,
@@ -465,7 +495,8 @@ void openSettings()
                                            radio::chirp();
                                          }));
               items.push_back(ui::action("Radio check", "Hear the dispatcher.", [] {
-                radio::say(core::fmt("%s, radio check, loud and clear.", radio::callsignSpoken().c_str()), true);
+                radio::call("radio check.");
+                radio::say(core::fmt("%s, loud and clear.", radio::callsignSpoken().c_str()), true);
               }));
               items.push_back(ui::section("Screen"));
               items.push_back(ui::toggle("Button prompts", &duty::showPrompts,
@@ -488,9 +519,9 @@ void openSettings()
               items.push_back(ui::action("Units", "Speeds and distances everywhere LPDFR shows or says them: miles "
                                                   "per hour, feet and miles, or kilometres per hour, metres and "
                                                   "kilometres. The radar follows it too.",
-                                         [] { core::setMetric(!core::metric()); }));
+                                         changeUnits));
               items.back().value = [] { return std::string(core::metric() ? "< KM/H >" : "< MPH >"); };
-              items.back().adjust = [](int) { core::setMetric(!core::metric()); };
+              items.back().adjust = [](int) { changeUnits(); };
               items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
               items.push_back(ui::section("World"));
               items.push_back(ui::toggle("Light wash", &wash::enabled,
@@ -538,6 +569,13 @@ void openSettings()
 
 void openRadio()
 {
+  static std::string s_radarKey, s_lockKey;
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    s_radarKey = ini.get("radar_key", "J");
+    s_lockKey = ini.get("radar_lock_key", "L");
+  }
   ui::push({"Radio", [](ui::Items& items) {
               if (!duty::on())
               {
@@ -555,48 +593,60 @@ void openRadio()
                   "A patrol car with two officers, lights and siren.",
                   "A van of four armed tactical officers, lights and siren.",
                   "A police helicopter over you, or over the suspect in a pursuit.",
-                  "An ambulance: treats you and takes the dead away."};
+                  "An ambulance: treats you, your prisoners and whoever is down, and takes the badly hurt to hospital."};
               for (int t = 0; t < int(backup::Type::Count); ++t)
                 items.push_back(ui::action(backup::typeName(backup::Type(t)), desc[t], [t] {
-                  backup::request(backup::Type(t));
+                  static const char* const kAsk[] = {"can I get another unit out here, code two?", "I need backup, code three!",
+                                                     "I need SWAT at my location.", "can I get air support over here?",
+                                                     "I need a medic at my location."};
+                  radio::call(kAsk[t], [t] { backup::request(backup::Type(t)); }, t == int(backup::Type::Patrol3));
                 }));
               if (!partner::present())
                 items.push_back(ui::action("Partner", "An officer rides with you for the rest of the shift (or turn "
                                                       "on Partner in Settings for every shift).",
-                                           [] { partner::bring(); }));
+                                           [] {
+                                             radio::call("can you send a partner to ride with me?",
+                                                         [] { partner::bring(); });
+                                           }));
               else
                 items.push_back(ui::action("Send your partner home", "They head back to the station.",
                                            [] { partner::sendHome(); }));
               if (!k9::busy())
                 items.push_back(ui::action("K9 unit", "A handler and a police dog: sniffs cars you stopped for drugs, "
                                                       "runs down suspects on foot.",
-                                           [] { k9::request(); }));
-              if (backup::count() > 0)
-                items.push_back(ui::action(core::fmt("Release units (%d)", backup::count()),
+                                           [] {
+                                             radio::call("I need a K9 unit at my location.", [] { k9::request(); });
+                                           }));
+              if (const int units = backup::count() + backup::emsCount(); units > 0)
+                items.push_back(ui::action(core::fmt("Release units (%d)", units),
                                            "Send every unit with you back to patrol.", [] {
-                                             backup::dismiss();
+                                             radio::call("my units can clear. Thanks, guys.", [] { backup::dismiss(); });
                                            }));
               items.push_back(ui::section("Radar"));
               items.push_back(ui::action("Traffic radar",
                                          "Front and rear antennas while you drive: target, fastest and patrol "
-                                         "speeds, and a tone over your alert speed. Keyboard: J.",
+                                         "speeds, and a tone over your alert speed. Keyboard: " + s_radarKey + ".",
                                          [] { radar::toggle(); }));
               items.back().value = [] { return std::string(radar::on() ? "ON" : "OFF"); };
               if (radar::on())
                 items.push_back(ui::action(game::exists(radar::locked()) ? "Unlock the radar" : "Lock the front target",
-                                           "Freezes the speed of the car ahead in the beam (keyboard: L).",
+                                           "Freezes the speed of the car ahead in the beam (keyboard: " + s_lockKey + ").",
                                            [] { radar::lock(); }));
               items.push_back(ui::section("Traffic control"));
               if (scene::trafficStopped())
                 items.push_back(ui::colored(ui::action(core::fmt("Open the road (%s held)", core::distance(scene::trafficRadius()).c_str()),
                                                        "Let the stopped traffic drive on.",
-                                                       [] { scene::stopTraffic(false); }),
+                                                       [] {
+                                                         radio::call("traffic's moving again.");
+                                                         scene::stopTraffic(false);
+                                                       }),
                                             ui::kGreen));
               else
               {
                 static int s_radius = 1;
                 static const float kRadii[] = {25.f, 50.f, 100.f, 150.f};
-                items.push_back(ui::choice("Radius", {"25 m", "50 m", "100 m", "150 m"}, &s_radius,
+                items.push_back(ui::choice("Radius", {core::distance(kRadii[0]), core::distance(kRadii[1]),
+                                                      core::distance(kRadii[2]), core::distance(kRadii[3])}, &s_radius,
                                            "How far around you traffic is stopped."));
                 items.push_back(ui::action("Stop all traffic",
                                            "Every car within the radius stops and waits, shown on the map. Your "
@@ -622,6 +672,23 @@ void openRadio()
               items.push_back(ui::link("Court cases", "What happened to the people you arrested.", [] {
                 court::open();
               }));
+            }});
+}
+
+// One press on the wrong row must not end a shift: asked first.
+void openGoOffDuty()
+{
+  ui::push({"Go off duty?", [](ui::Items& items) {
+              items.push_back(ui::action("Stay on duty", "Back to the menu.", [] { ui::pop(); }));
+              items.push_back(ui::colored(ui::action("End my shift",
+                                                     "Your units, calls and prisoners are let go, and you change back "
+                                                     "into your own clothes.",
+                                                     [] {
+                                                       ui::pop();
+                                                       if (duty::on())
+                                                         duty::clockOut();
+                                                     }),
+                                          ui::kRed));
             }});
 }
 
@@ -722,15 +789,19 @@ void buildRoot(ui::Items& items)
   items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
   items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
   api::addRows(items); // plugins' rows
-  items.push_back(ui::action("Go off duty", "End your shift and change back into your own clothes.", [] {
-    duty::clockOut();
-  }));
+  items.push_back(ui::link("Go off duty", "End your shift and change back into your own clothes.", openGoOffDuty));
 }
 
 void openInteraction(const Ped& p)
 {
   ui::open({"Main", buildRoot});
   contacts::openFor(p);
+}
+
+// Someone in a car you could pull over: also a call's suspect (known, but nobody has stopped them yet).
+bool canPullOver(const Ped& p)
+{
+  return p.valid() && game::inVehicle(p) && !contacts::isStopped(p) && !contacts::inCustody(p) && !pursuit::involves(p);
 }
 
 // Hotkeys: interact, traffic stop and radio work with the menu open or closed.
@@ -740,7 +811,7 @@ void handleKeys()
   {
     if (input::pressed(input::Action::Interact) || input::pressed(input::Action::Traffic) ||
         input::pressed(input::Action::Radio))
-      core::notify("Go on duty first: open the menu (%s) and choose Go on duty here.",
+      core::notify("Go on duty first: open the menu (%s) and choose Go on duty.",
                    input::prompt(input::Action::Menu).c_str());
     return;
   }
@@ -759,8 +830,8 @@ void handleKeys()
   if (input::pressed(input::Action::Traffic))
   {
     const Ped target = contacts::interactionTarget();
-    const Ped driver = contacts::stoppedDriverNear(game::inVehicle(self) ? 60.f : 25.f);
-    if (target.valid() && game::inVehicle(target) && !contacts::known(target) && !pursuit::involves(target))
+    const Ped driver = contacts::stoppedDriverNear(game::inVehicle(self) ? 80.f : 25.f);
+    if (canPullOver(target))
       contacts::stop(target);
     else if (target.valid() && contacts::isStopped(target))
       openInteraction(target);
@@ -787,10 +858,11 @@ void handleContext()
 {
   static Ped s_for;
   static int s_selected = 0;
+  static std::string s_label; // the command picked, as it was last shown
   const Ped self = game::me();
 
   Ped facing;
-  if (duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld())
+  if (duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld() && !scene::fistfight())
   {
     const Ped t = contacts::interactionTarget();
     if (t.valid() && game::distTo(t) < 20.f)
@@ -801,12 +873,20 @@ void handleContext()
   {
     s_for = facing;
     s_selected = 0;
+    s_label.clear();
   }
   if (!facing.valid())
     return;
 
   const std::vector<contacts::ContextAction> acts = contacts::contextActions(facing);
   const int n = int(acts.size()) + 1; // the commands, then "More..."
+  auto labelOf = [&](int i) { return i < n - 1 ? acts[size_t(i)].label : std::string("More..."); };
+  // The list changes as you learn more about them: the highlight stays on its command. If that one is gone, a press
+  // meant for it does nothing.
+  bool gone = !s_label.empty();
+  for (int i = 0; i < n && gone; ++i)
+    if (labelOf(i) == s_label)
+      s_selected = i, gone = false;
   s_selected = std::max(0, std::min(n - 1, s_selected));
   if (input::contextPressed(0) || input::contextPressed(1))
   {
@@ -818,7 +898,8 @@ void handleContext()
     s_selected = (s_selected + 1) % n;
     radio::sfx(radio::Sfx::Move);
   }
-  const bool doIt = input::contextPressed(2);
+  const bool doIt = input::contextPressed(2) && !gone;
+  s_label = labelOf(s_selected);
   const bool more = input::contextPressed(3);
 
   std::vector<std::pair<std::string, std::string>> rows;
@@ -826,10 +907,11 @@ void handleContext()
     rows.push_back({"", a.label});
   rows.push_back({"", "More..."});
   ui::commandPanel(persona::name(facing), contacts::status(facing), rows, s_selected);
-  const bool pad = input::device() == input::Device::Pad;
-  ui::hintRaw(pad ? "D-pad up/down" : "Up/Down", "Choose");
-  ui::hintRaw(pad ? input::padLabel("A") : "Enter", "Do it");
-  ui::hintRaw(pad ? "D-pad right" : "Right", "Full menu");
+  const std::pair<std::string, const char*> hints[] = {
+      {input::contextMoveHint(), "Choose"}, {input::contextHint(2), "Do it"}, {input::contextHint(3), "Full menu"}};
+  for (const auto& h : hints)
+    if (!h.first.empty()) // (an action with no button of its own)
+      ui::hintRaw(h.first, h.second);
 
   if (more || (doIt && s_selected == n - 1))
   {
@@ -846,19 +928,27 @@ void handleContext()
 // The person you'd talk to gets a marker over their head (on foot, on duty).
 // Name plates: over the person you'd talk to, and over everyone on the call you're on (on the edge of the
 // screen when they're out of view), so you can find who you're meant to deal with.
-void drawTargetMarker()
+struct Tagged
 {
+  Ped ped;
+  ui::Plate plate;
+  bool onCall = false; // on the call: shown on the screen's edge too
+};
+std::vector<Tagged> g_plates;
+
+// Who has a plate and what it says: worked out seven times a second.
+void findPlates()
+{
+  g_plates.clear();
   if (!duty::on() || ui::isOpen())
     return;
-  const Ped self = game::me();
-  const bool driving = game::inVehicle(self);
+  const bool driving = game::inVehicle(game::me());
   const Ped t = driving ? Ped{} : contacts::interactionTarget();
   const std::vector<callouts::Person> people = callouts::people();
 
   auto plateFor = [&](const Ped& p, const callouts::Person* cp) {
     ui::Plate pl;
     pl.name = persona::name(p);
-    pl.distance = game::distTo(p);
     pl.focus = p == t;
     if (cp)
     {
@@ -879,6 +969,21 @@ void drawTargetMarker()
     return pl;
   };
 
+  bool targetIn = false;
+  for (const callouts::Person& cp : people)
+  {
+    g_plates.push_back({cp.ped, plateFor(cp.ped, &cp), true});
+    targetIn = targetIn || cp.ped == t;
+  }
+  if (!targetIn && t.valid())
+    g_plates.push_back({t, plateFor(t, nullptr), false});
+}
+
+// Drawn every frame, where they are now.
+void drawPlates()
+{
+  if (g_plates.empty() || !duty::on() || ui::isOpen())
+    return;
   // Above the head, a little higher than the hair.
   auto draw = [&](const Ped& p, const ui::Plate& pl) {
     float x = 0, y = 0;
@@ -889,28 +994,40 @@ void drawTargetMarker()
     }
     return false;
   };
-
-  bool targetDrawn = false;
   const Vector3 cam = game::camPos(), fwd = game::camForward();
-  for (const callouts::Person& cp : people)
+  for (Tagged& tag : g_plates)
   {
-    const float d = game::distTo(cp.ped);
-    if (d > 250.f)
+    if (!game::exists(tag.ped))
       continue;
-    const ui::Plate pl = plateFor(cp.ped, &cp);
-    if (cp.ped == t)
-      targetDrawn = true;
-    if (d < 120.f && draw(cp.ped, pl))
+    const float d = game::distTo(tag.ped);
+    ui::Plate& pl = tag.plate;
+    pl.distance = d;
+    if (!tag.onCall)
+    {
+      if (d <= 25.f)
+        draw(tag.ped, pl);
+      continue;
+    }
+    if (d > 250.f || (d < 120.f && draw(tag.ped, pl)))
       continue;
     // Out of view (or far): a chip on the screen's edge in their direction.
-    const Vector3 at = game::pos(cp.ped);
+    const Vector3 at = game::pos(tag.ped);
     const float dx = at.x - cam.x, dy = at.y - cam.y;
     const float fx = fwd.x, fy = fwd.y;
     const float angle = std::atan2(fx * dy - fy * dx, fx * dx + fy * dy); // anticlockwise from ahead
     ui::edgeMarker(-angle, pl);
   }
-  if (!targetDrawn && t.valid() && game::distTo(t) <= 25.f)
-    draw(t, plateFor(t, nullptr));
+}
+
+void drawTargetMarker(double now)
+{
+  static double s_next = 0;
+  if (now >= s_next || !duty::on())
+  {
+    s_next = now + 0.15;
+    findPlates();
+  }
+  drawPlates();
 }
 
 // Your light bar stays on when you get out. The game switches it off as you start getting out, so the
@@ -923,7 +1040,21 @@ void keepLightBar(double now)
   static Vehicle s_car;
   static bool s_inside = false;
   static double s_lastOn = -100, s_reapplyUntil = 0, s_nextReapply = 0;
-  const Vehicle v = game::myVehicle();
+  // Only police cars and other emergency vehicles: any other car is left as the game has it.
+  static Vehicle s_seen;
+  static bool s_emergency = false;
+  Vehicle v = game::myVehicle();
+  if (v != s_seen || !s_emergency)
+  {
+    constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull;
+    if (v != s_seen)
+      s_emergency = game::exists(v) && (fleet::madeHere(v) || v == duty::patrolCar() ||
+                                        (game::has(kLawVehicle) && (vh::invoke<uint64_t>(kLawVehicle, v) & 0xFF)));
+    s_emergency = s_emergency || (game::exists(v) && v == lightbar::car());
+    s_seen = v;
+  }
+  if (!s_emergency)
+    v = Vehicle{};
   if (game::exists(v))
   {
     if (!s_inside || v != s_car)
@@ -963,25 +1094,30 @@ void keepLightBar(double now)
   }
 }
 
-void addHints()
+// The prompts for what you're facing: worked out seven times a second (it asks the game about everyone near you) and
+// shown every frame.
+std::vector<std::pair<std::string, std::string>> g_prompts;
+
+void hint(input::Action a, const std::string& text)
+{
+  g_prompts.push_back({input::prompt(a), text});
+}
+
+void findHints()
 {
   // Only what isn't on screen already: the status bar shows the respond key for a waiting call and where to book
   // prisoners, so neither is repeated here, and the menu key isn't shown all the time (only when it has something
   // for you here). One hint per key.
-  if (!duty::showPrompts || ui::isOpen())
-    return;
-  if (!duty::on())
-    return;
   const Ped self = game::me();
   if (pursuit::active() && pursuit::unitCount() < 4 && !callouts::pending())
-    ui::hint(input::Action::Radio, "Pursuit units");
+    hint(input::Action::Radio, "Pursuit units");
   const Ped target = contacts::interactionTarget();
   bool trafficHint = false;
   if (game::inVehicle(self))
   {
-    if (target.valid() && game::inVehicle(target) && !contacts::known(target) && !pursuit::involves(target))
+    if (canPullOver(target))
     {
-      ui::hint(input::Action::Traffic, "Pull over " + persona::name(target));
+      hint(input::Action::Traffic, "Pull over " + persona::name(target));
       trafficHint = true;
     }
   }
@@ -990,18 +1126,49 @@ void addHints()
     if (input::contextHeld())
       return; // the command panel is showing
     // The panel opens within 20 m (handleContext): no hint for someone it wouldn't open for.
-    ui::hintRaw(input::device() == input::Device::Pad ? input::padLabel("Hold LT") : "Hold right mouse", "Commands: " + persona::name(target));
+    const std::string hold = input::holdLabel();
+    if (!hold.empty())
+      g_prompts.push_back({hold, "Commands: " + persona::name(target)});
   }
   const Ped driver = contacts::stoppedDriverNear(25.f);
-  if (!trafficHint && driver.valid() && driver != target)
-    ui::hint(input::Action::Traffic, "Traffic stop");
+  bool moving = false;
+  const Ped loud = contacts::loudspeakerTarget(&moving);
+  if (!trafficHint && game::inVehicle(self) && loud.valid())
+    hint(input::Action::Traffic, moving ? "Traffic stop: tell them to stop there" : "Traffic stop: loudspeaker");
+  else if (!trafficHint && driver.valid() && driver != target)
+    hint(input::Action::Traffic, "Traffic stop");
   Vehicle car;
   if (!(contacts::custodyCount() > 0 && duty::canBook()) && contacts::vehicleToSearch(&car).valid())
-    ui::hint(input::Action::Menu, "Police menu: search the vehicle");
+    hint(input::Action::Menu, "Police menu: search the vehicle");
 }
 
+void addHints(double now)
+{
+  static double s_next = 0;
+  static bool s_held = false;
+  const bool held = input::contextHeld();
+  if (!duty::showPrompts || ui::isOpen() || !duty::on())
+  {
+    g_prompts.clear();
+    s_next = 0;
+    return;
+  }
+  if (now >= s_next || held != s_held)
+  {
+    s_next = now + 0.15;
+    s_held = held;
+    g_prompts.clear();
+    findHints();
+  }
+  for (const auto& p : g_prompts)
+    ui::hintRaw(p.first, p.second);
+}
+
+hud::Status g_lastStatus;
+double g_lastStatusAt = -100;
+
 // The status bar along the top (hud.cpp): who you are, what you're doing, the call or chase, your shift.
-void drawStatusBar()
+void findStatus()
 {
   hud::Status s;
   s.unit = duty::shortName(duty::department());
@@ -1081,7 +1248,8 @@ void drawStatusBar()
     s.title = "Patrolling " + radio::district(here);
     s.where = "Available for calls";
   }
-  const std::string trans = transport::hudLine(), towing = tow::hudLine();
+  const std::string trans = transport::hudLine(), towing = tow::hudLine(),
+                    coronerLine = coroner::hudLine();
   if (s.custody && !transport::busy())
   {
     s.hint = duty::canBook() ? core::fmt("At the station: book your suspects in the menu (%s)",
@@ -1094,9 +1262,20 @@ void drawStatusBar()
     s.hint = trans, s.hintColor = ui::kGrey;
   else if (!towing.empty())
     s.hint = towing, s.hintColor = ui::kGrey;
+  else if (!coronerLine.empty())
+    s.hint = coronerLine, s.hintColor = ui::kGrey;
   else if (std::string crime; ambient::status(&crime))
     s.hint = crime, s.hintColor = ui::kAmber;
-  hud::statusBar(s);
+  g_lastStatus = s;
+  g_lastStatusAt = core::now();
+}
+
+// Worked out seven times a second, drawn every frame.
+void drawStatusBar()
+{
+  if (core::now() - g_lastStatusAt >= 0.15)
+    findStatus();
+  hud::statusBar(g_lastStatus);
 }
 
 void drawHud()
@@ -1105,9 +1284,31 @@ void drawHud()
     drawStatusBar();
 }
 
+// While the main script waits for the game (a model loading, people or a car being made, the way to the station): the
+// HUD stays up, as it last was, and an open menu keeps the keys. Nothing of the modules is asked here: one of them is
+// in the middle of its work.
+bool g_drawn = false;    // the main script drew this frame
+int g_keptFrames = 0;    // frames the second fiber drew in its place (the perf line says how many)
+
+void drawWaiting()
+{
+  if (ui::isOpen())
+    blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+  if (duty::on() && core::now() - g_lastStatusAt < 30.0)
+  {
+    hud::statusBar(g_lastStatus);
+    drawPlates();
+  }
+  hud::draw(core::now());
+  if (!ui::isOpen())
+    ui::drawHints();
+  g_drawn = true;
+}
+
 // Started with the game (auto_start=1, the default), or by typing lpdfr in the ViceHook console (` key).
 // ViceHook writes every console line to ViceConsole.log, which is read here.
 bool g_active = false;
+bool g_running = false; // the player is in the world and the modules are loaded
 long long g_consoleRead = -1;
 double g_nextConsole = 0;
 
@@ -1171,9 +1372,61 @@ void stopWorld()
   ui::close();
 }
 
+// `lpdfr reload`: every module reads its part of lpdfr.ini again.
+void reloadSettings()
+{
+  core::reloadUnits();
+  duty::load();
+  partner::load();
+  motorpool::load();
+  callouts::load();
+  radar::reload();
+  voice::reload();
+  lightbar::reload();
+  holster::reload();
+  scene::reload();
+  wash::reload();
+  fleet::reload();
+  coroner::reload();
+}
+
+// Before Insert's reload: the game is put back as it was, since the copy that comes next knows nothing of this
+// one's shift (it left story missions off, no wanted level, and every unit and prisoner standing where they were).
+// The uniform stays on: the next copy picks it up (changing back waits, which can't be done here).
+void beforeReload()
+{
+  if (!g_running || !owner())
+    return;
+  g_running = false;
+  core::log("reload: the shift and everything LPDFR made is put away");
+  radio::clearLater();
+  shutdownWorld();
+  ui::close();
+  core::flushLog(true);
+}
+
+// What the binding just made clashes with, or that the key can't be used.
+void bindingNotices()
+{
+  const std::string refused = input::captureRefused();
+  if (!refused.empty())
+    core::notify("%s is used in the menus: press another key.", refused.c_str());
+  if (!input::captureFinished())
+    return;
+  duty::save();
+  core::Ini ini;
+  ini.load(core::iniPath());
+  const std::string clash = input::capturedClash(ini);
+  if (clash.empty())
+    core::notify("Binding saved.");
+  else
+    core::notify("Binding saved, but it's also used for: %s.", clash.c_str());
+}
+
 void scriptMain()
 {
   api::bindScript();
+  game::setFrameHook(drawWaiting);
   if (!g_shared && !attach())
   {
     core::log("could not create the shared block: this copy does nothing");
@@ -1188,17 +1441,19 @@ void scriptMain()
     g_active = ini.geti("auto_start", 1) != 0;
   }
 
-  bool running = false;
+  double lastTick = 0;
+  bool stopped = false;
+  bool menuWasOpen = false;
   for (;;)
   {
     if (!owner())
     {
-      if (running)
+      if (g_running)
       {
         core::log("another LPDFR copy took over: this copy stops");
         shutdownWorld();
         ui::close();
-        running = false;
+        g_running = false;
       }
       g_consoleRead = -1;
       if (g_shared->owner == 0)
@@ -1223,17 +1478,17 @@ void scriptMain()
           if (g_active)
           {
             core::log("console: stopped");
-            if (running)
+            if (g_running)
               stopWorld();
-            running = false;
+            stopped = g_running;
+            g_running = false;
             showNotification("LPDFR stopped. Type lpdfr in the console to start it again.");
           }
           g_active = false;
         }
-        else if (cmd == "lpdfr reload" && running)
+        else if (cmd == "lpdfr reload" && g_running)
         {
-          duty::load();
-          callouts::load();
+          reloadSettings();
           core::notify("LPDFR settings and %d callouts reloaded.", callouts::definitionCount());
         }
       }
@@ -1247,10 +1502,13 @@ void scriptMain()
         game::removeLeftoverBlips();
         core::log("v%s idle: type lpdfr in the ViceHook console (` key) to start", MOD_VERSION);
       }
+      // Stopped with `lpdfr off`: Discord goes on saying you're off duty, not what you did last on shift.
+      if (stopped && game::exists(game::me()))
+        discord::tick(t);
       WAIT(0);
       continue;
     }
-    if (!running)
+    if (!g_running)
     {
       // Wait for the player to be in the world (story mode loaded).
       if (!game::exists(game::me()))
@@ -1258,7 +1516,8 @@ void scriptMain()
         WAIT(250);
         continue;
       }
-      running = true;
+      g_running = true;
+      stopped = false;
       game::removeLeftoverBlips();
       duty::load();
       partner::load();
@@ -1274,15 +1533,17 @@ void scriptMain()
     }
 
     const double now = core::now();
+    // Keys pressed before LPDFR ran, or while it waited for the game, are dropped: they'd open the menu by themselves.
+    if (now - lastTick > 0.5)
+      input::reset();
+    lastTick = now;
+    input::setBlockWhileHeld(duty::on() && !scene::fistfight()); // (in a fist fight the buttons are the game's)
     input::tick(now, ui::isOpen());
-    if (input::captureFinished())
-    {
-      duty::save();
-      core::notify("Binding saved.");
-    }
+    bindingNotices();
     Perf::frameStart();
     if (game::exists(game::me()))
     {
+      PERF("offroad", offroad::tick(now));
       PERF("lightbar", lightbar::tick(now));
       PERF("uniform", uniform::tick(now));
       PERF("duty", duty::tick(now));
@@ -1292,6 +1553,7 @@ void scriptMain()
       PERF("callouts", callouts::tick(now));
       PERF("pursuit", pursuit::tick(now));
       PERF("transport", transport::tick(now));
+      PERF("coroner", coroner::tick(now));
       PERF("tow", tow::tick(now));
       PERF("holster", holster::tick(now));
       PERF("aimlight", weaponparts::aimTick(now));
@@ -1316,20 +1578,41 @@ void scriptMain()
                                              voice::transmitting()));
       PERF("context", handleContext());
       PERF("keys", handleKeys());
-      PERF("hints", addHints());
+      PERF("hints", addHints(now));
       PERF("keeplights", keepLightBar(now));
     }
     PERF("radio", radio::tick(now));
     if (game::exists(game::me()) && !ui::isOpen())
-      PERF("marker", drawTargetMarker());
+      PERF("marker", drawTargetMarker(now));
     PERF("ui", ui::tick(now));
+    if (menuWasOpen && !ui::isOpen())
+      fleet::clearPreview();
+    menuWasOpen = ui::isOpen();
     PERF("hud", drawHud());
     PERF("hudDraw", hud::draw(now));
     PERF("hintsDraw", ui::drawHints());
+    g_drawn = true;
     Perf::frameEnd(now);
     WAIT(0);
   }
 }
+}
+
+// Beside the main script: a frame it didn't get to draw (it is inside a ViceHook call that waits for the game to make
+// somebody, at a scene or for a tow truck) is drawn here, or the whole HUD blinked off until it was done.
+void hudKeeper()
+{
+  Perf::g_kept = &g_keptFrames;
+  for (;;)
+  {
+    if (!g_drawn && g_running && g_active && owner() && game::exists(game::me()))
+    {
+      drawWaiting();
+      ++g_keptFrames;
+    }
+    g_drawn = false;
+    WAIT(0);
+  }
 }
 
 // Loader steps go straight to lpdfr.log (no ViceHook calls under the loader lock), so a crash
@@ -1377,7 +1660,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
     // ViceHook 0.11.0+: a second fiber, for making units without the main script (and the HUD it draws) waiting.
     if (auto more = reinterpret_cast<void (*)(HMODULE, void (*)())>(
             GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "scriptRegisterAdditionalThread")))
+    {
       more(module, fleet::builderMain);
+      more(module, hudKeeper);
+    }
     // ViceHook 0.10.0+: a handler run just before a reload, outside the loader lock.
     if (auto reg = reinterpret_cast<void (*)(HMODULE, void (*)())>(
             GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "unloadHandlerRegister")))
@@ -1389,6 +1675,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
         voice::shutdown(false);
         discord::shutdown(false);
         update::shutdown(false);
+        beforeReload(); // after the radio is stopped: signing off starts no sound or download
       });
     keyboardHandlerRegister(input::onKeyboard);
     loaderNote(module, "loaded");

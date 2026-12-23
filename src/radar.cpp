@@ -293,7 +293,9 @@ void draw()
   }
   if (frontSpeeding || rearSpeeding)
     drawRect(x, y, w, headH - 0.003f, blink ? 0xC8202AE0 : 0x5A0F15E0);
-  drawText(frontSpeeding || rearSpeeding ? "RADAR  ·  SPEEDING" : "RADAR", x + 0.010f, y + 0.006f, 0.017f,
+  // Over the alert speed but within the limit: an alert, not speeding.
+  const bool overLimit = g_front.speeding() || g_rear.speeding();
+  drawText(overLimit ? "RADAR  ·  SPEEDING" : frontSpeeding || rearSpeeding ? "RADAR  ·  ALERT" : "RADAR", x + 0.010f, y + 0.006f, 0.017f,
            0xFFFFFFFF, 0);
   drawText(core::fmt("%s  ·  %s", core::metric() ? "KM/H" : "MPH", g_locked.valid() ? "LOCKED" : "MOVING").c_str(), x + w - 0.010f,
            y + 0.0085f, 0.0125f, g_locked.valid() ? 0xFFC43DFF : 0xC9D6EAFF, 2);
@@ -320,13 +322,13 @@ void draw()
   const bool frontLocked = g_locked.valid() && game::exists(g_locked);
   const float frontSpeed = frontLocked ? g_lockedSpeed : f.speed;
   const bool frontHot = frontSpeeding && !frontLocked;
-  const std::string frontSmall = frontSpeeding && f.limit > 0.f ? core::fmt("+%.0f OVER", f.speed - f.limit)
+  const std::string frontSmall = frontSpeeding && f.limit > 0.f && f.speed > f.limit ? core::fmt("+%.0f OVER", f.speed - f.limit)
                                  : f.fast > f.speed + 1.f      ? "FAST " + speedText(f.fast)
                                                                : std::string();
   window(0, "FRONT", speedText(frontSpeed), frontHot && blink ? 0xFFFFFFFF : (frontSpeeding ? 0xFF4B4BFF : 0xFF6A4DFF),
          frontSmall, (frontLocked ? g_lockedClosing : f.closing) ? "v" : "^", frontHot);
   window(1, "PATROL", speedText(g_patrol), 0x4BE38AFF, std::string(), nullptr);
-  const std::string rearSmall = rearSpeeding && g_rear.limit > 0.f ? core::fmt("+%.0f OVER", g_rear.speed - g_rear.limit)
+  const std::string rearSmall = rearSpeeding && g_rear.limit > 0.f && g_rear.speed > g_rear.limit ? core::fmt("+%.0f OVER", g_rear.speed - g_rear.limit)
                                 : g_rear.fast > g_rear.speed + 1.f ? "FAST " + speedText(g_rear.fast)
                                                                    : std::string();
   window(2, "REAR", speedText(g_rear.speed), rearSpeeding && blink ? 0xFFFFFFFF : (rearSpeeding ? 0xFF4B4BFF : 0xFF6A4DFF),
@@ -361,8 +363,9 @@ void markCar(const Vehicle& v, float speed, float limit, bool locked)
   pl.distance = game::distTo(v);
   if (speeding)
   {
-    pl.tag = locked ? "LOCKED" : "SPEEDING";
-    pl.sub = limit > 0.f ? core::fmt("in a %.0f  ·  %.0f over", limit, speed - limit) : std::string("over the alert speed");
+    const bool overLimit = limit > 0.f && speed > limit;
+    pl.tag = locked ? "LOCKED" : overLimit ? "SPEEDING" : "ALERT";
+    pl.sub = overLimit ? core::fmt("in a %.0f  ·  %.0f over", limit, speed - limit) : std::string("over the alert speed");
     pl.accent = blink ? ui::kRed : 0x8A1018FFu;
     pl.focus = true;
   }
@@ -473,11 +476,13 @@ void clear()
 {
   g_on = false;
   g_locked = Vehicle{};
+  g_front = g_rear = Reading{};
   g_alerted.clear();
 }
 
 void reload()
 {
   g_loaded = false;
+  g_locked = Vehicle{}; // its speed was read in the units of before
 }
 } // namespace radar

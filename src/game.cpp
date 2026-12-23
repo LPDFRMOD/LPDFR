@@ -30,14 +30,7 @@ uint64_t fmix(uint64_t k)
 
 bool readable(uint64_t p, size_t n)
 {
-  if (p < 0x10000 || p + n < p)
-    return false;
-  MEMORY_BASIC_INFORMATION mi;
-  for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
-    if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
-        (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
-      return false;
-  return true;
+  return core::readable(p, n);
 }
 
 // GET_PED_NEARBY_PEDS / _VEHICLES fill a script array: the first cell points at the array
@@ -236,6 +229,53 @@ uint64_t modelKey(const char* name)
   return h1;
 }
 
+namespace
+{
+void (*g_frameHook)() = nullptr;
+void* g_mainFiber = nullptr;
+double g_waited = 0;
+
+// Around ViceHook's own spawn calls, which wait a few frames for the game: on the main script that wait is counted as
+// one (it isn't work of LPDFR's).
+struct Waiting
+{
+  double from = core::now();
+  ~Waiting()
+  {
+    if (g_mainFiber && GetCurrentFiber() == g_mainFiber)
+      g_waited += core::now() - from;
+  }
+};
+}
+
+double waited()
+{
+  return g_waited * 1000.0;
+}
+
+void setFrameHook(void (*hook)())
+{
+  g_frameHook = hook;
+  g_mainFiber = GetCurrentFiber();
+}
+
+void waitFrame(int ms)
+{
+  if (!g_frameHook || GetCurrentFiber() != g_mainFiber)
+  {
+    WAIT(ms); // the builder's fiber, or a plugin's: the main script goes on drawing meanwhile
+    return;
+  }
+  const double until = core::now() + ms / 1000.0;
+  do
+  {
+    g_frameHook();
+    const double from = core::now();
+    WAIT(0);
+    g_waited += core::now() - from;
+  } while (core::now() < until);
+}
+
 bool loadModel(uint64_t key, int timeoutMs)
 {
   for (int waited = 0;; waited += 50)
@@ -245,7 +285,7 @@ bool loadModel(uint64_t key, int timeoutMs)
       return true;
     if (waited >= timeoutMs)
       return false;
-    WAIT(50);
+    waitFrame(50);
   }
 }
 
@@ -263,6 +303,7 @@ void releaseModel(uint64_t key)
 bool createPed(uint64_t key, Vector3 at, float heading, Ped* out)
 {
   *out = Ped{};
+  const Waiting wait;
   if (!spawnPed(key, at, headingToGame(heading), out) || !out->valid() || !exists(*out))
     return false;
   // Peds made through ViceHook start out invisible.
@@ -273,6 +314,7 @@ bool createPed(uint64_t key, Vector3 at, float heading, Ped* out)
 bool createVehicle(uint64_t key, Vector3 at, float heading, Vehicle* out)
 {
   *out = Vehicle{};
+  const Waiting wait;
   if (!spawnVehicle(key, at, headingToGame(heading), out) || !out->valid() || !exists(*out))
     return false;
   show(*out);
@@ -347,7 +389,7 @@ bool takeControl(const Ped& p)
   {
     if (me() == p)
       return true;
-    WAIT(50);
+    waitFrame(50);
   }
   return me() == p;
 }
@@ -541,6 +583,7 @@ bool ragdoll(const Ped& p)
 bool createObject(uint64_t key, Vector3 at, Entity* out)
 {
   *out = Entity{};
+  const Waiting wait;
   if (!spawnObject(key, at, out) || !out->valid() || !exists(*out))
     return false;
   show(*out); // what the game makes this way starts out hidden
@@ -660,8 +703,45 @@ bool removePed(Entity& p)
   return gone;
 }
 
+namespace
+{
+struct Halt
+{
+  Vehicle v;
+  double until;
+};
+std::vector<Halt> g_halts; // cars told to stop
+
+void noteHalt(const Vehicle& v, double seconds)
+{
+  noteDrive(v);
+  g_halts.push_back({v, core::now() + seconds});
+}
+} // namespace
+
+bool halting(const Vehicle& v)
+{
+  const double now = core::now();
+  g_halts.erase(std::remove_if(g_halts.begin(), g_halts.end(), [now](const Halt& h) { return now >= h.until; }), g_halts.end());
+  return std::any_of(g_halts.begin(), g_halts.end(), [&](const Halt& h) { return h.v == v; });
+}
+
+void noteDrive(const Vehicle& v)
+{
+  g_halts.erase(std::remove_if(g_halts.begin(), g_halts.end(), [&](const Halt& h) { return h.v == v; }), g_halts.end());
+}
+
+void brake(const Ped& driver, const Vehicle& v, int ms)
+{
+  if (!exists(driver) || !exists(v))
+    return;
+  noteHalt(v, ms * 0.001 + 0.3);
+  TASK::TASK_VEHICLE_TEMP_ACTION(driver, v, 27, ms);
+}
+
 void haltVehicle(const Vehicle& v, const Ped& driver)
 {
+  noteHalt(v, 20.0);
   VEHICLE::BRING_VEHICLE_TO_HALT(v, 8.f, 20000, FALSE, FALSE);
   if (exists(driver))
     TASK::TASK_VEHICLE_TEMP_ACTION(driver, v, 27, 20000); // 27: brake to a stop (VISE: the car stopped within 0.5 m)
@@ -1092,6 +1172,14 @@ std::vector<Entity> g_casualties;
 
 std::vector<std::pair<Entity, unsigned long long>> g_deathAt;
 
+// Someone brought back (or a handle used again) has a new time of death the next time.
+void forgetDeath(const Ped& p)
+{
+  g_deathAt.erase(std::remove_if(g_deathAt.begin(), g_deathAt.end(),
+                                 [&](const std::pair<Entity, unsigned long long>& d) { return d.first == p; }),
+                  g_deathAt.end());
+}
+
 double deadFor(const Ped& p)
 {
   for (const auto& d : g_deathAt)
@@ -1104,6 +1192,7 @@ void noteCasualty(const Ped& p)
 {
   if (p.valid() && std::find(g_casualties.begin(), g_casualties.end(), p) == g_casualties.end())
   {
+    forgetDeath(p);
     g_casualties.push_back(p);
     g_deathAt.push_back({p, GetTickCount64()});
     if (g_deathAt.size() > 64)
@@ -1145,6 +1234,7 @@ std::vector<Ped> casualties(Vector3 around, float radius)
 void forgetCasualty(const Ped& p)
 {
   g_casualties.erase(std::remove(g_casualties.begin(), g_casualties.end(), p), g_casualties.end());
+  forgetDeath(p);
 }
 
 bool has(uint64_t id)
@@ -1163,6 +1253,7 @@ bool driveTo(const Ped& driver, const Vehicle& v, Vector3 at, float speed, int s
 {
   if (!exists(driver) || !exists(v) || !has(kTaskVehicleDriveToCoord))
     return false;
+  noteDrive(v);
   TASK::TASK_VEHICLE_DRIVE_TO_COORD(driver, v, at, speed, 0, 0, style, stopRange, -1.f);
   return true;
 }
@@ -1171,6 +1262,7 @@ bool driveWander(const Ped& driver, const Vehicle& v, float speed, int style)
 {
   if (!exists(driver) || !exists(v) || !has(kTaskVehicleDriveWander))
     return false;
+  noteDrive(v);
   TASK::TASK_VEHICLE_DRIVE_WANDER(driver, v, speed, Hash(style), FALSE);
   return true;
 }
@@ -1188,16 +1280,42 @@ bool driveFlee(const Ped& driver, const Vehicle& v, const Ped& from, float speed
       PED::SET_DRIVER_ABILITY(driver, 1.0f);
     if (has(kAggression))
       PED::SET_DRIVER_AGGRESSIVENESS(driver, 1.0f);
+    noteDrive(v);
     TASK::TASK_VEHICLE_MISSION_PED_TARGET(driver, v, from, 8, speed, Hash(drive::kReckless), 100000.f, -1.f, TRUE);
     return true;
   }
   return driveWander(driver, v, speed, drive::kRushed);
 }
 
+bool driveFollow(const Ped& driver, const Vehicle& v, const Ped& target, float speed, int style, float behind)
+{
+  if (!exists(driver) || !exists(v) || !exists(target) || !has(kTaskVehicleMissionPed))
+    return false;
+  if (has(0xFBD03A3C4E6A0057ull))
+    PED::SET_DRIVER_ABILITY(driver, 1.0f);
+  if (has(0x35EFB1C358CE09F7ull))
+    PED::SET_DRIVER_AGGRESSIVENESS(driver, 1.0f);
+  noteDrive(v);
+  TASK::TASK_VEHICLE_MISSION_PED_TARGET(driver, v, target, 7, speed, Hash(style), behind, -1.f, TRUE); // 7: follow (8: flee)
+  return true;
+}
+
+void cruiseSpeed(const Ped& driver, float speed)
+{
+  if (exists(driver) && has(0x82CE26F7A3647B42ull))
+    TASK::SET_DRIVE_TASK_CRUISE_SPEED(driver, speed);
+}
+
 bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target)
 {
   if (!exists(driver) || !exists(target))
     return false;
+  noteDrive(v);
+  // Driving as well and as hard as the suspect does (driveFlee).
+  if (has(0xFBD03A3C4E6A0057ull))
+    PED::SET_DRIVER_ABILITY(driver, 1.0f);
+  if (has(0x35EFB1C358CE09F7ull))
+    PED::SET_DRIVER_AGGRESSIVENESS(driver, 1.0f);
   if (has(kTaskVehicleChase))
   {
     TASK::TASK_VEHICLE_CHASE(driver, target, 0);
@@ -1215,6 +1333,7 @@ void unhalt(const Ped& driver, const Vehicle& v)
 {
   if (!exists(v))
     return;
+  noteDrive(v);
   if (has(0xF043FD1068E2C789ull))
     VEHICLE::STOP_BRINGING_VEHICLE_TO_HALT(v);
   engine(v, true);
@@ -1393,7 +1512,7 @@ void engine(const Vehicle& v, bool on)
 float engineHealth(const Vehicle& v)
 {
   if (!exists(v) || !has(kEngineHealth))
-    return 1000.f;
+    return 1.f;
   return VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v);
 }
 

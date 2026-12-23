@@ -43,6 +43,11 @@ void onKeyboard(DWORD key, WORD repeats, BYTE scan, BOOL ext, BOOL alt, BOOL was
 // Once per frame, before anything asks for input.
 void tick(double now, bool menuOpen);
 
+// Forgets every press so far (made while LPDFR wasn't running, or during a long wait): none of them acts late.
+void reset();
+// After the menu closed: keeps the key or button that closed it from the game while it's still down. FALSE once it's up.
+bool blockHeldMenuKeys();
+
 // TRUE once in the frame the action was triggered.
 bool pressed(Action a);
 // Menu navigation for this frame (only filled in while the menu is open).
@@ -59,6 +64,11 @@ const char* actionName(Action a);
 // Rebinding in game: the next key (or pad button) pressed becomes the action's binding. Escape cancels.
 void beginCapture(Action a, bool pad);
 bool capturing();
+bool capturing(Action a, bool pad); // waiting for this very binding
+// A key the menus need was pressed and not taken: its name, once.
+std::string captureRefused();
+// What else uses the key or button just bound ("" nothing). ini: the keys of the modules with their own.
+std::string capturedClash(const core::Ini& ini);
 // TRUE once after a capture ended with a new binding (save the settings then).
 bool captureFinished();
 std::string promptModeName();
@@ -68,13 +78,18 @@ void cyclePromptMode();
 // buttons of Interact, Traffic and Action (d-pad up, left, A; keys 1, 2, 3) pick commands for that person
 // and Menu (d-pad right; key 4) opens their full menu. main sets the mode from the frame before.
 void setContextMode(bool on);
-// FALSE while the game's own prompts show LPDFR's commands: they may need the d-pad, A and B.
+// TRUE on duty: with the modifier held, the d-pad, A and B are kept from the game. FALSE (off duty): only while the
+// menu's own button is pressed with it.
 void setBlockWhileHeld(bool on);
 bool contextHeld();          // LT / right mouse held
 // A key is down, or was a moment ago: pad buttons now may be VODKA turning keys into pad buttons, not a pad.
 bool keyboardEcho();
 bool contextPressed(int slot); // 0..3, once
 std::string contextPrompt(int slot);
+// The same buttons for the prompt bar: the arrows and Enter on a keyboard, your own bindings on a pad.
+std::string contextHint(int slot);
+std::string contextMoveHint(); // up and down as one label
+std::string holdLabel();       // "Hold LT" / "Hold right mouse" ("" with no modifier set)
 
 int key(Action a);
 std::string keyName(int vk);

@@ -21,12 +21,16 @@ Units are made out of sight and drive in; how depends on what you're doing.
 - **On a traffic stop** the cover unit comes up your road from behind and **parks right behind your patrol car**,
   in your lane and facing your way, a car's length back, lights on. One officer covers the passenger side of the
   stopped car, the other stands by the right-hand side of your car. A second unit parks behind the first.
+  Units drive the same road you drove to get there, slow for bends, wait behind or pull round what stands in the
+  way, and ease in to their place; where the road comes round a corner they line up round the corner. The K9 car and
+  a transport car come in the same way.
 - **At a call** units line up behind your car the same way when it's parked along a road; otherwise they stop at
   the roadside a few car lengths short of you. Code 3 units overtake and don't wait at lights, but brake for what
   they can't get round; Code 2 units drive with the traffic.
 - **In a pursuit** units go after the suspect, not you. They join from ahead: on the suspect's road in front of
-  them, already moving, so the suspect passes them and they fall in behind, holding about 25 m back. A unit left
-  far behind joins again the same way, out of your view.
+  them, already moving, so the suspect passes them and they fall in behind, staying close
+  behind. One that falls behind is brought up again on the road the suspect just drove, only where you can't see it.
+  With two suspects, a unit chasing a car stays with that car when the other one bails out.
 
 **Traffic is cleared for them** (Settings > World > Clear traffic for units, `backup_clear_traffic`): the game's
 own cars between a unit and where it's going, on the road where it arrives and queueing behind your car are taken
@@ -38,12 +42,19 @@ A unit that still can't get through is helped, out of your view:
   pull up there), and drives in from there;
 - one that's close but stuck stops, and the crew come the rest of the way on foot.
 
+**Off the road** (you in the woods, a car in a field; `units_off_road` in `lpdfr.ini`): backup, EMS, the K9,
+transport, the coroner and the tow truck come by road to where there is a way in, then drive in to you between the
+trees, and leave the same way. One that drives past you stops and comes from where it is. Where no car gets through
+they stop on the road, and the crew walk (the coroner's attendants bring the gurney along).
+
 Units are never dropped right on top of you. `lpdfr.log` says how each unit came: `backup: ... sets off`,
 `in line behind your car`, `parked behind your car`, `on scene ... s after setting off`.
 
 ## What they do on scene
 - **Patrol and SWAT** fight anyone attacking you or them: they advance on shooters from cover, and if they
   can't see the shooter for a few seconds they run in towards them.
+- Someone going for you or an officer with their **fists** (or a bat, a bottle), stopped by you or not: they run in and
+  use the taser or pull them off, then cuff them. No guns for a fist fight.
 - In a **foot chase** they run the suspect down. Each officer carries a **taser**: close behind a runner (about
   14 m, in clear sight) they tase them, and a suspect who's down gives up and is cuffed.
 - In a foot chase they keep after the suspect. When they catch up, the suspect mostly gives up, and the
@@ -58,8 +69,8 @@ Units are never dropped right on top of you. `lpdfr.log` says how each unit came
   them; at a traffic stop it pulls up in line behind your car. The medics get out, one with a first-aid bag,
   and jog over. A patient who is down has a medic kneel over them, the second medic on the other side:
   - **no pulse**: CPR. Someone who died recently can be brought back (good odds in the first minute, none after
-    about five). Brought back, they're helped up; if not, they're pronounced and left where they lie for the
-    coroner;
+    about five). Brought back, they're helped up; if not, they're pronounced and the **coroner** is
+    called for you: a van with two attendants drives in, loads the body on a gurney and takes it away;
   - **hurt**: treated. The badly hurt walk to the ambulance with a medic and are driven to hospital, lights and
     siren; the others are let go;
   - **your prisoner** is treated and stays your prisoner; a suspect who was brought back is yours to take in;
@@ -79,6 +90,7 @@ Call it when you have someone in custody. **If a backup unit is already on scene
 officers walk your prisoners to their car, seat them and drive them to jail, with no extra car needed.
 Otherwise a transport car comes: it drives in Code 3, parks at the curb beside you, opens the rear
 door, walks each suspect over and seats them, then signals and pulls away to jail.
+Prisoners sitting in your car are fine too: stay parked, and the officer gets them out of it. Drive off and you keep them.
 
 ## Tow truck
 On foot, choose **Call a tow truck...** on the radio page and pick the vehicle: the cars around you are listed

@@ -90,6 +90,7 @@ struct Question
   std::string text, answer;
   std::vector<std::string> alts; // the other stories they could have told (a liar may switch to one)
   int topic = -1;                // a question about the call (see callouts::questioned), -1 not
+  int fact = -1;                 // part of the call's story (see cases::heard), -1 not
 };
 // What you can ask this person now: a traffic stop (car given), a stop on foot, someone in custody, plus
 // questions about the call they're part of. Answers follow their record, car, conduct and mood.
@@ -98,6 +99,51 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
 // chatty), slurred when drunk, impatient or "like I said" when asked again, and a nervous liar may change
 // their story (*changed is set then).
 std::string deliver(const Ped& p, const Question& q, bool* changed);
+}
+
+// The investigation behind a call (cases.cpp): what really happened, who tells the truth, what there is to find.
+namespace cases
+{
+enum class Deal
+{
+  None,
+  LetGo,
+  Cited,
+  Arrested,
+  Gone, // got away
+  Dead
+};
+// A call is accepted: its story is picked (KIND's own when CALL has none). setCast: its people have been made.
+void open(const std::string& call, const std::string& kind, const std::string& title);
+bool wantsWitness();
+void setCast(const std::vector<Ped>& suspects, const Ped& victim, const Ped& witness, bool moving, Vector3 scene);
+void enRoute(double sinceAccepted); // dispatch has more for you on the way
+void arrived();
+void tick(double now);
+bool active();
+bool part(const Ped& p); // anyone in it: suspects, victim, witness
+Ped witness();
+bool spokenTo(const Ped& p);
+std::vector<questions::Question> questionsFor(const Ped& p);
+// They answered (Question::fact): what you note, and what it changes.
+std::vector<std::string> heard(const Ped& p, int fact);
+bool canLook(const Ped& p);
+void look(const Ped& p);
+void searchScene();
+void callBack();
+void openNotes();
+void addRows(ui::Items& items);
+// What they'd be charged with for their part in it ("" nothing).
+std::string charge(const Ped& p);
+// You have enough on them: 0 no, 1 for a ticket, 2 for an arrest, and why.
+int grounds(const Ped& p, std::string* why);
+void dealt(const Ped& p, Deal d);
+void left(const Ped& p); // they've gone: nobody to talk to any more
+// The suspects are dealt with, but there's a statement to take or a scene to look over and you're still there.
+bool unfinished(double now);
+bool worked(); // you've taken a statement
+void debrief();
+void clear();
 }
 
 namespace duty
@@ -151,10 +197,10 @@ void addStationHere();
 void newPatrolCar();
 // The patrol car parked for you this shift (none: an empty handle).
 Vehicle patrolCar();
-// Where you come back after dying on duty: beside the nearest station, on solid ground.
-bool respawnSpot(Vector3* at, float* heading);
 // After the respawn: weapons again, the scene you left is cleared, dispatch says so.
 void onRespawned();
+// The game changed the character you play in the middle of a shift (not LPDFR): the scene is cleared, duty gear again.
+void onCharacterSwitched();
 int stationCount();
 void blipTest();
 
@@ -192,6 +238,8 @@ bool isSuspect(const Ped& p);
 bool isStopped(const Ped& p);
 void addSuspect(const Ped& p);
 void dropSuspect(const Ped& p);
+// The car they came in, while they're standing beside it: theirs to run, search and tow, and to go back to.
+void setCar(const Ped& p, const Vehicle& v);
 // No longer stopped or held: forgotten by contacts without a word (a callout twist takes over).
 void letGo(const Ped& p);
 // Stops a person on foot or pulls over a driver. A driver with something to hide may run instead.
@@ -216,6 +264,8 @@ int stoppedCount(bool* traffic = nullptr);
 std::vector<Ped> custody();
 // Those in custody who are not in your vehicle.
 std::vector<Ped> custodyOnFoot();
+// Those sitting in your vehicle.
+std::vector<Ped> custodyInCar();
 void bookAll();
 Ped interactionTarget();
 // On foot beside the car of someone you stopped or arrested (and out of it): that person (car set), else none.
@@ -251,6 +301,12 @@ Ped voiceTarget();
 std::vector<std::string> voiceQuestions(const Ped& p);
 bool voiceAsk(const Ped& p, const std::string& text);
 bool voiceAction(const Ped& p, const std::vector<std::string>& labels);
+// The driver you've stopped who hears you over your police car's loudspeaker (you're in it or beside it, they're within
+// 80 m, still at the wheel); none: an empty handle. moving: on the way to where you sent them.
+Ped loudspeakerTarget(bool* moving = nullptr);
+// Tell them to go somewhere safer (a side street or a lot a little way on), or just a bit further up the road.
+void moveAlong(const Ped& p, bool safer);
+void stopThere(const Ped& p); // on the way: that'll do, stop
 void tick(double now);
 void clearAll();
 }
@@ -302,6 +358,11 @@ int definitionCount();
 std::string reasonFor(const Ped& p);
 // The charge for what a call was about ("Burglary"), "" for calls that aren't a crime.
 std::string chargeFor(const std::string& id);
+// The named place of the call ("the scene" on a street), whether it's an officer who's in trouble, and whether its
+// drivers have pulled over and got out before you get there.
+std::string placeName();
+bool officerCall();
+bool parkedScene();
 
 // ---- For other mods and plugins (api.cpp) ----
 // Calls in the callouts.ini format: how many were added.
@@ -357,11 +418,27 @@ std::string hudLine(uint32_t* color);
 // The air unit's search for this runner: TRUE while it's looking and hasn't spotted them, with where they were
 // last seen and how long it's been looking there.
 bool airSearchFor(const Ped& runner, Vector3* lastSeen, double* searchingFor);
+// TRUE while the air unit is looking for whoever drives this car and nobody knows where they are.
+bool hidden(const Vehicle& v);
+// The air unit called out where a suspect is: marked on your map, with a route there when you're not close.
+void airCalledOut(Vector3 at);
+}
+
+// The coroner's van collects someone EMS couldn't revive (coroner.cpp).
+namespace coroner
+{
+bool enabled(); // lpdfr.ini coroner
+void request(const Ped& body);
+void tick(double now);
+void clear();
+void reload();
+std::string hudLine();
 }
 
 namespace transport
 {
 void request();
+void call(); // the same, asked for over the radio first
 bool busy();
 // TRUE for someone the transport unit has taken over (contacts leaves them alone).
 bool carrying(const Ped& p);
@@ -482,11 +559,20 @@ bool trafficStopped();
 float trafficRadius();
 // People attacking you or your backup (in combat with you or them, or who just hurt you): backup fights them.
 std::vector<Ped> attackers();
+// People going for you, your partner or an officer with their fists (or anything but a gun), whether you've stopped them
+// or not. Backup and your partner tase or grab them.
+std::vector<Ped> brawlers();
+bool brawling(const Ped& p);
+void calmed(const Ped& p); // grabbed: no longer one
+// You're in a fist fight, hands empty: LPDFR keeps off the buttons and shows no commands.
+bool fistfight();
 } // namespace scene
 
 // Light bar stages on the siren button: lights only, then siren, then off (lightbar.cpp, from Lightbar).
 namespace lightbar
 {
+// LPDFR stops: the siren of the car you drive is the game's again.
+void clear();
 void tick(double now);
 // TRUE when the stages are on: the car's siren mute is this module's to set.
 bool active();
@@ -494,6 +580,7 @@ void reload();
 // The emergency vehicle you're driving (or left with its lights on), and its stage: 0 off, 1 lights, 2 lights and siren.
 Vehicle car();
 int stage();
+bool policeCar(const Vehicle& v); // one with a light bar and a loudspeaker
 } // namespace lightbar
 
 // The light wash (wash.cpp, adapted from VIbrant by Proper, GPL-3.0): red and blue light thrown onto the street around
@@ -517,11 +604,14 @@ void reload();
 namespace tow
 {
 void request(const Vehicle& v);
+void call(const Vehicle& v); // the same, asked for over the radio first
 void requestLooking();
 // "Call a tow truck": a page of the vehicles around you to pick from (numbered on screen while it's open).
 void openPicker();
 bool busy();
 void tick(double now);
+// The vehicle a tow truck is coming for (or taking), if any.
+Vehicle target();
 void clear();
 std::string hudLine();
 }
@@ -607,8 +697,11 @@ bool airPosition(Vector3* out);
 bool airSees(const Ped& p, float range);
 // How far the nearest of your police units (its car or one of its officers) is from AT; 1e9 when there's none.
 float nearestUnit(Vector3 at);
-void dismiss();
+void dismiss(bool keepEms = false); // keepEms: medics stay until they're done
 int count();
+// Police units you may still call (0: the limit is reached), and the medic units out.
+int freeUnits();
+int emsCount();
 // Officers of your units on the ground (for catching runners).
 std::vector<Ped> officers();
 // A police unit on scene takes your prisoners instead of a transport car: its car, an officer to drive and escort,
@@ -616,6 +709,12 @@ std::vector<Ped> officers();
 bool lendForTransport(Vehicle* car, Ped* driver, std::vector<Ped>* partners);
 // A backup officer who caught a runner cuffs them (the game's arrest move): they're then in your custody.
 void takeIntoCustody(const Ped& officer, const Ped& suspect);
+// Your car standing by the road with you near it: units pull up in a line behind it (none: an empty handle).
+Vehicle parkedCar();
+// How far behind it (middle to middle) the first place in that line is for CAR.
+float firstPlace(const Vehicle& car);
+// A point on that car's road, well behind it and out of your sight, for a unit to come in from.
+bool spotOnItsRoad(Vector3* at, float* heading);
 void tick(double now);
 void clear();
 }

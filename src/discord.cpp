@@ -223,6 +223,25 @@ void worker()
         continue;
       sent = ~0u;
     }
+    // Between updates: Discord closed or restarted (the pipe is gone) is noticed at once, not at the next change, and
+    // its pings are answered.
+    DWORD waiting = 0;
+    bool gone = !PeekNamedPipe(g_pipe, nullptr, 0, nullptr, &waiting, nullptr);
+    if (!gone && waiting)
+    {
+      uint32_t op = 0;
+      std::string frame;
+      gone = !readFrame(&op, &frame) || op == 2;
+      if (!gone && op == 3)
+        gone = !writeFrame(4, frame);
+    }
+    if (gone)
+    {
+      core::log("discord: closed, will look for it again");
+      closePipe();
+      nextTry = t + 5;
+      continue;
+    }
     Activity a;
     bool show;
     unsigned version;

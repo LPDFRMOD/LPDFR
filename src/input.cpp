@@ -65,6 +65,7 @@ int g_promptMode = 0; // 0 auto, 1 keyboard, 2 pad
 volatile bool g_down[256] = {};
 volatile LONG g_presses[256] = {};
 double g_repeatAt[256] = {};
+double g_seenAt[256] = {}; // the last event of each key: a held key goes on sending them
 volatile LONG g_keysDown = 0;
 double g_lastKeyboard = -10;
 volatile LONG g_kbTouched = 0; // a key went down since the last poll: prompts show keys
@@ -85,6 +86,8 @@ int g_capture = -1;      // action being rebound, -1 none
 bool g_capturePad = false;
 double g_captureUntil = 0;
 bool g_captureDone = false;
+int g_captured = 0; // the action last bound, for the notice about a key used twice
+volatile LONG g_captureRefused = 0; // a key that can't be bound was pressed (set on the window's thread)
 
 Buttons g_padPrev = 0;
 double g_padRepeatAt = 0;
@@ -109,6 +112,25 @@ bool isGamepadVk(DWORD k)
   return k >= 0xC3 && k <= 0xDA; // VK_GAMEPAD_A ... VK_GAMEPAD_RIGHT_THUMBSTICK_LEFT
 }
 
+// The key is really down still: Windows says so, or its events were coming a moment ago (while the game's keyboard is
+// blocked, as with the menu open, Windows' own answer goes quiet). A key-up lost to Alt-Tab or the console ends it.
+bool stillDown(int vk, double now)
+{
+  return game::keyDown(vk) || (game::gameFocused() && now - g_seenAt[vk] < 1.1);
+}
+
+// Keys the menus and the command panel use themselves: an action on one of them would take it away from the menu.
+bool menuKey(DWORD vk)
+{
+  switch (vk)
+  {
+  case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT: case VK_RETURN: case VK_BACK:
+  case VK_NUMPAD0: case VK_NUMPAD2: case VK_NUMPAD4: case VK_NUMPAD5: case VK_NUMPAD6: case VK_NUMPAD8:
+    return true;
+  }
+  return vk >= '1' && vk <= '5';
+}
+
 // Presses of a key since the last frame (each one counts), or 1 for a held key's repeat.
 int kbCount(int vk, double now, bool repeat)
 {
@@ -124,7 +146,7 @@ int kbCount(int vk, double now, bool repeat)
   if (repeat && g_down[vk] && now >= g_repeatAt[vk])
   {
     // Only while it's really still down: a key-up lost to Alt-Tab or the console must not scroll on and on.
-    if (!game::keyDown(vk))
+    if (!stillDown(vk, now))
     {
       g_down[vk] = false;
       return 0;
@@ -147,7 +169,7 @@ bool kbPressed(int vk, double now, bool repeat)
   }
   if (repeat && g_down[vk] && now >= g_repeatAt[vk])
   {
-    if (!game::keyDown(vk))
+    if (!stillDown(vk, now))
     {
       g_down[vk] = false;
       return false;
@@ -260,14 +282,21 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp)
   }
   if (key >= 256)
     return;
+  g_seenAt[key] = core::now();
   if (g_capture >= 0 && !g_capturePad && !isUp && !wasDown)
   {
-    if (key != VK_ESCAPE)
+    if (menuKey(key))
+      InterlockedExchange(&g_captureRefused, LONG(key)); // still waiting for another one
+    else
     {
-      g_keys[g_capture] = int(key);
-      g_captureDone = true;
+      if (key != VK_ESCAPE)
+      {
+        g_keys[g_capture] = int(key);
+        g_captured = g_capture;
+        g_captureDone = true;
+      }
+      g_capture = -1;
     }
-    g_capture = -1;
     g_lastKeyboard = core::now();
     g_down[key] = true;
     InterlockedIncrement(&g_keysDown);
@@ -315,6 +344,7 @@ void tick(double now, bool menuOpen)
           if (b.bit && b.bit != g_modifier && (fresh & b.bit))
           {
             g_pad[g_capture] = b.bit;
+            g_captured = g_capture;
             g_captureDone = true;
             g_capture = -1;
             break;
@@ -323,6 +353,9 @@ void tick(double now, bool menuOpen)
     }
     for (int k = 0; k < 256; ++k)
       InterlockedExchange(&g_presses[k], 0);
+    // The pad's presses too: the A just bound would select a row on the next frame.
+    for (volatile LONG& tap : g_padTaps)
+      InterlockedExchange(&tap, 0);
     return;
   }
 
@@ -422,8 +455,15 @@ void tick(double now, bool menuOpen)
   if ((b & ~was) || pushed(pad.thumbLX) || pushed(pad.thumbLY) || pushed(pad.thumbRX) || pushed(pad.thumbRY) ||
       pad.leftTrigger > 100 || pad.rightTrigger > 100)
     g_device = Device::Pad;
-  // Holding the modifier: the d-pad, A and B belong to LPDFR, not the game (no phone or weapon wheel).
-  if (g_modifier && (b & g_modifier) && g_blockWhileHeld)
+  // Holding the modifier: the d-pad, A and B belong to LPDFR, not the game (no phone or weapon wheel). Off duty they
+  // stay the game's, but for the menu's own button.
+  // Not B (a punch with someone locked on, a reload while aiming), nor A with no commands up, unless a key of LPDFR's is
+  // on them: ViceHook blocks the three together, so nothing is blocked while one of those is down.
+  auto ours = [&](Buttons bit) {
+    return std::find(std::begin(g_pad), std::end(g_pad), bit) != std::end(g_pad) && !(bit == g_pad[int(Action::Context)] && !g_contextMode);
+  };
+  const bool theirs = !menuOpen && !(b & (kDpadUp | kDpadDown | kDpadLeft | kDpadRight)) && (((b & kB) && !ours(kB)) || ((b & kA) && !ours(kA)));
+  if (g_modifier && (b & g_modifier) && !theirs && (g_blockWhileHeld || (b & g_pad[int(Action::Menu)])))
     blockGameInput(VH_BLOCK_PAD_NAV);
   auto edge = [&](Buttons bit) {
     return bit && (b & bit) && !(was & bit);
@@ -537,6 +577,45 @@ void tick(double now, bool menuOpen)
   g_nav.back |= p.back;
 }
 
+void reset()
+{
+  for (int k = 0; k < 256; ++k)
+  {
+    InterlockedExchange(&g_presses[k], 0);
+    g_down[k] = false;
+  }
+  for (volatile LONG& tap : g_padTaps)
+    InterlockedExchange(&tap, 0);
+  InterlockedExchange(&g_keysDown, 0);
+  InterlockedExchange(&g_kbTouched, 0);
+  for (bool& f : g_fired)
+    f = false;
+  for (bool& f : g_ctx)
+    f = false;
+  g_nav = Nav{};
+  VhPad pad{};
+  PadFn fn = padFn();
+  g_padPrev = fn && fn(&pad) ? buttonsOf(pad) : 0; // a button held right now isn't a new press
+}
+
+bool blockHeldMenuKeys()
+{
+  const double now = core::now();
+  bool held = false;
+  for (int vk : {VK_ESCAPE, VK_BACK, VK_RETURN, VK_NUMPAD0, VK_NUMPAD5, g_keys[int(Action::Menu)]})
+    if (vk && g_down[vk & 0xFF] && stillDown(vk & 0xFF, now))
+    {
+      blockGameKey(vk);
+      held = true;
+    }
+  if (g_padPrev & (kA | kB))
+  {
+    blockGameInput(VH_BLOCK_PAD_NAV);
+    held = true;
+  }
+  return held;
+}
+
 bool pressed(Action a)
 {
   const int i = int(a);
@@ -624,6 +703,32 @@ bool contextPressed(int slot)
   return f;
 }
 
+std::string contextHint(int slot)
+{
+  if (device() == Device::Pad)
+    return contextPrompt(slot);
+  static const char* const kKeys[] = {"Up", "2", "Enter", "Right", "Down"};
+  return slot >= 0 && slot <= 4 ? kKeys[slot] : "";
+}
+
+std::string contextMoveHint()
+{
+  const std::string up = contextHint(0), down = contextHint(4), dpad = "D-pad ";
+  if (up.empty() || down.empty())
+    return up + down;
+  if (up.rfind(dpad, 0) == 0 && down.rfind(dpad, 0) == 0)
+    return up + "/" + down.substr(dpad.size());
+  // (The D-pad's name last: in front, the whole text would draw as one D-pad.)
+  return up.rfind(dpad, 0) == 0 ? down + "/" + up : up + "/" + down;
+}
+
+std::string holdLabel()
+{
+  if (device() != Device::Pad)
+    return "Hold right mouse";
+  return g_modifier ? "Hold " + padLabel(padButton(g_modifier)->label) : std::string();
+}
+
 std::string contextPrompt(int slot)
 {
   if (slot < 0 || slot > 4)
@@ -639,6 +744,7 @@ void beginCapture(Action a, bool pad)
   g_capturePad = pad;
   g_captureUntil = core::now() + 10.0;
   g_captureDone = false;
+  InterlockedExchange(&g_captureRefused, 0);
   VhPad p{};
   if (PadFn fn = padFn(); fn && fn(&p))
     g_padPrev = buttonsOf(p); // a button held right now (the A that picked this) doesn't count
@@ -647,6 +753,43 @@ void beginCapture(Action a, bool pad)
 bool capturing()
 {
   return g_capture >= 0;
+}
+
+bool capturing(Action a, bool pad)
+{
+  return g_capture == int(a) && g_capturePad == pad;
+}
+
+std::string captureRefused()
+{
+  const LONG vk = InterlockedExchange(&g_captureRefused, 0);
+  return vk ? keyName(int(vk)) : std::string();
+}
+
+std::string capturedClash(const core::Ini& ini)
+{
+  std::string with;
+  auto add = [&](const std::string& what) { with += (with.empty() ? "" : ", ") + what; };
+  for (int i = 0; i < int(Action::Count); ++i)
+    if (i != g_captured && (g_capturePad ? g_pad[i] == g_pad[g_captured] : g_keys[i] == g_keys[g_captured]))
+      add(kActionNames[i]);
+  if (g_capturePad)
+  {
+    if (parsePad(ini.get("voice_pad", "RS"), 0) == g_pad[g_captured])
+      add("Push to talk");
+    return with;
+  }
+  static const struct
+  {
+    const char *key, *def, *what;
+  } kOthers[] = {{"voice_key", "K", "Push to talk"},
+                 {"radar_key", "J", "Traffic radar"},
+                 {"radar_lock_key", "L", "Radar lock"},
+                 {"lightbar_off_key", "O", "Lights off"}};
+  for (const auto& o : kOthers)
+    if (parseKey(ini.get(o.key, o.def)) == g_keys[g_captured])
+      add(o.what);
+  return with;
 }
 
 bool captureFinished()

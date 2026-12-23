@@ -5,6 +5,8 @@
 //   - Track a runner: in a foot chase the dog runs the suspect down and holds them until you get there.
 #include "police.h"
 #include "radio.h"
+#include "approach.h"
+#include "offroad.h"
 #include "fleet.h"
 
 #include <algorithm>
@@ -26,11 +28,26 @@ Stage g_stage = Stage::None;
 Vehicle g_car, g_sniffed;
 Ped g_handler, g_dog, g_runner;
 int g_blip = 0;
+fleet::Drive g_drive; // its drive to you
+offroad::Ride g_off; // its way to a place off the road
+approach::Ride g_ride; // the same, along the road you came by when your car stands at the roadside
+constexpr int kCode3Style = 0x4018023F; // as backup's Code 3 units: overtakes, brakes for what it can't get round
 double g_until = 0, g_next = 0, g_progressAt = 0;
 float g_best = 1e9f;
 // Who the handler is fighting (none: not fighting), when to give the order again, the last tick of the fight.
 Ped g_fightTarget;
 double g_fightRetask = 0, g_fightClock = 0;
+
+// The drive in: the road beside you it goes to, how often it was brought closer, held at the roadside once there.
+Vector3 g_goal{}, g_goalFor{};
+int g_brought = 0;
+bool g_halted = false;
+// The sniff: how long the dog has been at the car, and when that was last counted.
+double g_sniffDone = 0, g_sniffClock = 0;
+constexpr double kSniffTime = 8.0;
+// The last look round for someone to fight (a few times a second, not every frame).
+Ped g_threat;
+double g_nextThreat = 0;
 
 double g_dogOutBy = 0; // the dog rode along: out of the car by then, or it's put beside it
 
@@ -47,23 +64,105 @@ void say(const std::string& s)
   radio::say(s);
 }
 
+// The car you're in, or the last one you were in: yours now, not the K9 unit's.
+bool yours(const Vehicle& v)
+{
+  return game::exists(v) && (game::myVehicle() == v || contacts::lastVehicle() == v);
+}
+
+bool carSeen()
+{
+  if (!game::exists(g_car) || game::distTo(g_car) > 350.f)
+    return false;
+  float x = 0, y = 0;
+  for (float along : {0.f, 2.4f, -2.4f})
+    if (game::screenPos(game::offset(g_car, 0.f, along, 0.6f), &x, &y))
+      return true;
+  return false;
+}
+
+// Lifts the roadside halt it parked with, or the car stays held when the handler drives off.
+void liftHalt()
+{
+  if (!g_halted)
+    return;
+  g_halted = false;
+  game::unhalt(g_handler, g_car);
+  game::ignoreWorld(g_handler, true); // (lifting the halt switches it off)
+}
+
+// Taken out of the world where you can't see them; in your view (the handler shot in front of you, a new unit called)
+// they're only let go. A car that is yours now is never deleted.
 void removeAll()
 {
   game::blipRemove(g_blip);
+  const bool mine = yours(g_car), seenCar = carSeen();
   for (Ped* p : {&g_dog, &g_handler})
     if (game::exists(*p))
     {
       game::unclaim(*p);
-      game::removePed(*p);
+      const bool inCar = game::exists(g_car) && game::inVehicle(*p) && game::vehicleOf(*p) == g_car;
+      if (!(inCar ? seenCar || mine : game::inSight(*p)))
+      {
+        game::removePed(*p);
+        continue;
+      }
+      if (p == &g_dog)
+        game::setInvincible(*p, false);
+      if (!game::dead(*p))
+      {
+        if (inCar && !mine && p == &g_handler)
+        {
+          if (!offroad::leaving(g_car))
+          {
+            liftHalt();
+            game::driveWander(*p, g_car, 14.f, game::drive::kNormal);
+          }
+        }
+        else if (!inCar || mine)
+        {
+          if (inCar)
+            game::leaveVehicle(*p);
+          else
+            game::wander(*p);
+          game::ignoreWorld(*p, false);
+        }
+      }
+      game::release(*p);
     }
   if (game::exists(g_car))
   {
     elights::keep(g_car, false);
-    game::removeVehicle(g_car);
+    if (mine || seenCar)
+    {
+      if (!mine)
+        game::siren(g_car, false);
+      game::release(g_car);
+      core::log("k9: the car is let go (%s)", mine ? "it's yours now" : "in your view");
+    }
+    else
+      game::removeVehicle(g_car);
   }
   g_car = g_sniffed = Vehicle{};
-  g_handler = g_dog = g_runner = g_fightTarget = Ped{};
+  g_handler = g_dog = g_runner = g_fightTarget = g_threat = Ped{};
+  g_nextThreat = 0;
+  g_halted = false;
+  g_dogOutBy = 0;
   g_stage = Stage::None;
+}
+
+// Where the car drives to: the road beside you (the game finds no route to a point off the road, and the car just
+// sits there). Worked out again when you have moved.
+Vector3 driveGoal()
+{
+  const Vector3 me = game::pos(game::me());
+  if ((g_goalFor.x == 0.f && g_goalFor.y == 0.f) || game::dist2d(me, g_goalFor) > 25.f)
+  {
+    Vector3 at;
+    g_goal = fleet::curbNear(me, &at) || fleet::roadAt(me, &at, nullptr) ? at : me;
+    g_goalFor = me;
+  }
+  return g_goal;
 }
 
 bool makeDog()
@@ -107,6 +206,15 @@ Vehicle carToSniff()
 // partner takes on (the shared attacker lists, plus anyone close by the game says is firing or in combat with you).
 Ped threatNear(float within)
 {
+  // Looked for a few times a second: going through everyone around you each frame is heavy.
+  const double now = core::now();
+  if (now < g_nextThreat)
+  {
+    if (game::exists(g_threat) && !game::dead(g_threat) && !contacts::inCustody(g_threat))
+      return g_threat;
+    return Ped{};
+  }
+  g_nextThreat = now + 0.4;
   std::vector<Ped> all = callouts::hostiles();
   for (const Ped& p : pursuit::fighters())
     all.push_back(p);
@@ -134,6 +242,7 @@ Ped threatNear(float within)
       if (d < bestD)
         bestD = d, best = p;
     }
+  g_threat = best;
   return best;
 }
 
@@ -207,7 +316,7 @@ void request()
   Vector3 at;
   float h = 0.f;
   const Vector3 here = game::pos(game::me());
-  if (!fleet::awaySpot(here, 120.f, 180.f, 80.f, &at, &h) && !fleet::roadNear(here, 160.f, &at, &h) &&
+  if (!backup::spotOnItsRoad(&at, &h) && !fleet::awaySpot(here, 120.f, 180.f, 80.f, &at, &h) && !fleet::roadNear(here, 160.f, &at, &h) &&
       !fleet::roadNear(here, 90.f, &at, &h))
     return core::notify("Dispatch: no K9 unit can get to you right now.");
   const std::string code = duty::departmentCode();
@@ -247,7 +356,13 @@ void request()
   }
   game::engine(g_car, true);
   elights::keep(g_car, true);
-  game::driveTo(g_handler, g_car, here, 22.f, game::drive::kRushed, 10.f);
+  g_goalFor = Vector3{};
+  g_brought = 0;
+  g_halted = false;
+  g_next = 0;
+  g_ride = approach::Ride{};
+  g_off = offroad::Ride{};
+  g_drive.reset(); // (told where to go by the first tick)
   g_blip = game::blipAdd(game::pos(g_car), "blip_style_friendly", "blip_car");
   game::blipColour(g_blip, {"color_blue"});
   g_stage = Stage::Driving;
@@ -268,7 +383,9 @@ void sniff()
     return core::notify("The K9 sniffs the car of someone you stopped: stand by it.");
   g_sniffed = v;
   g_stage = Stage::Sniffing;
-  g_until = core::now() + 14.0;
+  g_until = core::now() + 40.0; // the dog has to get to the car first
+  g_sniffDone = 0;
+  g_sniffClock = core::now();
   g_next = 0;
   core::notify("The handler walks the dog round the car.");
   say(core::fmt("%s, K9 is running the vehicle.", radio::callsignSpoken().c_str()));
@@ -297,8 +414,12 @@ void dismiss()
   // off.
   if (game::exists(g_dog) && game::exists(g_car))
     game::goTo(g_dog, g_car, 1.5f, 2.f);
-  if (game::exists(g_handler) && game::exists(g_car))
+  if (game::exists(g_handler) && game::exists(g_car) && !game::inVehicle(g_handler))
     game::enterVehicle(g_handler, g_car, -1, 1.f);
+  else if (game::exists(g_handler) && !game::exists(g_car) && !game::inVehicle(g_handler))
+    game::wander(g_handler); // no car to leave in: off on foot
+  if (game::exists(g_car))
+    elights::keep(g_car, false), game::siren(g_car, false);
   g_stage = Stage::Leaving;
   g_until = core::now() + 60.0;
   g_next = core::now() + 2.0;
@@ -332,16 +453,34 @@ void tick(double now)
 {
   if (g_stage == Stage::None)
     return;
-  if (!duty::on())
-    return removeAll();
+  // The end of the shift: the unit leaves as when it's released, it doesn't vanish beside you.
+  if (!duty::on() && g_stage != Stage::Leaving)
+    dismiss();
   if (!game::exists(g_handler) || game::dead(g_handler))
   {
     core::notify("The K9 unit can't continue.");
     return removeAll();
   }
+  // You took their car: it's yours, and the unit goes on without it.
+  if (yours(g_car))
+  {
+    core::log("k9: you took their car: the unit goes on without it");
+    elights::keep(g_car, false);
+    for (const Ped& p : {g_handler, g_dog})
+      if (game::exists(p) && game::inVehicle(p))
+        game::leaveVehicle(p);
+    game::release(g_car);
+    g_car = Vehicle{};
+    g_halted = false;
+  }
+  if (g_stage == Stage::Driving && !game::exists(g_car))
+    dismiss(); // no car to come in
   if (game::exists(g_car))
     game::blipMove(g_blip, game::pos(g_car));
+  else
+    game::blipMove(g_blip, game::pos(g_handler));
   const Ped self = game::me();
+  const bool youMove = game::inVehicle(self) && game::speed(game::myVehicle()) > 5.f;
   // Gunfire or a fight near you on scene: the handler joins in. Sniffing waits (its time doesn't run out meanwhile);
   // a dog after a runner stays on them.
   if (onScene() && handlerFights(now, g_stage != Stage::Tracking))
@@ -354,16 +493,54 @@ void tick(double now)
   }
   else
     g_fightClock = 0;
+  // The dog out of the car after arriving, whatever the unit was told to do meanwhile.
+  if (onScene() && g_dogOutBy != 0 && game::exists(g_dog))
+  {
+    const bool out = !game::inVehicle(g_dog);
+    if (out || (now >= g_dogOutBy && game::exists(g_car)))
+    {
+      if (!out)
+        game::teleport(g_dog, game::offset(g_car, 1.4f, -3.2f, 0.f));
+      core::log("k9: the dog %s", out ? "got out of the car by itself" : "didn't get out in 5 s: put behind the car");
+      g_dogOutBy = 0;
+      g_next = 0;
+    }
+  }
   switch (g_stage)
   {
   case Stage::Driving:
   {
     const float d = game::distTo(g_car);
-    if (d < g_best - 8.f)
-      g_best = d, g_progressAt = now;
-    if (d < 25.f && (game::stopped(g_car) || d < 12.f))
+    // Your car at the roadside: up behind it (and behind the units there already), as backup does.
+    const Vehicle parked = youMove ? Vehicle{} : backup::parkedCar();
+    const bool riding = game::exists(parked) && approach::drive(g_ride, "K9 unit", g_handler, g_car, parked,
+                                                                backup::firstPlace(g_car), 24.f, true, now);
+    // You're off the road: by a way in found on the ground itself.
+    Vector3 by{};
+    offroad::Does off = offroad::Does::Not;
+    if (!riding && !youMove)
     {
+      offroad::Where w;
+      w.at = game::pos(self);
+      off = offroad::drive(g_off, "K9 unit", g_handler, g_car, w, 8.5f, now, &by);
+    }
+    const bool offWay = off == offroad::Does::Driving || off == offroad::Does::Road;
+    if (d < g_best - 8.f || off == offroad::Does::Driving)
+      g_best = d, g_progressAt = now;
+    // As close as the road gets it (you're off the road, in a yard or a building): the handler and the dog walk the
+    // rest, as backup does. (It was brought round again every 30 s for ever.) Not while you're driving yourself.
+    const bool there = riding   ? g_ride.order.left < 1.5f || approach::queued(g_ride, now)
+                       : offWay ? false
+                                : off == offroad::Does::There || (d < 25.f && (game::stopped(g_car) || d < 12.f));
+    const bool shortOf = !there && !offWay && game::speed(g_car) < 1.5f && now - g_progressAt > 8.0 &&
+                         (d < 70.f || ((g_brought >= 2 || g_off.noWay) && d < 170.f));
+    if (!youMove && (there || shortOf))
+    {
+      if (shortOf)
+        core::log("k9: the car stops %.0f m short (it can't get any closer): they come the rest on foot", d);
+      core::log("k9: on scene, %.0f m from you; %s", d, approach::summary(g_ride, now).c_str());
       game::haltVehicle(g_car, g_handler);
+      g_halted = true;
       game::leaveVehicle(g_handler);
       if (game::exists(g_dog) && !game::dead(g_dog))
       {
@@ -384,34 +561,34 @@ void tick(double now)
     }
     else if (now - g_progressAt > 30.0 || now > g_until)
     {
-      fleet::bringClose(g_car, game::pos(self));
+      fleet::bringClose(g_car, off == offroad::Does::Road ? by : game::pos(self));
+      ++g_brought;
       g_progressAt = now, g_best = 1e9f, g_until = now + 60.0;
-      game::driveTo(g_handler, g_car, game::pos(self), 12.f, game::drive::kNormal, 10.f);
+      g_drive.reset();
+      g_next = now;
     }
+    else if (riding)
+    {
+      g_drive.reset(); // (off that road: the next drive task is given at once)
+      fleet::watchDrive(g_car, g_handler, "K9 unit", g_ride.order.speed, now);
+    }
+    else if (off == offroad::Does::Driving)
+      g_drive.reset();
     else if (now >= g_next)
     {
-      g_next = now + 6.0;
-      game::driveTo(g_handler, g_car, game::pos(self), 22.f, game::drive::kRushed, 10.f);
+      g_next = now + 0.25;
+      g_drive.steer(g_handler, g_car, off == offroad::Does::Road ? by : driveGoal(), d > 90.f ? 22.f : d > 45.f ? 14.f : 9.f, kCode3Style, 10.f, now);
+      fleet::watchDrive(g_car, g_handler, "K9 unit", g_drive.cruise, now);
     }
     break;
   }
   case Stage::OnScene:
     // You drove off: the unit goes back in service rather than run after your car.
-    if (game::inVehicle(self) && game::distTo(g_handler) > 60.f)
+    // (Sitting in your parked car is not driving off: they may still be walking up from theirs.)
+    if (game::inVehicle(self) && game::distTo(g_handler) > (youMove ? 60.f : 160.f))
     {
       dismiss();
       break;
-    }
-    if (g_dogOutBy != 0 && game::exists(g_dog))
-    {
-      const bool out = !game::inVehicle(g_dog);
-      if (out || now >= g_dogOutBy)
-      {
-        if (!out)
-          game::teleport(g_dog, game::offset(g_car, 1.4f, -3.2f, 0.f));
-        core::log("k9: the dog %s", out ? "got out of the car by itself" : "didn't get out in 5 s: put behind the car");
-        g_dogOutBy = 0;
-      }
     }
     if (now < g_next)
       break;
@@ -429,13 +606,26 @@ void tick(double now)
       g_stage = Stage::OnScene;
       break;
     }
+    // Only the time the dog is really at the car counts.
+    if (!game::inVehicle(g_dog) &&
+        game::dist2d(game::pos(g_dog), game::pos(g_sniffed)) < game::halfLength(g_sniffed, 2.5f) + 2.5f)
+      g_sniffDone += std::min(0.5, now - g_sniffClock);
+    g_sniffClock = now;
+    if (now >= g_until && g_sniffDone < kSniffTime)
+    {
+      core::notify("K9: the dog couldn't get to the car. Try again from closer by.");
+      core::log("k9: sniff of %s given up: the dog was at the car for %.0f s", game::ref(g_sniffed).c_str(), g_sniffDone);
+      g_stage = Stage::OnScene;
+      g_next = 0;
+      break;
+    }
     if (now >= g_next)
     {
       g_next = now + 3.0;
       game::goTo(g_dog, g_sniffed, 1.2f, 1.f);
       game::goTo(g_handler, g_sniffed, 2.5f, 1.f);
     }
-    if (now >= g_until)
+    if (g_sniffDone >= kSniffTime)
     {
       Ped owner = contacts::ownerOf(g_sniffed);
       if (!owner.valid())
@@ -511,12 +701,32 @@ void tick(double now)
     if (now >= g_next)
     {
       g_next = now + 3.0;
-      if (game::exists(g_car) && game::inVehicle(g_handler))
-        game::driveWander(g_handler, g_car, 14.f, game::drive::kNormal);
+      const bool inCar = game::inVehicle(g_handler);
+      if (game::exists(g_car) && inCar && game::driverOf(g_car) == g_handler)
+      {
+        if (!offroad::leaving(g_car))
+        {
+          liftHalt();
+          offroad::seeOff("K9 unit", g_handler, g_car, 14.f, game::drive::kNormal);
+        }
+      }
+      else if (game::speed(g_handler) < 0.4f)
+      {
+        // Standing about: told again (getting in gives up after 20 s; no car: off on foot).
+        if (inCar)
+          game::leaveVehicle(g_handler);
+        else if (game::exists(g_car) && !game::dead(g_car))
+          game::enterVehicle(g_handler, g_car, -1, 1.f), g_next = now + 6.0;
+        else
+          game::wander(g_handler);
+      }
+      if (!game::exists(g_car) && game::exists(g_dog))
+        game::follow(g_dog, g_handler, game::vec(0.8f, -0.6f, 0.f), 1.f);
     }
     // (150 m off it went even while you watched it drive away: now only out of your view, or 350 m off.)
-    if ((now > g_until && !game::inSight(g_car)) ||
-        (game::exists(g_car) && game::distTo(g_car) > 150.f && (!onScreen(g_car) || game::distTo(g_car) > 350.f)) ||
+    if ((now > g_until && !carSeen() && !game::inSight(g_handler) && !game::inSight(g_dog)) ||
+        (!game::exists(g_car) && game::distTo(g_handler) > 100.f && !game::inSight(g_handler) && !game::inSight(g_dog)) ||
+        (game::exists(g_car) && game::distTo(g_car) > 150.f && game::inVehicle(g_handler) && (!carSeen() || game::distTo(g_car) > 350.f)) ||
         now > g_until + 120.0)
       removeAll();
     break;

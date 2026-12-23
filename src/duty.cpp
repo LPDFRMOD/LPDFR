@@ -102,6 +102,7 @@ const std::pair<const char*, const char*> kShortNames[] = {
     {"Kelly County Sheriff (State Prison)", "Kelly Co. Sheriff"},
     {"Port Gellhorn Police Department", "Port Gellhorn PD"},
     {"Lummox County Sheriff's Office", "Lummox Co. Sheriff"},
+    {"Lummox County Sheriff (Highway Patrol HQ)", "Lummox Co. Sheriff"},
     {"Mariana County Sheriff's Office", "Mariana Co. Sheriff"},
 };
 int g_gender = 0; // 0 male, 1 female, 2 random
@@ -118,22 +119,39 @@ uint64_t g_startCar = 0;
 Vehicle g_patrolCar;
 int g_patrolBlip = 0;
 
+// Somebody in any seat of it.
+bool occupied(const Vehicle& v)
+{
+  const int seats = game::passengerSeats(v);
+  for (int seat = -1; seat < (seats < 0 ? 3 : seats); ++seat)
+    if (game::exists(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat)))
+      return true;
+  return false;
+}
+
+// A patrol car you no longer have: taken out of the world, or left in it (a car of the world's from now on) when
+// somebody sits in it, you're looking at it or it's the last car you drove.
+void retireCar(Vehicle v)
+{
+  if (!game::exists(v))
+    return;
+  const bool stays = occupied(v) || game::inSight(v) || v == contacts::lastVehicle() || game::myVehicle() == v;
+  core::log("patrol car: %s %s", game::ref(v).c_str(), stays ? "left where it is" : "taken away");
+  if (stays || !game::removeVehicle(v))
+    game::release(v);
+}
+
 void removePatrolCar()
 {
   game::blipRemove(g_patrolBlip);
-  if (game::exists(g_patrolCar))
-  {
-    if (game::myVehicle() == g_patrolCar || game::inSight(g_patrolCar))
-      game::release(g_patrolCar); // you're in it, or looking at it: it stays (a car of the world's from now on)
-    else
-      game::removeVehicle(g_patrolCar);
-  }
+  retireCar(g_patrolCar);
   g_patrolCar = Vehicle{};
 }
 
-void spawnPatrolCar()
+// The new car is made first: the one you had is only given up once there's another. FALSE: none could be made.
+bool spawnPatrolCar()
 {
-  removePatrolCar();
+  const Vehicle old = g_patrolCar;
   const Vector3 here = game::pos(game::me());
   Vector3 at;
   float heading = 0.f;
@@ -146,6 +164,17 @@ void spawnPatrolCar()
     float h = 0.f, sx = 0.f, sy = 0.f;
     if (!fleet::roadNear(here, away, &p, &h))
       continue;
+    // Pulled in to the right-hand curb, facing along the road.
+    const float a = h * 0.0174533f;
+    p = game::vec(p.x + std::cos(a) * 3.2f, p.y + std::sin(a) * 3.2f, p.z);
+    // Clear of the car you have: a length further along the road, away from it.
+    if (game::exists(old) && game::dist2d(p, game::pos(old)) < 7.f)
+    {
+      const Vector3 o = game::pos(old);
+      const float fx = -std::sin(a), fy = std::cos(a);
+      const float along = (p.x - o.x) * fx + (p.y - o.y) * fy >= 0.f ? 8.f : -8.f;
+      p = game::vec(p.x + fx * along, p.y + fy * along, p.z);
+    }
     const bool inView = game::screenPos(game::vec(p.x, p.y, p.z + 0.8f), &sx, &sy);
     if (!found || !inView)
       at = p, heading = h;
@@ -156,11 +185,8 @@ void spawnPatrolCar()
   if (!found)
   {
     core::log("patrol car: no road near you");
-    return;
+    return false;
   }
-  // Pulled in to the right-hand curb, facing along the road.
-  const float a = heading * 0.0174533f;
-  at = game::vec(at.x + std::cos(a) * 3.2f, at.y + std::sin(a) * 3.2f, at.z);
   const std::string code = departmentKey();
   std::vector<fleet::Model> models =
       fleet::forDepartment(code, departmentCode(), department().find("Sheriff") != std::string::npos);
@@ -173,12 +199,14 @@ void spawnPatrolCar()
         if (m.key == g_startCar)
           models.insert(models.begin(), m);
   }
-  g_patrolCar = fleet::spawnVehicle(models, at, heading, code, departmentCode());
-  if (!game::exists(g_patrolCar))
+  const Vehicle made = fleet::spawnVehicle(models, at, heading, code, departmentCode());
+  if (!game::exists(made))
   {
     core::log("patrol car: none could be made");
-    return;
+    return false;
   }
+  removePatrolCar(); // the one you had
+  g_patrolCar = made;
   game::keep(g_patrolCar);
   // Built like the backup cars (the real car's look, light bar, sirens), out of sight until it's whole.
   fleet::buildHidden(g_patrolCar);
@@ -187,8 +215,9 @@ void spawnPatrolCar()
   g_patrolBlip = game::blipAdd(game::pos(g_patrolCar), "blip_style_personal_vehicle", "blip_car");
   core::notify("Your patrol car is being parked %s away (marked on the map): ready in a few seconds.",
                core::distance(game::distTo(g_patrolCar)).c_str());
-  if (fleet::savedCount(code) == 0 && fleet::chosenLivery(code) == 0)
-    core::notify("Not your department's livery? Settings > World > Department vehicles: pick it once, it's remembered.");
+  if (!fleet::agencyKnown(code) && fleet::savedCount(code) == 0)
+    core::notify("Doesn't look like one of theirs? Get into a real one near the station: LPDFR copies its look.");
+  return true;
 }
 
 } // namespace
@@ -217,8 +246,7 @@ void offerPatrolCar()
   }
   if (knowsRealCars(code) || fleet::agencyKnown(code))
   {
-    spawnPatrolCar();
-    if (game::exists(g_patrolCar))
+    if (spawnPatrolCar())
       return;
   }
   core::notify("Take a patrol car from the station lot. LPDFR copies its look, and from your next shift a car "
@@ -350,7 +378,7 @@ std::string g_department;
 // The department you're going on duty for (chosen on the go-on-duty page; the jurisdiction you're in by default).
 std::string g_pendingDept;
 constexpr float kLockerRange = 2.5f;
-constexpr int kMaxStations = 8;
+constexpr int kMaxStations = 8; // station_1 to station_7 in lpdfr.ini are yours
 
 Vector3 contactPoint(const Station& s);
 Station* nearest(float* distance, bool anyJurisdiction = false)
@@ -373,6 +401,7 @@ Station* nearest(float* distance, bool anyJurisdiction = false)
 
 void ensureBlips()
 {
+  int made = 0;
   for (Station& s : g_stations)
   {
     if (!s.bookable)
@@ -382,14 +411,16 @@ void ensureBlips()
     if (!game::blipExists(s.blip))
     {
       s.blip = game::blipAdd(game::vec(s.x, s.y, s.z), "blip_style_cop_persistent", "blip_wanted_star");
-      core::log("station minimap blip for %s: id %d", s.name.c_str(), s.blip);
+      ++made;
     }
     if (!game::blipExists(s.mapBlip))
     {
       s.mapBlip = game::blipAdd(game::vec(s.x, s.y, s.z), g_mapStyle.c_str(), "blip_wanted_star");
-      core::log("station map blip for %s: style %s, id %d", s.name.c_str(), g_mapStyle.c_str(), s.mapBlip);
+      ++made;
     }
   }
+  if (made)
+    core::log("stations: %d blip(s) put on the map (map style %s)", made, g_mapStyle.c_str());
 }
 
 Vector3 spot(const Station& s)
@@ -476,9 +507,27 @@ void keepSergeant(Station& s, double now)
   s.nextTask = now + 10.0;
 }
 
+// A sergeant who's no longer needed: gone when you can't see him, else he's one of the game's people again.
+void retireSergeant(Station& s)
+{
+  if (game::exists(s.sergeant) && game::inSight(s.sergeant))
+  {
+    game::setInvincible(s.sergeant, false);
+    game::ignoreWorld(s.sergeant, false);
+    game::release(s.sergeant);
+  }
+  else
+    game::removePed(s.sergeant);
+  s.sergeant = Ped{};
+}
+
 // station_1=Name|x|y|z ... (station_0 is the built-in Hamlet station and can't be removed).
 void loadStations(const core::Ini& ini)
 {
+  std::vector<Station> before; // yours as they were: one that's still there keeps its blips and its sergeant
+  for (const Station& s : g_stations)
+    if (!s.builtIn)
+      before.push_back(s);
   g_stations.erase(std::remove_if(g_stations.begin(), g_stations.end(),
                                   [](const Station& s) {
                                     return !s.builtIn;
@@ -503,7 +552,23 @@ void loadStations(const core::Ini& ini)
       continue;
     Station s{parts[0], float(atof(parts[1].c_str())), float(atof(parts[2].c_str())), float(atof(parts[3].c_str()))};
     s.locker = true;
+    s.area = false; // the department stays the one whose area it's in
+    for (size_t k = 0; k < before.size(); ++k)
+      if (game::dist(spot(before[k]), spot(s)) < 0.1f)
+      {
+        const std::string name = s.name;
+        s = before[k];
+        s.name = name;
+        before.erase(before.begin() + long(k));
+        break;
+      }
     g_stations.push_back(s);
+  }
+  for (Station& s : before)
+  {
+    game::blipRemove(s.blip);
+    game::blipRemove(s.mapBlip);
+    retireSergeant(s);
   }
 }
 
@@ -592,8 +657,9 @@ void set(bool want)
       g_department = jurisdiction();
     core::notify("Dispatch: %s, %s is 10-8, in service. Stay safe out there.", shortName(g_department).c_str(),
                  radio::callsign().c_str());
-    radio::say(core::fmt("%s, copy %s, ten eight, in service in %s.", shortName(g_department).c_str(),
-                         radio::callsignSpoken().c_str(), radio::district(game::pos(game::me())).c_str()));
+    radio::call("show me ten eight.");
+    radio::say(core::fmt("Copy %s, ten eight, in service in %s.", radio::callsignSpoken().c_str(),
+                         radio::district(game::pos(game::me())).c_str()));
     const int n = armory::equip(game::me());
     if (n == 0)
       core::notify("No duty weapons could be issued (see lpdfr.log).");
@@ -606,12 +672,14 @@ void set(bool want)
   {
     pursuit::clear();
     transport::clear();
+    coroner::clear();
     tow::clear();
     callouts::clear();
     backup::clear();
     contacts::clearAll();
     respectClear();
     removePatrolCar();
+    radar::clear(); // off, with its lock
     game::storyPaused(false);
     if (g_wantedSuppressed)
     {
@@ -623,7 +691,8 @@ void set(bool want)
     g_department.clear();
     g_pendingDept.clear();
     g_startCar = 0;
-    radio::say(core::fmt("%s, ten seven, end of watch. Good work today.", radio::callsignSpoken().c_str()));
+    radio::call("ten seven, end of watch.");
+    radio::say(core::fmt("Copy %s, ten seven. Good work today.", radio::callsignSpoken().c_str()));
     ui::toast("End of watch: " + radio::callsign(),
               {core::fmt("Time on duty: %d:%02d", int(core::now() - g_shiftStart) / 3600,
                          (int(core::now() - g_shiftStart) / 60) % 60),
@@ -722,7 +791,7 @@ bool goToStation(const Station& s)
   for (int t = 0; t < 60 && !ok; ++t) // up to ~6 s
   {
     STREAMING::REQUEST_COLLISION_AT_COORD(high);
-    WAIT(100);
+    game::waitFrame(100);
     if (t < 8)
       continue; // give the area a moment to stream in
     const Vector3 probe = game::vec(s.x, s.y, probeZ);
@@ -735,51 +804,24 @@ bool goToStation(const Station& s)
   }
   if (!ok && s.z != 0.f)
   {
-    // A known spot: stood on it even if the game found no safer place near.
-    out[0] = s.x, out[1] = s.y, out[2] = s.z;
+    // A known spot: stood on it even if the game found no safer place near (beside the sergeant, not on him).
+    const float aside = s.locker ? 1.5f : 0.f;
+    out[0] = s.x + aside, out[1] = s.y - aside, out[2] = s.z;
     ok = true;
   }
-  game::teleport(me, ok ? game::vec(out[0], out[1], out[2] + 0.5f) : from);
-  ENTITY::FREEZE_ENTITY_POSITION(me, FALSE);
+  // Let go whatever happened meanwhile.
+  if (game::exists(me))
+  {
+    game::teleport(me, ok ? game::vec(out[0], out[1], out[2] + 0.5f) : from);
+    ENTITY::FREEZE_ENTITY_POSITION(me, FALSE);
+  }
+  if (game::me() != me)
+  {
+    core::log("station: the game changed your character on the way");
+    ok = false;
+  }
   core::log("station: %s %s (%.1f, %.1f, %.1f)", s.name.c_str(), ok ? "reached" : "not reachable", out[0], out[1], out[2]);
   return ok;
-}
-
-bool respawnSpot(Vector3* at, float* heading)
-{
-  Station* s = homeStation() ? homeStation() : nearest(nullptr);
-  if (!s)
-    return false;
-  if (s->locker || s->z != 0.f)
-  {
-    // A known spot: next to the duty sergeant.
-    *at = game::vec(s->x + 1.5f, s->y - 1.5f, s->z);
-    *heading = 75.f;
-    return true;
-  }
-  // Only a map position: a safe place for a person near it (the game gives the height).
-  constexpr uint64_t kSafeCoord = 0x75BE663549E37178ull, kSideOfRoad = 0x737FF61BE90B904Eull;
-  alignas(16) float out[4] = {0, 0, 0, 0};
-  const Vector3 probe = game::vec(s->x, s->y, 20.f);
-  bool ok = game::has(kSafeCoord) &&
-            PATHFIND::GET_SAFE_COORD_FOR_PED(probe, TRUE, Any(reinterpret_cast<uintptr_t>(out)), 16) && out[2] != 0.f;
-  if (!ok && game::has(kSideOfRoad))
-    ok = PATHFIND::GET_POSITION_BY_SIDE_OF_ROAD(probe, -1, Any(reinterpret_cast<uintptr_t>(out))) && out[2] != 0.f;
-  if (!ok || game::dist2d(game::vec(out[0], out[1], 0.f), game::vec(s->x, s->y, 0.f)) > 150.f)
-  {
-    // Nothing found: Hamlet, whose spot is known.
-    for (Station& st : g_stations)
-      if (st.locker)
-      {
-        *at = game::vec(st.x + 1.5f, st.y - 1.5f, st.z);
-        *heading = 75.f;
-        return true;
-      }
-    return false;
-  }
-  *at = game::vec(out[0], out[1], out[2]);
-  *heading = 0.f;
-  return true;
 }
 
 // After dying on duty: the scene you left is cleared (chases, units, calls, prisoners, crimes, K9).
@@ -790,12 +832,24 @@ void clearAfterDeath()
   k9::clear();
   pursuit::clear();
   transport::clear();
+  coroner::clear();
   tow::clear();
   callouts::clear();
   backup::clear();
   contacts::clearAll();
 }
 
+// Weapons once the character you now play is ready to take them.
+void rearmSoon(bool force)
+{
+  radio::later(1.5, [force] {
+    if (g_on && game::exists(game::me()) && !game::dead(game::me()))
+      armory::equip(game::me(), force);
+  });
+}
+
+// You're the new officer, standing where the last one fell: the scene is cleared from there (so what you can see
+// isn't taken out of the world in front of you), then you're taken to your department's station.
 void onRespawned()
 {
   clearAfterDeath();
@@ -804,15 +858,40 @@ void onRespawned()
     game::neverWanted(true);
     g_wantedSuppressed = true;
   }
-  // Weapons once the new officer is ready to take them.
-  radio::later(1.5, [] {
-    if (g_on && game::exists(game::me()) && !game::dead(game::me()))
-      armory::equip(game::me(), true);
-  });
-  const std::string where = shortName(stationName());
+  const Station* s = homeStation();
+  if (s && !goToStation(*s))
+    s = nullptr;
+  if (!s)
+    // Not reachable: Hamlet, whose spot is known.
+    for (const Station& st : g_stations)
+      if (st.builtIn && st.locker)
+      {
+        if (goToStation(st))
+          s = &st;
+        break;
+      }
+  rearmSoon(true);
+  if (!s)
+  {
+    core::notify("Back in service.");
+    radio::say(core::fmt("All units, officer down. %s, ten eight.", radio::callsignSpoken().c_str()));
+    return;
+  }
+  const std::string where = shortName(s->name);
   core::notify("You were taken to %s. Back in service.", where.c_str());
-  radio::say(core::fmt("All units, officer down. %s, report to %s when able. Ten eight.", radio::callsignSpoken().c_str(),
+  radio::say(core::fmt("All units, officer down. %s is at %s, ten eight.", radio::callsignSpoken().c_str(),
                        where.c_str()));
+}
+
+// You're no longer the officer in uniform (the game gave you another character, or no new officer could be made).
+void onCharacterSwitched()
+{
+  if (!g_on)
+    return;
+  core::log("on duty as another character: scene cleared, duty weapons issued");
+  clearAfterDeath();
+  rearmSoon(false); // your own character: what they carry is theirs already
+  core::notify("You're out of uniform and still on duty. What you were dealing with was cleared.");
 }
 
 Vehicle patrolCar()
@@ -824,21 +903,24 @@ void newPatrolCar()
 {
   if (!g_on)
     return core::notify("Go on duty first.");
-  spawnPatrolCar();
+  if (!spawnPatrolCar())
+    core::notify("No patrol car could be parked for you here. Try again near a road.");
 }
 
 void addStationHere()
 {
-  if (int(g_stations.size()) >= kMaxStations)
-    return core::notify("You already have %d stations: remove one from lpdfr.ini first.", kMaxStations);
+  const int yours = int(std::count_if(g_stations.begin(), g_stations.end(), [](const Station& s) { return !s.builtIn; }));
+  if (yours >= kMaxStations - 1)
+    return core::notify("You already have %d stations of your own: remove one from lpdfr.ini first.", yours);
   if (game::inVehicle(game::me()))
     return core::notify("Get out of your vehicle and stand where the duty sergeant should be.");
   float d = 0;
   if (nearest(&d) && d < 60.f)
     return core::notify("This is too close to %s.", stationName().c_str());
   const Vector3 at = game::pos(game::me());
-  Station s{core::fmt("Station %d", int(g_stations.size()) + 1), at.x, at.y, at.z};
+  Station s{core::fmt("Station %d", yours + 1), at.x, at.y, at.z};
   s.locker = true;
+  s.area = false; // the department stays the one whose area it's in
   g_stations.push_back(s);
   save();
   core::log("station added: %s at %.1f, %.1f, %.1f", s.name.c_str(), at.x, at.y, at.z);
@@ -893,39 +975,6 @@ void tick(double now)
             name = k;
         core::log("police seen: %s (model %016llX) %s", name.empty() ? "UNKNOWN" : name.c_str(),
                   (unsigned long long)m, game::inVehicle(p) ? "driving" : "on foot");
-      }
-    }
-    // Officer model names the game might have that aren't in the catalog: tried one at a time.
-    static std::vector<std::string> s_probe;
-    static size_t s_probeAt = 0;
-    static double s_probeUntil = 0;
-    if (s_probe.empty())
-    {
-      const char* roles[] = {"policeambient", "policepatrol", "policefoot",  "policestreet",   "policeofficer",
-                             "police",        "policetraffic", "policedowntown", "policeambientb", "patrol",
-                             "cop",           "policebeach",  "policeairport", "policeboat",     "officer"};
-      for (const char* r : roles)
-        for (const char* sex : {"m", "f"})
-          for (const char* n : {"00", "01"})
-            s_probe.push_back(core::fmt("s_%s_x_vc_%s_%s", sex, r, n));
-    }
-    if (s_probeAt < s_probe.size())
-    {
-      const uint64_t key = game::modelKey(s_probe[s_probeAt].c_str());
-      if (s_probeUntil == 0)
-        s_probeUntil = now + 1.5;
-      if (game::loadModel(key, 0))
-      {
-        core::log("model probe: %s EXISTS", s_probe[s_probeAt].c_str());
-        game::releaseModel(key);
-        ++s_probeAt, s_probeUntil = 0;
-      }
-      else if (now >= s_probeUntil)
-      {
-        game::releaseModel(key);
-        ++s_probeAt, s_probeUntil = 0;
-        if (s_probeAt == s_probe.size())
-          core::log("model probe: done (%d names tried)", int(s_probe.size()));
       }
     }
   }
@@ -1256,18 +1305,21 @@ void clockInHere(const std::string& chosenModel, bool stayHere)
     return;
   const std::string dept = chosenDepartment();
   const std::string code = codeOf(dept);
-  if (!stayHere)
-  {
-    core::notify("Heading to the %s station...", shortName(s->name).c_str());
-    if (!goToStation(*s))
-      core::notify("Couldn't reach the station: going on duty here.");
-  }
   const bool female = g_gender == 1 || (g_gender == 2 && core::chance(0.5f));
   std::vector<std::string> models;
   if (!chosenModel.empty())
     models.push_back(chosenModel);
   for (const std::string& m : streetOfficers(code, female))
     models.push_back(m);
+  const double began = core::now();
+  if (!stayHere)
+  {
+    core::notify("Heading to the %s station...", shortName(s->name).c_str());
+    game::requestModel(game::modelKey(models.front().c_str())); // the uniform loads on the way
+    if (!goToStation(*s))
+      core::notify("Couldn't reach the station: going on duty here.");
+  }
+  const double there = core::now();
   bool dressed = false;
   core::notify("Changing into a %s uniform...", dept.c_str());
   for (const std::string& m : models)
@@ -1282,7 +1334,10 @@ void clockInHere(const std::string& chosenModel, bool stayHere)
   if (!dressed)
     core::notify("No %s uniform could be loaded: you go on duty in your own clothes (see lpdfr.log).", dept.c_str());
   g_department = dept;
+  const double changed = core::now();
   set(true);
+  core::log("on duty in %.1f s: %.1f s to the station, %.1f s to change, %.1f s for the weapons and the car",
+            core::now() - began, there - began, changed - there, core::now() - changed);
   ui::close();
 }
 
@@ -1380,6 +1435,9 @@ void clockIn()
 
 void clockOut()
 {
+  // Your own character takes the officer's place where they stand: not inside a car.
+  if (uniform::wearing() && game::inVehicle(game::me()))
+    return core::notify("Get out of your vehicle to change back, then go off duty.");
   uniform::takeOff();
   set(false);
 }
@@ -1433,7 +1491,7 @@ void shutdown()
   {
     game::blipRemove(s.blip);
     game::blipRemove(s.mapBlip);
-    game::removePed(s.sergeant);
+    retireSergeant(s);
   }
   if (g_wantedSuppressed)
   {
@@ -1485,17 +1543,20 @@ void countStop()
 {
   ++g_career.stops;
   ++g_shift.stops;
+  save();
 }
 
 void countPursuit()
 {
   ++g_career.pursuits;
   ++g_shift.pursuits;
+  save();
 }
 
 void countWarning()
 {
   ++g_career.warnings;
   ++g_shift.warnings;
+  save();
 }
 }

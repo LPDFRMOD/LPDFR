@@ -21,6 +21,7 @@
 
 #include "lpdfr.h"
 
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <string>
@@ -264,7 +265,8 @@ inline bool addCalloutSuspect(const E& p)
 }
 
 // A callout run by your code: derive from it and override what you need. One object is made per call (when the
-// call is offered) and deleted when the call is over.
+// call is offered) and deleted when the call is over: after onEnded, once none of its methods is running any more, so
+// a method may call endCallout() and go on.
 class Callout
 {
 public:
@@ -288,6 +290,23 @@ struct CalloutSlot
   std::function<std::unique_ptr<Callout>()> make;
   std::function<bool()> canOffer;
   std::unique_ptr<Callout> live;
+  std::vector<std::unique_ptr<Callout>> over; // done, but maybe still in one of their methods
+  int running = 0;
+};
+// While one of the callbacks runs. The last one out deletes the calls that are over.
+struct Running
+{
+  CalloutSlot* s;
+  explicit Running(void* ctx) : s(static_cast<CalloutSlot*>(ctx)) { ++s->running; }
+  ~Running()
+  {
+    if (--s->running)
+      return;
+    std::vector<std::unique_ptr<Callout>> done;
+    done.swap(s->over);
+  }
+  Running(const Running&) = delete;
+  Running& operator=(const Running&) = delete;
 };
 inline std::vector<std::unique_ptr<CalloutSlot>>& slots()
 {
@@ -338,20 +357,28 @@ inline bool registerCallout(HMODULE plugin, const std::string& id, const std::st
     return !s->canOffer || s->canOffer() ? 1 : 0;
   };
   c.pickScene = [](LpdfrVec3* at, float* heading, void* ctx) -> int {
-    detail::CalloutSlot* s = static_cast<detail::CalloutSlot*>(ctx);
+    detail::Running now(ctx);
+    detail::CalloutSlot* s = now.s;
+    if (s->live)
+      s->over.push_back(std::move(s->live));
     s->live = s->make(); // a new call: a new object
     return s->live->pickScene(*at, *heading) ? 1 : 0;
   };
-  c.onOffered = [](const LpdfrCalloutInfo* i, void* ctx) { detail::get(ctx)->onOffered(*i); };
-  c.onAccepted = [](const LpdfrCalloutInfo* i, void* ctx) { detail::get(ctx)->onAccepted(*i); };
-  c.onApproach = [](const LpdfrCalloutInfo* i, void* ctx) -> int { return detail::get(ctx)->onApproach(*i) ? 1 : 0; };
-  c.onScene = [](const LpdfrCalloutInfo* i, void* ctx) { detail::get(ctx)->onScene(*i); };
-  c.onTick = [](const LpdfrCalloutInfo* i, void* ctx) { detail::get(ctx)->onTick(*i); };
+  c.onOffered = [](const LpdfrCalloutInfo* i, void* ctx) { detail::Running now(ctx); detail::get(ctx)->onOffered(*i); };
+  c.onAccepted = [](const LpdfrCalloutInfo* i, void* ctx) { detail::Running now(ctx); detail::get(ctx)->onAccepted(*i); };
+  c.onApproach = [](const LpdfrCalloutInfo* i, void* ctx) -> int {
+    detail::Running now(ctx);
+    return detail::get(ctx)->onApproach(*i) ? 1 : 0;
+  };
+  c.onScene = [](const LpdfrCalloutInfo* i, void* ctx) { detail::Running now(ctx); detail::get(ctx)->onScene(*i); };
+  c.onTick = [](const LpdfrCalloutInfo* i, void* ctx) { detail::Running now(ctx); detail::get(ctx)->onTick(*i); };
   c.onEnded = [](const LpdfrCalloutInfo* i, const char* outcome, void* ctx) {
-    detail::CalloutSlot* s = static_cast<detail::CalloutSlot*>(ctx);
-    if (s->live)
-      s->live->onEnded(*i, outcome ? outcome : "");
-    s->live.reset();
+    detail::Running now(ctx);
+    if (!now.s->live)
+      return;
+    now.s->over.push_back(std::move(now.s->live)); // not deleted here: this may be inside its own onTick
+    Callout* const call = now.s->over.back().get();
+    call->onEnded(*i, outcome ? outcome : "");
   };
   const bool ok = a->registerCallout(plugin, &c) != 0;
   if (ok)
@@ -439,7 +466,7 @@ inline uint64_t localVehicleModel()
 }
 
 // ---- Events ----
-// LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*"): fn gets the event's JSON at the start of the next frame.
+// LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*" for every one that begins that way): fn gets the event's JSON at the start of the next frame.
 inline int subscribe(HMODULE plugin, const std::string& event, std::function<void(const std::string& json)> fn)
 {
   const LpdfrApi* a = api();
@@ -459,22 +486,80 @@ inline void unsubscribe(int id)
     a->unsubscribe(id);
 }
 
+namespace detail
+{
+// Where the value of KEY starts in a JSON text (npos: it isn't there). Only a key counts, not a text that reads the same.
+inline size_t valueOf(const std::string& j, const std::string& key)
+{
+  for (size_t i = 0; i < j.size(); ++i)
+  {
+    if (j[i] != '"')
+      continue;
+    const size_t from = ++i;
+    while (i < j.size() && j[i] != '"')
+      i += j[i] == '\\' ? 2 : 1;
+    if (i >= j.size())
+      break;
+    const size_t colon = j.find_first_not_of(" \t\r\n", i + 1);
+    if (colon != std::string::npos && j[colon] == ':' && j.compare(from, i - from, key) == 0)
+      return j.find_first_not_of(" \t\r\n", colon + 1);
+  }
+  return std::string::npos;
+}
+
+// The JSON string whose opening quote is at AT, as UTF-8.
+inline std::string stringAt(const std::string& j, size_t at)
+{
+  std::string out;
+  for (size_t i = at + 1; i < j.size() && j[i] != '"'; ++i)
+  {
+    if (j[i] != '\\' || i + 1 >= j.size())
+    {
+      out += j[i];
+      continue;
+    }
+    const char e = j[++i];
+    if (e == 'n' || e == 't' || e == 'r' || e == 'b' || e == 'f')
+      out += e == 'n' ? '\n' : e == 't' ? '\t' : e == 'r' ? '\r' : ' ';
+    else if (e == 'u' && i + 4 < j.size())
+    {
+      unsigned long c = strtoul(j.substr(i + 1, 4).c_str(), nullptr, 16);
+      i += 4;
+      if (c >= 0xD800 && c < 0xDC00 && i + 6 < j.size() && j[i + 1] == '\\' && j[i + 2] == 'u')
+      {
+        const unsigned long low = strtoul(j.substr(i + 3, 4).c_str(), nullptr, 16);
+        if (low >= 0xDC00 && low < 0xE000)
+          c = 0x10000 + ((c - 0xD800) << 10) + (low - 0xDC00), i += 6;
+      }
+      if (!c || (c >= 0xD800 && c < 0xE000))
+        c = '?'; // half a pair, or a zero that would end the text
+      if (c < 0x80)
+        out += char(c);
+      else if (c < 0x800)
+        out += char(0xC0 | (c >> 6)), out += char(0x80 | (c & 0x3F));
+      else if (c < 0x10000)
+        out += char(0xE0 | (c >> 12)), out += char(0x80 | ((c >> 6) & 0x3F)), out += char(0x80 | (c & 0x3F));
+      else
+        out += char(0xF0 | (c >> 18)), out += char(0x80 | ((c >> 12) & 0x3F)), out += char(0x80 | ((c >> 6) & 0x3F)),
+            out += char(0x80 | (c & 0x3F));
+    }
+    else
+      out += e;
+  }
+  return out;
+}
+} // namespace detail
+
 // A field of an event's JSON, as text ("" when it isn't there): good enough for LPDFR's flat events.
 inline std::string field(const std::string& json, const std::string& key)
 {
-  const std::string k = "\"" + key + "\"";
-  size_t at = json.find(k);
-  if (at == std::string::npos || (at = json.find(':', at + k.size())) == std::string::npos)
-    return "";
-  at = json.find_first_not_of(" \t\r\n", at + 1);
+  const size_t at = detail::valueOf(json, key);
   if (at == std::string::npos)
     return "";
-  if (json[at] != '"')
-    return json.substr(at, json.find_first_of(",}]", at) - at);
-  std::string out;
-  for (size_t i = at + 1; i < json.size() && json[i] != '"'; ++i)
-    out += json[i] == '\\' && i + 1 < json.size() ? json[++i] : json[i];
-  return out;
+  if (json[at] == '"')
+    return detail::stringAt(json, at);
+  const size_t end = json.find_first_of(",}]", at);
+  return json.substr(at, end == std::string::npos ? end : end - at);
 }
 
 // ---- Helpers ----

@@ -112,6 +112,13 @@ void end(const char* why)
     else
       game::wander(s);
   }
+  // The other one of a fight stops swinging too.
+  const Ped v = g_ev.victim;
+  if (g_ev.kind == Kind::Fight && game::exists(v) && !game::dead(v) && !contacts::known(v) && !pursuit::involves(v))
+  {
+    game::clearTasks(v, false);
+    game::wander(v);
+  }
   g_ev = Event{};
   g_next = core::now() + double(minutes) * 60.0 * core::randFloat(0.7f, 1.4f);
 }
@@ -145,13 +152,12 @@ bool startSpeeder(bool drunk)
     if (drunk)
     {
       game::driveWander(d, v, 14.f, game::drive::kReckless); // slow, through red lights
-      say("On patrol: Possible drunk driver", "A car ahead is weaving between lanes and just ran a red light. Possible drunk driver: pull "
-                       "it over.");
+      say("On patrol: Possible drunk driver", "A car nearby is weaving across the lanes. Possible drunk driver: pull it over.");
     }
     else
     {
       game::driveWander(d, v, 36.f, game::drive::kRushed);
-      say("On patrol: Speeding car", "A car just flew past well over the limit, passing on the wrong side. Pull it over.");
+      say("On patrol: Speeding car", "A car nearby is going well over the limit. Pull it over.");
     }
     return true;
   }
@@ -218,15 +224,13 @@ bool startCarjack()
         g_ev.victim = d;
         g_ev.car = v;
         game::claim(d);
-        persona::VehicleOverride vo;
-        vo.stolen = true;
-        persona::setVehicleOverride(v, vo);
-        markSuspect(t, "Carjacking");
+        // Not a stolen car, nor a carjacking, until they have it (see the tick).
+        markSuspect(t, nullptr);
         game::leaveVehicle(d);
         game::enterVehicle(t, v, -1, 2.f);
         g_ev.phase = 0;
         g_ev.phaseUntil = core::now() + 15.0;
-        say("On patrol: Carjacking", "A man just pulled a driver out of their car and is taking it! Stop him.");
+        say("On patrol: Carjacking", "Someone is trying to take a driver's car from them! Stop them.");
         return true;
       }
   }
@@ -281,6 +285,11 @@ void tick(double now)
     const Ped s = g_ev.suspect;
     if (!game::exists(s) || game::dead(s))
       return end("suspect gone");
+    if (g_ev.kind == Kind::Carjack && g_ev.phase == 0 && (contacts::inCustody(s) || contacts::isStopped(s)))
+    {
+      g_ev.phase = 1;
+      persona::conduct(s).extra.push_back("Attempted carjacking"); // you got to them first
+    }
     if (contacts::inCustody(s))
       return end("suspect arrested");
     if (game::distTo(s) > 350.f && !pursuit::involves(s))
@@ -316,6 +325,10 @@ void tick(double now)
         {
           g_ev.phase = 1;
           game::blipRemove(g_ev.blip);
+          persona::VehicleOverride vo;
+          vo.stolen = true;
+          persona::setVehicleOverride(g_ev.car, vo);
+          persona::conduct(s).extra.push_back("Carjacking");
           if (game::exists(g_ev.victim))
             game::fleeFrom(g_ev.victim, game::pos(s));
           pursuit::start(s, "Carjacking");
@@ -325,6 +338,7 @@ void tick(double now)
           // Couldn't get in: runs for it.
           g_ev.phase = 1;
           game::blipRemove(g_ev.blip);
+          persona::conduct(s).extra.push_back("Attempted carjacking");
           pursuit::start(s, "Attempted carjacking");
         }
         else

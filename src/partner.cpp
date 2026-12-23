@@ -113,10 +113,10 @@ Ped brawler(bool hurt)
     if (!game::exists(p) || game::dead(p) || p == me || p == g_p || game::isPlayer(p) || !game::isHuman(p) ||
         game::isCop(p) || contacts::inCustody(p) || (game::claimed(p) && !contacts::known(p) && !pursuit::involves(p)))
       continue;
-    if (contacts::isStopped(p))
-      continue; // already pinned and stopped: the stop has them
+    if (contacts::isStopped(p) && !scene::brawling(p))
+      continue; // already pinned and stopped: the stop has them (unless they swing again)
     const float d = game::distTo(p);
-    bool fighting = game::has(kInCombatWith) && (PED::IS_PED_IN_COMBAT(p, me) || PED::IS_PED_IN_COMBAT(p, g_p));
+    bool fighting = scene::brawling(p) || (game::has(kInCombatWith) && (PED::IS_PED_IN_COMBAT(p, me) || PED::IS_PED_IN_COMBAT(p, g_p)));
     if (!fighting && hurt && d < 5.f)
       fighting = game::damagedBy(me, p);
     if (fighting && d < bestD)
@@ -598,7 +598,12 @@ void tick(double now)
       g_downAt = now;
       game::blipRemove(g_blip);
       core::notify("Officer down! Your partner has been hit.");
-      radio::say(core::fmt("%s, officer down, officer down! Requesting EMS.", radio::callsignSpoken().c_str()));
+      // Medics are asked for when none are out already (those on scene see to your partner too).
+      const bool ems = on && backup::emsCount() == 0;
+      radio::say(core::fmt(ems ? "%s, officer down, officer down! Requesting EMS." : "%s, officer down, officer down!",
+                           radio::callsignSpoken().c_str()));
+      if (ems)
+        backup::request(backup::Type::Ems);
     }
     // A minute on, once the body is out of sight (or after three minutes regardless), it's let go for the game to
     // clean up, and dispatch sends another officer if you have the Partner setting on.
@@ -613,6 +618,22 @@ void tick(double now)
         bringOne(true);
     }
     return;
+  }
+  if (g_toldDown)
+  {
+    // The medics brought them back: your partner again, on the map again (and missed again if they fall again).
+    g_toldDown = false;
+    g_downAt = 0;
+    game::ignoreWorld(g_p, true);
+    if (!g_blip)
+    {
+      g_blip = game::blipAdd(game::pos(g_p), "blip_style_friendly", "blip_npc_target");
+      game::blipColour(g_blip, {"color_blue"});
+      game::blipScale(g_blip, 0.7f);
+    }
+    g_doing = Doing::Follow, g_retaskAt = 0;
+    core::notify("Your partner is back on their feet.");
+    core::log("partner: revived, back with you");
   }
   game::blipMove(g_blip, game::pos(g_p));
   if (now < g_next)
@@ -629,7 +650,9 @@ void tick(double now)
 
   // 0. Someone throwing punches at you (or at them): they grab them and put them against the wall. No gun for a
   // fistfight; the one who swung is stopped and charged with assaulting an officer.
-  const Ped fists = brawler(hurt);
+  // (Not out of a moving car.)
+  const bool carMoving = inCar && game::speed(game::vehicleOf(g_p)) > 5.f;
+  const Ped fists = carMoving ? Ped{} : brawler(hurt);
   if (fists.valid() && !game::armed(fists))
   {
     if (inCar)
@@ -644,6 +667,7 @@ void tick(double now)
       game::handsUp(fists, g_p, 15000);
       contacts::hold(fists, 15.0);
       persona::conduct(fists).fought = true;
+      scene::calmed(fists);
       // Forget who hurt you last, or the next scrape would be put on them again.
       if (game::has(0xB23102F044E65382ull))
         ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(self);
@@ -670,7 +694,6 @@ void tick(double now)
   // 1. Someone fighting or shooting near: take them on (out of the car first, and only once it has stopped: not
   // pulled out of a moving car and left behind).
   const Ped threat = nearestThreat(45.f);
-  const bool carMoving = inCar && game::speed(game::vehicleOf(g_p)) > 5.f;
   if (threat.valid() && !carMoving)
   {
     if (inCar)
@@ -832,7 +855,13 @@ void clear()
     if (game::exists(p))
     {
       game::unclaim(p);
-      game::removePed(p);
+      if (game::inSight(p))
+      {
+        game::ignoreWorld(p, false);
+        game::release(p); // in your view they walk on, they don't vanish
+      }
+      else
+        game::removePed(p);
     }
   g_goingHome.clear();
 }

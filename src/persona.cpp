@@ -324,9 +324,12 @@ std::vector<std::string> charges(const Ped& p)
     if (c->stolenVehicle)
       out.push_back("Possession of a stolen vehicle");
     if (c->licenseIssue)
-      out.push_back("Driving with a " + std::string(r.license == "None" ? "no license" : r.license + " license"));
-    for (const std::string& e : c->extra)
-      out.push_back(e);
+      out.push_back(r.license == "None"      ? "Driving without a license"
+                    : r.license == "Expired" ? "Driving with an expired license"
+                                             : "Driving with a suspended license");
+    for (const std::string& e : c->extra) // each charge once (the call's own can be one they already have)
+      if (std::find(out.begin(), out.end(), e) == out.end())
+        out.push_back(e);
   }
   if (out.empty())
     out.push_back("No charges on file (released at the station)");

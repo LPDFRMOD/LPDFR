@@ -10,7 +10,7 @@
  * callback LPDFR calls. ViceHook runs every plugin's script on the game's script thread, so no locking is needed.
  * Never from a thread of your own.
  *
- * Waiting. Nothing in the table waits. A call that changes the world (stop a ped, start a pursuit, send backup,
+ * Waiting. Nothing in the table waits, but spawnPed and spawnVehicle (a few frames). A call that changes the world (stop a ped, start a pursuit, send backup,
  * offer a callout...) is queued and done on LPDFR's own script within the frame (or at once, when you call it from
  * one of LPDFR's callbacks). Events tell you how it went.
  *
@@ -29,7 +29,8 @@
  *
  * A ViceHook plugin (.asi in the mods folder) can use this API too: it loads in any order, so it gets the table when
  * LPDFR emits "lpdfr.ready" (and again after every one: a reload loads a new LPDFR). lpdfrApi() looks LPDFR up each
- * time it's called, so it's never stale.
+ * time it's called, so it's never stale: an old LPDFR still in memory after a reload answers with the new one's table,
+ * or NULL until that is there.
  *
  * Versions. LPDFR_API_VERSION goes up when functions are added at the end of the table; nothing is ever removed or
  * changed. Ask for the version you were built with: LPDFR gives a table at least that new, or NULL if it's older
@@ -186,7 +187,7 @@ typedef struct LpdfrApi
   uint32_t version; /* LPDFR_API_VERSION it implements */
 
   /* ---- LPDFR and the player ---- */
-  const char* (*modVersion)(void); /* "0.9.2" */
+  const char* (*modVersion)(void); /* "0.9.5" */
   int (*isOnDuty)(void);
   int (*getStatus)(void);          /* LpdfrStatus */
   /* Strings: written to buf (cut to cap - 1 bytes, always ended); the return is the full length, 0 for none. */
@@ -231,7 +232,8 @@ typedef struct LpdfrApi
   int (*getBackupCount)(void);     /* police units with the player (EMS not counted) */
 
   /* ---- Callouts ---- */
-  /* Calls written in the callouts.ini format (docs/CALLOUTS.md): returns how many were added. */
+  /* Calls written in the callouts.ini format (docs/CALLOUTS.md): returns how many were added. They go when LPDFR
+   * unloads your plugin or the player turns it off. */
   int (*registerCalloutsIni)(const char* ini, const char* source);
   /* A callout run by your code (LpdfrCallout): 1 when added. Registering the same id again replaces it. */
   int (*registerCallout)(HMODULE plugin, const LpdfrCallout* callout);
@@ -258,7 +260,8 @@ typedef struct LpdfrApi
   uint64_t (*localPedModel)(void);
 
   /* ---- Events ---- */
-  /* LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*" for all of them) for your handler, on ViceHook's event bus:
+  /* LPDFR's events ("lpdfr.ped.arrested"; a * at the end takes every event that begins that way: "lpdfr.ped.*", or
+   * "lpdfr.*" for all of them, requests from other mods included) for your handler, on ViceHook's event bus:
    * called at the start of the next frame on the script thread, with the JSON docs/SDK.md lists. A handler that
    * faults is dropped by ViceHook. LPDFR drops your subscriptions when it unloads your plugin. Returns an id over 0. */
   int (*subscribe)(HMODULE plugin, const char* event, void (*handler)(const char* name, const char* json, void* ctx),

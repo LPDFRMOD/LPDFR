@@ -1,4 +1,5 @@
 #include "radio.h"
+#include "radiofx.h"
 #include "eleven.h"
 #include "hud.h"
 #include "police.h"
@@ -14,6 +15,7 @@
 namespace radio
 {
 bool voice = true, sounds = true, chatter = true;
+bool myVoice = true;
 int pedVoices = 0;
 int volume = 80;
 
@@ -38,13 +40,44 @@ struct Fetch
   bool male = false, dispatcher = false;
   volatile LONG done = 0;    // words are filled in (empty: ElevenLabs couldn't); read with isDone
   volatile LONG dropped = 0; // the line went stale or was played without it: no need to fetch
+  bool you = false;
+  int age = 40;
+  eleven::Mood mood = eleven::Mood::Plain;
   std::vector<float> words;
 };
 using FetchPtr = std::shared_ptr<Fetch>;
 
-std::deque<std::string> g_queue;
-std::deque<double> g_queueAt; // when each radio line was queued (one audio channel: the oldest line goes first)
-std::deque<FetchPtr> g_queueFetch; // its ElevenLabs speech being fetched (null: none)
+// Something to do once a line has been said (or can't be).
+struct Then
+{
+  std::function<void()> fn;
+  double by = 0;     // done by then whatever happens to the line
+  bool said = false; // the line is over
+  bool question = false;
+};
+using ThenPtr = std::shared_ptr<Then>;
+std::vector<ThenPtr> g_thens;
+ThenPtr g_radioThen, g_pedThen; // of the lines being said now
+int g_saidIt = 0;               // SaidIt: you said it yourself
+bool g_noChirp = false;         // in a then(): you keyed up already
+
+enum class Who
+{
+  Dispatch,
+  You,
+  Unit
+};
+struct RadioLine
+{
+  std::string text;
+  double at = 0; // when it was queued (one audio channel: the oldest line goes first)
+  FetchPtr fetch; // its ElevenLabs speech being fetched (null: none)
+  Who who = Who::Dispatch;
+  std::string name; // on the card
+  bool male = false;
+  ThenPtr then;
+};
+std::deque<RadioLine> g_queue;
 struct PedLine
 {
   std::string xml, text; // SAPI markup (pitch, pace), and the plain words for ElevenLabs
@@ -55,6 +88,9 @@ struct PedLine
   std::string who; // their subtitle (shown when the voice starts): name, mood (-1 an officer); "" none (too far)
   int mood = 0;
   FetchPtr fetch;
+  Ped ped;     // who says it (not once they're dead); none: you
+  bool you = false, horn = false; // horn: over your car's loudspeaker
+  ThenPtr then;
 };
 // Lately said, to drop repeats: radio lines (30 s) and a person's lines (20 s, by who and what).
 std::deque<std::pair<std::string, double>> g_recentSaid;
@@ -68,6 +104,7 @@ volatile LONG g_ttsFails = 0;  // in a row; after 3 the voice stays off until yo
 volatile LONG g_stop = 0;      // set when the plugin unloads: workers stop playing and finish
 volatile LONG g_workers = 0;   // worker threads still running code in this module
 double g_nextChatter = 0;
+bool g_radioWasYou = false; // the last thing said was you, on the radio
 double g_quietUntil = 0; // the dispatcher waits for your chirp or an alert tone to finish
 std::string g_callsign;
 
@@ -79,15 +116,7 @@ struct Later
 std::vector<Later> g_later;
 
 // ---- Sound synthesis (22 kHz mono, floats -1..1) ----
-struct Rng
-{
-  uint32_t s = 0x1234567u;
-  float next()
-  {
-    s ^= s << 13, s ^= s >> 17, s ^= s << 5;
-    return float(s & 0xFFFF) / 32767.5f - 1.f;
-  }
-};
+using fx::Rng;
 
 void tone(std::vector<float>& out, float hz, float seconds, float amp)
 {
@@ -101,43 +130,6 @@ void tone(std::vector<float>& out, float hz, float seconds, float amp)
     else if (i > n - fade)
       env = float(n - i) / float(fade);
     out.push_back(amp * env * std::sin(6.2831853f * hz * float(i) / kRate));
-  }
-}
-
-void noise(std::vector<float>& out, float seconds, float amp, bool decay, Rng& rng)
-{
-  const int n = int(seconds * kRate);
-  float lp = 0;
-  for (int i = 0; i < n; ++i)
-  {
-    lp += 0.35f * (rng.next() - lp);
-    const float env = decay ? std::pow(1.f - float(i) / float(n), 2.f) : 1.f;
-    out.push_back(amp * env * lp * 1.8f);
-  }
-}
-
-void silence(std::vector<float>& out, float seconds)
-{
-  out.insert(out.end(), size_t(seconds * kRate), 0.f);
-}
-
-// A handheld radio: narrow band (about 350-2800 Hz), driven a little hard, with a hiss under it.
-void radioFilter(std::vector<float>& s, Rng& rng)
-{
-  const float dt = 1.f / kRate;
-  const float rcHp = 1.f / (6.2831853f * 350.f), aHp = rcHp / (rcHp + dt);
-  const float rcLp = 1.f / (6.2831853f * 2800.f), aLp = dt / (rcLp + dt);
-  float hpY = 0, hpX = 0, lp1 = 0, lp2 = 0;
-  for (float& x : s)
-  {
-    hpY = aHp * (hpY + x - hpX);
-    hpX = x;
-    lp1 += aLp * (hpY - lp1);
-    lp2 += aLp * (lp1 - lp2);
-    float y = std::tanh(lp2 * 2.6f) * 0.85f;
-    y += rng.next() * 0.018f;
-    y = std::round(y * 110.f) / 110.f; // a touch of grit
-    x = y;
   }
 }
 
@@ -238,23 +230,6 @@ std::vector<float> speak(const std::string& text, bool xml = false)
   return out;
 }
 
-std::vector<float> keyUp(Rng& rng)
-{
-  std::vector<float> s;
-  tone(s, 1450.f, 0.075f, 0.28f);
-  silence(s, 0.02f);
-  noise(s, 0.06f, 0.22f, false, rng);
-  return s;
-}
-
-std::vector<float> squelchTail(Rng& rng)
-{
-  std::vector<float> s;
-  silence(s, 0.05f);
-  noise(s, 0.20f, 0.32f, true, rng);
-  return s;
-}
-
 // Background threads. Each one holds a reference to this module and lets go of it as its very last step
 // (FreeLibraryAndExitThread), so a plugin reload can never unmap code a sound thread is about to run (a
 // thread created just before the unload can't even start until the unload finishes: waiting for it there
@@ -332,15 +307,16 @@ void fetchWorker()
     }
     if (!f->dropped && !g_stop && eleven::enabled())
     {
-      const std::string id = f->dispatcher ? eleven::dispatcherVoice() : eleven::voiceFor(f->seed, f->male);
-      f->words = eleven::speak(f->text, id);
+      const std::string id = f->dispatcher ? eleven::dispatcherVoice() : f->you ? eleven::officerVoice(f->male) : eleven::voiceFor(f->seed, f->male, f->age);
+      f->words = eleven::speak(f->text, id, f->mood);
     }
     InterlockedExchange(&f->done, 1);
   }
 }
 
 // Starts fetching a line's ElevenLabs speech; null when ElevenLabs is off (the Windows voice says it).
-FetchPtr prefetch(const std::string& text, bool dispatcher, uint64_t seed = 0, bool male = false)
+FetchPtr prefetch(const std::string& text, bool dispatcher, uint64_t seed = 0, bool male = false, int age = 40,
+                  eleven::Mood mood = eleven::Mood::Plain, bool you = false)
 {
   if (g_stop || !eleven::enabled())
     return nullptr;
@@ -349,6 +325,9 @@ FetchPtr prefetch(const std::string& text, bool dispatcher, uint64_t seed = 0, b
   f->dispatcher = dispatcher;
   f->seed = seed;
   f->male = male;
+  f->age = age;
+  f->you = you;
+  f->mood = dispatcher ? eleven::Mood::Radio : mood;
   bool start = false;
   {
     std::lock_guard<std::mutex> lock(g_fetchMx);
@@ -370,13 +349,13 @@ FetchPtr prefetch(const std::string& text, bool dispatcher, uint64_t seed = 0, b
   return f;
 }
 
-// On a play thread when the line's turn has come: its ElevenLabs words, waiting up to 2 s for them; empty when
+// On a play thread when the line's turn has come: its ElevenLabs words, waiting up to 3.5 s for them; empty when
 // there were none (or not in time: the Windows voice then).
 std::vector<float> awaitFetch(const FetchPtr& f)
 {
   if (!f)
     return {};
-  for (int waited = 0; !isDone(f) && !g_stop && waited < 2000; waited += 10)
+  for (int waited = 0; !isDone(f) && !g_stop && waited < 3500; waited += 10)
     Sleep(10);
   if (!isDone(f))
   {
@@ -384,6 +363,22 @@ std::vector<float> awaitFetch(const FetchPtr& f)
     return {};
   }
   return f->words;
+}
+
+// A little higher or lower (up to 3%): two people with the same voice don't sound quite the same.
+void shiftVoice(std::vector<float>& s, uint64_t seed)
+{
+  const float step = 0.97f + float((seed >> 16) % 61) / 1000.f;
+  std::vector<float> out;
+  out.reserve(size_t(float(s.size()) / step) + 1);
+  for (float at = 0.f; size_t(at) + 1 < s.size();)
+  {
+    const size_t i = size_t(at);
+    const float f = at - float(i);
+    out.push_back(s[i] * (1.f - f) + s[i + 1] * f);
+    at += step;
+  }
+  s.swap(out);
 }
 
 std::string xmlEscape(const std::string& s)
@@ -403,6 +398,21 @@ std::string xmlEscape(const std::string& s)
   return out;
 }
 
+// A Windows voice: an American one of that gender, else another English one of it (a man never gets a woman's voice
+// while there is a man's), else any American one, else (there's none on this PC) what there is.
+std::vector<float> speakAmerican(const std::string& xml, const char* gender)
+{
+  for (const std::string& want : {std::string("Language=409;Gender=") + gender, std::string("Language=809;Gender=") + gender,
+                                  std::string("Language=409"),
+                                  std::string("Gender=") + gender})
+  {
+    const std::vector<float> out = speak("<voice required=\"" + want + "\">" + xml + "</voice>", true);
+    if (!out.empty())
+      return out;
+  }
+  return speak(xml, true);
+}
+
 // A person talking in front of you: plain voice (no radio), their own pitch, quieter farther away.
 void startPed(const PedLine& line)
 {
@@ -412,35 +422,43 @@ void startPed(const PedLine& line)
         // ElevenLabs first (their own voice from your account, fetched when the line was queued), the Windows
         // voice when it can't.
         std::vector<float> words = awaitFetch(l.fetch);
+        if (!words.empty() && !l.you)
+          shiftVoice(words, l.seed);
         if (words.empty() && g_ttsFails < 3 && !g_stop)
         {
           const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-          words = SUCCEEDED(co) ? speak(l.xml, true) : std::vector<float>{};
+          words = SUCCEEDED(co) ? speakAmerican(l.xml, l.male ? "Male" : "Female") : std::vector<float>{};
           if (SUCCEEDED(co))
             CoUninitialize();
         }
         if (!words.empty() && !g_stop)
-          play(toPcm(words, gain));
+        {
+          Rng rng;
+          rng.s ^= GetTickCount();
+          play(toPcm(l.horn ? fx::loudspeaker(words, rng) : fx::spoken(words), gain));
+        }
         InterlockedExchange(&g_pedBusy, 0);
       }))
     InterlockedExchange(&g_pedBusy, 0);
 }
 
-void startVoice(const std::string& text, const FetchPtr& fetch)
+void startVoice(const RadioLine& line)
 {
   const float gain = float(volume) / 100.f;
   const bool tts = voice;
-  if (!runDetached([text, gain, tts, fetch] {
+  const bool inCar = game::inVehicle(game::me());
+  const RadioLine l = line;
+  if (!runDetached([l, gain, tts, inCar] {
         Rng rng;
         rng.s ^= GetTickCount();
-        std::vector<float> s = keyUp(rng);
+        const bool you = l.who == Who::You;
         std::vector<float> words;
         if (tts)
-          words = awaitFetch(fetch);
+          words = awaitFetch(l.fetch);
         if (tts && words.empty() && g_ttsFails < 3 && !g_stop)
         {
           const HRESULT co = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-          words = SUCCEEDED(co) ? speak(text) : std::vector<float>{};
+          words = SUCCEEDED(co) ? speakAmerican(xmlEscape(l.text), l.male ? "Male" : "Female") : std::vector<float>{};
           if (SUCCEEDED(co))
             CoUninitialize();
           if (words.empty())
@@ -448,17 +466,105 @@ void startVoice(const std::string& text, const FetchPtr& fetch)
           else
             InterlockedExchange(&g_ttsFails, 0);
         }
-        if (!words.empty())
+        // You hear yourself as you are, between the clicks of your microphone's button; the others through the radio.
+        std::vector<float> s;
+        if (you)
         {
-          radioFilter(words, rng);
-          s.insert(s.end(), words.begin(), words.end());
+          s = fx::keyUp(rng);
+          fx::add(s, fx::spoken(words));
+          fx::silence(s, 0.08f);
+          fx::add(s, fx::click(0.22f, rng));
         }
-        const std::vector<float> tail = squelchTail(rng);
-        s.insert(s.end(), tail.begin(), tail.end());
-        play(toPcm(s, gain));
+        else
+          s = fx::received(words, l.who == Who::Dispatch ? fx::From::Dispatch : l.name == "Air one" ? fx::From::Air : fx::From::Unit,
+                           inCar, rng);
+        if (!g_stop)
+          play(toPcm(s, gain));
         InterlockedExchange(&g_voiceBusy, 0);
       }))
     InterlockedExchange(&g_voiceBusy, 0);
+}
+
+void over(ThenPtr& t)
+{
+  if (t)
+    t->said = true;
+  t = nullptr;
+}
+
+// A line that won't be spoken after all (it waited too long, or too many did): shown, so what was said isn't lost.
+void dropPed(size_t i = 0)
+{
+  PedLine l = g_pedQueue[i];
+  g_pedQueue.erase(g_pedQueue.begin() + long(i));
+  dropFetch(l.fetch);
+  if (!l.who.empty())
+    hud::dialogue(l.who, l.mood, l.text);
+  over(l.then);
+}
+
+void showRadio(const RadioLine& l)
+{
+  hud::radio(l.who == Who::You ? callsign() : l.who == Who::Unit ? l.name : "DISPATCH", l.text);
+}
+
+void dropRadio(size_t i = 0)
+{
+  RadioLine l = g_queue[i];
+  g_queue.erase(g_queue.begin() + long(i));
+  dropFetch(l.fetch);
+  showRadio(l);
+  over(l.then);
+}
+
+void queueRadio(RadioLine l)
+{
+  if (g_queue.size() >= 6) // the oldest of the others' goes, before one of yours
+  {
+    size_t i = 0;
+    while (i + 1 < g_queue.size() && g_queue[i].who == Who::You)
+      ++i;
+    dropRadio(i);
+  }
+  // You go before what the others still have to say (never before something you said earlier).
+  size_t at = g_queue.size();
+  if (l.who == Who::You)
+    for (at = 0; at < g_queue.size() && g_queue[at].who == Who::You;)
+      ++at;
+  g_queue.insert(g_queue.begin() + long(at), std::move(l));
+}
+
+ThenPtr addThen(std::function<void()> fn, bool question = false)
+{
+  if (!fn)
+    return nullptr;
+  ThenPtr t = std::make_shared<Then>();
+  t->fn = std::move(fn);
+  t->by = core::now() + 9.0;
+  t->question = question;
+  g_thens.push_back(t);
+  return t;
+}
+
+void runThens(double now)
+{
+  for (size_t i = 0; i < g_thens.size();)
+    if (g_thens[i]->said || now > g_thens[i]->by)
+    {
+      const ThenPtr t = g_thens[i];
+      g_thens.erase(g_thens.begin() + long(i));
+      g_noChirp = true;
+      t->fn(); // may add more
+      g_noChirp = false;
+    }
+    else
+      ++i;
+}
+
+bool meMale()
+{
+  constexpr uint64_t kIsPedMale = 0x8B7745B99260A055ull;
+  return !game::has(kIsPedMale) || PED::IS_PED_MALE(game::me()) != FALSE;
 }
 
 struct District
@@ -486,6 +592,13 @@ const District kDistricts[] = {
 const char* const kPhonetic[] = {"Adam", "Boy",  "Charles", "David",  "Edward", "Frank", "George", "Henry",
                                  "John", "King", "Lincoln", "Mary",   "Nora",   "Ocean", "Paul",   "Robert",
                                  "Sam",  "Tom",  "Union",   "Victor", "William"};
+
+// The units and places of the chatter: a few, each line always with the same ones (three versions of a line), so an
+// ElevenLabs line is paid for once and then played from disk. Every random callsign made every line a new one.
+const char* const kChatterUnits[] = {"3 Mary 14", "5 David 22", "2 Lincoln 31", "7 Tom 18",
+                                     "4 Edward 27", "6 Victor 12", "8 Henry 35", "9 Sam 20"};
+const char* const kChatterPlaces[] = {"Ocean Beach", "Little Cuba", "Downtown", "Stockyard", "Rockridge",
+                                      "Washington Beach", "Southside", "Tequesta", "Bayside"};
 
 // What dispatch says to other units now and then (radio_chatter): the everyday traffic of a South Florida
 // county, some serious, some only in Leonida. %s is a district away from you.
@@ -570,6 +683,7 @@ const char* const kChatter[] = {
 void load(const core::Ini& ini)
 {
   voice = ini.geti("radio_voice", 1) != 0;
+  myVoice = ini.geti("officer_voice", 1) != 0;
   sounds = ini.geti("sounds", 1) != 0;
   chatter = ini.geti("radio_chatter", 1) != 0;
   {
@@ -590,6 +704,7 @@ void load(const core::Ini& ini)
 void save(core::Ini& ini)
 {
   ini.seti("radio_voice", voice ? 1 : 0);
+  ini.seti("officer_voice", myVoice ? 1 : 0);
   ini.seti("sounds", sounds ? 1 : 0);
   ini.seti("radio_chatter", chatter ? 1 : 0);
   ini.set("ped_voices", pedVoices == 1 ? "windows" : pedVoices == 2 ? "off" : "game");
@@ -600,6 +715,7 @@ void save(core::Ini& ini)
 void resetVoice()
 {
   InterlockedExchange(&g_ttsFails, 0);
+  eleven::retry();
 }
 
 void shutdown(bool)
@@ -641,11 +757,10 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
   const bool male = !game::has(kIsPedMale) || PED::IS_PED_MALE(p) != FALSE;
   // Each person keeps their own pitch and pace.
   const uint64_t seed = core::mix64(p.a ^ core::mix64(p.b));
-  const int pitch = int(seed % 13) - 6;   // -6 .. +6
-  const int rate = int((seed >> 8) % 5) - 1; // -1 .. +3
+  const int pitch = int(seed % 7) - 3;       // -3 .. +3: further and they sound like a machine
+  const int rate = int((seed >> 8) % 4) - 1; // -1 .. +2
   PedLine l;
-  l.xml = core::fmt("<voice required=\"Gender=%s\"><rate absspeed=\"%d\"><pitch absmiddle=\"%d\">%s</pitch></rate></voice>",
-                    male ? "Male" : "Female", rate, pitch, xmlEscape(line).c_str());
+  l.xml = core::fmt("<rate absspeed=\"%d\"><pitch absmiddle=\"%d\">%s</pitch></rate>", rate, pitch, xmlEscape(line).c_str());
   l.gain = std::max(0.25f, 1.f - d / 40.f);
   l.text = line;
   l.seed = seed;
@@ -660,9 +775,22 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
   l.at = now;
   l.who = who;
   l.mood = mood;
-  l.fetch = prefetch(line, false, seed, male);
-  if (g_pedQueue.size() >= 3)
-    dropFetch(g_pedQueue.front().fetch), g_pedQueue.pop_front();
+  const persona::Record r = persona::of(p);
+  using Mood = eleven::Mood;
+  const Mood how = mood < 0 ? Mood::Plain
+                   : r.bac >= 0.08f ? Mood::Drunk
+                   : mood == 2 ? (line.back() == '!' ? Mood::Shouting : Mood::Angry)
+                   : mood == 1 ? Mood::Nervous
+                               : Mood::Plain;
+  l.fetch = prefetch(line, false, seed, male, r.age, how);
+  l.ped = p;
+  if (g_pedQueue.size() >= 4) // not your question, nor its answer
+  {
+    size_t i = 0;
+    while (i + 1 < g_pedQueue.size() && (g_pedQueue[i].you || (i > 0 && g_pedQueue[i - 1].you)))
+      ++i;
+    dropPed(i);
+  }
   g_pedQueue.push_back(l);
 }
 
@@ -673,8 +801,9 @@ void say(const std::string& spoken, bool force)
   const double now = core::now();
   while (!g_recentSaid.empty() && now - g_recentSaid.front().second > 60.0)
     g_recentSaid.pop_front();
-  if (std::find(g_queue.begin(), g_queue.end(), spoken) != g_queue.end())
-    return;
+  for (const RadioLine& q : g_queue)
+    if (q.text == spoken)
+      return;
   if (!force)
     for (const auto& r : g_recentSaid)
       if (r.first == spoken && now - r.second < 30.0)
@@ -687,15 +816,126 @@ void say(const std::string& spoken, bool force)
     hud::radio("DISPATCH", spoken);
     return;
   }
-  if (g_queue.size() >= 4)
-    dropFetch(g_queueFetch.front()), g_queue.pop_front(), g_queueAt.pop_front(), g_queueFetch.pop_front();
-  g_queue.push_back(spoken);
-  g_queueAt.push_back(now);
-  g_queueFetch.push_back(voice ? prefetch(spoken, true) : nullptr);
+  RadioLine l;
+  l.text = spoken;
+  l.at = now;
+  l.fetch = voice ? prefetch(spoken, true) : nullptr;
+  queueRadio(l);
+}
+
+void unit(const std::string& who, const std::string& spoken)
+{
+  core::log("radio (%s): %s", who.c_str(), spoken.c_str());
+  if (!voice && !sounds)
+  {
+    hud::radio(who, spoken);
+    return;
+  }
+  uint64_t seed = 1469598103934665603ull;
+  for (char c : who)
+    seed = core::mix64(seed ^ uint64_t(static_cast<unsigned char>(c)));
+  RadioLine l;
+  l.text = spoken;
+  l.at = core::now();
+  l.who = Who::Unit;
+  l.name = who;
+  l.male = true;
+  l.fetch = voice ? prefetch(spoken, false, seed, true, 40, eleven::Mood::Radio) : nullptr;
+  queueRadio(l);
+}
+
+SaidIt::SaidIt()
+{
+  ++g_saidIt;
+}
+
+SaidIt::~SaidIt()
+{
+  --g_saidIt;
+}
+
+void call(const std::string& words, std::function<void()> then, bool urgent, bool bare)
+{
+  if (g_saidIt > 0)
+  {
+    if (then)
+      then();
+    return;
+  }
+  const std::string text = bare ? words : callsignSpoken() + ", " + words;
+  core::log("radio, you: %s", text.c_str());
+  const bool speaks = voice && myVoice;
+  if (!speaks) // your side on the card, and what comes of it at once, as with no voice of your own
+  {
+    hud::radio(callsign(), text);
+    chirp();
+    if (then)
+      then();
+    return;
+  }
+  RadioLine l;
+  l.text = text;
+  l.at = core::now();
+  l.who = Who::You;
+  l.male = meMale();
+  l.fetch = prefetch(text, false, 0, l.male, 40, urgent ? eleven::Mood::Shouting : eleven::Mood::Radio, true);
+  l.then = addThen(std::move(then));
+  queueRadio(l);
+}
+
+void youSay(const std::string& words, std::function<void()> then, bool loudspeaker)
+{
+  if (g_saidIt > 0 || !myVoice || pedVoices == 2)
+  {
+    if (then)
+      then();
+    return;
+  }
+  core::log("you say%s: %s", loudspeaker ? " over the loudspeaker" : "", words.c_str());
+  PedLine l;
+  l.xml = xmlEscape(words);
+  l.text = words;
+  l.gain = 1.f;
+  l.seed = 0;
+  l.male = meMale();
+  l.at = core::now();
+  l.who = "You";
+  l.mood = -1;
+  l.you = true;
+  l.horn = loudspeaker;
+  l.fetch = prefetch(words, false, 0, l.male, 40, eleven::Mood::Plain, true);
+  l.then = addThen(std::move(then), true);
+  g_pedQueue.push_back(l);
+}
+
+bool asking()
+{
+  for (const ThenPtr& t : g_thens)
+    if (t->question)
+      return true;
+  return false;
+}
+
+std::string phonetic(const std::string& plate)
+{
+  static const char* const k[] = {"Adam",  "Boy",   "Charles", "David", "Edward", "Frank", "George", "Henry",  "Ida",
+                                  "John",  "King",  "Lincoln", "Mary",  "Nora",   "Ocean", "Paul",   "Queen",  "Robert",
+                                  "Sam",   "Tom",   "Union",   "Victor", "William", "X-ray", "Young", "Zebra"};
+  std::string out;
+  for (char c : plate)
+  {
+    const char u = char(toupper(static_cast<unsigned char>(c)));
+    std::string w = u >= 'A' && u <= 'Z' ? k[u - 'A'] : u >= '0' && u <= '9' ? std::string(1, u) : std::string();
+    if (!w.empty())
+      out += (out.empty() ? "" : " ") + w;
+  }
+  return out;
 }
 
 void chirp()
 {
+  if (g_noChirp)
+    return;
   g_quietUntil = std::max(g_quietUntil, core::now() + 0.45);
   if (!sounds || g_sfxThreads >= 3)
     return;
@@ -703,7 +943,7 @@ void chirp()
   InterlockedIncrement(&g_sfxThreads);
   if (!runDetached([gain] {
         Rng rng;
-        std::vector<float> s = keyUp(rng);
+        const std::vector<float> s = fx::keyUp(rng);
         play(toPcm(s, gain * 0.8f));
         InterlockedDecrement(&g_sfxThreads);
       }))
@@ -742,10 +982,14 @@ void sfx(Sfx kind)
           tone(s, 1200.f, 0.05f, 0.13f);
           break;
         case Sfx::Alert:
-          for (int i = 0; i < 3; ++i)
+          // The dispatcher's alert tone, out of the radio like the rest.
+          tone(s, 1000.f, 0.75f, 0.20f);
+          fx::band(s, 400.f, 2800.f);
           {
-            tone(s, 880.f, 0.09f, 0.22f);
-            tone(s, 1320.f, 0.09f, 0.22f);
+            Rng rng;
+            const std::vector<float> air = fx::hiss(s.size(), 0.02f, rng);
+            for (size_t i = 0; i < s.size(); ++i)
+              s[i] += air[i];
           }
           break;
         }
@@ -758,6 +1002,12 @@ void sfx(Sfx kind)
 void tick(double now)
 {
   core::flushLog();
+  static bool s_pruned = false;
+  if (!s_pruned)
+  {
+    s_pruned = true;
+    runDetached([] { eleven::prune(); });
+  }
   for (size_t i = 0; i < g_later.size();)
   {
     if (now >= g_later[i].at)
@@ -773,44 +1023,61 @@ void tick(double now)
   // first going first, and none starts until the last has finished (and a breath after it).
   const bool talking = g_pedBusy != 0 || g_voiceBusy != 0;
   if (g_wasTalking && !talking)
-    g_gapUntil = now + 0.4;
+  {
+    // Someone you called takes a moment to answer; people in front of you hardly any.
+    g_gapUntil = now + (g_radioWasYou ? double(core::randFloat(0.6f, 1.1f)) : g_pedThen ? 0.25 : 0.4);
+    over(g_radioThen);
+    over(g_pedThen);
+  }
   g_wasTalking = talking;
+  runThens(now);
   // You're on push to talk: the channel is yours (nothing plays over you, nor into your microphone).
   if (voice::transmitting())
     g_gapUntil = std::max(g_gapUntil, now + 0.8);
-  // Lines that waited too long are stale: dispatch after 20 s, a person after 8 s.
-  while (!g_queue.empty() && now - g_queueAt.front() > 20.0)
-    dropFetch(g_queueFetch.front()), g_queue.pop_front(), g_queueAt.pop_front(), g_queueFetch.pop_front();
-  while (!g_pedQueue.empty() && now - g_pedQueue.front().at > 8.0)
-    dropFetch(g_pedQueue.front().fetch), g_pedQueue.pop_front();
+  // Lines that waited too long are stale: dispatch after 20 s, a person after 12 s. Shown without the voice then.
+  for (size_t i = 0; i < g_queue.size();)
+    if (now - g_queue[i].at > 20.0)
+      dropRadio(i);
+    else
+      ++i;
+  while (!g_pedQueue.empty() && now - g_pedQueue.front().at > 12.0)
+    dropPed();
+  // Nobody finishes a sentence dead.
+  while (!g_pedQueue.empty() && !g_pedQueue.front().you && game::exists(g_pedQueue.front().ped) &&
+         game::dead(g_pedQueue.front().ped))
+  {
+    dropFetch(g_pedQueue.front().fetch);
+    g_pedQueue.pop_front();
+  }
   if (talking || now < g_gapUntil)
     return;
   const bool radioReady = !g_queue.empty() && now >= g_quietUntil;
   const bool pedReady = !g_pedQueue.empty();
   if (!radioReady && !pedReady)
     return;
-  const bool radioFirst = radioReady && (!pedReady || g_queueAt.front() <= g_pedQueue.front().at);
+  const bool radioFirst = radioReady && (!pedReady || g_queue.front().at <= g_pedQueue.front().at);
   if (radioFirst)
   {
     if (InterlockedCompareExchange(&g_voiceBusy, 1, 0) != 0)
       return;
-    const std::string text = g_queue.front();
-    const FetchPtr fetch = g_queueFetch.front();
+    const RadioLine l = g_queue.front();
     g_queue.pop_front();
-    g_queueAt.pop_front();
-    g_queueFetch.pop_front();
     g_wasTalking = true;
-    hud::radio("DISPATCH", text); // the card comes up as the voice starts
+    g_radioWasYou = l.who == Who::You;
+    g_radioThen = l.then;
+    showRadio(l); // the card comes up as the voice starts
     if (voice || sounds)
-      startVoice(text, fetch);
+      startVoice(l);
     else
-      dropFetch(fetch), InterlockedExchange(&g_voiceBusy, 0);
+      dropFetch(l.fetch), InterlockedExchange(&g_voiceBusy, 0);
   }
   else if (InterlockedCompareExchange(&g_pedBusy, 1, 0) == 0)
   {
     const PedLine line = g_pedQueue.front();
     g_pedQueue.pop_front();
     g_wasTalking = true;
+    g_radioWasYou = false;
+    g_pedThen = line.then;
     if (!line.who.empty())
       hud::dialogue(line.who, line.mood, line.text); // the subtitle as the voice starts
     startPed(line);
@@ -827,8 +1094,6 @@ void chatterTick(double now, bool onDuty, bool busy)
   if (!onDuty || busy || !chatter || !voice || !g_queue.empty())
     return;
   const Vector3 here = game::pos(game::me());
-  // Somewhere else in the county, not where you stand.
-  const Vector3 elsewhere = game::vec(here.x + core::randFloat(-2500.f, 2500.f), here.y + core::randFloat(-2500.f, 2500.f), 0.f);
   // Not one of the last 30 lines.
   static std::vector<int> s_recent;
   const int count = int(sizeof(kChatter) / sizeof(kChatter[0]));
@@ -838,16 +1103,21 @@ void chatterTick(double now, bool onDuty, bool busy)
   s_recent.push_back(pick);
   if (int(s_recent.size()) > std::min(30, count / 2))
     s_recent.erase(s_recent.begin());
+  // One of the line's three versions: a place that isn't where you are, and units that aren't you.
+  const int places = int(sizeof(kChatterPlaces) / sizeof(kChatterPlaces[0]));
+  const int units = int(sizeof(kChatterUnits) / sizeof(kChatterUnits[0]));
+  int version = core::randInt(0, 2);
+  const std::string around = district(here);
+  if (around == kChatterPlaces[(pick + version * 4) % places])
+    version = (version + 1) % 3;
+  const char* const place = kChatterPlaces[(pick + version * 4) % places];
+  int unit = pick + version * 3;
   // A call for someone else is given to another unit by its callsign ("3 Mary 14, Ocean Beach, report of..."),
   // so "any unit" never sounds like it's meant for you. "All units" lines (lookouts, advisories) stay as they are.
-  auto otherUnit = [] {
-    std::string c;
-    do
-      c = core::fmt("%d %s %d", core::randInt(1, 9),
-                    kPhonetic[core::randInt(0, int(sizeof(kPhonetic) / sizeof(kPhonetic[0])) - 1)],
-                    core::randInt(10, 39));
-    while (c == callsignSpoken());
-    return c;
+  auto otherUnit = [&] {
+    if (callsignSpoken() == kChatterUnits[unit % units])
+      ++unit;
+    return std::string(kChatterUnits[unit++ % units]);
   };
   std::string line = kChatter[pick];
   const std::pair<const char*, int> prefixes[] = {
@@ -856,11 +1126,13 @@ void chatterTick(double now, bool onDuty, bool busy)
     if (line.rfind(p.first, 0) == 0)
     {
       const std::string rest = line.substr(strlen(p.first));
-      const std::string who = p.second == 2 ? otherUnit() + " and " + otherUnit() : otherUnit();
+      std::string who = otherUnit();
+      if (p.second == 2)
+        who += " and " + otherUnit();
       line = who + ", " + (p.second ? std::string("%s, ") : std::string()) + rest;
       break;
     }
-  say(core::fmt(line.c_str(), district(elsewhere).c_str()));
+  say(core::fmt(line.c_str(), place));
 }
 
 std::string district(Vector3 at)
@@ -936,5 +1208,6 @@ void later(double seconds, std::function<void()> fn)
 void clearLater()
 {
   g_later.clear();
+  g_thens.clear();
 }
 }

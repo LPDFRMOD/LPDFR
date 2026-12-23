@@ -68,6 +68,10 @@ gets the table with `lpdfrApi()` when LPDFR emits `lpdfr.ready`, and registers a
 loads a new LPDFR. Use this for a mod that also works without LPDFR. Use the plugins folder for a plugin made only
 for LPDFR.
 
+Look the table up again after a reload; don't keep the pointer. `lpdfrApi()` (and every `lpdfr::` helper) does so each
+time. The old LPDFR can stay in memory for some seconds after a reload: it then answers with the new one's table, or
+`NULL` until that is there.
+
 ## Rules
 
 - **Threads.** Call LPDFR from:
@@ -78,7 +82,7 @@ for LPDFR.
   - one of LPDFR's callbacks.
 
   ViceHook runs all of these on the game's script thread. Never call LPDFR from a thread of your own.
-- **Nothing waits.** Calls that change the world are queued and run on LPDFR's script the same frame: stop, arrest,
+- **Nothing waits**, except `spawnPed` and `spawnVehicle` (a few frames). Calls that change the world are queued and run on LPDFR's script the same frame: stop, arrest,
   pursuit, backup, offer a callout, notify, radio. Called from `LpdfrPluginLoad` or one of LPDFR's callbacks, they
   run at once. The events tell you how it went.
 - **LPDFR's callbacks may wait.** They run on LPDFR's script, so you may make peds and vehicles there with ViceHook's
@@ -89,7 +93,7 @@ for LPDFR.
   - your callout in progress ends, and your `onEnded` runs;
   - LPDFR calls your `LpdfrPluginUnload`;
   - your scripts end;
-  - your `subscribe`d events, callouts and menu rows go;
+  - your `subscribe`d events, menu rows and callouts go, those from `registerCalloutsIni` too;
   - **the people and vehicles you made with `spawnPed` / `spawnVehicle`, or `track`ed, are removed.**
 
   The new LPDFR then loads your DLL again from a fresh copy: plugins are loaded from copies in
@@ -115,7 +119,7 @@ they return a `std::string`.
 
 | Function | C++ | |
 |---|---|---|
-| `modVersion()` | `lpdfr::modVersion()` | `"0.9.2"` |
+| `modVersion()` | `lpdfr::modVersion()` | `"0.9.5"` |
 | `isOnDuty()` | `lpdfr::onDuty()` | |
 | `getStatus()` | `lpdfr::status()` | an `LpdfrStatus`, below |
 | `isAvailable()` | `lpdfr::available()` | 10-8 with nothing to deal with for a minute: what dispatch waits for before a call or a crime on patrol |
@@ -191,11 +195,11 @@ they return a `std::string`.
 
 | Function | |
 |---|---|
-| `registerCalloutsIni(ini, source)` | calls written in the [callouts.ini format](CALLOUTS.md); returns how many were added |
+| `registerCalloutsIni(ini, source)` | calls written in the [callouts.ini format](CALLOUTS.md); returns how many were added. They go with your plugin when it's unloaded or turned off |
 | `registerCallout(plugin, &callout)` | a callout your code runs (below); 1 when added. The same id again replaces it |
 | `removeCallout(id)` | |
 | `offerCallout(id, why, cap)` | dispatch offers it now. From your own script it's queued: it returns 1, and the `lpdfr.callout.offered` or `lpdfr.callout.refused` event says how it went. From one of LPDFR's callbacks it runs at once: 0 and a reason when it can't (off duty, busy with a call, the player is busy, unknown id) |
-| `endCallout(outcome)` | ends the call in progress, whichever it is |
+| `endCallout(outcome)` | ends the call in progress, whichever it is. From one of LPDFR's callbacks it ends at once: your `onEnded` runs before `endCallout` returns. In C++ the callout object stays valid until the method that called it returns |
 | `getCallout(&info)` | the call in progress; 0 when there's none |
 | `addCalloutSuspect(ped)` | that person is one of the call's suspects: blipped, and the call knows when they're arrested, escape or die. Works for LPDFR's own calls too |
 
@@ -274,7 +278,7 @@ callbacks run on LPDFR's script.
 | `spawnPed(plugin, model, at, heading)`, `spawnVehicle(...)` | makes a person or vehicle that LPDFR removes when your plugin is reloaded or turned off. These wait a few frames, so call them from your script or LPDFR's callbacks. C++: `lpdfr::spawnPed<Ped>(self, model, x, y, z, heading)` |
 | `track(plugin, entity)`, `untrack(entity)` | something you made another way is cleaned up with the rest, or no longer is |
 | `localVehicleModel()` | a car model from the traffic around the player |
-| `subscribe(plugin, event, handler, ctx)` | LPDFR's events (below), or `"lpdfr.*"` for all of them, at the start of the next frame. LPDFR drops them when it unloads your plugin. C++: `lpdfr::subscribe(self, event, [](const std::string& json) {...})`, and `lpdfr::field(json, "name")` reads a field |
+| `subscribe(plugin, event, handler, ctx)` | LPDFR's events (below), at the start of the next frame. A `*` at the end takes every event that begins that way: `"lpdfr.ped.*"`, or `"lpdfr.*"` for all of them (requests from other mods included). LPDFR drops them when it unloads your plugin. C++: `lpdfr::subscribe(self, event, [](const std::string& json) {...})`, and `lpdfr::field(json, "name")` reads a field |
 | `unsubscribe(id)` | |
 
 ## Events

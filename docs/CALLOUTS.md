@@ -18,8 +18,9 @@ LPDFR reads its calls in this order. A later section with the same `[id]` replac
 4. Calls registered through the API.
 
 To turn off a built-in call, add its section with `enabled=0`. After editing the files, choose
-**Settings → Reload callouts.ini** (or `lpdfr reload` in the ViceHook console). Anything wrong is
-reported in `ViceHook.log`.
+**Settings → Reload callouts.ini** (or `lpdfr reload` in the ViceHook console). Anything wrong (a key or
+kind that doesn't exist, a twist that isn't understood, a call left out) is reported in `lpdfr.log` and
+`ViceHook.log` with the file and the line. Save the files as UTF-8.
 
 ## The call format
 
@@ -47,6 +48,7 @@ event=arrive -> radio:{callsign}, caller says the suspects are still inside.
 | `details` | What the caller reported (shown when you respond). |
 | `on_scene` | Shown when you arrive (optional). |
 | `kind` | `single` (people on foot), `assault` (an attacker and a victim), `group` (people fighting each other), `driver`, `racers` (two drivers), `officer` (someone attacking an officer) |
+| `place` | Where it happens, for people on foot: `store`, `gas`, `bar`, `food`, `bank`, `park`, `venue`, `home`, `gym` or `street`, one or several (`store,gas`). LPDFR picks a named place of that kind at the right distance, or a street when there is none. Left out, LPDFR's own calls go where they fit and others happen on a street. Driving calls always happen on the road. |
 | `suspects` | How many people, for `single` and `group` calls: `2` or a range like `1-3` (up to 4). |
 | `comply` / `flee` / `fight` | How likely each reaction is when you arrive (relative weights). |
 | `armed` | Percent chance each suspect has a gun. |
@@ -54,6 +56,7 @@ event=arrive -> radio:{callsign}, caller says the suspects are still inside.
 | `weight` | How often the call comes up compared with the others. `0`: only when a mod offers it through the API. |
 | `code` | `2` respond normally, `3` lights and siren. |
 | `enabled` | `0` turns the call off. |
+| `case` | The [investigation](wiki/Playing-a-Shift.md#investigating-a-call) it gets: another call's id (`case=roadrage`), or `none`. Left out: its own, or one that fits its kind. |
 
 ### Text variants and placeholders
 
@@ -69,6 +72,7 @@ These placeholders are filled in:
 | `{distance}` | Its distance from you. |
 | `{desc}` | Dispatch's description of the suspect ("no description yet" until there is one). |
 | `{callsign}` | Your callsign. |
+| `{place}` | The named place it happens at ("the scene" on a street). |
 
 ### Twists (`event=`)
 
@@ -149,7 +153,7 @@ LPDFR listens on ViceHook's event bus. Every event carries JSON text. Lua mods u
 | `lpdfr.callout.on_scene` | `{"id", "title", "x", "y", "z", "suspects"}` |
 | `lpdfr.callout.twist` | `{"id", "event"}` (the index of the `event=` line that fired) |
 | `lpdfr.callout.suspect` | `{"id", "outcome"}` (arrested, escaped, neutralized, ...) |
-| `lpdfr.callout.ended` | `{"id", "title", "outcome"}` |
+| `lpdfr.callout.ended` | `{"id", "title", "outcome"}`. Every offered call ends with one; the outcome is `Cancelled` when it was declined, timed out, or dropped because you died or went off duty |
 
 ### A Lua example
 
