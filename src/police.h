@@ -2,6 +2,7 @@
 
 #include "game.h"
 #include "ui.h"
+#include "careerrules.h"
 
 namespace persona
 {
@@ -49,6 +50,9 @@ struct Override
   int attitude = -1;
   std::string first, last; // their name (plugins); empty: their own
   std::string license;     // "Valid", "Suspended", "Expired", "None"; empty: their own
+  // Someone on file coming back (criminals.cpp): -1 keeps their own.
+  int age = -1, day = -1, month = -1, priors = -1, trait = -1, nerve = -1;
+  int contraband = -1; // 1: holding something (a corner deal)
 };
 void setOverride(const Ped& p, const Override& o);
 
@@ -236,6 +240,10 @@ bool known(const Ped& p);
 bool inCustody(const Ped& p);
 bool isSuspect(const Ped& p);
 bool isStopped(const Ped& p);
+// Someone giving up with a gun in hand drops it (and says so). TRUE when they had one.
+bool disarm(const Ped& p);
+// The car you have pulled over (or are pulling over) and who is at the wheel.
+bool trafficStop(Vehicle* car, Ped* driver, bool* pulling);
 void addSuspect(const Ped& p);
 void dropSuspect(const Ped& p);
 // The car they came in, while they're standing beside it: theirs to run, search and tow, and to go back to.
@@ -392,7 +400,7 @@ extern int distance;
 namespace pursuit
 {
 // Starts (or joins) a pursuit of this person, in a vehicle or on foot.
-void start(const Ped& suspect, const char* reason);
+void start(const Ped& suspect, const char* reason, bool autoUnits = true); // autoUnits FALSE: you call for more
 bool active();
 bool involves(const Ped& p);
 // Someone this pursuit lost: callouts end with "escaped".
@@ -424,6 +432,23 @@ bool hidden(const Vehicle& v);
 void airCalledOut(Vector3 at);
 }
 
+// Fire calls and the fire department (fire.cpp).
+namespace fire
+{
+void tick(double now);
+void clear();
+// A fire call's fire (callouts.cpp): lit at AT (CAR: the car that is burning, if one).
+void ignite(Vector3 at, const Vehicle& car);
+void extinguish();
+bool burning();
+bool doused();         // the crew put the call's fire out
+bool sent();           // a truck is on its way, at work or leaving
+void ready(bool yes);  // the crew wait at the scene until then
+void request();        // you call them over the radio
+void addRows(ui::Items& items);
+std::string hudLine();
+}
+
 // The coroner's van collects someone EMS couldn't revive (coroner.cpp).
 namespace coroner
 {
@@ -440,6 +465,8 @@ namespace transport
 void request();
 void call(); // the same, asked for over the radio first
 bool busy();
+void book(const Ped& p, const char* how); // booked without riding in its car
+bool escort(const Vehicle& ambulance, const std::vector<Ped>& patients); // follow this ambulance to hospital
 // TRUE for someone the transport unit has taken over (contacts leaves them alone).
 bool carrying(const Ped& p);
 void tick(double now);
@@ -553,8 +580,12 @@ void clear();
 void reload();
 // Stop (or let go) all traffic within `radius` m of where you stand.
 void stopTraffic(bool on, float radius = 40.f);
-// "Shots fired, 10-99": dispatch is told and two Code 3 units are sent (also called when you fire a gun).
+// "Shots fired, 10-99": dispatch is told and two Code 3 units are sent. Never by itself: after shots you're asked
+// ("10-99?"), and it's also a voice command and a radio row.
 void shotsFired();
+bool offering();                 // the "10-99?" prompt is up
+bool gunfight();                 // someone else has been firing in the last minute and a half
+bool shootingLately(const Ped& p); // fired in the last few seconds
 bool trafficStopped();
 float trafficRadius();
 // People attacking you or your backup (in combat with you or them, or who just hurt you): backup fights them.
@@ -675,6 +706,15 @@ void clear();
 
 namespace backup
 {
+// An officer of a unit that is with you: that one unit can be sent back.
+bool canDismiss(const Ped& p);
+void dismissUnit(const Ped& p);
+// A medic for this person in particular (dead, hurt or not). A prisoner then goes to hospital with a police escort.
+void medic(const Ped& p);
+bool medicHas(const Ped& p);     // your prisoner, on the way to hospital with the ambulance
+bool medicWaiting(const Ped& p); // asked for, not seen to yet
+std::vector<Ped> medicPrisoners(); // your prisoners still waiting for, or with, the medics
+bool hospitalRun();                // a prisoner is in an ambulance
 enum class Type
 {
   Patrol2, // a patrol car, Code 2 (urgent, no siren)
@@ -763,6 +803,10 @@ extern int minutes;
 void tick(double now);
 void clear();
 void saveSettings();
+// Someone tells you about one: it starts now, and `line` is what they say. FALSE: nothing can happen here.
+bool report(std::string* line);
+// A priority patrol area: the next one comes within `seconds`.
+void hurry(double seconds);
 // A crime on patrol going on now ("A fight nearby: break it up"): FALSE when none.
 bool status(std::string* what);
 } // namespace ambient
@@ -794,3 +838,76 @@ namespace discord
 void tick(double now);
 void shutdown(bool wait);
 } // namespace discord
+
+namespace court
+{
+// The most serious of these charges: 1 a minor offence, 10 the worst.
+int severity(const std::vector<std::string>& charges);
+} // namespace court
+
+// Persistent criminals and BOLOs (criminals.cpp).
+namespace criminals
+{
+void fled(const Ped& p);    // they ran: who they are is noted now
+void escaped(const Ped& p); // and got away: wanted until brought in
+void booked(const Ped& p, const std::vector<std::string>& charges);
+void letGo(const Ped& p, bool cited);
+void died(const Ped& p);
+void tick(double now);
+void clear();
+void open(); // the BOLO and criminal files page
+} // namespace criminals
+
+// Other units' incidents on the radio, some of which you can join (dispatch.cpp).
+namespace dispatch
+{
+void tick(double now);
+void clear();
+void addRows(ui::Items& items);
+bool enabled();              // lpdfr.ini dispatch_incidents
+bool engaged();              // you're at another unit's scene or in their pursuit
+std::vector<Ped> officers(); // the officer you're helping
+std::vector<Ped> hostiles(); // the ones attacking them
+} // namespace dispatch
+
+// Rank, certifications, commendations, hearings and transfers (career.cpp).
+namespace career
+{
+void tick(double now);
+void open();
+bool enabled(); // career mode, chosen when going on duty
+void modeRow(ui::Items& items, std::function<void()> changed); // the on/off row
+void shiftStarted();
+void shiftEnded();
+std::string shiftLine(); // for the end of watch summary
+void boloArrest(const std::string& name);
+void assisted(const std::string& unit);
+void booked(const std::vector<std::string>& charges);
+bool has(careerrules::Cert c);
+int pursuitUnits();
+float surrenderBonus();
+int swatAccuracy();
+bool investigator();
+std::string rankName();
+std::string homeDepartment(); // "" before the first shift
+int suspendedSeconds();       // 0: not suspended
+} // namespace career
+
+// The neighbourhood remembers: residents, hotspots, crime scenes (town.cpp).
+namespace town
+{
+void tick(double now);
+void clear();
+void open();                                 // the priority patrol areas page
+void released(const Ped& p, bool cited);     // let go after a stop
+void helped(const Ped& p);                   // you took their report
+void incident(Vector3 at, float amount);     // trouble here
+bool hot(Vector3 at);                        // a priority patrol area
+} // namespace town
+
+// The street reacting to you: traffic, presence, rolling backup, flag-downs, accidents (street.cpp).
+namespace street
+{
+void tick(double now);
+void clear();
+} // namespace street

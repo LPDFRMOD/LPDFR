@@ -2,10 +2,10 @@
 //  - Calm bystanders: the game's "shocking events" (sirens, a drawn gun, a crash, a body) make passers-by panic,
 //    run and drive off wildly. On duty they're suppressed, so the street stays calm around police work.
 //    lpdfr.ini: calm_bystanders = 0 turns it off.
-//  - Shots fired: when you fire a gun (not the taser) dispatch is told at once, "shots fired, 10-99", and two
-//    Code 3 units are sent. lpdfr.ini: shots_fired_backup = 0 turns it off.
+//  - Shots fired: when you fire a gun (not the taser) or are shot at, you're asked "10-99?". Press the Context
+//    button and two Code 3 units are sent; ignore it and nothing is. lpdfr.ini: shots_fired_backup = 0: never asked.
 //  - Under fire: anyone in a fight with you or your backup, or who just hurt you, is an attacker. Backup units
-//    on scene take them on, and being shot at calls the 10-99 like firing yourself.
+//    on scene take them on, and if they run for it a pursuit starts and the officers go after them.
 //  - Traffic control: from the radio page, stop all traffic within a radius of where you stand (shown on the
 //    map); drivers wait until you open the road again or walk well away.
 #include "api.h"
@@ -28,6 +28,9 @@ constexpr double kShotsCooldown = 150.0;
 
 bool g_loaded = false, g_calm = true, g_shotsBackup = true;
 double g_nextRemove = 0, g_lastShotsCall = -1e9, g_nextShotCheck = 0;
+double g_offerUntil = -1e9, g_lastAttackerShot = -1e9;
+constexpr double kOfferFor = 12.0; // how long the "10-99?" prompt stays after the last shot
+std::vector<Ped> g_watch;          // armed people near you: watched every frame for a shot
 
 // Attackers
 constexpr uint64_t kInCombatWith = 0x9959D871B7A60E03ull;  // IS_PED_IN_COMBAT(ped, target)
@@ -37,6 +40,10 @@ struct Attacker
 {
   Ped ped;
   double seen;
+  double lastShot = -1e9; // fired a shot
+  int away = 0;           // scans in a row running away from you
+  Vector3 lastPos{};
+  bool placed = false;    // lastPos is set
 };
 std::vector<Attacker> g_attackers;
 double g_nextAttackScan = 0;
@@ -82,6 +89,96 @@ void calmTick(double now)
   }
 }
 
+// Shots: asked, never called for you. The prompt stays a few seconds past the last shot; ignored, nothing is sent.
+void offerShots(double now)
+{
+  if (!g_shotsBackup || callouts::in1099() || now - g_lastShotsCall < kShotsCooldown)
+    return;
+  if (now >= g_offerUntil)
+  {
+    core::log("shots fired: asking about a 10-99");
+    ui::toast("10-99?", {input::prompt(input::Action::Context) + ": officer needs assistance",
+                         "Ignore it to handle this yourself"}, kOfferFor);
+  }
+  g_offerUntil = now + kOfferFor;
+}
+
+void offerTick(double now)
+{
+  if (now >= g_offerUntil)
+    return;
+  if (callouts::in1099() || game::dead(game::me()))
+  {
+    g_offerUntil = -1e9;
+    return;
+  }
+  if (ui::isOpen())
+    return;
+  ui::hint(input::Action::Context, "10-99? Call for help");
+  if (input::pressed(input::Action::Context))
+  {
+    g_offerUntil = -1e9;
+    scene::shotsFired();
+  }
+}
+
+// An armed person near you is checked every frame: a shot lasts one frame or two, and looking twice a second
+// missed most of them.
+void gunfireTick(double now)
+{
+  if (!game::has(kIsShooting))
+    return;
+  const Ped me = game::me();
+  for (const Ped& p : g_watch)
+  {
+    if (!game::exists(p) || game::dead(p) || contacts::inCustody(p) ||
+        !(vh::invoke<uint64_t>(kIsShooting, p) & 0xFF) || game::dist(game::pos(p), game::pos(me)) > 80.f)
+      continue;
+    auto it = std::find_if(g_attackers.begin(), g_attackers.end(), [&](const Attacker& a) { return a.ped == p; });
+    if (it == g_attackers.end())
+    {
+      g_attackers.push_back({p, now});
+      it = g_attackers.end() - 1;
+      core::log("under fire: %s opens fire (%.0f m away)", game::ref(p).c_str(), game::dist(game::pos(p), game::pos(me)));
+    }
+    it->seen = it->lastShot = g_lastAttackerShot = now;
+    offerShots(now);
+  }
+}
+
+// Someone who attacked and now runs for it: a pursuit, so the officers with you go after them instead of standing
+// there (or shooting them in the back).
+void fleeCheck(std::vector<Attacker>& list, const char* reason, double now)
+{
+  const Ped me = game::me();
+  const std::vector<Ped> others = dispatch::hostiles(); // another unit's incident: theirs to chase
+  for (Attacker& a : list)
+  {
+    if (!game::exists(a.ped) || game::dead(a.ped) || contacts::inCustody(a.ped) || contacts::isStopped(a.ped) ||
+        pursuit::involves(a.ped) || game::storyPed(a.ped) || std::find(others.begin(), others.end(), a.ped) != others.end())
+      continue;
+    const Vector3 at = game::pos(a.ped), mine = game::pos(me);
+    const bool car = game::inVehicle(a.ped);
+    bool leaving = false;
+    if (a.placed)
+    {
+      // Moved since the last look, and away from you (not just further off because you moved).
+      const float mx = at.x - a.lastPos.x, my = at.y - a.lastPos.y, ox = at.x - mine.x, oy = at.y - mine.y;
+      const float moved = std::sqrt(mx * mx + my * my), off = std::sqrt(ox * ox + oy * oy);
+      const bool running = moved > (car ? 4.f : 1.1f) && moved < 40.f && off > 1.f && (mx * ox + my * oy) > 0.6f * moved * off;
+      leaving = (running || game::fleeing(a.ped)) && now - a.lastShot > 2.5 && off > 14.f;
+    }
+    a.lastPos = at;
+    a.placed = true;
+    a.away = leaving ? a.away + 1 : 0;
+    if (a.away < 4)
+      continue;
+    a.away = 0;
+    core::log("under fire: %s is running for it: pursuit", game::ref(a.ped).c_str());
+    pursuit::start(a.ped, reason, false);
+  }
+}
+
 void shotsTick(double now)
 {
   if (!g_shotsBackup || now - g_lastShotsCall < kShotsCooldown || !game::has(kIsShooting))
@@ -92,8 +189,7 @@ void shotsTick(double now)
   const uint32_t w = game::has(kHeldWeapon) ? uint32_t(vh::invoke<uint64_t>(kHeldWeapon, me)) : 0;
   if (w == kUnarmed || std::find(std::begin(kTasers), std::end(kTasers), w) != std::end(kTasers))
     return;
-  core::log("shots fired: weapon %08X", w);
-  shotsFired();
+  offerShots(now);
 }
 bool yesB(uint64_t v)
 {
@@ -120,11 +216,15 @@ void attackersTick(double now)
   g_lastHealth = health;
   const std::vector<Ped> officers = backup::officers();
   bool newOne = false;
+  g_watch.clear();
   for (const Ped& p : game::nearbyPeds(150.f, 64))
   {
     if (!game::exists(p) || game::dead(p) || p == me || game::isPlayer(p) || !game::isHuman(p) || game::isCop(p) ||
-        contacts::inCustody(p) || std::find(officers.begin(), officers.end(), p) != officers.end())
+        contacts::inCustody(p) || std::find(officers.begin(), officers.end(), p) != officers.end() ||
+        (partner::present() && p == partner::ped()))
       continue;
+    if (g_watch.size() < 24 && game::armed(p) && game::dist(game::pos(p), game::pos(me)) < 90.f)
+      g_watch.push_back(p);
     // An attacker: someone firing a gun near you, or someone armed who is fighting you or an officer, or who just
     // hurt you. A person you stopped, or who's in custody, is never one unless they open fire (a driver on a
     // traffic stop was taken for an attacker once, and backup shot him).
@@ -147,23 +247,32 @@ void attackersTick(double now)
     if (!attacking)
       continue;
     auto it = std::find_if(g_attackers.begin(), g_attackers.end(), [&](const Attacker& a) { return a.ped == p; });
+    if (shooting)
+      g_lastAttackerShot = now;
     if (it != g_attackers.end())
+    {
       it->seen = now;
+      if (shooting)
+        it->lastShot = now;
+    }
     else
     {
       g_attackers.push_back({p, now});
+      if (shooting)
+        g_attackers.back().lastShot = now;
       newOne = true;
       core::log("under fire: %s is attacking (%.0f m away)", game::ref(p).c_str(), game::dist(game::pos(p), game::pos(me)));
     }
   }
-  // Shot at with a gun: the same 10-99 as firing yourself.
-  if (newOne && g_shotsBackup && now - g_lastShotsCall >= kShotsCooldown && game::has(kIsShooting))
+  // Attacked with a gun: asked about a 10-99, like firing yourself.
+  if (newOne)
     for (const Attacker& a : g_attackers)
-      if (yesB(vh::invoke<uint64_t>(kIsShooting, a.ped)) || game::armed(a.ped))
+      if (a.lastShot == now || game::armed(a.ped))
       {
-        shotsFired();
+        offerShots(now);
         break;
       }
+  fleeCheck(g_attackers, "Fled after attacking officers", now);
 }
 
 // What the game thinks of your fists, for the log: twice a fight at most, twelve times a session.
@@ -203,6 +312,8 @@ void brawlTick(double now)
   std::vector<Ped> ours = backup::officers();
   if (partner::present())
     ours.push_back(partner::ped());
+  for (const Ped& o : dispatch::officers())
+    ours.push_back(o);
   bool atYou = false;
   for (const Ped& p : game::nearbyPeds(45.f, 40))
   {
@@ -290,9 +401,27 @@ std::vector<Ped> attackers()
   return out;
 }
 
+bool offering()
+{
+  return core::now() < g_offerUntil;
+}
+
+bool gunfight()
+{
+  return core::now() - g_lastAttackerShot < 90.0;
+}
+
+bool shootingLately(const Ped& p)
+{
+  const double now = core::now();
+  return std::any_of(g_attackers.begin(), g_attackers.end(),
+                     [&](const Attacker& a) { return a.ped == p && now - a.lastShot < 4.0; });
+}
+
 void shotsFired()
 {
   const double now = core::now();
+  g_offerUntil = -1e9;
   g_lastShotsCall = now;
   const Ped me = game::me();
   const std::string where = radio::district(game::pos(me));
@@ -434,7 +563,17 @@ void tick(double now)
     shotsTick(now);
   }
   attackersTick(now);
+  gunfireTick(now);
   brawlTick(now);
+  {
+    static double s_nextFled = 0;
+    if (now >= s_nextFled)
+    {
+      s_nextFled = now + 0.5;
+      fleeCheck(g_brawlers, "Fled after assaulting an officer", now);
+    }
+  }
+  offerTick(now);
   trafficTick(now);
 }
 
@@ -443,6 +582,8 @@ void clear()
   stopTraffic(false);
   g_attackers.clear();
   g_brawlers.clear();
+  g_watch.clear();
+  g_offerUntil = g_lastAttackerShot = -1e9;
   g_lastHealth = g_brawlHealth = -1;
   g_fistsUntil = 0;
 }

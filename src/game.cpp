@@ -1383,6 +1383,11 @@ bool roadsideSpot(const Vehicle& v, Vector3* out)
     // Ahead of the car, near its road (not a parallel street), not a full u-turn away.
     if (along < 12.f || along > d + 25.f || std::fabs(across) > 14.f)
       continue;
+    bool taken = false; // a car is there already: the next place along
+    for (const Vehicle& other : nearbyVehicles(90.f, 40))
+      taken = taken || (!(other == v) && exists(other) && dist(pos(other), s) < 6.5f);
+    if (taken)
+      continue;
     if (across > 0.5f)
     {
       *out = s;

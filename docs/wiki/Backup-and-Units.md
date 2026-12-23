@@ -73,12 +73,27 @@ Units are never dropped right on top of you. `lpdfr.log` says how each unit came
     called for you: a van with two attendants drives in, loads the body on a gurney and takes it away;
   - **hurt**: treated. The badly hurt walk to the ambulance with a medic and are driven to hospital, lights and
     siren; the others are let go;
-  - **your prisoner** is treated and stays your prisoner; a suspect who was brought back is yours to take in;
+  - **your prisoner** (when you didn't call the medic for them in particular) is treated and stays your prisoner;
+    a suspect who was brought back is yours to take in;
   - **you**: stand still by the medic and you're patched up.
 
   Before they leave, a medic walks over and tells you what they did. Medics stay until they're done, even
   when your backup is released. They walk everywhere: one is only placed beside a patient when they can't get
   there and you can't see it.
+
+## A medic for one person
+Look at someone, hold LT (or the right mouse button) and pick **Call medic** (also in the full menu, and on a
+body). They are seen to first, and someone dead is brought back. While a medic unit is on its way or on scene,
+calling a medic for another person adds them to the same unit.
+
+For a prisoner the command reads **Call medic (hospital)**. After treatment they ride to hospital in the
+ambulance, a police car follows with lights and siren, and they are booked there and counted as your arrest.
+If you also ask for a transport unit while they are waiting for the medic, that car follows the ambulance.
+Otherwise a unit already with you goes, or one is sent.
+
+## Sending them back
+Look at one of your backup officers and hold LT (or the right mouse button): **Dismiss this unit** sends that
+unit back to patrol, **Dismiss all backup** sends every police unit. Medics stay until they are done.
 
 ## Their cars
 Units come in your department's real cars, copied from the station lot: the right paint, livery, light bar
@@ -125,7 +140,17 @@ They also keep you informed, once per person or event:
 On the radio page: stop all traffic within 25, 50, 100 or 150 m of you. The area shows in red on the map,
 and traffic waits until you open the road again or go 100 m past the edge of the area.
 
+## On scene and leaving
+- Officers get out one after another, the first checks in with you, and some walk out to keep watch or hold back onlookers.
+- Once a fight or chase has been over for a while and the job goes on (a prisoner, a scene), extra units clear and one stays
+  (two with three or more prisoners).
+- When the job is done, units clear one at a time with their own radio call. Units still on the way turn back.
+- **Release** also sends them off one at a time, a few seconds apart; in the middle of a fight or chase they go at once.
+- Trouble starting again keeps anyone who hasn't left yet with you.
+- `backup_dynamic = 0` in the settings file turns this off.
+
 ## Automatic backup
-- **Shots fired:** firing a gun or being shot at sends two Code 3 units (`shots_fired_backup`).
+- **Shots fired:** you are asked "10-99?"; answer and two Code 3 units are sent (`shots_fired_backup = 0`: never asked).
+- **Shooting on a scene:** officers there engage, units about to drive off turn back, and a shooter who runs is chased.
 - **Pursuits:** two Code 3 units join every pursuit (`pursuit_auto_backup`), and an air unit searches when
   you lose sight of the suspect (`pursuit_air_search`).

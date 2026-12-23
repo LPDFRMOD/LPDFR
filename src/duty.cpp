@@ -652,6 +652,7 @@ void set(bool want)
     g_shift = Stats{};
     g_shiftStart = core::now();
     ++g_career.shifts;
+    career::shiftStarted();
     game::storyPaused(true);
     if (g_department.empty())
       g_department = jurisdiction();
@@ -670,9 +671,14 @@ void set(bool want)
   }
   else
   {
+    dispatch::clear();
+    criminals::clear();
+    town::clear();
+    street::clear();
     pursuit::clear();
     transport::clear();
     coroner::clear();
+    fire::clear();
     tow::clear();
     callouts::clear();
     backup::clear();
@@ -691,13 +697,15 @@ void set(bool want)
     g_department.clear();
     g_pendingDept.clear();
     g_startCar = 0;
+    career::shiftEnded();
     radio::call("ten seven, end of watch.");
     radio::say(core::fmt("Copy %s, ten seven. Good work today.", radio::callsignSpoken().c_str()));
     ui::toast("End of watch: " + radio::callsign(),
               {core::fmt("Time on duty: %d:%02d", int(core::now() - g_shiftStart) / 3600,
                          (int(core::now() - g_shiftStart) / 60) % 60),
                core::fmt("Arrests %d   Citations %d   Warnings %d", g_shift.arrests, g_shift.citations, g_shift.warnings),
-               core::fmt("Calls %d   Pursuits %d   Stops %d", g_shift.callouts, g_shift.pursuits, g_shift.stops)},
+               core::fmt("Calls %d   Pursuits %d   Stops %d", g_shift.callouts, g_shift.pursuits, g_shift.stops),
+               career::shiftLine()},
               10.0);
   }
   save();
@@ -827,12 +835,17 @@ bool goToStation(const Station& s)
 // After dying on duty: the scene you left is cleared (chases, units, calls, prisoners, crimes, K9).
 void clearAfterDeath()
 {
+  dispatch::clear();
+  criminals::clear();
+  town::clear();
+  street::clear();
   ambient::clear();
   tactics::clear();
   k9::clear();
   pursuit::clear();
   transport::clear();
   coroner::clear();
+  fire::clear();
   tow::clear();
   callouts::clear();
   backup::clear();
@@ -1298,6 +1311,8 @@ void clockInHere(const std::string& chosenModel, bool stayHere)
 {
   if (g_on)
     return;
+  if (const int s = career::suspendedSeconds())
+    return core::notify("You're suspended for another %d:%02d. Turn Career mode off to play anyway.", s / 60, s % 60);
   if (game::inVehicle(game::me()))
     return core::notify("Get out of your vehicle to change into uniform, then go on duty.");
   const Station* s = homeStation();
@@ -1348,17 +1363,20 @@ void openClockIn()
     return;
   static int s_uniform = 0, s_agency = -1;
   static bool s_stayHere = false;
-  // Each time the page opens, the agency starts as the jurisdiction you're in.
-  {
+  // Each time the page opens, the agency starts as the jurisdiction you're in (career mode: your own department).
+  static const auto preselect = [] {
     const std::vector<std::string> names = agencyNames();
-    const std::string here = jurisdiction();
+    // Your own department once you have one (a transfer changes it), else whoever polices here.
+    const std::string home = career::homeDepartment();
+    const std::string here = home.empty() ? jurisdiction() : home;
     s_agency = 0;
     for (size_t i = 0; i < names.size(); ++i)
       if (shortName(names[i]) == shortName(here))
         s_agency = int(i);
     g_pendingDept = names.empty() ? std::string(kDefaultDepartment) : names[size_t(s_agency)];
     s_uniform = 0;
-  }
+  };
+  preselect();
   ui::push({"Go on duty", [](ui::Items& items) {
               const std::vector<std::string> names = agencyNames();
               s_agency = std::max(0, std::min(int(names.size()) - 1, s_agency));
@@ -1413,6 +1431,7 @@ void openClockIn()
                                            "The car you start with: one of " + sname + "'s, in their livery.",
                                            [cars](int i) { g_startCar = i > 0 ? cars[size_t(i - 1)].key : 0; }));
               }
+              career::modeRow(items, [] { preselect(); });
               items.push_back(ui::section(""));
               items.push_back(ui::colored(ui::action("Start shift: " + sname,
                                                      s_stayHere ? "You change into uniform here and start your shift."
@@ -1427,6 +1446,8 @@ void openClockIn()
 
 void clockIn()
 {
+  if (const int s = career::suspendedSeconds())
+    return core::notify("You're suspended for another %d:%02d. Turn Career mode off to play anyway.", s / 60, s % 60);
   ui::show(uniform::picker([] {
     set(true);
     ui::close();

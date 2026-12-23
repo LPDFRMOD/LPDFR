@@ -1,7 +1,7 @@
 # Customising
 
 ## Callouts (`callouts.ini`)
-35 calls ship with LPDFR, from suspicious persons and DUIs to burglaries, carjackings, bar fights, people in
+59 calls ship with LPDFR, from suspicious persons and DUIs to burglaries, carjackings, bar fights, people in
 crisis, getaway cars and street takeovers. Each call has text that varies, a number of suspects, how likely
 they are to comply, run or fight, and **twists** (an accomplice shows up, a suspect pulls a gun).
 

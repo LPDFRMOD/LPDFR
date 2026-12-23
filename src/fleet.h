@@ -59,6 +59,8 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
                      const std::string& uniform = "");
 // The first ped model that can be made here.
 Ped spawnPed(const std::vector<std::string>& models, Vector3 at, float heading);
+// A point put on the ground just under it (unchanged when the ground there isn't known).
+Vector3 onGround(Vector3 at);
 
 // Every tick: rebuilt cars are checked for a few seconds and parts the game changed are fitted again.
 void upkeep(double now);

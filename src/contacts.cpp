@@ -768,6 +768,8 @@ void book(const Ped& p)
   const std::vector<std::string> list = persona::charges(p);
   court::file(who, list, persona::of(p).priorArrests);
   ui::toast("Booked: " + who, list, 10.0);
+  criminals::booked(p, list);
+  career::booked(list);
   core::log("booked %s: %d charge(s)", who.c_str(), int(list.size()));
   {
     std::string charges;
@@ -998,8 +1000,10 @@ void handsUpOrder(const Ped& p)
     c0.felony = Felony::Hold; // stops a walk back where they are
   game::keep(p);
   game::ignoreWorld(p, true);
+  const bool gun = disarm(p);
   game::handsUp(p, game::me(), 15000);
-  radio::react(p, radio::Line::HandsUp);
+  if (!gun)
+    radio::react(p, radio::Line::HandsUp);
   if (Contact* cc = find(p))
     cc->nextTask = core::now() + 15.0;
 }
@@ -1057,6 +1061,24 @@ std::string status(const Ped& p)
   return s;
 }
 
+// Someone giving up with a gun in their hand lets go of it first (and says so, not "I'm not armed!"). TRUE when
+// they had one.
+bool disarm(const Ped& p)
+{
+  if (!game::armed(p))
+    return false;
+  if (game::has(0x1AFD2C98310B39A2ull))
+    WEAPON::MAKE_PED_DROP_WEAPON(p, TRUE, 0, FALSE, FALSE);
+  if (game::armed(p)) // still in hand: put away
+    WEAPON::SET_CURRENT_PED_WEAPON(p, 0xA2719263u, TRUE, 0, FALSE, FALSE, 0);
+  persona::conduct(p).weaponFound = true;
+  static const char* const kDrop[] = {"Okay, okay! I'm dropping it!", "Alright, it's down! Don't shoot!",
+                                      "Gun's down! My hands are up!"};
+  radio::pedSay(p, kDrop[core::randInt(0, 2)], true);
+  core::log("disarm: %s drops their gun", game::ref(p).c_str());
+  return true;
+}
+
 // At gunpoint: "drop it, hands up". Runners and fighters may give up; anyone else complies.
 void orderSurrender(const Ped& p)
 {
@@ -1072,11 +1094,14 @@ void orderSurrender(const Ped& p)
     {
       if (!callouts::demandSurrender(p))
         core::notify("%s won't give up!", persona::name(p).c_str());
+      else
+        disarm(p);
       return;
     }
   Contact* c = find(p);
   if (c && c->role == Role::Custody)
     return;
+  const bool gun = disarm(p);
   game::clearTasks(p, !game::inVehicle(p));
   stop(p, false, true); // at gunpoint: a high-risk stop where they are (a driver stays put, no pulling over)
   if (!game::inVehicle(p))
@@ -1084,7 +1109,8 @@ void orderSurrender(const Ped& p)
     game::handsUp(p, game::me(), 20000);
     hold(p, 20.0);
   }
-  radio::react(p, radio::Line::HandsUp);
+  if (!gun)
+    radio::react(p, radio::Line::HandsUp);
 }
 
 std::vector<ContextAction> baseActions(const Ped& p)
@@ -1282,6 +1308,8 @@ std::vector<ContextAction> contextActions(const Ped& p)
     if (!dup)
       out.push_back(a);
   }
+  if (game::exists(p) && p != game::me())
+    out.push_back({inCustody(p) ? "Call medic (hospital)" : "Call medic", [p] { backup::medic(p); }});
   return out;
 }
 
@@ -1291,6 +1319,20 @@ void bookAll()
   for (const Ped& p : custody())
     if (game::distTo(p) < 25.f || seatedIn(p, g_lastVehicle))
       book(p);
+}
+
+bool trafficStop(Vehicle* car, Ped* driver, bool* pulling)
+{
+  for (const Contact& c : g_list)
+    if (c.role == Role::Stopped && c.pull != Pull::None && !c.highRisk && game::exists(c.vehicle) && game::exists(c.ped) &&
+        game::driverOf(c.vehicle) == c.ped)
+    {
+      *car = c.vehicle;
+      *driver = c.ped;
+      *pulling = c.pull == Pull::Pulling;
+      return true;
+    }
+  return false;
 }
 
 bool known(const Ped& p)
@@ -1418,7 +1460,7 @@ void stop(const Ped& p, bool mayFlee, bool parked)
     Vector3 spot;
     const bool found = game::speed(v) >= 2.f && !core::chance(0.12f) && game::roadsideSpot(v, &spot);
     if (!found || !game::driveTo(p, v, spot, std::min(8.f, std::max(4.f, game::speed(v) * pace)),
-                                 game::drive::kNormal, 2.f))
+                                 game::drive::kNormal | 0x3C, 2.f)) // (0x3C: steer round what's in the way)
     {
       game::haltVehicle(v, p);
       c.pull = Pull::Parked;
@@ -1527,7 +1569,7 @@ void pullIn(Contact& c, double now)
   c.pullUntil = now + 10.0;
   game::indicators(c.vehicle, false, true);
   if (game::speed(c.vehicle) >= 2.f && game::roadsideSpot(c.vehicle, &spot) &&
-      game::driveTo(c.ped, c.vehicle, spot, std::min(7.f, std::max(4.f, game::speed(c.vehicle) * 0.6f)), game::drive::kNormal, 2.f))
+      game::driveTo(c.ped, c.vehicle, spot, std::min(7.f, std::max(4.f, game::speed(c.vehicle) * 0.6f)), game::drive::kNormal | 0x3C, 2.f))
     c.pullSpot = spot;
   else
   {
@@ -1837,6 +1879,8 @@ void leaveAfter(const Ped& who, const Vehicle& car, double wait, int tries)
 
 void releaseNow(const Ped& p, bool cited)
 {
+  criminals::letGo(p, cited); // while we still know who they are
+  town::released(p, cited);
   if (!g_quietRelease && game::exists(p))
     radio::react(p, cited ? radio::Line::Cited : radio::Line::Released);
   g_quietRelease = false;
@@ -2040,7 +2084,7 @@ std::vector<Ped> custodyOnFoot()
 {
   std::vector<Ped> out;
   for (const Contact& c : g_list)
-    if (c.role == Role::Custody && c.arrestUntil == 0 && !seatedIn(c.ped, g_lastVehicle))
+    if (c.role == Role::Custody && c.arrestUntil == 0 && !seatedIn(c.ped, g_lastVehicle) && !backup::medicHas(c.ped) && !backup::medicWaiting(c.ped))
       out.push_back(c.ped);
   return out;
 }
@@ -2049,7 +2093,7 @@ std::vector<Ped> custodyInCar()
 {
   std::vector<Ped> out;
   for (const Contact& c : g_list)
-    if (c.role == Role::Custody && c.arrestUntil == 0 && seatedIn(c.ped, g_lastVehicle))
+    if (c.role == Role::Custody && c.arrestUntil == 0 && seatedIn(c.ped, g_lastVehicle) && !backup::medicHas(c.ped) && !backup::medicWaiting(c.ped))
       out.push_back(c.ped);
   return out;
 }
@@ -2281,6 +2325,13 @@ void buildPerson(const Ped& p, ui::Items& items)
       searchPerson(p);
     }));
 
+  items.push_back(ui::action("Call a medic for them",
+                             custody ? "An ambulance takes them to hospital with a police escort; they're booked there."
+                                     : "An ambulance for this person.",
+                             [p] {
+                               backup::medic(p);
+                               ui::close();
+                             }));
   items.push_back(ui::section(custody ? "Custody" : "Decide"));
   if (!custody)
   {
@@ -2558,7 +2609,7 @@ void tick(double now)
       g_list.erase(g_list.begin() + long(i));
       continue;
     }
-    if (transport::carrying(c.ped))
+    if (transport::carrying(c.ped) || backup::medicHas(c.ped))
     {
       ++i;
       continue;

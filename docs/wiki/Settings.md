@@ -23,8 +23,28 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 ## Backup and the street
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `shots_fired_backup` | `1` | Firing a gun or being shot at sends two Code 3 units. |
+| `shots_fired_backup` | `1` | After shots (yours, or at you) you're asked "10-99?". `0`: never asked. |
+| `fire_truck_model` | | A fire truck model name to try first, if the usual ones aren't in your game. |
 | `pursuit_auto_backup` | `1` | Two Code 3 units join every pursuit. |
+| `backup_dynamic` | `1` | Officers get out one by one, check in, spread out to keep watch, and units clear one at a time. `0`: the old behaviour. |
+| `criminals` | `1` | People you arrested, cited or lost can turn up again. |
+| `criminal_minutes` | `8` | About how often one of them may turn up. |
+| `bolo_delay_minutes` | `15` | The soonest a suspect who got away is seen again (up to three times this). |
+| `dispatch_incidents` | `1` | Other units' incidents on the radio, some of which you can join. `0`: the old radio chatter. |
+| `dispatch_minutes` | `4` | About how often a new incident starts. |
+| `career_discipline` | `1` | Misconduct that gets reported goes on your file and leads to hearings. |
+| `smart_traffic` | `1` | Pulled-over drivers avoid other cars; traffic slows at your stops. |
+| `police_presence` | `1` | Speeders slow for your car; corner deals break up. |
+| `rolling_backup_chance` | `30` | Percent of traffic stops another car checks on. `0`: never. |
+| `flagdowns` | `1` | People flag you down. |
+| `flagdown_minutes` | `6` | About how often. |
+| `accidents` | `1` | Real collisions near you, with 911 calls. |
+| `accident_minutes` | `12` | About how often one is tried. |
+| `neighbourhood_memory` | `1` | People remember you. |
+| `memory_after_minutes` | `20` | How long before they can turn up again. |
+| `hotspots` | `1` | Priority patrol areas. |
+| `crime_scenes` | `1` | Scenes to go back to after a shooting. |
+| `scene_after_minutes` | `30` | How long before there is a scene to go back to. |
 | `pursuit_air_search` | `1` | An air unit searches when you lose sight of a suspect. |
 | `calm_bystanders` | `1` | Passers-by don't panic at sirens, guns or crashes while you're on duty. |
 | `drawn_unit_lights` | `1` | Red and blue light drawn on Code 3 units that have no lights of their own. |

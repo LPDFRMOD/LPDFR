@@ -77,7 +77,9 @@ void decide(Case& c)
   }
   // Most cases end in a plea; a thin case (one minor charge) may be dropped; a record makes it worse.
   const int score = worst + (total - worst) / 2 + std::min(c.priors, 4);
-  const int dropChance = c.charges.size() == 1 && worst <= 2 ? 25 : worst <= 3 ? 8 : 3;
+  int dropChance = c.charges.size() == 1 && worst <= 2 ? 25 : worst <= 3 ? 8 : 3;
+  if (career::investigator())
+    dropChance /= 2;
   if (core::randInt(0, 99) < dropChance)
   {
     c.outcome = "Charges dropped";
@@ -106,6 +108,14 @@ void decide(Case& c)
                   : "Found guilty at trial.";
 }
 } // namespace
+
+int severity(const std::vector<std::string>& charges)
+{
+  int worst = 1;
+  for (const std::string& c : charges)
+    worst = std::max(worst, weight(c));
+  return std::min(worst, 10);
+}
 
 void file(const std::string& name, const std::vector<std::string>& charges, int priors)
 {

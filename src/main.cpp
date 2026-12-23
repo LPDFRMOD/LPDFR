@@ -42,12 +42,17 @@ bool owner()
 void shutdownWorld()
 {
   ambient::clear();
+  dispatch::clear();
+  criminals::clear();
+  town::clear();
+  street::clear();
   tactics::clear();
   k9::clear();
   partner::clear();
   pursuit::clear();
   transport::clear();
   coroner::clear();
+  fire::clear();
   tow::clear();
   holster::clear();
   weaponparts::clear();
@@ -584,8 +589,16 @@ void openRadio()
                 }));
                 return;
               }
+              if (!callouts::in1099())
+                items.push_back(ui::action("10-99: officer needs assistance",
+                                           "Shots fired: dispatch sends two units Code 3.", [] {
+                                             ui::close();
+                                             scene::shotsFired();
+                                           }));
               callouts::addRows(items);
               pursuit::addRows(items);
+              dispatch::addRows(items);
+              fire::addRows(items);
               k9::addRows(items);
               items.push_back(ui::section("Request backup"));
               const char* const desc[] = {
@@ -672,6 +685,9 @@ void openRadio()
               items.push_back(ui::link("Court cases", "What happened to the people you arrested.", [] {
                 court::open();
               }));
+              items.push_back(ui::link("BOLOs and criminal files", "Who's wanted, and the history of people you've dealt with.",
+                                       [] { criminals::open(); }));
+              items.push_back(ui::link("Priority patrol areas", "Where the trouble keeps happening.", [] { town::open(); }));
             }});
 }
 
@@ -725,10 +741,14 @@ void buildRoot(ui::Items& items)
                                            }),
                                 ui::kGreen));
     if (duty::atStation())
+    {
       items.push_back(ui::action("Choose a uniform and go on duty", "Pick any uniform in the locker room.", [] {
         duty::clockIn();
       }));
+      career::modeRow(items, {});
+    }
     items.push_back(ui::link("Shift report", "Your career statistics.", openReport));
+    items.push_back(ui::link("Career", "Rank, certifications, commendations and transfers.", [] { career::open(); }));
     items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
     items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
     api::addRows(items);
@@ -737,6 +757,7 @@ void buildRoot(ui::Items& items)
 
   callouts::addRows(items);
   pursuit::addRows(items);
+  dispatch::addRows(items);
 
   items.push_back(ui::section("Patrol"));
   {
@@ -786,6 +807,7 @@ void buildRoot(ui::Items& items)
 
   items.push_back(ui::section("Shift"));
   items.push_back(ui::link("Shift report", "Arrests, citations, calls and pursuits.", openReport));
+  items.push_back(ui::link("Career", "Rank, certifications, commendations and transfers.", [] { career::open(); }));
   items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
   items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
   api::addRows(items); // plugins' rows
@@ -852,6 +874,50 @@ void handleKeys()
   }
 }
 
+// Someone lying dead that you're looking at, close by (the living are found by contacts).
+Ped downedTarget()
+{
+  Ped best;
+  float bestOff = 0.22f; // of the screen, from its middle
+  for (const Ped& p : game::nearbyPeds(10.f, 32))
+  {
+    if (!game::exists(p) || !game::dead(p) || !game::isHuman(p))
+      continue;
+    float x = 0, y = 0;
+    if (!game::screenPos(game::pos(p), &x, &y))
+      continue;
+    const float off = std::fabs(x - 0.5f) + std::fabs(y - 0.5f) * 0.6f;
+    if (off < bestOff)
+      bestOff = off, best = p;
+  }
+  return best;
+}
+
+// How far from the middle of the screen someone is (big: not in view).
+float offCentre(const Ped& p)
+{
+  float x = 0, y = 0;
+  if (!game::screenPos(game::pos(p), &x, &y))
+    return 1e9f;
+  return std::fabs(x - 0.5f) + std::fabs(y - 0.5f) * 0.6f;
+}
+
+// A backup officer you're looking at, close by.
+Ped officerTarget()
+{
+  Ped best;
+  float bestOff = 0.22f;
+  for (const Ped& p : backup::officers())
+  {
+    if (game::distTo(p) > 8.f || !backup::canDismiss(p))
+      continue;
+    const float off = offCentre(p);
+    if (off < bestOff)
+      bestOff = off, best = p;
+  }
+  return best;
+}
+
 // Hold LT (or the right mouse button) on someone close: LPDFR's command list for them on the right of the
 // screen. D-pad up / down (arrows) picks a command, A (Enter or 3) does it, d-pad right opens the full menu.
 void handleContext()
@@ -867,6 +933,12 @@ void handleContext()
     const Ped t = contacts::interactionTarget();
     if (t.valid() && game::distTo(t) < 20.f)
       facing = t;
+    else if (!t.valid())
+      facing = downedTarget();
+    // Your backup officer, when they are what you're looking at.
+    const Ped cop = officerTarget();
+    if (cop.valid() && (!facing.valid() || offCentre(cop) < offCentre(facing)))
+      facing = cop;
   }
   input::setContextMode(facing.valid());
   if (facing != s_for)
@@ -878,8 +950,19 @@ void handleContext()
   if (!facing.valid())
     return;
 
-  const std::vector<contacts::ContextAction> acts = contacts::contextActions(facing);
-  const int n = int(acts.size()) + 1; // the commands, then "More..."
+  const bool officer = backup::canDismiss(facing);
+  std::vector<contacts::ContextAction> acts;
+  if (officer)
+  {
+    acts.push_back({"Dismiss this unit", [p = facing] { backup::dismissUnit(p); }});
+    acts.push_back({"Dismiss all backup", [] { backup::dismiss(true); }});
+  }
+  else if (game::dead(facing))
+    acts.push_back({"Call medic", [p = facing] { backup::medic(p); }});
+  else
+    acts = contacts::contextActions(facing);
+  const bool body = officer || game::dead(facing); // a body or your own officer has no full menu
+  const int n = int(acts.size()) + (body ? 0 : 1); // the commands, then "More..."
   auto labelOf = [&](int i) { return i < n - 1 ? acts[size_t(i)].label : std::string("More..."); };
   // The list changes as you learn more about them: the highlight stays on its command. If that one is gone, a press
   // meant for it does nothing.
@@ -900,20 +983,24 @@ void handleContext()
   }
   const bool doIt = input::contextPressed(2) && !gone;
   s_label = labelOf(s_selected);
-  const bool more = input::contextPressed(3);
+  const bool more = !body && input::contextPressed(3);
 
   std::vector<std::pair<std::string, std::string>> rows;
   for (const auto& a : acts)
     rows.push_back({"", a.label});
-  rows.push_back({"", "More..."});
-  ui::commandPanel(persona::name(facing), contacts::status(facing), rows, s_selected);
+  if (!body)
+    rows.push_back({"", "More..."});
+  ui::commandPanel(officer ? std::string("Backup officer") : persona::name(facing),
+                   officer ? std::string("With you") : contacts::status(facing), rows, s_selected);
   const std::pair<std::string, const char*> hints[] = {
-      {input::contextMoveHint(), "Choose"}, {input::contextHint(2), "Do it"}, {input::contextHint(3), "Full menu"}};
+      {input::contextMoveHint(), "Choose"},
+      {input::contextHint(2), "Do it"},
+      {body ? std::string() : input::contextHint(3), "Full menu"}};
   for (const auto& h : hints)
     if (!h.first.empty()) // (an action with no button of its own)
       ui::hintRaw(h.first, h.second);
 
-  if (more || (doIt && s_selected == n - 1))
+  if (more || (!body && doIt && s_selected == n - 1))
   {
     radio::sfx(radio::Sfx::Open);
     openInteraction(facing);
@@ -1249,7 +1336,7 @@ void findStatus()
     s.where = "Available for calls";
   }
   const std::string trans = transport::hudLine(), towing = tow::hudLine(),
-                    coronerLine = coroner::hudLine();
+                    coronerLine = coroner::hudLine(), fireLine = fire::hudLine();
   if (s.custody && !transport::busy())
   {
     s.hint = duty::canBook() ? core::fmt("At the station: book your suspects in the menu (%s)",
@@ -1264,6 +1351,8 @@ void findStatus()
     s.hint = towing, s.hintColor = ui::kGrey;
   else if (!coronerLine.empty())
     s.hint = coronerLine, s.hintColor = ui::kGrey;
+  else if (!fireLine.empty())
+    s.hint = fireLine, s.hintColor = ui::kAmber;
   else if (std::string crime; ambient::status(&crime))
     s.hint = crime, s.hintColor = ui::kAmber;
   g_lastStatus = s;
@@ -1554,6 +1643,7 @@ void scriptMain()
       PERF("pursuit", pursuit::tick(now));
       PERF("transport", transport::tick(now));
       PERF("coroner", coroner::tick(now));
+      PERF("fire", fire::tick(now));
       PERF("tow", tow::tick(now));
       PERF("holster", holster::tick(now));
       PERF("aimlight", weaponparts::aimTick(now));
@@ -1568,11 +1658,17 @@ void scriptMain()
       PERF("discord", discord::tick(now));
       PERF("update", update::tick(now));
       PERF("court", court::tick(now));
+      PERF("criminals", criminals::tick(now));
+      PERF("dispatch", dispatch::tick(now));
+      PERF("career", career::tick(now));
+      PERF("town", town::tick(now));
+      PERF("street", street::tick(now));
       PERF("ambient", ambient::tick(now));
       PERF("tactics", tactics::tick(now));
       PERF("k9", k9::tick(now));
       PERF("partner", partner::tick(now));
-      PERF("chatter", radio::chatterTick(now, duty::on(),
+      // (With dispatch_incidents on, what you hear about other units is real: no made-up chatter on top.)
+      PERF("chatter", radio::chatterTick(now, duty::on() && !dispatch::enabled(),
                                          callouts::active() || pursuit::active() || callouts::pending() ||
                                              contacts::stoppedCount() > 0 || contacts::custodyCount() > 0 ||
                                              voice::transmitting()));

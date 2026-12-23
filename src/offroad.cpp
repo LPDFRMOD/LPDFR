@@ -555,6 +555,12 @@ bool leaving(const Vehicle& car)
   return std::any_of(g_leavers.begin(), g_leavers.end(), [&](const auto& l) { return l->car == car; });
 }
 
+void cancel(const Vehicle& car)
+{
+  g_leavers.erase(std::remove_if(g_leavers.begin(), g_leavers.end(), [&](const auto& l) { return l->car == car; }),
+                  g_leavers.end());
+}
+
 bool seeOff(const char* who, const Ped& driver, const Vehicle& car, float speed, int style)
 {
   if (leaving(car))

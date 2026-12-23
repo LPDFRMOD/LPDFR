@@ -34,12 +34,12 @@ near 300-550 m, medium 550-1100 m, far 1000-1800 m). Press **T** (**LT + D-pad â
 - Nothing new comes until you're **back 10-8**: no call and no crime on patrol while you're on a call, in a
   chase, on a traffic stop (**10-11**), have someone detained or in custody (**10-15**) or are **10-6**, and for a
   minute after the last of it ends (dispatch then says "show you ten eight").
-- **Shots fired** puts you **10-99** (red on the status bar): backup comes Code 3 and nothing new comes until you
+- **Calling a 10-99** after shots (you're asked, or use the radio page) puts you **10-99** (red on the status bar): backup comes Code 3 and nothing new comes until you
   pick **10-8: back in service** on the radio page. **10-8** puts you back in
   service. Both are on the radio page.
 - Want a particular call? **Choose a callout...** in the police menu lists every call A to Z; pick one and
   dispatch sends it to you. **Request a callout** gets you a random one now.
-- 35 calls ship with LPDFR, and dispatch won't give you the same few over and over. Add your own: [Customising](Customising.md).
+- 59 calls ship with LPDFR, and dispatch won't give you the same few over and over. Add your own: [Customising](Customising.md).
 
 ### Investigating a call
 Behind every call is something that really happened, and it's a different story from one time to the next. The people
@@ -121,8 +121,19 @@ position when you can't.
 - A **K9 unit** on scene can be sent after a runner on foot: the dog brings them down and holds them.
 
 ## 5. When it turns violent
-- **Shots fired:** fire your gun (not the taser) or get shot at, and dispatch hears "shots fired, 10-99":
-  two Code 3 units come straight away.
+- **Shots fired:** fire your gun (not the taser) or get shot at and a **"10-99?"** prompt comes up for 12
+  seconds. Press the Context button (**E** / **LT + A**) and two units come Code 3; ignore it and you handle it
+  yourself. The radio page has a **10-99** row too. Officers already with you fight whoever shoots, and if the
+  shooter runs, a pursuit starts and they go after them.
+- **Fires** are ordinary callouts (bin, rubbish, roadside and vehicle fires), Code 3: dispatch sends them and
+  they are in **Choose a callout...**. On scene, one job at a time on the Context button (**E** / **LT + A**):
+  **close the road**, walk up to each onlooker to **move them back**, **call the fire department** (the crew wait
+  until the road is closed and people are back), get a medic to anyone hurt, and **reopen the road** once it is out.
+  An onlooker may point out who started it. The status bar shows what is left. You can also request the fire
+  department from the radio page for a crash that is burning.
+  A call's fire never goes out by itself, and left alone it spreads, sometimes to a parked car, so the crew take
+  longer. Walking right away from it (900 m) hands the call to another unit.
+  The crew wear firefighter turnout gear, and closing the road puts barricades and cones either side.
 - Backup fights anyone attacking you or them, advances on shooters and runs in on ones it can't see.
 - On duty, passers-by don't panic at sirens, drawn guns or crashes.
 

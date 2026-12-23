@@ -387,6 +387,7 @@ void tick(double now)
     if (ok)
     {
       static const char* names[] = {"", "speeder", "drunk driver", "fight", "bag snatch", "carjacking"};
+      town::incident(game::pos(game::me()), 1.f);
       core::log("patrol event: %s (%s)", names[int(k)], game::ref(g_ev.suspect).c_str());
       api::emit("lpdfr.patrol_crime", core::fmt("{\"kind\":%s,\"suspect\":%s}", api::json(names[int(k)]).c_str(),
                                                 api::entity(g_ev.suspect).c_str()));
@@ -395,6 +396,34 @@ void tick(double now)
   }
   g_ev = Event{};
   g_next = now + 30.0; // nobody suitable around: look again soon
+}
+
+bool report(std::string* line)
+{
+  if (g_ev.kind != Kind::None || !duty::on())
+    return false;
+  std::vector<Kind> kinds = {Kind::Speeder, Kind::Drunk, Kind::Fight, Kind::Snatch};
+  std::shuffle(kinds.begin(), kinds.end(), std::mt19937(unsigned(core::now() * 1000.0)));
+  g_ev = Event{};
+  g_ev.startedAt = core::now();
+  for (Kind k : kinds)
+  {
+    const bool ok = k == Kind::Fight ? startFight() : k == Kind::Snatch ? startSnatch() : startSpeeder(k == Kind::Drunk);
+    if (!ok)
+      continue;
+    *line = k == Kind::Speeder ? "That car just tore past here way over the limit! You can still catch them."
+            : k == Kind::Drunk ? "The driver of that car can barely keep it in the lane. I think they're drunk."
+            : k == Kind::Fight ? "There's two people fighting right over there. Please do something."
+                               : "Someone just grabbed a bag and ran! That way!";
+    return true;
+  }
+  g_ev = Event{};
+  return false;
+}
+
+void hurry(double seconds)
+{
+  g_next = std::min(g_next, core::now() + seconds);
 }
 
 bool status(std::string* what)

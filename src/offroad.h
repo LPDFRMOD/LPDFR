@@ -55,6 +55,8 @@ Does drive(Ride& r, const char* who, const Ped& driver, const Vehicle& car, cons
 // SPEED and STYLE). TRUE while it is being steered out (asked again it just goes on).
 bool seeOff(const char* who, const Ped& driver, const Vehicle& car, float speed, int style);
 bool leaving(const Vehicle& car);
+// Calls off a send-off: the unit is wanted again.
+void cancel(const Vehicle& car);
 // First thing every frame.
 void tick(double now);
 void clear();

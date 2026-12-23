@@ -190,6 +190,23 @@ Record of(const Ped& p)
     }
     if (o->attitude >= 0)
       r.attitude = o->attitude;
+    if (o->contraband > 0 && !r.contraband)
+    {
+      r.pockets.push_back(pick(kContraband, s));
+      r.contraband = true;
+    }
+    if (o->age >= 0)
+      r.age = o->age, r.year = 2026 - o->age;
+    if (o->day >= 0)
+      r.day = o->day;
+    if (o->month >= 0)
+      r.month = o->month;
+    if (o->priors >= 0)
+      r.priorArrests = o->priors;
+    if (o->trait >= 0 && o->trait < kTraitCount)
+      r.trait = o->trait;
+    if (o->nerve >= 0)
+      r.nerve = o->nerve;
   }
   return r;
 }
@@ -243,6 +260,10 @@ void setOverride(const Ped& p, const Override& o)
     cur.armed = o.armed;
   if (o.attitude >= 0)
     cur.attitude = o.attitude;
+  for (auto field : {&Override::age, &Override::day, &Override::month, &Override::priors, &Override::trait,
+                     &Override::nerve, &Override::contraband})
+    if (o.*field >= 0)
+      cur.*field = o.*field;
 }
 
 VehicleRecord vehicle(const Vehicle& v, const Ped& driver)

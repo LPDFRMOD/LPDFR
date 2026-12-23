@@ -29,7 +29,8 @@ enum class Kind
   Driver,  // a driver
   Racers,  // two drivers
   Officer, // someone attacking a police officer
-  Script   // a plugin's own call (api.cpp runs its callbacks): it makes the scene and its suspects
+  Script,  // a plugin's own call (api.cpp runs its callbacks): it makes the scene and its suspects
+  Fire     // something on fire: close the road, move people back, call the fire department
 };
 
 // A twist: when TRIGGER happens (once per call), with CHANCE percent, do ACTION.
@@ -100,6 +101,7 @@ const char* const kDefaults = R"(# LPDFR callouts. Each [section] is one call di
 #             driver   a driver in a car
 #             racers   two drivers racing each other
 #             officer  someone attacking a police officer
+#             fire     something alight: close the road, move people back, call the fire department
 #   comply / flee / fight   how likely each reaction is when you arrive (relative weights)
 #                           a driver who complies pulls over; one who fights gets out and attacks
 #   armed     percent chance the suspect has a gun
@@ -546,6 +548,294 @@ flee=85
 fight=5
 weight=4
 code=3
+
+[pursesnatch]
+title=Purse snatching|Bag snatched
+details=Someone grabbed a bag and ran off.|A caller reports a purse snatcher in {district}.
+kind=single
+comply=15
+flee=75
+fight=10
+weight=6
+code=3
+event=near:15 25% -> surrender
+event=stopped 15% -> flee
+
+[mugging]
+title=Mugging in progress|Street robbery
+details=A caller sees someone being robbed.|A person is being shaken down for their wallet in {district}.
+kind=assault
+comply=10
+flee=60
+fight=30
+weight=5
+armed=30
+code=3
+event=arrive 50% -> victim_flee
+event=near:12 20% -> surrender
+
+[carbreakin]
+title=Vehicle break-in|Car prowler
+details=Someone is trying car door handles.|A caller watched a person smash a car window in {district}.
+kind=single
+comply=25
+flee=65
+fight=10
+weight=7
+suspects=1-2
+code=2
+event=near:20 30% -> flee:all
+event=stopped 20% -> say:It's my cousin's car!
+
+[atm]
+title=ATM tampering|Skimmer being fitted
+details=Someone is prying at a cash machine.|A bank camera shows two people fitting something to the ATM.
+kind=single
+comply=25
+flee=60
+fight=15
+weight=4
+suspects=1-2
+armed=15
+code=2
+event=arrive 30% -> say:It ate my card, officer!
+
+[prowler]
+title=Prowler|Someone looking in windows
+details=A resident sees a person creeping around the house.|Neighbours report someone looking into windows in {district}.
+kind=single
+comply=35
+flee=50
+fight=15
+weight=6
+armed=10
+event=near:12 25% -> flee
+event=stopped 15% -> flee
+
+[squatters]
+title=Squatters|People in a closed building
+details=The owner says people have broken in and are living there.|A caller reports people inside a building that should be empty.
+kind=single
+comply=55
+flee=25
+fight=20
+weight=5
+suspects=2-3
+event=arrive 40% -> say:We got nowhere else to go!
+event=stopped 15% -> fight
+
+[metaltheft]
+title=Metal theft|Copper thieves
+details=Someone is stripping cable and pipe.|A caller hears cutting and banging behind a building in {district}.
+kind=single
+comply=20
+flee=65
+fight=15
+weight=4
+suspects=1-2
+armed=10
+code=2
+event=near:20 40% -> flee:all
+
+[fireworks]
+title=Illegal fireworks|People setting off fireworks
+details=Someone is firing rockets between the houses.|Callers report loud bangs and rockets in {district}.
+kind=single
+comply=60
+flee=35
+fight=5
+weight=5
+suspects=1-3
+event=near:18 30% -> flee:all
+event=arrive 30% -> say:It's just a few rockets, relax!
+
+[dumping]
+title=Illegal dumping
+details=Someone is unloading rubbish where they shouldn't.|A caller reports a person dumping bags and tyres in {district}.
+kind=single
+comply=70
+flee=25
+fight=5
+weight=4
+event=stopped 20% -> say:Everybody dumps here!
+
+[kidnap]
+title=Attempted abduction|Person being dragged away
+details=A caller sees someone being dragged along the street.|A person is screaming for help while someone pulls at them in {district}.
+kind=assault
+comply=10
+flee=55
+fight=35
+weight=3
+armed=35
+code=3
+event=arrive 60% -> victim_flee
+event=arrive -> radio:All units, possible abduction in {district}.
+event=near:15 25% -> surrender
+
+[clerk]
+title=Customer attacking staff|Clerk being assaulted
+details=A customer is attacking someone behind the counter.|Staff are being threatened after refusing a sale.
+kind=assault
+comply=20
+flee=35
+fight=45
+weight=5
+code=3
+event=arrive 40% -> victim_flee
+event=arrive 30% -> say:He started it! Ask anyone!
+
+[gang]
+title=Armed group|Gang gathering
+details=A caller sees several people passing a gun around.|Residents report a group looking for trouble in {district}.
+kind=group
+comply=25
+flee=45
+fight=30
+weight=3
+suspects=3-4
+armed=60
+code=3
+event=near:20 30% -> flee:all
+event=arrive -> radio:All units, armed group reported in {district}.
+
+[parking]
+title=Parking dispute|Neighbours arguing
+details=Two people are about to come to blows over a parking space.|A caller reports neighbours shoving each other in {district}.
+kind=group
+comply=65
+flee=10
+fight=25
+weight=6
+suspects=2
+event=arrive 50% -> say:That is MY spot! It's always been my spot!
+
+[crowd]
+title=Unruly crowd
+details=A group is blocking the way and shoving people.|A caller says a crowd is getting out of control in {district}.
+kind=group
+comply=50
+flee=30
+fight=20
+weight=4
+suspects=3-4
+drunk=1
+code=3
+event=near:12 20% -> flee:all
+
+[suspended]
+title=Suspended driver|Driver with a warrant
+details=A plate camera flagged a driver with a suspended licence.|A caller recognised a wanted person at the wheel in {district}.
+kind=driver
+comply=60
+flee=35
+fight=5
+weight=6
+warrant=1
+event=stopped 20% -> say:I was only going to work!
+event=stopped 10% -> flee
+
+[phonedriver]
+title=Distracted driver
+details=Callers report a driver filming while driving.|A car keeps mounting the kerb, the driver is on their phone.
+kind=driver
+comply=85
+flee=15
+fight=0
+weight=5
+event=stopped 40% -> say:I was just checking the map!
+
+[driveby]
+title=Drive-by shooting suspects
+details=Shots were fired from a passing car.|Witnesses give the car that shot up a shop front in {district}.
+kind=driver
+comply=5
+flee=60
+fight=35
+weight=2
+armed=100
+code=3
+event=arrive -> radio:All units, drive-by suspects are armed. Do not approach alone.
+event=arrive -> backup
+
+[vanjack]
+title=Delivery vehicle stolen
+details=A courier says someone drove off with their vehicle.|A delivery driver watched their vehicle leave without them.
+kind=driver
+comply=20
+flee=75
+fight=5
+weight=4
+stolen=1
+code=3
+event=stopped 25% -> flee
+event=stopped 20% -> say:I thought it was abandoned!
+
+[armedrage]
+title=Road rage with a gun
+details=A driver flashed a pistol at another car.|Two cars are fighting it out, someone has a gun.
+kind=racers
+comply=20
+flee=45
+fight=35
+weight=2
+armed=60
+code=3
+event=arrive -> radio:All units, one of the drivers may be armed.
+
+[wanderer]
+title=Lost person|Confused person
+details=Someone is wandering about and does not seem to know where they are.|A family reports a relative who walked off in {district}.
+kind=single
+comply=90
+flee=10
+fight=0
+weight=5
+event=arrive 60% -> say:Have you seen my street? It was right here...
+
+[binfire]
+title=Bin fire|Dumpster fire
+details=A bin is well alight and people are standing around it.|A caller reports flames coming out of a bin in {district}.
+on_scene=Close the road, move people back and get the fire department in.
+kind=fire
+comply=30
+flee=60
+fight=10
+weight=3
+code=3
+
+[rubbishfire]
+title=Rubbish fire
+details=A pile of rubbish has caught fire by the road.|Callers report burning rubbish in {district}.
+on_scene=Close the road, move people back and get the fire department in.
+kind=fire
+comply=30
+flee=60
+fight=10
+weight=3
+code=3
+
+[debrisfire]
+title=Fire by the roadside|Debris on fire
+details=Something is burning at the edge of the road, traffic is still driving past.|A caller reports a fire by the road in {district}.
+on_scene=Close the road, move people back and get the fire department in.
+kind=fire
+comply=30
+flee=60
+fight=10
+weight=3
+code=3
+
+[carfire]
+title=Vehicle fire|Car on fire
+details=A parked car is on fire.|Several callers report a car in flames in {district}.
+on_scene=Close the road, move people back and get the fire department in.
+kind=fire
+comply=30
+flee=60
+fight=10
+weight=4
+code=3
 )";
 
 // A deque, and calls are only marked when they're removed (dropped between calls, in the tick): plugins may add and
@@ -582,6 +872,8 @@ const char* holdReason()
     return "you're dealing with something on patrol";
   if (pursuit::active())
     return "you're in a pursuit";
+  if (dispatch::engaged())
+    return "you're helping another unit";
   // A minute to clear the last scene before anything new (back 10-8).
   if (core::now() - g_clearAt < 60.0)
     return "you're clearing the last scene";
@@ -646,6 +938,17 @@ struct Call
   PlaceKind placeKind = PlaceKind::Store; // what kind of place that is (when there is one)
   bool attackNoticed = false;             // "The suspect is attacking!" was shown (once a call, not per suspect)
   bool victimMade = false;                // the attacked officer was made for the call (not one of the game's own)
+  // Fire calls: the people standing about, someone hurt, maybe the one who started it, the burning car and your cones.
+  struct Onlooker
+  {
+    Ped ped;
+    bool back = false; // told to move back
+  };
+  std::vector<Onlooker> onlookers;
+  Ped injured, arsonist;
+  bool injuredSeen = false, roadShut = false, saidOut = false;
+  Vehicle fireCar;
+  std::vector<Entity> cones;
 };
 // Officers made for "officer needs assistance" calls that ended: they walk off and are taken away once out of sight
 // (not left wandering the streets with the call's guns).
@@ -669,6 +972,12 @@ double g_nextOffer = 0;
 void giveStory(bool moving);
 bool parkBoth();
 bool spawnActors(); // the people of a call away from you, made when you get close
+bool spawnFire();
+void fireJob(double now);
+void endFireScene();
+std::string fireObjective();
+void closeRoad();
+void openRoad();
 void prefetch(double now);
 bool castReady(double now, float away);
 void startScene();
@@ -706,7 +1015,8 @@ bool kindOf(const std::string& s, Kind* out)
 {
   static const std::pair<const char*, Kind> k[] = {{"single", Kind::Single}, {"assault", Kind::Assault},
                                                    {"group", Kind::Group},   {"driver", Kind::Driver},
-                                                   {"racers", Kind::Racers}, {"officer", Kind::Officer}};
+                                                   {"racers", Kind::Racers}, {"officer", Kind::Officer},
+                                                   {"fire", Kind::Fire}};
   for (const auto& e : k)
     if (s == e.first)
       return *out = e.second, true;
@@ -946,6 +1256,8 @@ bool candidate(const Ped& p)
 
 Vector3 focus()
 {
+  if (g.state != State::None && def().kind == Kind::Fire)
+    return g.scene; // the fire, not whoever is by it
   for (const Suspect& s : g.suspects)
     if (!s.resolved && game::exists(s.ped))
       return game::pos(s.ped);
@@ -995,6 +1307,8 @@ void releaseAll()
     if (!g.officerModel.empty())
       game::releaseModel(game::modelKey(g.officerModel.c_str()));
   }
+  if (g.state != State::None && def().kind == Kind::Fire)
+    endFireScene();
   g_endHow.clear();
   dropWaypoint();
   game::blipRemove(g.sceneBlip);
@@ -1118,7 +1432,8 @@ bool buildNear(int index)
   switch (d.kind)
   {
   case Kind::Script:
-    return false; // a plugin's call is made at a scene, never from people around you
+  case Kind::Fire:
+    return false; // made at a scene, never from people around you
   case Kind::Single:
   {
     std::vector<Ped> pool = footPool(40.f, 180.f);
@@ -1255,6 +1570,18 @@ const std::vector<PlaceKind>& placesFor(const Def& d)
       {"officer", {K::Gas, K::Store, K::Park}},        {"robbery", {K::Store, K::Gas, K::Store}},
       {"barfight", {K::Bar}},                         {"harassment", {K::Store, K::Food, K::Park, K::Bar}},
       {"felon", {K::Store, K::Gas, K::Food}},         {"crisis", {K::Park, K::Store, K::Gas}},
+      {"pursesnatch", {K::Store, K::Food, K::Bank}},
+      {"carbreakin", {K::Gas, K::Gym, K::Venue}},
+      {"atm", {K::Bank, K::Store, K::Gas}},
+      {"prowler", {K::Home}},
+      {"squatters", {K::Home, K::Venue}},
+      {"metaltheft", {K::Venue, K::Gym, K::Store}},
+      {"fireworks", {K::Park, K::Home, K::Venue}},
+      {"clerk", {K::Store, K::Gas, K::Food}},
+      {"gang", {K::Park, K::Venue, K::Gas}},
+      {"parking", {K::Store, K::Food, K::Gym}},
+      {"crowd", {K::Bar, K::Venue, K::Park}},
+      {"wanderer", {K::Park, K::Store, K::Food}},
   };
   for (const Row& r : rows)
     if (d.id == r.id)
@@ -2691,6 +3018,26 @@ std::string chargeFor(const std::string& id)
       {"getaway", "Armed robbery"},            {"barfight", "Affray (fighting in public)"},
       {"driveoff", "Fuel theft"},              {"harassment", "Harassment"},
       {"roadrage", "Reckless driving (road rage)"}, {"streettakeover", "Reckless driving (street takeover)"},
+      {"binfire", "Arson"}, {"rubbishfire", "Arson"}, {"debrisfire", "Arson"}, {"carfire", "Arson"},
+      {"pursesnatch", "Theft from a person"},
+      {"mugging", "Robbery"},
+      {"carbreakin", "Vehicle burglary"},
+      {"atm", "Attempted theft"},
+      {"prowler", "Prowling"},
+      {"squatters", "Trespassing"},
+      {"metaltheft", "Theft of metal"},
+      {"fireworks", "Unlawful use of fireworks"},
+      {"dumping", "Illegal dumping"},
+      {"kidnap", "Attempted kidnapping"},
+      {"clerk", "Assault and battery"},
+      {"gang", "Unlawful carrying of a firearm"},
+      {"parking", "Affray (fighting in public)"},
+      {"crowd", "Disorderly conduct"},
+      {"suspended", "Driving while suspended"},
+      {"phonedriver", "Careless driving"},
+      {"driveby", "Discharging a firearm from a vehicle"},
+      {"vanjack", "Grand theft auto"},
+      {"armedrage", "Brandishing a firearm"},
   };
   for (const auto& e : k)
     if (id == e.first)
@@ -2949,7 +3296,7 @@ void tick(double now)
   }
 
   // Over before you got there (every suspect dead, gone or caught): you were never on scene.
-  if (g.state == State::EnRoute && def().kind != Kind::Script && !g.suspects.empty() &&
+  if (g.state == State::EnRoute && def().kind != Kind::Script && def().kind != Kind::Fire && !g.suspects.empty() &&
       std::all_of(g.suspects.begin(), g.suspects.end(), [](const Suspect& s) { return s.resolved; }))
     return complete();
   // Accepted long ago, the people are there, and you went somewhere else: another unit takes it.
@@ -3020,6 +3367,11 @@ void tick(double now)
       all = all && s.resolved;
     if (all && api::calloutAutoEnd(def().script))
       complete();
+    return;
+  }
+  if (def().kind == Kind::Fire)
+  {
+    fireJob(now); // ends when the fire is out and the road open, not when the suspects are dealt with
     return;
   }
   fireEvents(now);
@@ -3160,7 +3512,7 @@ void prefetch(double now)
     std::shuffle(g.carModels.begin(), g.carModels.end(), rng);
     if (g.pedModels.size() > 4)
       g.pedModels.resize(4);
-    if (!drivers(def().kind))
+    if (!drivers(def().kind) && def().kind != Kind::Fire)
       g.carModels.clear();
     else if (g.carModels.size() > 2)
       g.carModels.resize(2);
@@ -3200,7 +3552,7 @@ bool castReady(double now, float away)
     v.erase(std::remove_if(v.begin(), v.end(), missing), v.end());
   };
   keepLoaded(g.pedModels, modelsAround().peds);
-  if (drivers(def().kind))
+  if (drivers(def().kind) || def().kind == Kind::Fire)
     keepLoaded(g.carModels, modelsAround().cars);
   core::log("callout: some models still weren't loaded %.0f m from the scene: going with %d kind(s) of people, %d of cars",
             away, int(g.pedModels.size()), int(g.carModels.size()));
@@ -3273,6 +3625,319 @@ bool parkBoth()
 }
 
 // You're close to the scene: the people of the call are made there.
+// A fire call's scene: the fire at the kerb (or a car at it), people stood watching, perhaps someone hurt.
+bool spawnFire()
+{
+  const Def& d = def();
+  Vector3 at = g.scene, kerb{};
+  if (fleet::curbNear(g.scene, &kerb))
+    at = kerb;
+  if (d.id == "carfire")
+  {
+    const uint64_t cm = anyOf(g.carModels);
+    if (cm && game::loadModel(cm, 4000))
+    {
+      game::createVehicle(cm, at, g.sceneHeading, &g.fireCar);
+      game::releaseModel(cm);
+      if (game::exists(g.fireCar))
+      {
+        game::keep(g.fireCar);
+        at = game::pos(g.fireCar);
+      }
+    }
+  }
+  g.scene = at;
+  fire::ignite(at, g.fireCar); // before anyone is stood near it: it is never lit on people
+  auto standNear = [&](float lo, float hi) {
+    const float a = core::randFloat(0.f, 6.2832f), r = core::randFloat(lo, hi);
+    Vector3 spot, want = game::vec(at.x + std::cos(a) * r, at.y + std::sin(a) * r, at.z);
+    if (!fleet::footSpot(want, &spot) || game::dist2d(spot, at) < 5.5f)
+      spot = want;
+    const Ped p = spawnKey(anyOf(g.pedModels), spot, core::randFloat(0.f, 360.f));
+    if (game::exists(p))
+    {
+      game::keep(p);
+      game::turnToFace(p, game::me());
+      game::ignoreWorld(p, true); // they stand and watch, they don't bolt from the flames by themselves
+      game::standStill(p, -1);
+    }
+    return p;
+  };
+  for (int i = core::randInt(2, 4); i > 0; --i)
+    if (const Ped p = standNear(6.5f, 10.f); game::exists(p))
+      g.onlookers.push_back({p});
+  if (core::chance(d.id == "carfire" ? 0.7f : 0.3f))
+    if (g.injured = standNear(9.f, 13.f); game::exists(g.injured))
+    {
+      const int max = ENTITY::GET_ENTITY_MAX_HEALTH(g.injured, FALSE);
+      ENTITY::SET_ENTITY_HEALTH(g.injured, std::max(1, max * 45 / 100), Entity{}, FALSE, FALSE);
+    }
+  if (core::chance(0.4f))
+    g.arsonist = standNear(20.f, 28.f);
+  g.spawned = true;
+  game::blipRemove(g.sceneBlip);
+  core::log("callout scene (fire %s): %d onlooker(s)%s%s", d.id.c_str(), int(g.onlookers.size()),
+            game::exists(g.injured) ? ", someone hurt" : "", game::exists(g.arsonist) ? ", the one who started it" : "");
+  return true;
+}
+
+int stillThere()
+{
+  int n = 0;
+  for (const Call::Onlooker& o : g.onlookers)
+    n += !o.back && game::exists(o.ped) && !game::dead(o.ped) ? 1 : 0;
+  return n;
+}
+
+// Someone hurt whom no medic has been asked for yet.
+bool needsMedic()
+{
+  if (game::exists(g.injured) && !g.injuredSeen)
+  {
+    const int max = ENTITY::GET_ENTITY_MAX_HEALTH(g.injured, FALSE);
+    g.injuredSeen = backup::medicWaiting(g.injured) || backup::medicHas(g.injured) || backup::emsCount() > 0 ||
+                    (!game::dead(g.injured) && max > 0 && ENTITY::GET_ENTITY_HEALTH(g.injured) * 100 / max >= 75);
+  }
+  return game::exists(g.injured) && !g.injuredSeen;
+}
+
+// What there is left to do at the fire, for the status line.
+std::string fireObjective()
+{
+  if (fire::burning())
+  {
+    if (!scene::trafficStopped())
+      return "Close the road";
+    if (stillThere() > 0)
+      return core::fmt("Move people back (%d left)", stillThere());
+    if (!fire::sent())
+      return "Call the fire department";
+  }
+  if (needsMedic())
+    return "Get a medic to the injured person";
+  if (fire::burning())
+    return "Fire crew at work: keep the road closed";
+  if (g.roadShut && scene::trafficStopped())
+    return "Reopen the road";
+  return "Finish up";
+}
+
+int g_closure = 0; // bumped when the road opens: barriers still being made then are taken away
+
+void setCones(bool on)
+{
+  if (!on)
+  {
+    ++g_closure;
+    for (Entity& c : g.cones)
+      game::removeObject(c);
+    g.cones.clear();
+    return;
+  }
+  if (!g.cones.empty())
+    return;
+  // Across the road either side of the fire: a barricade with cones beside it. (The game takes a few frames to make
+  // each one, so on the builder fiber.)
+  const Vector3 mid = g.scene;
+  const float heading = g.sceneHeading;
+  const int gen = ++g_closure;
+  fleet::inBackground([mid, heading, gen] {
+    const float a = heading * 0.0174533f;
+    struct Piece
+    {
+      const char *name, *other;
+      float side, out;
+    };
+    static const Piece kPieces[] = {
+        {"prop_am_trafficbarricade_01a", "prop_am_barrier_plastic_01a", 0.f, 0.f},
+        {"prop_am_roadcone_01a", "prop_am_roadcone_02a", -1.7f, 0.f},
+        {"prop_am_roadcone_01a", "prop_am_roadcone_02a", 1.7f, 0.f},
+        {"prop_am_roadcone_01a", "prop_am_roadcone_02a", -3.0f, 1.5f},
+        {"prop_am_roadcone_01a", "prop_am_roadcone_02a", 3.0f, 1.5f},
+    };
+    int made = 0;
+    for (float end : {-16.f, 16.f})
+      for (const Piece& p : kPieces)
+      {
+        uint64_t key = game::modelKey(p.name);
+        if (!game::loadModel(key, 1500))
+        {
+          game::releaseModel(key);
+          key = game::modelKey(p.other);
+          if (!game::loadModel(key, 1500))
+          {
+            game::releaseModel(key);
+            continue;
+          }
+        }
+        const float along = end + (end < 0 ? -p.out : p.out);
+        const Vector3 at = fleet::onGround(game::vec(mid.x - std::sin(a) * along + std::cos(a) * p.side,
+                                                     mid.y + std::cos(a) * along + std::sin(a) * p.side, mid.z));
+        Entity o;
+        const bool ok = game::createObject(key, at, &o);
+        game::releaseModel(key);
+        if (gen != g_closure)
+        {
+          if (ok)
+            game::removeObject(o);
+          return;
+        }
+        if (!ok)
+          continue;
+        game::setHeading(o, heading);
+        game::keep(o);
+        g.cones.push_back(o);
+        ++made;
+      }
+    core::log("fire: road closed with %d barrier(s) and cone(s)", made);
+  });
+}
+
+void closeRoad()
+{
+  scene::stopTraffic(true, 45.f);
+  g.roadShut = true;
+  setCones(true);
+}
+
+void openRoad()
+{
+  scene::stopTraffic(false);
+  setCones(false);
+  radio::call("traffic's moving again.");
+}
+
+void moveBack(Call::Onlooker& o)
+{
+  o.back = true;
+  const Vector3 here = game::pos(o.ped);
+  float dx = here.x - g.scene.x, dy = here.y - g.scene.y;
+  const float len = std::max(0.1f, std::sqrt(dx * dx + dy * dy));
+  const Vector3 to = game::vec(g.scene.x + dx / len * 24.f, g.scene.y + dy / len * 24.f, here.z);
+  game::ignoreWorld(o.ped, false);
+  game::clearTasks(o.ped, false);
+  if (!game::moveTo(o.ped, to, 1.f))
+    game::wander(o.ped);
+  static const char* const kSay[] = {"Alright, alright, I'm going.", "Sorry officer, just looking.",
+                                     "Is it going to blow up?", "Okay, I'm moving!"};
+  core::notify("Onlooker: \"%s\"", kSay[core::randInt(0, 3)]);
+  // One of them saw who did it.
+  if (game::exists(g.arsonist) && !game::dead(g.arsonist) &&
+      std::none_of(g.suspects.begin(), g.suspects.end(), [](const Suspect& s) { return s.ped == g.arsonist; }) &&
+      (stillThere() == 0 || core::chance(0.5f)))
+  {
+    core::notify("Onlooker: \"That one over there started it! I saw them!\"");
+    radio::call("I've got a witness, the suspect's still here.");
+    g.suspects.push_back({g.arsonist});
+    game::ignoreWorld(g.arsonist, false);
+    if (contacts::known(g.arsonist))
+      g.suspects.back().act = Act::Comply; // you already have them
+    else
+      act(g.suspects.back(), roll(def()));
+  }
+}
+
+// The job at a fire, each tick (the arsonist, if any, is an ordinary suspect of the call).
+void fireJob(double now)
+{
+  (void)now;
+  const Ped self = game::me();
+  fire::ready(scene::trafficStopped() && stillThere() == 0);
+  if (g.state != State::OnScene)
+  {
+    if (g.spawned && !fire::burning() && !fire::doused())
+      finish("Burned out");
+    return;
+  }
+  if (game::dist2d(game::pos(self), g.scene) > 900.f)
+  {
+    finish("Handled by another unit");
+    return;
+  }
+  if (!fire::burning())
+  {
+    if (!fire::doused())
+    {
+      finish("Burned out");
+      return;
+    }
+    if (!g.saidOut)
+    {
+      g.saidOut = true;
+      core::notify("The fire is out. See to anything left, then reopen the road.");
+    }
+  }
+  const bool open = !g.roadShut || !scene::trafficStopped();
+  const bool caught = std::all_of(g.suspects.begin(), g.suspects.end(), [](const Suspect& s) { return s.resolved; });
+  if (fire::doused() && open && caught && !needsMedic())
+  {
+    finish("Fire out");
+    return;
+  }
+  if (ui::isOpen() || game::inVehicle(self))
+    return;
+  // One thing at a time on the Context button.
+  const bool pressed = input::pressed(input::Action::Context);
+  for (Call::Onlooker& o : g.onlookers)
+    if (!o.back && game::exists(o.ped) && !game::dead(o.ped) && game::distTo(o.ped) < 4.f)
+    {
+      ui::hint(input::Action::Context, "Tell them to move back");
+      if (pressed)
+        moveBack(o);
+      return;
+    }
+  const float d = game::dist2d(game::pos(self), g.scene);
+  if (fire::burning() && !scene::trafficStopped() && d < 40.f)
+  {
+    ui::hint(input::Action::Context, "Close the road");
+    if (pressed)
+      closeRoad();
+  }
+  else if (fire::burning() && !fire::sent() && d < 60.f)
+  {
+    ui::hint(input::Action::Context, "Call the fire department");
+    if (pressed)
+      fire::request();
+  }
+  else if (!fire::burning() && g.roadShut && scene::trafficStopped() && !needsMedic() && d < 60.f)
+  {
+    ui::hint(input::Action::Context, "Reopen the road");
+    if (pressed)
+      openRoad();
+  }
+}
+
+// The call is over, however it ended: the fire, the road and the people go back to normal.
+void endFireScene()
+{
+  fire::extinguish();
+  if (g.roadShut && scene::trafficStopped())
+    scene::stopTraffic(false);
+  setCones(false);
+  std::vector<Ped> people;
+  for (const Call::Onlooker& o : g.onlookers)
+    people.push_back(o.ped);
+  people.push_back(g.injured);
+  if (std::none_of(g.suspects.begin(), g.suspects.end(), [](const Suspect& s) { return s.ped == g.arsonist; }))
+    people.push_back(g.arsonist);
+  for (const Ped& p : people)
+  {
+    if (!game::exists(p) || contacts::known(p) || backup::medicHas(p) || backup::medicWaiting(p))
+      continue;
+    game::ignoreWorld(p, false);
+    if (!game::dead(p))
+      game::wander(p);
+    game::release(p);
+  }
+  if (game::exists(g.fireCar))
+  {
+    if (game::inSight(g.fireCar) || game::myVehicle() == g.fireCar)
+      game::release(g.fireCar);
+    else
+      game::removeVehicle(g.fireCar);
+  }
+}
+
 bool spawnActors()
 {
   const Def& d = def();
@@ -3288,6 +3953,8 @@ bool spawnActors()
               int(g.suspects.size()));
     return made;
   }
+  if (d.kind == Kind::Fire)
+    return spawnFire();
   const Vector3 node = g.scene;
   const float h = g.sceneHeading;
   auto onFoot = [&](float dx, float dy) {
@@ -3437,7 +4104,7 @@ void accept()
   g.state = State::EnRoute;
   g.acceptedAt = core::now();
   const Def& d = def();
-  if (d.kind != Kind::Script)
+  if (d.kind != Kind::Script && d.kind != Kind::Fire)
   {
     static const char* const kKinds[] = {"*single", "*assault", "*group", "*driver", "*racers", "officer"};
     const std::string id = d.caseId.empty() ? d.id : d.caseId;
@@ -3489,7 +4156,8 @@ void finish(const char* how)
   }
   // A call nobody dealt with (another unit took it, nothing was found) isn't one you handled: no code four, not
   // counted.
-  const bool unhandled = strcmp(how, "Handled by another unit") == 0 || strcmp(how, "Nothing found") == 0;
+  const bool unhandled = strcmp(how, "Handled by another unit") == 0 || strcmp(how, "Nothing found") == 0 ||
+                         strcmp(how, "Burned out") == 0;
   const bool counted = (g.state == State::EnRoute || g.state == State::OnScene) && !unhandled;
   g_endHow = how;
   core::notify("Callout over (%s): %s.", g.title.c_str(), how);
@@ -3563,6 +4231,11 @@ std::vector<Person> people()
                    : cases::spokenTo(g.victim)    ? "Statement taken"
                                                   : "Talk to them",
                    officerCall ? ui::kBlue : ui::kGreen});
+  for (const Call::Onlooker& o : g.onlookers)
+    if (!o.back && game::exists(o.ped) && !game::dead(o.ped))
+      out.push_back({o.ped, "ONLOOKER", "Move them back", ui::kGreen});
+  if (game::exists(g.injured) && !g.injuredSeen)
+    out.push_back({g.injured, "INJURED", "Call a medic", ui::kRed});
   if (game::exists(g.witness) && !game::dead(g.witness) && !contacts::inCustody(g.witness))
     out.push_back({g.witness, "WITNESS",
                    contacts::known(g.witness)     ? contacts::status(g.witness)
@@ -3684,6 +4357,19 @@ void addRows(ui::Items& items)
         },
         g.details));
     cases::addRows(items);
+    if (g.state == State::OnScene && def().kind == Kind::Fire)
+    {
+      if (scene::trafficStopped())
+        items.push_back(ui::action("Reopen the road", "Let the traffic through again.", [] {
+          ui::close();
+          openRoad();
+        }));
+      else
+        items.push_back(ui::action("Close the road here", "Hold the traffic around where you stand.", [] {
+          ui::close();
+          closeRoad();
+        }));
+    }
     items.push_back(ui::action("Code 4: end the call", "End this callout now.", [] {
       finish("Code 4");
     }));
@@ -3758,6 +4444,8 @@ std::string hudLine(uint32_t* color)
   if (active())
   {
     *color = g.state == State::OnScene ? ui::kRed : ui::kWhite;
+    if (g.state == State::OnScene && def().kind == Kind::Fire)
+      return g.title + "  -  " + fireObjective();
     return core::fmt("%s%s  %s  %s", def().code == 3 ? "CODE 3  " : "", g.title.c_str(),
                      g.state == State::OnScene ? "ON SCENE" : "EN ROUTE", core::distance(focusDistance()).c_str());
   }

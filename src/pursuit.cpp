@@ -239,6 +239,7 @@ void surrender(Runner& r)
   contacts::stop(p, false, true);
   if (!game::inVehicle(p))
   {
+    contacts::disarm(p);
     game::handsUp(p, game::me(), 20000);
     contacts::hold(p, 20.0);
     if (game::exists(r.abandoned))
@@ -293,7 +294,7 @@ void finishIfDone()
 }
 }
 
-void start(const Ped& suspect, const char* reason)
+void start(const Ped& suspect, const char* reason, bool autoUnits)
 {
   if (!game::exists(suspect) || game::dead(suspect))
     return;
@@ -367,6 +368,7 @@ void start(const Ped& suspect, const char* reason)
   r.nextSurrender = now + 6.0;
   contacts::addSuspect(suspect);
   g_runners.push_back(r);
+  criminals::fled(suspect);
   fleeTask(g_runners.back(), now);
   radio::react(suspect, radio::Line::Fleeing);
   core::notify("Pursuit: %s %s! %s opens pursuit options, %s calls for units.", persona::name(suspect).c_str(),
@@ -391,7 +393,7 @@ void start(const Ped& suspect, const char* reason)
     core::Ini ini;
     ini.load(core::iniPath());
     g_airSearch = ini.get("pursuit_air_search", "1") != "0";
-    if (ini.get("pursuit_auto_backup", "1") != "0")
+    if (autoUnits && ini.get("pursuit_auto_backup", "1") != "0")
       radio::later(4.0, [] {
         if (g_active)
           requestUnits();
@@ -423,7 +425,7 @@ void requestUnits()
   if (!g_active)
     return core::notify("There is no pursuit to join.");
   radio::chirp();
-  const int added = backup::requestPursuit(2);
+  const int added = backup::requestPursuit(career::pursuitUnits());
   if (added == 0)
   {
     core::notify("Dispatch: no units available to join. Keep them in sight!");
@@ -449,6 +451,7 @@ bool demandSurrender(const Ped& p)
     pct -= 0.15f;
   if (game::distTo(p) > 25.f)
     pct -= 0.25f;
+  pct += career::surrenderBonus();
   if (!core::chance(std::max(0.1f, pct)))
     return false;
   if (r->fighting)
@@ -516,6 +519,7 @@ void tick(double now)
       continue;
     if (!game::exists(r.ped))
     {
+      criminals::escaped(r.ped);
       resolve(r, "Suspect escaped");
       g_lost.push_back({r.ped, now});
       continue;
@@ -523,6 +527,7 @@ void tick(double now)
     if (game::dead(r.ped))
     {
       game::noteCasualty(r.ped);
+      criminals::died(r.ped);
       resolve(r, "Suspect neutralized");
       continue;
     }
@@ -611,6 +616,7 @@ void tick(double now)
         core::notify("Dispatch: all units, we lost %s. Suspect escaped.", persona::name(r.ped).c_str());
         radio::say(core::fmt("All units, suspect lost, last seen in %s.%s Resume normal patrol.",
                              radio::district(r.lastSeen).c_str(), airUp ? " Air one is clear." : ""));
+        criminals::escaped(r.ped);
         resolve(r, "Suspect escaped");
         g_lost.push_back({r.ped, now});
         contacts::dropSuspect(r.ped);
@@ -860,6 +866,8 @@ void end(const char* how)
     if (!r.resolved && r.searching)
       game::clearWaypoint(); // called off in the middle of the air search
     const bool held = game::exists(r.ped) && (contacts::inCustody(r.ped) || contacts::isStopped(r.ped));
+    if (!r.resolved && !held)
+      criminals::escaped(r.ped); // called off: they got away
     if (game::exists(r.ped) && !held)
     {
       // Called off or got away: back to being an ordinary person.
@@ -960,6 +968,11 @@ void addRows(ui::Items& items)
                                "Police cars and officers nearby join the chase.", [] {
                                  radio::call("I need more units on this pursuit!", [] { requestUnits(); }, true);
                                }));
+  items.push_back(ui::action("Request air support", "A police helicopter finds and follows the suspect from above.",
+                             [] {
+                               radio::call("Can I get air support over this pursuit?",
+                                           [] { backup::request(backup::Type::Air); }, true);
+                             }));
   items.push_back(ui::action("Call off the pursuit", "Stop chasing. The suspect gets away.", [] {
     end("Called off");
   }));

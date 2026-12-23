@@ -38,6 +38,7 @@ constexpr int kCode3Style = 0x4018023F; // theirs too: overtakes, brakes for wha
 Stage g_stage = Stage::None;
 Ped g_driver;
 Vehicle g_car;
+Vehicle g_follow; // the ambulance it goes to hospital behind
 bool g_spawned = false;
 bool g_fromBackup = false;   // a backup unit on scene took the job
 std::vector<Ped> g_partners; // that unit's other officers (they ride along)
@@ -110,6 +111,8 @@ void collect(const char* how)
       api::emit("lpdfr.ped.booked", core::fmt("{\"name\":%s,\"charges\":[%s],\"how\":\"transport\"}",
                                               api::json(who).c_str(), charges.c_str()));
     }
+    criminals::booked(p, persona::charges(p));
+    career::booked(persona::charges(p));
     contacts::handOver(p);
     if (seen(p))
       game::release(p); // out of time and still in your view: they ride on in the car, which is only let go too
@@ -310,11 +313,21 @@ void finishAll(const char* how)
   collect(how);
   releaseCar();
   g_stage = Stage::None;
+  g_follow = Vehicle{};
 }
 
 // With the traffic, steering round what stands in its lane; the overtaking style once it has stood still.
 void driveOff()
 {
+  // Going to hospital with a prisoner in the ambulance: behind it.
+  const Ped lead = game::exists(g_follow) ? game::driverOf(g_follow) : Ped{};
+  if (game::exists(lead))
+  {
+    game::siren(g_car, true);
+    elights::keep(g_car, true);
+    game::driveFollow(g_driver, g_car, lead, 24.f, game::drive::kRushed, 8.f);
+    return;
+  }
   const int style = g_leaveStalls > 0 ? kLeaveStuck : kLeaveStyle;
   offroad::seeOff("transport", g_driver, g_car, 14.f, style);
   PED::SET_PED_KEEP_TASK(g_driver, TRUE);
@@ -417,9 +430,15 @@ void request()
   g_load = contacts::custodyOnFoot();
   const std::vector<Ped> seated = contacts::custodyInCar();
   g_load.insert(g_load.end(), seated.begin(), seated.end());
+  // Those the medics have: the unit comes for them too, and follows the ambulance if that's how they go.
+  const std::vector<Ped> ill = backup::medicPrisoners();
+  g_load.insert(g_load.end(), ill.begin(), ill.end());
+  g_follow = Vehicle{};
   g_outAt = 0;
   g_outTries = 0;
   g_askedStop = false;
+  if (g_load.empty() && backup::hospitalRun())
+    return core::notify("Your prisoner is on the way to hospital with a police car already.");
   if (g_load.empty())
     return core::notify(contacts::custodyCount() ? "The cuffs are still going on: call transport again in a moment."
                                                  : "Nobody is in custody.");
@@ -533,6 +552,43 @@ void cancel()
   core::notify("Transport cancelled: your prisoners stay with you.");
   radio::say(core::fmt("Copy %s, transport is cancelled.", radio::callsignSpoken().c_str()));
   sendBack(core::now());
+}
+
+// Booked without a ride in the transport car (the hospital run: their escort sees to it).
+void book(const Ped& p, const char* how)
+{
+  persona::identify(p);
+  const std::string who = persona::name(p);
+  const std::vector<std::string> list = persona::charges(p);
+  core::log("booked: %s (%s), %d charge(s)", who.c_str(), how, int(list.size()));
+  court::file(who, list, persona::of(p).priorArrests);
+  std::string text;
+  for (const std::string& ch : list)
+    text += (text.empty() ? "" : ",") + api::json(ch);
+  api::emit("lpdfr.ped.booked", core::fmt("{\"name\":%s,\"charges\":[%s],\"how\":%s}", api::json(who).c_str(),
+                                          text.c_str(), api::json(how).c_str()));
+  criminals::booked(p, list);
+  career::booked(list);
+  contacts::handOver(p);
+  duty::countArrest();
+}
+
+// The ambulance has the only one it came for: it follows them to hospital instead.
+bool escort(const Vehicle& ambulance, const std::vector<Ped>& patients)
+{
+  if (g_stage == Stage::None || g_stage == Stage::Leaving || !g_boarded.empty() || !game::exists(g_car) ||
+      !game::exists(g_driver) || game::dead(g_driver))
+    return false;
+  std::vector<Ped> rest = g_load;
+  for (const Ped& p : patients)
+    rest.erase(std::remove(rest.begin(), rest.end(), p), rest.end());
+  if (!rest.empty() || rest.size() == g_load.size())
+    return false;
+  g_load.clear();
+  g_next = 0;
+  g_follow = ambulance;
+  sendBack(core::now());
+  return true;
 }
 
 bool carrying(const Ped& p)
@@ -754,6 +810,17 @@ void tick(double now)
     }
     const Ped s = g_load[g_next];
     const float d = game::dist(game::pos(officer), game::pos(s));
+    if (backup::medicHas(s) &&
+        std::any_of(g_load.begin() + long(g_next), g_load.end(), [](const Ped& p) { return !backup::medicHas(p); }))
+    {
+      g_load.erase(g_load.begin() + long(g_next)); // they ride in the ambulance: on to the others
+      break;
+    }
+    if (backup::medicWaiting(s) || backup::medicHas(s))
+    {
+      g_deadline = now + 25.0; // the medics have them first
+      break;
+    }
     if (inYours(s))
     {
       const Vehicle yours = game::vehicleOf(s);

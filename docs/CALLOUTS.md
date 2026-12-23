@@ -47,7 +47,7 @@ event=arrive -> radio:{callsign}, caller says the suspects are still inside.
 | `title` | What dispatch calls it. |
 | `details` | What the caller reported (shown when you respond). |
 | `on_scene` | Shown when you arrive (optional). |
-| `kind` | `single` (people on foot), `assault` (an attacker and a victim), `group` (people fighting each other), `driver`, `racers` (two drivers), `officer` (someone attacking an officer) |
+| `kind` | `single` (people on foot), `assault` (an attacker and a victim), `group` (people fighting each other), `driver`, `racers` (two drivers), `officer` (someone attacking an officer), `fire` (a fire to deal with) |
 | `place` | Where it happens, for people on foot: `store`, `gas`, `bar`, `food`, `bank`, `park`, `venue`, `home`, `gym` or `street`, one or several (`store,gas`). LPDFR picks a named place of that kind at the right distance, or a street when there is none. Left out, LPDFR's own calls go where they fit and others happen on a street. Driving calls always happen on the road. |
 | `suspects` | How many people, for `single` and `group` calls: `2` or a range like `1-3` (up to 4). |
 | `comply` / `flee` / `fight` | How likely each reaction is when you arrive (relative weights). |

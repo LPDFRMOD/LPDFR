@@ -89,9 +89,13 @@ Ped nearestThreat(float within)
     if (firing || fighting)
       all.push_back(p);
   }
+  const std::vector<Ped> fighting = pursuit::fighters();
   for (const Ped& p : all)
     if (game::exists(p) && !game::dead(p) && !contacts::inCustody(p))
     {
+      // A suspect being chased who isn't firing: not a target.
+      if (pursuit::involves(p) && !scene::shootingLately(p) && std::find(fighting.begin(), fighting.end(), p) == fighting.end())
+        continue;
       const float d = game::dist(game::pos(p), game::pos(g_p));
       if (d < bestD)
         bestD = d, best = p;

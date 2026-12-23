@@ -10,6 +10,8 @@ mode. New here? Start with the [README](../../README.md), then come back for the
 
 ## Features in depth
 - [Backup and units](Backup-and-Units.md): patrol, SWAT, air, EMS, transport and tow; how fast they come and how they fight.
+- [Criminals, BOLOs, other units and your career](Career-and-BOLOs.md): repeat offenders, incidents you can join, ranks and hearings.
+- [The neighbourhood and the street](Neighbourhood.md): memory, flag-downs, accidents, crime scenes, rolling backup.
 - [Voice commands](Voice-Commands.md): talking to dispatch and to people, the microphone, free speech and roleplay.
 - [On-screen UI](On-Screen-UI.md): name plates, call markers, button prompts and the menus.
 - [Department vehicles](Department-Vehicles.md): how LPDFR copies the real VCPD cars, light bar and all.
