@@ -432,6 +432,14 @@ bool hidden(const Vehicle& v);
 void airCalledOut(Vector3 at);
 }
 
+// Something to do or answer right now on the Context button ("Close the road"), asked every frame it stands: a hint at
+// the bottom, or the first row of the LT command panel while that is up (A is the panel's then, and never reached it).
+namespace prompt
+{
+bool offer(const std::string& text, const std::function<void()>& act); // TRUE when it was just done
+std::vector<contacts::ContextAction> take();                           // this frame's, for the panel
+}
+
 // Fire calls and the fire department (fire.cpp).
 namespace fire
 {
@@ -580,8 +588,8 @@ void clear();
 void reload();
 // Stop (or let go) all traffic within `radius` m of where you stand.
 void stopTraffic(bool on, float radius = 40.f);
-// "Shots fired, 10-99": dispatch is told and two Code 3 units are sent. Never by itself: after shots you're asked
-// ("10-99?"), and it's also a voice command and a radio row.
+// "Shots fired, 10-99": dispatch is told and two Code 3 units are sent. After shots you're asked ("10-99?"), unless
+// lpdfr.ini shots_fired_backup = 2 (sent at once); it's also a voice command and a radio row.
 void shotsFired();
 bool offering();                 // the "10-99?" prompt is up
 bool gunfight();                 // someone else has been firing in the last minute and a half
@@ -713,6 +721,7 @@ void dismissUnit(const Ped& p);
 void medic(const Ped& p);
 bool medicHas(const Ped& p);     // your prisoner, on the way to hospital with the ambulance
 bool medicWaiting(const Ped& p); // asked for, not seen to yet
+bool pronounced(const Ped& p);   // the medics couldn't bring them back: it's the coroner's now
 std::vector<Ped> medicPrisoners(); // your prisoners still waiting for, or with, the medics
 bool hospitalRun();                // a prisoner is in an ambulance
 enum class Type

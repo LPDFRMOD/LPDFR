@@ -3874,37 +3874,26 @@ void fireJob(double now)
     finish("Fire out");
     return;
   }
-  if (ui::isOpen() || game::inVehicle(self))
+  if (ui::isOpen() || game::inVehicle(self) || scene::offering())
     return;
-  // One thing at a time on the Context button.
-  const bool pressed = input::pressed(input::Action::Context);
+  // One thing at a time on the Context button (a 10-99 before any of it).
   for (Call::Onlooker& o : g.onlookers)
     if (!o.back && game::exists(o.ped) && !game::dead(o.ped) && game::distTo(o.ped) < 4.f)
     {
-      ui::hint(input::Action::Context, "Tell them to move back");
-      if (pressed)
-        moveBack(o);
+      prompt::offer("Tell them to move back", [p = o.ped] {
+        for (Call::Onlooker& one : g.onlookers)
+          if (one.ped == p && !one.back)
+            moveBack(one);
+      });
       return;
     }
   const float d = game::dist2d(game::pos(self), g.scene);
   if (fire::burning() && !scene::trafficStopped() && d < 40.f)
-  {
-    ui::hint(input::Action::Context, "Close the road");
-    if (pressed)
-      closeRoad();
-  }
+    prompt::offer("Close the road", closeRoad);
   else if (fire::burning() && !fire::sent() && d < 60.f)
-  {
-    ui::hint(input::Action::Context, "Call the fire department");
-    if (pressed)
-      fire::request();
-  }
+    prompt::offer("Call the fire department", fire::request);
   else if (!fire::burning() && g.roadShut && scene::trafficStopped() && !needsMedic() && d < 60.f)
-  {
-    ui::hint(input::Action::Context, "Reopen the road");
-    if (pressed)
-      openRoad();
-  }
+    prompt::offer("Reopen the road", openRoad);
 }
 
 // The call is over, however it ended: the fire, the road and the people go back to normal.
@@ -4016,7 +4005,8 @@ bool spawnActors()
     g.suspects.push_back(driver(0.f));
     break;
   case Kind::Script:
-    break; // made by the plugin (above)
+  case Kind::Fire:
+    break; // made above
   case Kind::Officer:
   {
     g.suspects.push_back({onFoot(0.f, 0.f)});

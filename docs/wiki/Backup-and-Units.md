@@ -83,7 +83,8 @@ Units are never dropped right on top of you. `lpdfr.log` says how each unit came
 
 ## A medic for one person
 Look at someone, hold LT (or the right mouse button) and pick **Call medic** (also in the full menu, and on a
-body). They are seen to first, and someone dead is brought back. While a medic unit is on its way or on scene,
+body). They are seen to first. Someone who has just died may be brought back: the sooner the medic gets there the
+better, and after about five minutes nobody is. Someone pronounced dead is left for the coroner. While a medic unit is on its way or on scene,
 calling a medic for another person adds them to the same unit.
 
 For a prisoner the command reads **Call medic (hospital)**. After treatment they ride to hospital in the
@@ -150,7 +151,7 @@ and traffic waits until you open the road again or go 100 m past the edge of the
 - `backup_dynamic = 0` in the settings file turns this off.
 
 ## Automatic backup
-- **Shots fired:** you are asked "10-99?"; answer and two Code 3 units are sent (`shots_fired_backup = 0`: never asked).
+- **Shots fired:** you are asked "10-99?"; answer and two Code 3 units are sent (`shots_fired_backup = 0`: never asked; `2`: sent at once, without asking).
 - **Shooting on a scene:** officers there engage, units about to drive off turn back, and a shooter who runs is chased.
 - **Pursuits:** two Code 3 units join every pursuit (`pursuit_auto_backup`), and an air unit searches when
   you lose sight of the suspect (`pursuit_air_search`).

@@ -24,6 +24,7 @@ constexpr uint64_t kWaterCannon = 0x2C636492AE6F8691ull; // TASK::TASK_VEHICLE_S
 constexpr int kMolotov = 2;                             // EXP_TAG_MOLOTOV in this game's numbering
 constexpr int kStyle = 0x001040BF;                      // with the traffic, steering round what stands in its lane
 constexpr size_t kMaxSpots = 7;                         // how far a fire spreads
+constexpr double kPatience = 150.0;                     // the crew wait this long for the road and the onlookers
 
 enum class Truck
 {
@@ -84,6 +85,13 @@ bool clearOfPeople(Vector3 at)
   return true;
 }
 
+// Your car, the units' and everyone's here for the job, or a car you're dealing with: the fire doesn't take these.
+bool spared(const Vehicle& v)
+{
+  return v == game::myVehicle() || v == contacts::lastVehicle() || v == g_truck || v == tow::target() ||
+         fleet::madeHere(v) || game::claimed(v) || elights::lightBar(v) == 1 || contacts::ownerOf(v).valid();
+}
+
 void light(Spot& s, double now, bool loud)
 {
   if (!game::has(kExplosion) || now < s.next || !clearOfPeople(s.at))
@@ -103,8 +111,15 @@ void spread(double now)
   const Spot from = g_spots[size_t(core::randInt(0, int(g_spots.size()) - 1))];
   Vector3 to{};
   bool car = false;
-  for (const Vehicle& v : game::nearbyVehicles(200.f, 48))
-    if (game::exists(v) && v != game::myVehicle() && v != g_truck && !game::claimed(v) &&
+  const std::vector<Vehicle> cars = game::nearbyVehicles(200.f, 48);
+  // Nor does it start right beside one of those.
+  auto besideSpared = [&](Vector3 at) {
+    return std::any_of(cars.begin(), cars.end(), [&](const Vehicle& v) {
+      return game::exists(v) && v != g_burning && game::dist(game::pos(v), at) < 6.f && spared(v);
+    });
+  };
+  for (const Vehicle& v : cars)
+    if (game::exists(v) && v != g_burning && !spared(v) && !besideSpared(game::pos(v)) &&
         !game::exists(game::driverOf(v)) && game::speed(v) < 0.2f && game::dist(game::pos(v), from.at) < 7.f &&
         std::none_of(g_spots.begin(), g_spots.end(), [&](const Spot& o) { return game::dist(o.at, game::pos(v)) < 2.f; }) &&
         core::chance(0.5f))
@@ -116,6 +131,8 @@ void spread(double now)
   {
     const float a = core::randFloat(0.f, 6.2832f), r = core::randFloat(2.2f, 3.8f);
     to = game::vec(from.at.x + std::cos(a) * r, from.at.y + std::sin(a) * r, from.at.z);
+    if (besideSpared(to))
+      return;
   }
   g_spots.push_back({to, 0.0});
   light(g_spots.back(), now, true);
@@ -385,7 +402,7 @@ void truckTick(double now)
   {
     if (now < g_nextTask)
       break;
-    if (g_step == 0 && !g_ready && g_fire && game::dist(g_spot, g_target) < 25.f)
+    if (g_step == 0 && !g_ready && g_fire && in < kPatience && game::dist(g_spot, g_target) < 25.f)
     {
       // Nobody works with cars coming through and people standing about.
       if (now >= g_nextTold)
@@ -398,6 +415,11 @@ void truckTick(double now)
     }
     if (g_step == 0)
     {
+      if (!g_ready && g_fire && in >= kPatience)
+      {
+        core::log("fire: the crew waited %.0f s for the scene to be made safe: they go in", in);
+        core::notify("Fire crew: \"We can't wait any longer. We're going in.\"");
+      }
       // The truck's water cannon on it (when the truck has one), the crew round the fire a few steps back.
       if (!g_stand && game::has(kWaterCannon))
         TASK::TASK_VEHICLE_SHOOT_AT_COORD(driver, g_target, 20.f);

@@ -2276,7 +2276,7 @@ void emsOutcome(Unit& u, Member& m, double now)
   {
     // Resuscitation: a fair chance soon after, none after about five minutes.
     const double t = game::deadFor(p);
-    const float odds = wanted ? 1.f : t <= 0.0 ? 0.35f : t < 60.0 ? 0.65f : t < 180.0 ? 0.4f : t < 300.0 ? 0.15f : 0.f;
+    const float odds = t <= 0.0 ? 0.35f : t < 60.0 ? 0.65f : t < 180.0 ? 0.4f : t < 300.0 ? 0.15f : 0.f;
     game::forgetCasualty(p);
     if (!(core::chance(odds) && game::reviveOnFeet(p)))
     {
@@ -4124,6 +4124,13 @@ void medic(const Ped& p)
   if (listed(g_toHospital, p))
     return core::notify("They're already on their way to hospital.");
   const std::string who = persona::name(p);
+  if (pronounced(p))
+  {
+    // The medics have done what they could: it's the coroner's (asked for again, in case they were left behind).
+    coroner::request(p);
+    return core::notify(coroner::enabled() ? "%s has been pronounced dead. The coroner comes for them."
+                                           : "%s has been pronounced dead.", who.c_str());
+  }
   if (!listed(g_wanted, p))
     g_wanted.push_back(p);
   g_pronounced.erase(std::remove(g_pronounced.begin(), g_pronounced.end(), p), g_pronounced.end());
@@ -4186,6 +4193,11 @@ bool hospitalRun()
 bool medicHas(const Ped& p)
 {
   return listed(g_toHospital, p);
+}
+
+bool pronounced(const Ped& p)
+{
+  return game::dead(p) && listed(g_pronounced, p);
 }
 
 bool medicWaiting(const Ped& p)

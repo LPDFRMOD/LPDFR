@@ -683,6 +683,11 @@ void setContextMode(bool on)
   g_contextMode = on;
 }
 
+bool contextMode()
+{
+  return g_contextMode;
+}
+
 bool keyboardEcho()
 {
   const double now = core::now();

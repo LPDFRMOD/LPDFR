@@ -427,11 +427,13 @@ void tickRoller(double now)
       return;
     }
     case 1:
-      if (input::pressed(input::Action::Context))
-      {
-        radio::unit(g_roller.unit, "Copy. Stay safe.");
-        return driveOff(now);
-      }
+      if (prompt::offer("Thumbs up: you're good", [] {
+            if (g_roller.stage != 1)
+              return;
+            radio::unit(g_roller.unit, "Copy. Stay safe.");
+            driveOff(core::now());
+          }))
+        return;
       if (now - g_roller.since > 9.0)
       {
         if (!stop)
@@ -729,6 +731,18 @@ void startCrash(double now)
       float along = 0, across = 0;
       seenFrom(a, game::pos(b), &along, &across);
       if (along < 7.f || along > 28.f || std::fabs(across) > 1.6f || std::fabs(game::pos(a).z - game::pos(b).z) > 1.5f)
+        continue;
+      // Nobody on foot (you neither) in or beside the way it will take.
+      const float reach = along + 4.f;
+      auto inTheWay = [&](const Ped& p) {
+        float on = 0, off = 0;
+        if (!game::exists(p) || game::inVehicle(p))
+          return false;
+        seenFrom(a, game::pos(p), &on, &off);
+        return on > 0.f && on < reach && std::fabs(off) < 4.f;
+      };
+      const std::vector<Ped> walkers = game::nearbyPeds(120.f, 64);
+      if (inTheWay(game::me()) || std::any_of(walkers.begin(), walkers.end(), inTheWay))
         continue;
       g_crash = Crash{};
       g_crash.stage = 1;

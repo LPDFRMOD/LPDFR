@@ -23,7 +23,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 ## Backup and the street
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `shots_fired_backup` | `1` | After shots (yours, or at you) you're asked "10-99?". `0`: never asked. |
+| `shots_fired_backup` | `1` | After shots (yours, or at you) you're asked "10-99?". `0`: never asked. `2`: two Code 3 units are sent at once, without asking. |
 | `fire_truck_model` | | A fire truck model name to try first, if the usual ones aren't in your game. |
 | `pursuit_auto_backup` | `1` | Two Code 3 units join every pursuit. |
 | `backup_dynamic` | `1` | Officers get out one by one, check in, spread out to keep watch, and units clear one at a time. `0`: the old behaviour. |

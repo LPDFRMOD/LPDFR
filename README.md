@@ -205,6 +205,9 @@ A full walkthrough is in [Playing a shift](docs/wiki/Playing-a-Shift.md).
 
 ## Credits
 
+**[DignityDC](https://github.com/DignityDC)** made career mode, the repeat criminals and BOLOs, the other units working
+their own calls, the fires and the fire department, the street life around you and 24 of the callouts (0.9.6).
+
 LPDFR is a fork of **VCPDFR** and builds on the work of the GTA VI modding community: **ViceHook**,
 **VISE**, **Kerosene**, **ViceNativeELS**, **Lightbar**, **CopHolster**, **TenEight**, **MenyooVI** and
 **ScriptHook VI**'s native database, and **GTA VI Rich Presence** gave the idea for the Discord status. Every agency's cars come from Save Garage's police

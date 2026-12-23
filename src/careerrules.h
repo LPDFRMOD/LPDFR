@@ -102,7 +102,7 @@ inline const Award& award(int i)
 }
 
 // ---- Discipline ----
-constexpr int kHearingAt = 3;
+constexpr int kHearingAt = 3; // this many points of misconduct and there's a hearing
 
 // Does what you did get reported to Internal Affairs? It takes somebody: people who film it nearly always send it in,
 // people who only saw it sometimes call. With nobody there an injury goes nowhere; a death is still looked into and
@@ -115,7 +115,30 @@ inline float reportChance(bool death, int witnesses, int filming)
     return death ? 0.2f : 0.f;
   const float each = death ? 0.2f : 0.08f;
   return std::min(death ? 0.75f : 0.5f, (death ? 0.2f : 0.f) + each * float(witnesses));
-} // this many points of misconduct and there's a hearing
+}
+
+// Someone you hurt or killed: does it count against you? level: what's been dealt with already (1 an injury, 2 a death).
+// justified: hostile or armed just now. involved: a suspect, or someone you're dealing with. hurtFor: seconds since the
+// injury was first seen.
+enum class Finding
+{
+  Nothing, // dealt with before
+  Settled, // no case: never brought up again (it was, as a "bystander", once the call was over)
+  Wait,    // too early to say: who swung first comes out a moment later
+  Report
+};
+constexpr double kLookAgain = 5.0;
+inline Finding judge(bool dead, int level, bool justified, bool involved, double hurtFor)
+{
+  if (level >= (dead ? 2 : 1))
+    return Finding::Nothing;
+  if (dead)
+    return justified ? Finding::Settled : Finding::Report;
+  if (justified || involved)
+    return Finding::Settled;
+  return hurtFor < kLookAgain ? Finding::Wait : Finding::Report;
+}
+
 enum class Plea
 {
   NoStatement,
@@ -134,7 +157,7 @@ inline Verdict hearing(int points, int past, Plea plea, float r)
 {
   float score = float(points) + 1.0f * float(std::min(past, 4)) + r * 4.f;
   if (plea == Plea::OwnUp)
-    score = std::max(3.f, score - 1.5f);
+    score = std::max(r < 0.1f ? 3.f : 4.f, score - 1.5f); // (cleared one time in ten at best)
   else if (plea == Plea::StandBy)
     score += r < 0.35f ? -4.f : 1.f;
   return score < 4.f ? Verdict::Cleared : score < 7.f ? Verdict::Reprimand : score < 9.5f ? Verdict::Suspension

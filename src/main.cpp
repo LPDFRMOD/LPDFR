@@ -881,7 +881,7 @@ Ped downedTarget()
   float bestOff = 0.22f; // of the screen, from its middle
   for (const Ped& p : game::nearbyPeds(10.f, 32))
   {
-    if (!game::exists(p) || !game::dead(p) || !game::isHuman(p))
+    if (!game::exists(p) || !game::dead(p) || !game::isHuman(p) || (backup::pronounced(p) && !coroner::enabled()))
       continue;
     float x = 0, y = 0;
     if (!game::screenPos(game::pos(p), &x, &y))
@@ -926,6 +926,7 @@ void handleContext()
   static int s_selected = 0;
   static std::string s_label; // the command picked, as it was last shown
   const Ped self = game::me();
+  std::vector<contacts::ContextAction> acts = prompt::take(); // first: what you're being asked right now
 
   Ped facing;
   if (duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld() && !scene::fistfight())
@@ -951,19 +952,19 @@ void handleContext()
     return;
 
   const bool officer = backup::canDismiss(facing);
-  std::vector<contacts::ContextAction> acts;
   if (officer)
   {
     acts.push_back({"Dismiss this unit", [p = facing] { backup::dismissUnit(p); }});
     acts.push_back({"Dismiss all backup", [] { backup::dismiss(true); }});
   }
   else if (game::dead(facing))
-    acts.push_back({"Call medic", [p = facing] { backup::medic(p); }});
+    acts.push_back({backup::pronounced(facing) ? "Call the coroner" : "Call medic", [p = facing] { backup::medic(p); }});
   else
-    acts = contacts::contextActions(facing);
+    for (contacts::ContextAction& a : contacts::contextActions(facing))
+      acts.push_back(std::move(a));
   const bool body = officer || game::dead(facing); // a body or your own officer has no full menu
   const int n = int(acts.size()) + (body ? 0 : 1); // the commands, then "More..."
-  auto labelOf = [&](int i) { return i < n - 1 ? acts[size_t(i)].label : std::string("More..."); };
+  auto labelOf = [&](int i) { return i < int(acts.size()) ? acts[size_t(i)].label : std::string("More..."); };
   // The list changes as you learn more about them: the highlight stays on its command. If that one is gone, a press
   // meant for it does nothing.
   bool gone = !s_label.empty();

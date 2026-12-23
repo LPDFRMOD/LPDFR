@@ -40,6 +40,7 @@ long long g_toldAt = 0;   // when you were told the hearing is ready
 std::vector<std::pair<Ped, double>> g_threats; // hostile or armed lately: force against them is justified
 std::vector<std::pair<Ped, int>> g_judged;     // 1 injury counted, 2 death counted
 std::vector<Ped> g_clean;                        // seen unhurt on this shift
+std::vector<std::pair<Ped, double>> g_fresh;   // hurt just now, and when: looked at again before it counts
 
 struct Figure
 {
@@ -366,27 +367,43 @@ void watchForce(double now)
         judged = &j.second;
     const bool dead = game::dead(p);
     const int level = dead ? 2 : 1;
-    if (judged && *judged >= level)
-      continue;
     const bool custody = contacts::inCustody(p);
     const bool justified = !custody && threat(p);
-    const bool involved = contacts::known(p) || pursuit::involves(p) || pursuit::lost(p);
-    if (!dead && (justified || involved))
-      continue; // (not marked: their death would still be looked at)
+    const bool involved =
+        contacts::known(p) || pursuit::involves(p) || pursuit::lost(p) || !callouts::reasonFor(p).empty();
+    double hurtFor = 0;
+    if (!dead && !(judged && *judged >= level))
+    {
+      auto f = std::find_if(g_fresh.begin(), g_fresh.end(), [&](const auto& e) { return e.first == p; });
+      if (f == g_fresh.end())
+      {
+        if (g_fresh.size() > 100)
+          g_fresh.erase(g_fresh.begin());
+        g_fresh.push_back({p, now});
+      }
+      else
+        hurtFor = now - f->second;
+    }
+    using careerrules::Finding;
+    const Finding found = careerrules::judge(dead, judged ? *judged : 0, justified, involved, hurtFor);
+    if (found == Finding::Nothing || found == Finding::Wait)
+      continue;
     if (judged)
       *judged = level;
     else
       g_judged.push_back({p, level});
     if (g_judged.size() > 200)
       g_judged.erase(g_judged.begin());
+    if (found == Finding::Settled)
+      continue;
     // (The mark of your car or your blows stays on someone: one first seen already marked was hurt before.)
     if (priming || std::find(g_clean.begin(), g_clean.end(), p) == g_clean.end())
       continue;
-    if (dead && !justified)
+    if (dead)
       witnessed(p, true, 3, custody ? "a prisoner in your custody was killed"
                             : byCar ? "someone was run down and killed with your car"
                                     : "you killed someone who was no threat");
-    else if (!dead)
+    else
       witnessed(p, false, 1, byCar ? "a bystander was struck by your car" : "a bystander was hurt by you");
   }
 }
@@ -493,6 +510,7 @@ void shiftStarted()
   }
   g_judged.clear();
   g_clean.clear();
+  g_fresh.clear();
   if (!g_mode)
   {
     ++g.casual.shifts;

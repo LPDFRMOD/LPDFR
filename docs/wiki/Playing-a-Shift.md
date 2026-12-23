@@ -128,10 +128,11 @@ position when you can't.
 - **Fires** are ordinary callouts (bin, rubbish, roadside and vehicle fires), Code 3: dispatch sends them and
   they are in **Choose a callout...**. On scene, one job at a time on the Context button (**E** / **LT + A**):
   **close the road**, walk up to each onlooker to **move them back**, **call the fire department** (the crew wait
-  until the road is closed and people are back), get a medic to anyone hurt, and **reopen the road** once it is out.
+  until the road is closed and people are back, two and a half minutes at most), get a medic to anyone hurt, and **reopen the road** once it is out.
+  With the LT list open, what there is to do is its first row.
   An onlooker may point out who started it. The status bar shows what is left. You can also request the fire
   department from the radio page for a crash that is burning.
-  A call's fire never goes out by itself, and left alone it spreads, sometimes to a parked car, so the crew take
+  A call's fire never goes out by itself, and left alone it spreads, sometimes to a parked car (never yours or a unit's), so the crew take
   longer. Walking right away from it (900 m) hands the call to another unit.
   The crew wear firefighter turnout gear, and closing the road puts barricades and cones either side.
 - Backup fights anyone attacking you or them, advances on shooters and runs in on ones it can't see.

@@ -3,7 +3,8 @@
 //    run and drive off wildly. On duty they're suppressed, so the street stays calm around police work.
 //    lpdfr.ini: calm_bystanders = 0 turns it off.
 //  - Shots fired: when you fire a gun (not the taser) or are shot at, you're asked "10-99?". Press the Context
-//    button and two Code 3 units are sent; ignore it and nothing is. lpdfr.ini: shots_fired_backup = 0: never asked.
+//    button and two Code 3 units are sent; ignore it and nothing is. lpdfr.ini: shots_fired_backup = 0: never asked,
+//    2: not asked, they're sent at once.
 //  - Under fire: anyone in a fight with you or your backup, or who just hurt you, is an attacker. Backup units
 //    on scene take them on, and if they run for it a pursuit starts and the officers go after them.
 //  - Traffic control: from the radio page, stop all traffic within a radius of where you stand (shown on the
@@ -26,7 +27,8 @@ constexpr uint32_t kUnarmed = 0xA2719263u;
 constexpr uint32_t kTasers[] = {0xF591E1D5u, 0x5BCC9B46u};
 constexpr double kShotsCooldown = 150.0;
 
-bool g_loaded = false, g_calm = true, g_shotsBackup = true;
+bool g_loaded = false, g_calm = true;
+int g_shotsBackup = 1; // 0 nothing, 1 you're asked, 2 sent at once
 double g_nextRemove = 0, g_lastShotsCall = -1e9, g_nextShotCheck = 0;
 double g_offerUntil = -1e9, g_lastAttackerShot = -1e9;
 constexpr double kOfferFor = 12.0; // how long the "10-99?" prompt stays after the last shot
@@ -72,7 +74,7 @@ void loadSettings()
   core::Ini ini;
   ini.load(core::iniPath());
   g_calm = ini.geti("calm_bystanders", 1) != 0;
-  g_shotsBackup = ini.geti("shots_fired_backup", 1) != 0;
+  g_shotsBackup = ini.geti("shots_fired_backup", 1);
   g_loaded = true;
 }
 
@@ -89,11 +91,14 @@ void calmTick(double now)
   }
 }
 
-// Shots: asked, never called for you. The prompt stays a few seconds past the last shot; ignored, nothing is sent.
+// Shots: you're asked (or it's called at once: shots_fired_backup = 2). The prompt stays a few seconds past the last
+// shot; ignored, nothing is sent.
 void offerShots(double now)
 {
   if (!g_shotsBackup || callouts::in1099() || now - g_lastShotsCall < kShotsCooldown)
     return;
+  if (g_shotsBackup == 2)
+    return scene::shotsFired();
   if (now >= g_offerUntil)
   {
     core::log("shots fired: asking about a 10-99");
@@ -112,14 +117,7 @@ void offerTick(double now)
     g_offerUntil = -1e9;
     return;
   }
-  if (ui::isOpen())
-    return;
-  ui::hint(input::Action::Context, "10-99? Call for help");
-  if (input::pressed(input::Action::Context))
-  {
-    g_offerUntil = -1e9;
-    scene::shotsFired();
-  }
+  prompt::offer("10-99? Call for help", [] { scene::shotsFired(); });
 }
 
 // An armed person near you is checked every frame: a shot lasts one frame or two, and looking twice a second
