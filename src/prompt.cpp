@@ -21,6 +21,7 @@ bool offer(const std::string& text, const std::function<void()>& act)
     act();
     return true;
   }
+  input::contextPromptUp(); // (with the command panel up too: the key answers it there as well)
   if (!input::contextMode() && g_offers.empty())
     ui::hint(input::Action::Context, text);
   for (const contacts::ContextAction& o : g_offers)

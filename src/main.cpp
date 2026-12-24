@@ -1166,7 +1166,7 @@ void keepLightBar(double now)
   if (s_inside)
   {
     s_inside = false;
-    if (now - s_lastOn < 5.0 && game::exists(s_car))
+    if (now - s_lastOn < 5.0 && game::exists(s_car) && !lightbar::offByPlugin())
     {
       s_reapplyUntil = now + 3.0;
       core::log("light bar: on when you got out, kept on");

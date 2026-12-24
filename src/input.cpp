@@ -68,6 +68,10 @@ double g_repeatAt[256] = {};
 double g_seenAt[256] = {}; // the last event of each key: a held key goes on sending them
 volatile LONG g_keysDown = 0;
 double g_lastKeyboard = -10;
+volatile int g_sharedKey = 0;           // a plugin's key that is held: LPDFR's action on it is a short tap
+volatile LONG g_sharedTaps = 0;         // short taps of it since the last frame
+volatile double g_sharedDownAt = 0;
+double g_contextPromptAt = -10;         // a Context prompt was up then
 volatile LONG g_kbTouched = 0; // a key went down since the last poll: prompts show keys
 float g_mouseX = -1.f, g_mouseY = -1.f;
 uint32_t g_mouseButtons = 0;
@@ -304,6 +308,13 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp)
   }
   const bool was = g_down[key];
   g_down[key] = !isUp;
+  if (int(key) == g_sharedKey)
+  {
+    if (!isUp && !was)
+      g_sharedDownAt = core::now();
+    else if (isUp && was && core::now() - g_sharedDownAt < kSharedTap)
+      InterlockedIncrement(&g_sharedTaps);
+  }
   if (!isUp && !was)
     InterlockedIncrement(&g_keysDown);
   else if (isUp && was && g_keysDown > 0)
@@ -384,9 +395,13 @@ void tick(double now, bool menuOpen)
   else
     for (int k : kCtxKeys)
       InterlockedExchange(&g_presses[k], 0);
+  const bool sharedTap = InterlockedExchange(&g_sharedTaps, 0) > 0;
   for (int i = 0; i < int(Action::Count); ++i)
-    if (kbPressed(g_keys[i], now, false))
+  {
+    const bool down = kbPressed(g_keys[i], now, false);
+    if (g_keys[i] && g_keys[i] == g_sharedKey ? sharedTap : down)
       g_fired[i] = kbAny = true;
+  }
   if (menuOpen)
   {
     g_nav.upN = kbCount(VK_UP, now, true) + kbCount(VK_NUMPAD8, now, true);
@@ -596,6 +611,25 @@ void reset()
   VhPad pad{};
   PadFn fn = padFn();
   g_padPrev = fn && fn(&pad) ? buttonsOf(pad) : 0; // a button held right now isn't a new press
+}
+
+void contextPromptUp()
+{
+  g_contextPromptAt = core::now();
+}
+
+int promptKey()
+{
+  return core::now() - g_contextPromptAt < 0.2 ? g_keys[int(Action::Context)] : 0;
+}
+
+void shareKey(int vk)
+{
+  if (vk == g_sharedKey)
+    return;
+  g_sharedKey = vk;
+  g_sharedDownAt = -10; // held already: letting go of it is no tap
+  InterlockedExchange(&g_sharedTaps, 0);
 }
 
 bool blockHeldMenuKeys()

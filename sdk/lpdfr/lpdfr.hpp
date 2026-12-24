@@ -465,6 +465,26 @@ inline uint64_t localVehicleModel()
   return a ? a->localVehicleModel() : 0;
 }
 
+// ---- The light bar, prompts and the menu (added after 0.9.6: they do nothing, or say "none", in an older LPDFR) ----
+// The stage of the light bar of the emergency vehicle the player drives (LpdfrLights), -1 for none.
+template <class E>
+inline int lightBar(E* car)
+{
+  const LpdfrApi* a = api();
+  LpdfrEntity e{0, 0};
+  const int stage = LPDFR_HAS(a, getLightBar) ? a->getLightBar(&e) : -1;
+  if (car)
+    *car = fromLpdfr<E>(e);
+  return stage;
+}
+inline int lightBar() { return lightBar<LpdfrEntity>(nullptr); }
+inline bool setLightBar(int stage) { const LpdfrApi* a = api(); return LPDFR_HAS(a, setLightBar) && a->setLightBar(stage); }
+inline void takeSiren(HMODULE plugin, bool take = true) { const LpdfrApi* a = api(); if (LPDFR_HAS(a, takeSiren)) a->takeSiren(plugin, take); }
+inline int promptKey() { const LpdfrApi* a = api(); return LPDFR_HAS(a, getPromptKey) ? a->getPromptKey() : 0; }
+inline void shareKey(HMODULE plugin, int vk) { const LpdfrApi* a = api(); if (LPDFR_HAS(a, shareKey)) a->shareKey(plugin, vk); }
+inline bool menuOpen() { const LpdfrApi* a = api(); return LPDFR_HAS(a, isMenuOpen) && a->isMenuOpen(); }
+inline void closeMenu() { const LpdfrApi* a = api(); if (LPDFR_HAS(a, closeMenu)) a->closeMenu(); }
+
 // ---- Events ----
 // LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*" for every one that begins that way): fn gets the event's JSON at the start of the next frame.
 inline int subscribe(HMODULE plugin, const std::string& event, std::function<void(const std::string& json)> fn)

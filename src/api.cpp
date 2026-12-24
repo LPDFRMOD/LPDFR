@@ -5,6 +5,7 @@
 
 #include "core.h"
 #include "hud.h"
+#include "input.h"
 #include "police.h"
 #include "radio.h"
 
@@ -786,6 +787,48 @@ void fUnsubscribe(int id)
   g_subs.erase(std::remove_if(g_subs.begin(), g_subs.end(), [id](const Sub& x) { return x.id == id; }), g_subs.end());
 }
 
+// ---- The light bar, prompts and the menu, for plugins that work the siren (6LS) ----
+HMODULE g_sirenPlugin = nullptr, g_keyPlugin = nullptr; // who sounds the siren, whose key is shared
+
+int fGetLightBar(LpdfrEntity* car)
+{
+  Vehicle v;
+  const int stage = lightbar::driven(&v);
+  if (car)
+    *car = lent(v);
+  return stage;
+}
+int fSetLightBar(int stage)
+{
+  return lightbar::set(stage) ? 1 : 0; // the car's switches and the stage only, nothing waits: safe at once
+}
+void fTakeSiren(HMODULE plugin, int take)
+{
+  if (!plugin || (!take && plugin != g_sirenPlugin))
+    return;
+  g_sirenPlugin = take ? plugin : nullptr;
+  lightbar::takeSiren(take != 0);
+}
+int fGetPromptKey()
+{
+  return input::promptKey();
+}
+void fShareKey(HMODULE plugin, int vk)
+{
+  if (!plugin || vk < 0 || vk > 255 || (!vk && plugin != g_keyPlugin))
+    return;
+  g_keyPlugin = vk ? plugin : nullptr;
+  input::shareKey(vk);
+}
+int fIsMenuOpen()
+{
+  return ui::isOpen() ? 1 : 0;
+}
+void fCloseMenu()
+{
+  ui::close();
+}
+
 const LpdfrApi kApi = {
     sizeof(LpdfrApi), LPDFR_API_VERSION,
     fModVersion, fIsOnDuty, fGetStatus, fGetCallsign, fGetDepartment, fGetDepartmentKey, fGetDistrict, fGetPatrolCar,
@@ -802,6 +845,7 @@ const LpdfrApi kApi = {
     fSubscribe, fUnsubscribe,
     fSpawnPed, fSpawnVehicle, fTrack, fUntrack, fLocalVehicleModel,
     fGetPluginDir,
+    fGetLightBar, fSetLightBar, fTakeSiren, fGetPromptKey, fShareKey, fIsMenuOpen, fCloseMenu,
 };
 
 // ---- Plugins: the DLLs in mods\lpdfr\plugins\ ----
@@ -827,6 +871,8 @@ bool isPlugin(HMODULE m)
 bool forget(HMODULE m)
 {
   scriptUnregister(m);
+  fTakeSiren(m, 0);
+  fShareKey(m, 0);
   for (const Sub& x : g_subs)
     if (x.plugin == m)
       dropSub(x.id);
@@ -1339,6 +1385,10 @@ void tick(double now)
   if (now >= g_nextPrune)
   {
     g_nextPrune = now + 1.0;
+    if (g_sirenPlugin && !loaded(g_sirenPlugin))
+      fTakeSiren(g_sirenPlugin, 0);
+    if (g_keyPlugin && !loaded(g_keyPlugin))
+      fShareKey(g_keyPlugin, 0);
     g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(),
                                 [](const MenuRow& r) { return !alive(r.plugin, reinterpret_cast<const void*>(r.item.onSelect)); }),
                  g_rows.end());

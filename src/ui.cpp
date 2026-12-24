@@ -436,6 +436,8 @@ void panel(float x, float y, float w, const std::vector<std::pair<std::string, u
 
 void hint(input::Action a, const std::string& text)
 {
+  if (a == input::Action::Context)
+    input::contextPromptUp();
   hintRaw(input::prompt(a), text);
 }
 

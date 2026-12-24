@@ -70,6 +70,8 @@ int g_stage = 0;
 double g_stageAt = 0; // when the stage last changed
 int g_restoring = 0;
 double g_sirenAt = -1;
+bool g_sirenTaken = false; // a plugin sounds the siren (takeSiren): the game's own stays silent at every stage
+bool g_offByPlugin = false; // a plugin switched the lights off: they stay off when you get out
 unsigned g_ticks = 0;
 bool g_offWasDown = false;
 
@@ -104,10 +106,17 @@ int keyCode(std::string s)
 }
 
 void mute(const Vehicle& v, bool muted);
+void giveSirenBack(const Vehicle& v);
+
+// The stages are on: by lpdfr.ini, or because a plugin sounds the siren and goes by them.
+bool staged()
+{
+  return g_set.lightsOnly || g_sirenTaken;
+}
 
 void loadSettings()
 {
-  const bool staged = g_set.enabled && g_set.lightsOnly;
+  const bool was = g_set.enabled && staged();
   core::Ini ini;
   ini.load(core::iniPath());
   auto flag = [&](const char* k, const char* d) { return std::atoi(ini.get(k, d).c_str()) != 0; };
@@ -123,10 +132,10 @@ void loadSettings()
   g_loaded = true;
   g_known.clear(); // lightbar_police_only may have changed
   // The stages were just switched off while you drive: the car isn't left with the mute they put on it.
-  if (staged && !(g_set.enabled && g_set.lightsOnly) && g_inCar)
+  if (was && !(g_set.enabled && staged()) && g_inCar)
   {
     if (game::exists(g_car))
-      mute(g_car, false);
+      giveSirenBack(g_car);
     core::log("lightbar: the stages are off now: the car has its siren back");
     g_car = {};
     g_inCar = false;
@@ -175,7 +184,12 @@ bool soundOn(const Vehicle& v)
 
 void mute(const Vehicle& v, bool muted)
 {
-  vh::invoke<void>(kMutedSirens, v, muted ? TRUE : FALSE);
+  vh::invoke<void>(kMutedSirens, v, muted || g_sirenTaken ? TRUE : FALSE);
+}
+
+void giveSirenBack(const Vehicle& v)
+{
+  vh::invoke<void>(kMutedSirens, v, FALSE);
 }
 
 void setLights(const Vehicle& v, bool on)
@@ -185,6 +199,7 @@ void setLights(const Vehicle& v, bool on)
 
 void setStage(int n, const char* why)
 {
+  g_offByPlugin = false;
   g_stage = n;
   g_stageAt = core::now();
   core::log("lightbar: stage %d, %s (%s)", n, kNames[n], why);
@@ -211,8 +226,9 @@ void getIn(const Vehicle& v)
   g_inCar = true;
   g_restoring = 0;
   g_sirenAt = -1;
+  g_offByPlugin = false;
   const bool on = lightsOn(v);
-  if (!g_set.lightsOnly)
+  if (!staged())
   {
     mute(v, false);
     g_stage = on ? 2 : 0;
@@ -230,8 +246,8 @@ void getIn(const Vehicle& v)
 void getOut()
 {
   // Lights off: the car gets its siren back for whoever drives it next. Lights only stays muted.
-  if (g_set.lightsOnly && game::exists(g_car) && g_stage == 0)
-    mute(g_car, false);
+  if (staged() && game::exists(g_car) && g_stage == 0)
+    giveSirenBack(g_car);
   core::log("lightbar: out of the emergency vehicle, %s", kNames[g_stage]);
   g_car = {};
   g_inCar = false;
@@ -429,7 +445,7 @@ bool active()
 {
   if (!g_loaded)
     loadSettings();
-  return g_set.enabled && g_set.lightsOnly && ready();
+  return g_set.enabled && staged() && ready();
 }
 
 void tick(double now)
@@ -460,7 +476,7 @@ void tick(double now)
     if (on || g_stage != 0)
     {
       setLights(h, false);
-      if (g_set.lightsOnly)
+      if (staged())
         mute(h, true);
       g_restoring = 0;
       g_sirenAt = -1;
@@ -468,7 +484,7 @@ void tick(double now)
     }
     return;
   }
-  if (!g_set.lightsOnly)
+  if (!staged())
   {
     const int s = on ? 2 : 0;
     if (s != g_stage)
@@ -540,9 +556,9 @@ void reload()
 // itself.)
 void clear()
 {
-  if (g_inCar && g_set.lightsOnly && g_stage != 1 && game::exists(g_car))
+  if (g_inCar && staged() && g_stage != 1 && game::exists(g_car))
   {
-    mute(g_car, false);
+    giveSirenBack(g_car);
     core::log("lightbar: stopped: the car has its siren back");
   }
   g_car = {};
@@ -566,5 +582,49 @@ Vehicle car()
 int stage()
 {
   return game::exists(g_car) ? g_stage : 0;
+}
+
+// ---- For plugins (api.cpp) ----
+int driven(Vehicle* car)
+{
+  const bool ok = g_inCar && g_set.enabled && game::exists(g_car);
+  if (car)
+    *car = ok ? g_car : Vehicle{};
+  // The 2nd tap counts once it isn't a quick double tap any more, as the siren sounds only then.
+  return !ok ? -1 : g_stage == 2 && g_sirenAt >= 0 ? 1 : g_stage;
+}
+
+bool set(int stage)
+{
+  if (stage < 0 || stage > 2 || driven(nullptr) < 0 || !ready())
+    return false;
+  g_sirenAt = -1;
+  setLights(g_car, stage > 0);
+  mute(g_car, staged() && stage < 2);
+  g_restoring = stage == 0 || lightsOn(g_car) ? 0 : kRestoreTicks;
+  if (stage != g_stage)
+    setStage(stage, "a plugin");
+  g_offByPlugin = stage == 0;
+  return true;
+}
+
+bool offByPlugin()
+{
+  return g_offByPlugin;
+}
+
+void takeSiren(bool taken)
+{
+  if (taken == g_sirenTaken)
+    return;
+  g_sirenTaken = taken;
+  core::log(taken ? "lightbar: a plugin sounds the siren, the game's own stays silent"
+                  : "lightbar: the siren is the game's own again");
+  if (!g_inCar || !game::exists(g_car))
+    return;
+  if (taken)
+    mute(g_car, true);
+  else if (g_stage == 2 || !g_set.lightsOnly)
+    giveSirenBack(g_car);
 }
 } // namespace lightbar

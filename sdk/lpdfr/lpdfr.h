@@ -43,6 +43,7 @@
 #ifndef LPDFR_H
 #define LPDFR_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #include <windows.h>
@@ -91,6 +92,14 @@ enum LpdfrBackup
   LPDFR_BACKUP_TRANSPORT = 5,
   LPDFR_BACKUP_K9 = 6,
   LPDFR_BACKUP_TOW = 7 /* tows the vehicle the player is looking at */
+};
+
+/* The light bar's stages, as the game's siren button goes through them (getLightBar, setLightBar). */
+enum LpdfrLights
+{
+  LPDFR_LIGHTS_OFF = 0,
+  LPDFR_LIGHTS_ONLY = 1,
+  LPDFR_LIGHTS_SIREN = 2
 };
 
 /* A callout's state, as LpdfrCalloutInfo gives it. */
@@ -187,7 +196,7 @@ typedef struct LpdfrApi
   uint32_t version; /* LPDFR_API_VERSION it implements */
 
   /* ---- LPDFR and the player ---- */
-  const char* (*modVersion)(void); /* "0.9.6" */
+  const char* (*modVersion)(void); /* "0.9.7" */
   int (*isOnDuty)(void);
   int (*getStatus)(void);          /* LpdfrStatus */
   /* Strings: written to buf (cut to cap - 1 bytes, always ended); the return is the full length, 0 for none. */
@@ -284,7 +293,33 @@ typedef struct LpdfrApi
   /* The plugins folder, mods\lpdfr\plugins\ (UTF-8, ending in a backslash): keep your settings there. Your DLL runs
    * from a copy elsewhere, so don't look next to it. */
   int (*getPluginDir)(char* buf, int cap);
+
+  /* ---- Added after 0.9.6: check LPDFR_HAS(api, getLightBar) and so on before you call these ---- */
+
+  /* The light bar of the emergency vehicle the player drives: its stage (LpdfrLights), -1 when they drive none or the
+   * stages are off (lpdfr.ini lightbar=0). car (may be NULL) gets the vehicle. */
+  int (*getLightBar)(LpdfrEntity* car);
+  /* Puts it on a stage, at once: the lights go on or off, and the siren button goes on from there. 0 when they drive
+   * none. Lights a plugin switched off stay off when the player gets out. */
+  int (*setLightBar)(int stage);
+  /* 1: your plugin sounds the siren. LPDFR keeps the game's own silent at every stage (the siren button still goes
+   * through them: getLightBar tells you). 0 gives it back, as does unloading your plugin. One plugin at a time. */
+  void (*takeSiren)(HMODULE plugin, int take);
+  /* The key (a virtual-key code) that answers the Action prompt on screen now ("10-99? Call for help"), 0 with none. */
+  int (*getPromptKey)(void);
+  /* A key your plugin has the player hold (a horn), 0 for none: while it's shared, an LPDFR action on the same key is
+   * done by a tap shorter than LPDFR_SHARED_TAP, as the key is let go. One plugin at a time; ends when it's unloaded. */
+  void (*shareKey)(HMODULE plugin, int vk);
+  /* The police menu: open now? And close it (from your row, to open a menu of your own). */
+  int (*isMenuOpen)(void);
+  void (*closeMenu)(void);
 } LpdfrApi;
+
+/* The LPDFR that is running has this function (MEMBER, of those added after 0.9.6). */
+#define LPDFR_HAS(api, member) \
+  ((api) && (api)->size >= offsetof(LpdfrApi, member) + sizeof((api)->member) && (api)->member)
+
+#define LPDFR_SHARED_TAP 0.25 /* seconds */
 
 typedef const LpdfrApi* (*LpdfrGetApiFn)(uint32_t version);
 

@@ -7,6 +7,7 @@
   <a href="#install">Install</a> ·
   <a href="#what-you-can-do">Features</a> ·
   <a href="#controls">Controls</a> ·
+  <a href="#featured-mod">Featured mod</a> ·
   <a href="docs/wiki/Home.md"><b>📖 Wiki</b></a> ·
   <a href="https://github.com/LPDFRMOD/LPDFR/issues">Report a bug</a>
 </p>
@@ -157,6 +158,27 @@ Settings > Plugins. To make one, use the [LPDFR SDK](docs/SDK.md).
 Plugins can add callouts that run in their own code, add rows to the police menu, stop, arrest and chase people,
 call backup, and react to every stop, arrest, booking, pursuit and verdict. Lua mods can use LPDFR's events too.
 Examples are in [sdk/lpdfr/examples](sdk/lpdfr/examples).
+
+---
+
+## Featured mod
+
+### 🚨 [6LS](https://github.com/LPDFRMOD/6LS): siren control
+
+<p align="center">
+  <a href="https://github.com/LPDFRMOD/6LS"><img src="https://raw.githubusercontent.com/LPDFRMOD/6LS/main/docs/images/banner.jpg" alt="6LS: siren control for GTA VI, as an LPDFR plugin or standalone" width="100%"></a>
+</p>
+
+A siren box for your patrol car, worked like Luxart Vehicle Control for FiveM: lights without siren, a siren you cycle
+through tone by tone, a manual siren, an air horn, turn signals, and a control head on screen whose keys you can press.
+Use the game's own sirens or your own sound files.
+
+It's an **LPDFR plugin**, and also works without LPDFR.
+**[⬇ Download 6LS](https://github.com/LPDFRMOD/6LS/releases/latest)** · [How to install and use it](https://github.com/LPDFRMOD/6LS#readme)
+
+> [!TIP]
+> Use 6LS with LPDFR **0.9.7 or newer**. In an older LPDFR it still works with 6LS's own keys, but the game's siren
+> button doesn't start its siren.
 
 ---
 

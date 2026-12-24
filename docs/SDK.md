@@ -119,7 +119,7 @@ they return a `std::string`.
 
 | Function | C++ | |
 |---|---|---|
-| `modVersion()` | `lpdfr::modVersion()` | `"0.9.6"` |
+| `modVersion()` | `lpdfr::modVersion()` | `"0.9.7"` |
 | `isOnDuty()` | `lpdfr::onDuty()` | |
 | `getStatus()` | `lpdfr::status()` | an `LpdfrStatus`, below |
 | `isAvailable()` | `lpdfr::available()` | 10-8 with nothing to deal with for a minute: what dispatch waits for before a call or a crime on patrol |
@@ -268,6 +268,23 @@ lpdfr::removeMenuItem(id);
 
 Plugin rows appear under **Plugins** in the police menu, both on duty and off. In C, use `LpdfrMenuItem`. The
 callbacks run on LPDFR's script.
+
+### The light bar and the siren
+
+For plugins that work the siren. These were added after 0.9.6: check `LPDFR_HAS(api, getLightBar)` first. The C++
+helpers do nothing, or say there is none, in an older LPDFR.
+
+| Function | C++ | |
+|---|---|---|
+| `getLightBar(&car)` | `lpdfr::lightBar(&car)` | the stage of the emergency vehicle the player drives: `0` off, `1` lights only, `2` lights and siren. `-1` when they drive none, or with `lightbar=0` |
+| `setLightBar(stage)` | `lpdfr::setLightBar(stage)` | puts it on a stage at once. The siren button goes on from there. Lights a plugin switched off stay off when the player gets out |
+| `takeSiren(plugin, 1)` | `lpdfr::takeSiren(self)` | your plugin sounds the siren: the game's own stays silent at every stage. `0` gives it back, as does unloading your plugin |
+| `getPromptKey()` | `lpdfr::promptKey()` | the key that answers the Action prompt on screen (`E`), `0` with none |
+| `shareKey(plugin, vk)` | `lpdfr::shareKey(self, vk)` | a key the player holds for your plugin (a horn). An LPDFR action on the same key is then done by a tap shorter than `LPDFR_SHARED_TAP` (0.25 s), as the key is let go. `0` ends it |
+| `isMenuOpen()`, `closeMenu()` | `lpdfr::menuOpen()`, `lpdfr::closeMenu()` | the police menu: close it from your row before you open a menu of your own |
+
+Go by `getLightBar` every frame: the siren button and the off key change the stage too. A second tap counts once it
+can't be a quick double tap any more (`lightbar_quick_off`).
 
 ### Helpers
 

@@ -19,7 +19,7 @@
 #include "main.h"
 
 #define MOD_NAME "LPDFR"
-#define MOD_VERSION "0.9.6"
+#define MOD_VERSION "0.9.7"
 #define MOD_DIR L"lpdfr"
 
 extern HMODULE g_module;
