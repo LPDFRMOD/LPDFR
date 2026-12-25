@@ -259,7 +259,7 @@ bool offKeyPressed()
 {
   if (!g_set.offKey)
     return false;
-  const bool down = game::keyDown(g_set.offKey) && game::gameFocused() && !ui::isOpen();
+  const bool down = game::keyDown(g_set.offKey) && game::gameFocused() && !ui::menuUp() && !input::typing();
   const bool pressed = down && !g_offWasDown;
   g_offWasDown = down;
   return pressed;
@@ -365,7 +365,7 @@ void watchHeadlights(double now)
   }
   if (!game::exists(v) || !game::has(kJustPressed) || !game::has(kPressed))
     return;
-  if (ui::isOpen() || input::contextHeld())
+  if (ui::menuUp() || input::typing() || input::contextHeld())
   {
     // An LPDFR menu, or LT held for its commands: the button is LPDFR's then, not the game's.
     h.downAt = h.upAt = -1;

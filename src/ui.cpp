@@ -22,6 +22,10 @@ struct Level
 std::vector<Level> g_stack;
 Page g_root;
 bool g_open = false;
+const Host* g_host = nullptr;
+std::vector<Level> g_parked; // put away for a moment (park)
+int g_opened = 0;
+float g_hintLevel = 0.f; // of the button prompts: 0 none, 1 all there
 
 constexpr float kX = 0.015f, kY = 0.20f, kW = 0.25f;
 constexpr float kHeaderH = 0.064f, kSubH = 0.030f, kRowH = 0.031f;
@@ -344,6 +348,17 @@ Item section(std::string label)
   return it;
 }
 
+Item field(std::string label, std::string* text, std::string hint, std::string desc, std::function<void()> submit)
+{
+  Item it;
+  it.label = std::move(label);
+  it.text = text;
+  it.hint = std::move(hint);
+  it.desc = std::move(desc);
+  it.select = std::move(submit);
+  return it;
+}
+
 Item colored(Item it, uint32_t color)
 {
   it.color = color;
@@ -356,6 +371,7 @@ void open(const Page& root)
   g_stack.clear();
   g_stack.push_back({root});
   g_open = true;
+  ++g_opened;
 }
 
 void show(const Page& page)
@@ -399,12 +415,70 @@ int selectedRow()
   return g_open && !g_stack.empty() ? g_stack.back().sel : -1;
 }
 
+void setHost(const Host* host)
+{
+  g_host = host;
+}
+
+void dropPages()
+{
+  g_stack.clear();
+}
+
+bool menuUp()
+{
+  return g_open && !g_host;
+}
+
+int opened()
+{
+  return g_opened;
+}
+
+void keepFromGame()
+{
+  if (!g_open)
+    return;
+  if (g_host && g_host->block)
+    g_host->block();
+  else
+    blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+}
+
+void park()
+{
+  g_parked.swap(g_stack);
+  g_stack.clear();
+  g_stack.push_back({g_root}); // the menu key works meanwhile
+  g_open = false;
+}
+
+bool unpark()
+{
+  if (g_parked.empty() || g_open)
+    return false;
+  g_stack.swap(g_parked);
+  g_parked.clear();
+  return g_open = true;
+}
+
+void dropParked()
+{
+  g_parked.clear();
+}
+
+bool hintsUp()
+{
+  return g_hintLevel > 0.f;
+}
+
 void toggle()
 {
   if (!g_open)
   {
     g_stack.clear();
     g_stack.push_back({g_root});
+    ++g_opened;
   }
   g_open = !g_open;
   radio::sfx(g_open ? radio::Sfx::Open : radio::Sfx::Close);
@@ -766,7 +840,7 @@ void drawHints()
   // front of you changing, the script waiting for the game) used to take them away and fade them in again.
   static std::vector<Hint> s_shown;
   static double s_asked = -100, s_drawn = 0;
-  static float s_level = 0.f;
+  float& s_level = g_hintLevel;
   const double now = core::now();
   const float dt = float(std::min(0.1, std::max(0.0, now - s_drawn)));
   s_drawn = now;
@@ -1035,7 +1109,7 @@ void tick(double)
   }
   s_wasOpen = true;
 
-  blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
+  keepFromGame();
   input::Nav in = input::nav();
 
   Level& lv = g_stack.back();
@@ -1043,6 +1117,13 @@ void tick(double)
   if (!follow(lv, items))
     in.ok = in.left = in.right = false; // the row you were on just went: a press meant for it does nothing
   fixSelection(lv, items, 1);
+  if (g_host && g_host->input)
+  {
+    g_host->input(items, &lv.sel, &in);
+    if (!g_open)
+      return;
+    fixSelection(lv, items, 1);
+  }
   for (int i = 0; i < std::min(in.upN, 8); ++i)
     move(lv, items, -1);
   for (int i = 0; i < std::min(in.downN, 8); ++i)
@@ -1085,6 +1166,18 @@ void tick(double)
     follow(top, items);
     fixSelection(top, items, 1);
     remember(top, items);
+  }
+  if (g_host)
+  {
+    View view;
+    for (const Level& l : g_stack)
+      view.path.push_back(l.page.title);
+    view.items = &items;
+    view.sel = top.sel;
+    view.scroll = &top.scroll;
+    if (g_host->draw)
+      g_host->draw(view);
+    return;
   }
   const int n = int(items.size());
   // The rows as they are laid out: a text too long for one line goes on over the next ones.

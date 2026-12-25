@@ -196,7 +196,7 @@ typedef struct LpdfrApi
   uint32_t version; /* LPDFR_API_VERSION it implements */
 
   /* ---- LPDFR and the player ---- */
-  const char* (*modVersion)(void); /* "0.9.7" */
+  const char* (*modVersion)(void); /* "0.9.8" */
   int (*isOnDuty)(void);
   int (*getStatus)(void);          /* LpdfrStatus */
   /* Strings: written to buf (cut to cap - 1 bytes, always ended); the return is the full length, 0 for none. */
@@ -313,6 +313,9 @@ typedef struct LpdfrApi
   /* The police menu: open now? And close it (from your row, to open a menu of your own). */
   int (*isMenuOpen)(void);
   void (*closeMenu)(void);
+  /* A name or a plate is being typed on the MDT: keys of your own should do nothing until it's 0. The rest of the time
+   * the MDT is open they work as always. */
+  int (*isTyping)(void);
 } LpdfrApi;
 
 /* The LPDFR that is running has this function (MEMBER, of those added after 0.9.6). */

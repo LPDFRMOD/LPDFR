@@ -53,8 +53,8 @@ happen: a shoplifter at a store or gas station, a drunk at a bar, a domestic at 
 named places ("report of a shoplifter at 247 Gas, Belville"). Dispatch sends them over the radio, the status
 bar along the top follows you from **dispatch** to **en route** to **on scene**, and calls come round fairly,
 so you won't get the same one over and over. A call can change while you're on it: what you ask the suspect
-can make them confess, run or fight. Arrest them and they're charged with what they did, and a judge has the
-last word.
+can make them confess, run or fight. Arrest them and they're charged with what they did, plus any charges you add,
+and a judge has the last word.
 
 <p align="center">
   <img src="docs/ui/hud.svg" alt="The status bar going from on patrol to dispatch, en route and on scene, with radio traffic typed in on a handheld-radio card" width="100%">
@@ -81,6 +81,15 @@ hands up, walk back to you, on your knees, cuffs.
 
 <p align="center">
   <img src="docs/ui/papers.svg" alt="A Leonida driver licence and a Leonida licence plate" width="100%">
+</p>
+
+### 💻 A working MDT
+Park and press **I** (**LT + B** on a pad): the camera goes to the laptop in your patrol car, and it works. Search names
+and plates, run the cars around you, check the BOLOs, take calls and send for units, with the mouse, the keyboard or a pad.
+Aim your gun and it's out of your way.
+
+<p align="center">
+  <img src="docs/ui/mdt.png" alt="The MDT on the patrol car's laptop: plates of the cars around you" width="100%">
 </p>
 
 ### 📡 Traffic radar

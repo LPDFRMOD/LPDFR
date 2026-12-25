@@ -3,6 +3,7 @@
 //
 // The chase and flee tasks come from the native names (not checked in game yet), so every task is
 // watched: a suspect who doesn't move gets a simpler task, and the log says which one worked.
+#include "bringin.h"
 #include "api.h"
 #include "police.h"
 #include "radio.h"
@@ -48,6 +49,7 @@ struct Runner
   bool searching = false, spotted = false;
   double searchUntil = 0, nextSpot = 0;
   double searchFrom = 0; // the air unit began looking round where they were last seen at
+  double footSince = 0;  // running on foot since: they tire
 };
 constexpr double kSearchTime = 90.0;  // the air unit's search: no sighting for this long and they got away
 constexpr float kSpotRange = 170.f;   // the helicopter sees the suspect within this (with nothing in between)
@@ -226,7 +228,11 @@ bool inCombat(const Ped& p)
 void surrender(Runner& r)
 {
   const Ped p = r.ped;
-  core::notify("%s gives up!", persona::name(p).c_str());
+  const float away = game::distTo(p);
+  if (away > 60.f)
+    core::notify("%s gave up %s from you: marked on your map.", persona::name(p).c_str(), core::distance(away).c_str());
+  else
+    core::notify("%s gives up!", persona::name(p).c_str());
   radio::say(core::fmt("Copy %s, suspect stopped. All units, slow it down.", radio::callsignSpoken().c_str()));
   radio::react(p, radio::Line::Surrender);
   if (game::inVehicle(p))
@@ -735,8 +741,10 @@ void tick(double now)
     }
     if (r.onFoot && !r.fighting && !game::inVehicle(r.ped))
     {
+      if (r.footSince == 0)
+        r.footSince = now;
       if (game::speed(r.ped) > 0.5f)
-        game::sprint(r.ped);
+        game::sprint(r.ped, bringin::pace(now - r.footSince));
       const bool arrived = r.hasEscape && game::dist(game::pos(r.ped), r.escapeTo) < 12.f;
       if (game::speed(r.ped) < 1.5f)
       {
@@ -757,6 +765,10 @@ void tick(double now)
           core::log("pursuit %s: cornered on foot (%d tries in the same place): gives up", game::ref(r.ped).c_str(),
                     r.stuckTries);
           surrender(r);
+          // Up to the nearest officer, unless you're right there. (Nobody was told to: the suspect stood there with
+          // their hands up, the units cleared, and two minutes later they had "left the area".)
+          if (d > 12.f || game::inVehicle(self))
+            backup::cuffFor(r.ped, 80.f);
           continue;
         }
       }

@@ -3,6 +3,7 @@
 #include "game.h"
 
 #include <algorithm>
+#include <mutex>
 
 namespace input
 {
@@ -61,6 +62,8 @@ Buttons g_pad[int(Action::Count)] = {kDpadRight, kDpadUp, kDpadLeft, kDpadDown, 
 Buttons g_modifier = kLT;
 constexpr int kPadLayout = 2; // bump when the pad defaults change: older saved pad bindings are dropped
 int g_promptMode = 0; // 0 auto, 1 keyboard, 2 pad
+Buttons g_extra = 0;  // the MDT's button, held with the modifier
+bool g_extraOn = false, g_extraFired = false;
 
 volatile bool g_down[256] = {};
 volatile LONG g_presses[256] = {};
@@ -92,6 +95,10 @@ double g_captureUntil = 0;
 bool g_captureDone = false;
 int g_captured = 0; // the action last bound, for the notice about a key used twice
 volatile LONG g_captureRefused = 0; // a key that can't be bound was pressed (set on the window's thread)
+
+volatile bool g_typing = false;
+std::mutex g_typedLock;
+std::string g_typed;
 
 Buttons g_padPrev = 0;
 double g_padRepeatAt = 0;
@@ -306,6 +313,17 @@ void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL, BOOL wasDown, BOOL isUp)
     InterlockedIncrement(&g_keysDown);
     return;
   }
+  if (g_typing && !isUp)
+  {
+    char text[16] = {};
+    if (key == VK_BACK)
+      text[0] = '\b';
+    else if (keyToText(key, text, int(sizeof(text)) - 1) <= 0 || static_cast<unsigned char>(text[0]) < 0x20)
+      text[0] = 0;
+    std::lock_guard<std::mutex> lock(g_typedLock);
+    if (g_typed.size() < 200)
+      g_typed += text;
+  }
   const bool was = g_down[key];
   g_down[key] = !isUp;
   if (int(key) == g_sharedKey)
@@ -333,7 +351,7 @@ void tick(double now, bool menuOpen)
     f = false;
   for (bool& f : g_ctx)
     f = false;
-  g_contextHeld = false;
+  g_contextHeld = g_extraFired = false;
   g_nav = Nav{};
   if (g_capture >= 0)
   {
@@ -399,11 +417,19 @@ void tick(double now, bool menuOpen)
   for (int i = 0; i < int(Action::Count); ++i)
   {
     const bool down = kbPressed(g_keys[i], now, false);
+    if (g_typing)
+      continue; // a letter in a search box, not a command
     if (g_keys[i] && g_keys[i] == g_sharedKey ? sharedTap : down)
       g_fired[i] = kbAny = true;
   }
   if (menuOpen)
   {
+    if (g_typing) // the number pad types digits, and Backspace takes a letter off (mdt.cpp goes back with it on an empty box)
+      for (int vk : {VK_BACK, VK_NUMPAD0, VK_NUMPAD2, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD8})
+      {
+        InterlockedExchange(&g_presses[vk], 0);
+        g_repeatAt[vk] = now + 1.0;
+      }
     g_nav.upN = kbCount(VK_UP, now, true) + kbCount(VK_NUMPAD8, now, true);
     g_nav.downN = kbCount(VK_DOWN, now, true) + kbCount(VK_NUMPAD2, now, true);
     g_nav.up = g_nav.upN > 0;
@@ -475,7 +501,7 @@ void tick(double now, bool menuOpen)
   // Not B (a punch with someone locked on, a reload while aiming), nor A with no commands up, unless a key of LPDFR's is
   // on them: ViceHook blocks the three together, so nothing is blocked while one of those is down.
   auto ours = [&](Buttons bit) {
-    return std::find(std::begin(g_pad), std::end(g_pad), bit) != std::end(g_pad) && !(bit == g_pad[int(Action::Context)] && !g_contextMode);
+    return (g_extraOn && bit == g_extra) || (std::find(std::begin(g_pad), std::end(g_pad), bit) != std::end(g_pad) && !(bit == g_pad[int(Action::Context)] && !g_contextMode));
   };
   const bool theirs = !menuOpen && !(b & (kDpadUp | kDpadDown | kDpadLeft | kDpadRight)) && (((b & kB) && !ours(kB)) || ((b & kA) && !ours(kA)));
   if (g_modifier && (b & g_modifier) && !theirs && (g_blockWhileHeld || (b & g_pad[int(Action::Menu)])))
@@ -514,6 +540,8 @@ void tick(double now, bool menuOpen)
         g_fired[i] = true;
       chord = true;
     }
+  if (g_extraOn && g_extra && g_modifier && modHeld && edge(g_extra))
+    g_extraFired = chord = true;
   if (chord)
     g_device = Device::Pad;
   if (!menuOpen || (g_modifier && (b & g_modifier)))
@@ -560,7 +588,8 @@ void tick(double now, bool menuOpen)
   // Left stick: up / down repeat like the d-pad, left / right change a value once per push.
   const int sy = pad.thumbLY > 20000 ? 1 : pad.thumbLY < -20000 ? -1 : 0;
   const int sx = pad.thumbLX > 20000 ? 1 : pad.thumbLX < -20000 ? -1 : 0;
-  if (sy != 0)
+  const bool steering = pad.rightTrigger > 40 || pad.leftTrigger > 40; // on the gas or the brake: the stick is the wheel
+  if (sy != 0 && !steering)
   {
     if (sy != g_stickPrevY)
     {
@@ -575,13 +604,16 @@ void tick(double now, bool menuOpen)
       ++(sy > 0 ? p.upN : p.downN);
     }
   }
-  if (sx != 0 && sx != g_stickPrevX)
+  if (sx != 0 && sx != g_stickPrevX && !steering)
     (sx > 0 ? p.right : p.left) = true;
   g_stickPrevY = sy;
   g_stickPrevX = sx;
 
   if (p.up || p.down || p.left || p.right || p.ok || p.back)
+  {
     g_device = Device::Pad;
+    g_nav.pad = true;
+  }
   g_nav.up |= p.up;
   g_nav.down |= p.down;
   g_nav.upN += p.upN;
@@ -648,6 +680,55 @@ bool blockHeldMenuKeys()
     held = true;
   }
   return held;
+}
+
+void setTyping(bool on)
+{
+  if (on == g_typing)
+    return;
+  g_typing = on;
+  std::lock_guard<std::mutex> lock(g_typedLock);
+  g_typed.clear();
+}
+
+bool typing()
+{
+  return g_typing;
+}
+
+std::string typed()
+{
+  std::lock_guard<std::mutex> lock(g_typedLock);
+  std::string out;
+  out.swap(g_typed);
+  return out;
+}
+
+bool keyPressed(int vk)
+{
+  return vk > 0 && vk < 256 && InterlockedExchange(&g_presses[vk], 0) > 0;
+}
+
+void setExtraPad(const std::string& button)
+{
+  g_extra = parsePad(button, 0);
+}
+
+void enableExtra(bool on)
+{
+  g_extraOn = on;
+}
+
+bool extraPressed()
+{
+  const bool f = g_extraFired;
+  g_extraFired = false;
+  return f;
+}
+
+std::string extraName()
+{
+  return g_extra && g_modifier ? padLabel(padButton(g_modifier)->label) + " + " + padLabel(padButton(g_extra)->label) : std::string();
 }
 
 bool pressed(Action a)
@@ -816,6 +897,8 @@ std::string capturedClash(const core::Ini& ini)
   {
     if (parsePad(ini.get("voice_pad", "RS"), 0) == g_pad[g_captured])
       add("Push to talk");
+    if (parsePad(ini.get("mdt_pad", "B"), 0) == g_pad[g_captured])
+      add("MDT");
     return with;
   }
   static const struct
@@ -824,7 +907,8 @@ std::string capturedClash(const core::Ini& ini)
   } kOthers[] = {{"voice_key", "K", "Push to talk"},
                  {"radar_key", "J", "Traffic radar"},
                  {"radar_lock_key", "L", "Radar lock"},
-                 {"lightbar_off_key", "O", "Lights off"}};
+                 {"lightbar_off_key", "O", "Lights off"},
+                 {"mdt_key", "I", "MDT"}};
   for (const auto& o : kOthers)
     if (parseKey(ini.get(o.key, o.def)) == g_keys[g_captured])
       add(o.what);

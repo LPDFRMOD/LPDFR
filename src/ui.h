@@ -14,6 +14,8 @@ struct Item
   std::function<std::string()> value;
   bool header = false;
   uint32_t color = 0; // label colour, 0 = default
+  std::string* text = nullptr; // a row you type in (only on a screen that takes typing: the MDT)
+  std::string hint;            // what it says while it's empty
 };
 
 using Items = std::vector<Item>;
@@ -28,6 +30,8 @@ Item choice(std::string label, std::vector<std::string> options, int* index, std
             std::function<void(int)> chosen = {});
 Item link(std::string label, std::string desc, std::function<void()> open);
 Item section(std::string label);
+// A box to type in; Enter (or a click) runs `submit`.
+Item field(std::string label, std::string* text, std::string hint, std::string desc, std::function<void()> submit);
 Item colored(Item it, uint32_t color);
 
 struct Page
@@ -48,6 +52,36 @@ int selectedRow();
 void toggle();
 
 void tick(double now);
+
+// The menu shown on another screen (the MDT, mdt.cpp). While there is one, tick works the pages as ever and hands them
+// over to be drawn there, in place of the panel on the left.
+struct View
+{
+  std::vector<std::string> path; // the pages you came through, the one showing last
+  const Items* items = nullptr;
+  int sel = 0;
+  int* scroll = nullptr;
+};
+struct Host
+{
+  // The keys of this frame, before the page takes them: a mouse may move the highlight and press a row.
+  std::function<void(const Items& items, int* sel, input::Nav* in)> input;
+  std::function<void(const View& view)> draw;
+  // Every frame it's open: keeps from the game what the pages use. None: the keyboard and the pad's d-pad, A and B.
+  std::function<void()> block;
+};
+void setHost(const Host* host); // nullptr: the panel on the left again
+// The police menu itself is up, not a host's pages: LPDFR's other keys wait. (On the MDT they work.)
+bool menuUp();
+void keepFromGame(); // the block above, for a frame ui::tick doesn't draw
+int opened();        // goes up each time the police menu is opened, over a host's pages too
+// Puts the open pages away as they are, and brings them back (FALSE: there are none, or a menu is open).
+void park();
+bool unpark();
+void dropParked();
+bool hintsUp(); // button prompts are on screen
+// All pages away; the next push is the first page (the one the menu key opens is kept).
+void dropPages();
 
 // A centred panel of coloured lines (x < 0 centres it).
 void panel(float x, float y, float w, const std::vector<std::pair<std::string, uint32_t>>& lines, float size);

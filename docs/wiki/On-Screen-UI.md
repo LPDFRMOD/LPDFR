@@ -86,6 +86,37 @@ the likeliest first. See [Controls](Controls.md#the-command-panel).
 Tabs for duty, the radio, the police computer, settings and controls. Rows show their value on the right
 (change it with ← →), and a description of the selected row shows underneath.
 
+## The MDT
+
+<img src="../ui/mdt.png" alt="The MDT's Plates tab: the cars around you, one of them run" width="100%">
+
+The laptop in your patrol car works. Park, press **I** (on a pad **LT + B**, or pick **MDT** in the police menu) and the
+camera goes from your eyes to its screen. Its tabs:
+
+- **Dispatch**: your status, the call waiting for you and the one you're on, other units' calls.
+- **People**: search a name among everyone you've run, stopped or arrested, the BOLOs and the criminal files. Pick someone
+  you've stopped to run their name without the radio, or to get to their commands.
+- **Plates**: the cars around you with their plates. Pick one, or type a plate, to see its owner, registration, insurance
+  and whether it's stolen.
+- **BOLOs**, **Units** (backup, K9, medics, a transport), **Custody**, **Court** and **My shift**.
+
+| | Keyboard and mouse | Controller |
+| --- | :---: | :---: |
+| Move, select, back | arrow keys, Enter, Esc, or click | D-pad or left stick, A, B |
+| Next tab | **Tab**, ← → | D-pad ← → |
+| Pointer | mouse | right stick, A clicks |
+| Search | ↑ to the box (or click it), then type | ↑ to the box, A: letters come up on the screen |
+| Close | **I**, or Esc on the first page | **LT + B**, or B on the first page |
+
+**Everything else is still yours** while it's up: the gas, lights and siren, push to talk, the radar and LPDFR's other keys.
+The keyboard types only while the highlight is on a search box. Radio messages show under the screen.
+
+**Reach for your gun** (aim, fire or open the weapon wheel) and the MDT is out of your way at once. Let go without firing and
+it comes back on the page you were on; fire and it stays closed.
+
+It closes when you drive off. In a car without a laptop it comes up as a panel instead (`mdt_camera = 0` in `lpdfr.ini`
+makes it one in every car, `mdt_key` and `mdt_pad` change the key and the button).
+
 ## Toasts and notifications
 Short messages under the HUD for things you need to read (a person's answer, ID results, what you said
 with voice commands), and the game's notification feed for dispatch.

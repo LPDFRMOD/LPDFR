@@ -1,12 +1,12 @@
 // Your shoulder microphone: when you talk on the radio, your left hand goes up to it, holds the button while you speak
 // and comes down again. For what you say from the menus and with the radio's prompts (radio::call), and while you hold
-// push to talk for dispatch (not when it's the person in front of you you're talking to).
+// push to talk for dispatch (with someone in front of you: once what you say sounds like it's for dispatch, voice.cpp).
 //
 // The clips are the game's own for its police (ambient@iteminteraction@policeradio), played on the left arm alone: you
 // keep walking, looking around and holding what's in your right hand. Aiming, shooting, fighting, drawing or holstering,
 // climbing and the like need the arm, and come first.
 //
-// lpdfr.ini: radio_animation = 1 on foot, 2 in vehicles too, 0 never.
+// lpdfr.ini: radio_animation = 2 on foot and in vehicles, 1 on foot only, 0 never.
 
 #include "micarm.h"
 #include "police.h"
@@ -27,6 +27,7 @@ constexpr uint64_t kDictLoaded = 0xFF64BF35D8009017ull;       // HAS_ANIM_DICT_L
 constexpr uint64_t kRemoveDict = 0xAC5CC2B9B89CEBAFull;       // REMOVE_ANIM_DICT
 constexpr uint64_t kFreeAiming = 0xB41E31626C906982ull;       // IS_PLAYER_FREE_AIMING(player)
 constexpr uint64_t kAimCam = 0x46F61F889670BA90ull;           // IS_AIM_CAM_ACTIVE()
+constexpr uint64_t kOnBike = 0x94C74948338D2A83ull;           // IS_PED_ON_ANY_BIKE
 constexpr uint64_t kBoneIndex = 0x3893EDB145357016ull;        // GET_ENTITY_BONE_INDEX_BY_NAME
 constexpr uint64_t kBonePos = 0xCB97E35A7D305AF1ull;          // GET_WORLD_POSITION_OF_ENTITY_BONE
 
@@ -53,8 +54,10 @@ constexpr uint32_t kLeftArm = 0xB785E4BBu; // leftarmonly_filter: collarbone to 
 constexpr uint32_t kUpperSecondary = 16 | 32, kLoop = 1;
 constexpr double kWaitForHand = 0.7; // you start talking after this at the latest
 
-int g_mode = 1; // 0 never, 1 on foot, 2 in vehicles too
-bool g_loaded = false, g_missing = false, g_measured = false;
+int g_mode = 2; // 0 never, 1 on foot, 2 in vehicles too
+bool g_loaded = false, g_missing = false;
+bool g_measured[2] = {}; // on foot, in a vehicle
+int g_cutShort = 0;
 double g_requestUntil = 0;
 bool g_ready = false; // the clips are in memory
 micarm::State g_arm;
@@ -87,7 +90,7 @@ void loadSettings()
 {
   core::Ini ini;
   ini.load(core::iniPath());
-  g_mode = ini.geti("radio_animation", 1);
+  g_mode = ini.geti("radio_animation", 2);
   g_loaded = true;
   g_missing = false;
 }
@@ -133,7 +136,7 @@ void stop(const Ped& p)
   g_clip = 0;
 }
 
-void play(const Ped& p, uint32_t clip, float in, float out, int ms, uint32_t flags)
+void play(const Ped& p, uint32_t clip, float in, float out, int ms, uint32_t flags, float from = 0.f)
 {
   // PLAY_ENTITY_SCRIPTED_ANIM takes one parameter block (0x90 bytes in build 1.0.2.1, see holster.cpp).
   alignas(16) uint8_t params[0x90] = {};
@@ -141,7 +144,7 @@ void play(const Ped& p, uint32_t clip, float in, float out, int ms, uint32_t fla
   auto putF = [&](int at, float v) { std::memcpy(params + at, &v, 4); };
   put32(0x08, kDict);
   put32(0x0C, clip);
-  putF(0x10, 0.f);           // from the start
+  putF(0x10, from);          // how far in it starts (0..1)
   putF(0x14, 1.f);           // playback rate
   putF(0x18, 1.f);           // weight
   put32(0x1C, kLeftArm);     // bone filter
@@ -162,6 +165,8 @@ const char* busy(const Ped& p)
     return "you're down";
   if (game::inVehicle(p) && g_mode < 2)
     return "you're in a vehicle";
+  if (game::has(kOnBike) && yes(vh::invoke<uint64_t>(kOnBike, p)))
+    return "you're on a motorcycle";
   if (holster::busy())
     return "your gun is being drawn or put away";
   if (scene::fistfight())
@@ -175,18 +180,21 @@ const char* busy(const Ped& p)
   return "";
 }
 
-// Once a shift: how far the hand is from the shoulder (about 16 cm in the game's clip), to see in the log that it worked.
+// Once a shift on foot and once in a vehicle: how far the hand is from the shoulder (about 16 cm in the game's clip), to
+// see in the log that it worked (at the wheel the game may keep the hand on it).
 void measure(const Ped& p)
 {
-  if (g_measured || !game::has(kBoneIndex) || !game::has(kBonePos))
+  bool& done = g_measured[game::inVehicle(p) ? 1 : 0];
+  if (done || !game::has(kBoneIndex) || !game::has(kBonePos))
     return;
-  g_measured = true;
+  done = true;
   constexpr uint32_t kHand = 0xA49BBD43u, kShoulder = 0x3363E579u; // skel_l_hand, skel_l_upperarm
   const int hand = vh::invoke<int>(kBoneIndex, p, kHand), shoulder = vh::invoke<int>(kBoneIndex, p, kShoulder);
   if (hand < 0 || shoulder < 0)
     return;
   const float d = game::dist(vh::invoke<Vector3>(kBonePos, p, int32_t(hand)), vh::invoke<Vector3>(kBonePos, p, int32_t(shoulder)));
-  core::log("radio mic: hand at the microphone, %.0f cm from the shoulder (about 16 is right)", d * 100.f);
+  core::log("radio mic: hand at the microphone%s, %.0f cm from the shoulder (about 16 is right)",
+            game::inVehicle(p) ? " in a vehicle" : "", d * 100.f);
 }
 } // namespace
 
@@ -214,7 +222,8 @@ void tick(double now)
     if (game::exists(p))
       stop(p);
     g_arm = {};
-    g_measured = false;
+    g_measured[0] = g_measured[1] = false;
+    g_cutShort = 0;
     release();
     return;
   }
@@ -247,6 +256,9 @@ void tick(double now)
   case micarm::Do::Hold:
     play(p, kHold, back ? 0.35f : 0.25f, 0.25f, -1, kLoop);
     break;
+  case micarm::Do::Again:
+    play(p, kRaise, 0.25f, 0.25f, -1, 0, micarm::kAgainFrom);
+    break;
   case micarm::Do::Lower:
     play(p, kLower, 0.15f, 0.3f, 900, 0); // (the rest of the clip only stands there: your arm is yours again)
     break;
@@ -254,10 +266,16 @@ void tick(double now)
     stop(p);
     break;
   case micarm::Do::Failed:
-    core::log("radio mic: the game didn't play the animation: not tried again for %.0f s", micarm::kRetryAfter);
+    core::log("radio mic: the game didn't play the animation: not tried again for %.1f s", g_arm.notBefore - now);
     g_clip = 0;
     break;
   case micarm::Do::Nothing:
+    if (g_arm.cutShort > g_cutShort)
+    {
+      if (g_cutShort == 0)
+        core::log("radio mic: the game ended the clip early; the other one took over");
+      g_cutShort = g_arm.cutShort;
+    }
     if (g_arm.arm == micarm::Arm::AtMic && now - g_arm.since > 0.5)
       measure(p);
     break;

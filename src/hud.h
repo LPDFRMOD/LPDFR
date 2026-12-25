@@ -34,6 +34,11 @@ struct Status
   std::string key;                   // a button to show with the hint or the call (respond...)
 };
 void statusBar(const Status& s);
+const char* stateName(State s);
+uint32_t stateColor(State s);
+
+// The MDT fills the middle of the screen: radio messages, notifications and what people say go under it.
+void underLaptop(bool on);
 
 // A radio transmission: from ("DISPATCH", your callsign...), what was said. Typed out on a handheld-radio card.
 void radio(const std::string& from, const std::string& text);

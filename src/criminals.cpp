@@ -406,7 +406,13 @@ void booked(const Ped& ped, const std::vector<std::string>& charges)
   std::string list;
   for (size_t i = 0; i < charges.size() && i < 3; ++i)
     list += (list.empty() ? "" : ", ") + charges[i];
-  const int severity = court::severity(charges);
+  // Career mode: not by a charge with nothing behind it.
+  std::vector<std::string> real;
+  const std::vector<chargelist::Proof> proof = persona::proof(ped);
+  for (size_t i = 0; i < charges.size(); ++i)
+    if (i >= proof.size() || proof[i] != chargelist::Proof::None)
+      real.push_back(charges[i]);
+  const int severity = court::severity(real);
   rapsheet::arrested(p, wall(), severity, rapsheet::jailSeconds(severity, core::randFloat(0.f, 1.f)), list);
   if (wasWanted)
     career::boloArrest(p.first + " " + p.last);
@@ -497,23 +503,51 @@ void clear()
   g_next = 0;
 }
 
+namespace
+{
+void addRow(ui::Items& items, const Person& p)
+{
+  std::string history;
+  for (auto it = p.history.rbegin(); it != p.history.rend() && it - p.history.rbegin() < 4; ++it)
+    history += it->text + ". ";
+  const std::string status = p.status == Status::Wanted   ? "WANTED"
+                             : p.status == Status::Jailed ? "In custody"
+                             : p.status == Status::Dead   ? "Deceased"
+                                                          : "At large, no warrant";
+  items.push_back(ui::colored(ui::info(label(p), [status] { return status; },
+                                       core::fmt("Age %d. Arrests %d, got away %d. ", p.age, p.arrests, p.escapes) + history),
+                              p.status == Status::Wanted ? ui::kRed : 0u));
+}
+} // namespace
+
+int rows(ui::Items& items, const std::string& heading, const std::string& typed)
+{
+  load();
+  int n = 0;
+  for (auto it = g_people.rbegin(); it != g_people.rend() && n < 40; ++it)
+    if (records::matches(label(*it), typed))
+    {
+      if (!n++)
+        items.push_back(ui::section(heading));
+      addRow(items, *it);
+    }
+  return n;
+}
+
+int wanted()
+{
+  load();
+  int n = 0;
+  for (const Person& p : g_people)
+    n += p.status == Status::Wanted;
+  return n;
+}
+
 void open()
 {
   load();
   ui::push({"BOLOs and criminal files", [](ui::Items& items) {
-              auto row = [&](const Person& p) {
-                std::string history;
-                for (auto it = p.history.rbegin(); it != p.history.rend() && it - p.history.rbegin() < 4; ++it)
-                  history += it->text + ". ";
-                const std::string status = p.status == Status::Wanted   ? "WANTED"
-                                           : p.status == Status::Jailed ? "In custody"
-                                           : p.status == Status::Dead   ? "Deceased"
-                                                                        : "At large, no warrant";
-                items.push_back(ui::colored(
-                    ui::info(label(p), [status] { return status; },
-                             core::fmt("Age %d. Arrests %d, got away %d. ", p.age, p.arrests, p.escapes) + history),
-                    p.status == Status::Wanted ? ui::kRed : 0u));
-              };
+              auto row = [&](const Person& p) { addRow(items, p); };
               items.push_back(ui::section("Be on the lookout"));
               bool any = false;
               for (const Person& p : g_people)

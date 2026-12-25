@@ -119,7 +119,7 @@ they return a `std::string`.
 
 | Function | C++ | |
 |---|---|---|
-| `modVersion()` | `lpdfr::modVersion()` | `"0.9.7"` |
+| `modVersion()` | `lpdfr::modVersion()` | `"0.9.8"` |
 | `isOnDuty()` | `lpdfr::onDuty()` | |
 | `getStatus()` | `lpdfr::status()` | an `LpdfrStatus`, below |
 | `isAvailable()` | `lpdfr::available()` | 10-8 with nothing to deal with for a minute: what dispatch waits for before a call or a crime on patrol |
@@ -282,6 +282,7 @@ helpers do nothing, or say there is none, in an older LPDFR.
 | `getPromptKey()` | `lpdfr::promptKey()` | the key that answers the Action prompt on screen (`E`), `0` with none |
 | `shareKey(plugin, vk)` | `lpdfr::shareKey(self, vk)` | a key the player holds for your plugin (a horn). An LPDFR action on the same key is then done by a tap shorter than `LPDFR_SHARED_TAP` (0.25 s), as the key is let go. `0` ends it |
 | `isMenuOpen()`, `closeMenu()` | `lpdfr::menuOpen()`, `lpdfr::closeMenu()` | the police menu: close it from your row before you open a menu of your own |
+| `isTyping()` | `lpdfr::typing()` | a name or a plate is being typed on the MDT: ignore your own keys until it's `0` (since 0.9.8) |
 
 Go by `getLightBar` every frame: the siren button and the off key change the stage too. A second tap counts once it
 can't be a quick double tap any more (`lightbar_quick_off`).

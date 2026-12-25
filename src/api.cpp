@@ -828,6 +828,10 @@ void fCloseMenu()
 {
   ui::close();
 }
+int fIsTyping()
+{
+  return input::typing() ? 1 : 0;
+}
 
 const LpdfrApi kApi = {
     sizeof(LpdfrApi), LPDFR_API_VERSION,
@@ -846,6 +850,7 @@ const LpdfrApi kApi = {
     fSpawnPed, fSpawnVehicle, fTrack, fUntrack, fLocalVehicleModel,
     fGetPluginDir,
     fGetLightBar, fSetLightBar, fTakeSiren, fGetPromptKey, fShareKey, fIsMenuOpen, fCloseMenu,
+    fIsTyping,
 };
 
 // ---- Plugins: the DLLs in mods\lpdfr\plugins\ ----

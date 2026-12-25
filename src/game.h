@@ -98,7 +98,7 @@ void flee(const Ped& p, const Ped& from);
 // Away from a point (the other flee task, for when the first one doesn't take).
 void fleeFrom(const Ped& p, Vector3 from);
 // Run flat out (re-applied while running: tasks reset it).
-void sprint(const Ped& p);
+void sprint(const Ped& p, float pace = 3.f); // 3 flat out, 2 a jog
 // Run (flat out) to a point, by the game's route (TASK_GO_TO_COORD_ANY_MEANS). FALSE when the task is missing.
 bool runTo(const Ped& p, Vector3 at);
 // The same task at a pace of your choosing (1 walk, 2 jog, 3 run): on foot to a point.

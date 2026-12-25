@@ -146,7 +146,11 @@ Cuff the suspect, then:
 - or call a **transport unit** from the radio: it drives in Code 3, parks beside you, seats your prisoners
   and drives off to jail (they can be standing with you or sitting in your car).
 
-Charges come from what happened: warrants, DUI, contraband, evading, assaulting an officer.
+Charges come from what happened: warrants, DUI, contraband, evading, assaulting an officer. **Add your own** under
+**Charges** in the suspect's menu, before or after you arrest them: violence, theft, weapons, drugs, driving and public
+order, up to 8. Select one again to take it off. Every charge counts in court, so a serious one means a longer sentence.
+With career mode off, the court takes your word for them. With it on, a judge wants evidence: see
+[Career](Career-and-BOLOs.md#career).
 
 **Court.** A few minutes after booking (or a transport taking them), the case is heard: charges dropped, a plea
 deal, a fine, probation, jail or prison, depending on the charges and their prior arrests. You get a notice, and

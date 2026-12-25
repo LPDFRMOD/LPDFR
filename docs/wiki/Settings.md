@@ -57,8 +57,15 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `duty_weapon_light` | `1` | Fit the weapon light on the duty K17. |
 | `aim_light` | `1` | The K17's light comes on while you aim. |
 | `duty_holster` | `1` | Police holster animations for your sidearm. |
-| `radio_animation` | `1` | Your hand goes to your shoulder microphone while you talk on the radio, on foot. `2`: in vehicles too. `0`: never. |
+| `radio_animation` | `2` | Your hand goes to your shoulder microphone while you talk on the radio. `1`: on foot only. `0`: never. |
 | `patrol_car` | `1` | Park a patrol car for you at the start of a shift. |
+
+## The MDT
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `mdt_key` | `I` | Key that opens the MDT, parked in a police car (`none` for no key: it's in the police menu too). |
+| `mdt_pad` | `B` | The pad button that opens it, held with the modifier (LT): `A`, `X`, `Y`, `RB`, `LS`... or `none`. |
+| `mdt_camera` | `1` | The camera goes to the laptop in the car. `0`: the MDT is a panel over the normal view. |
 
 ## Traffic radar
 | Setting | Default | What it does |

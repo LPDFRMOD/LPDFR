@@ -1,5 +1,6 @@
 // People you deal with: stops on foot, traffic stops, questioning, searches, citations, arrests and booking.
 #include "api.h"
+#include "chargelist.h"
 #include "police.h"
 #include "radio.h"
 #include "hud.h"
@@ -509,6 +510,15 @@ void showId(const Ped& p, Contact& c)
   });
 }
 
+// What was found on them stays known, for a judge (their car may be towed by then).
+void foundOn(const Ped& p, const std::vector<std::string>& things)
+{
+  std::vector<std::string>& found = persona::conduct(p).found;
+  for (const std::string& t : things)
+    if (std::find(found.begin(), found.end(), t) == found.end())
+      found.push_back(t);
+}
+
 void patDown(const Ped& p)
 {
   if (!within(p))
@@ -531,8 +541,37 @@ void patDown(const Ped& p)
     persona::conduct(p).contrabandFound = true;
     if (r.armed)
       persona::conduct(p).weaponFound = true;
+    foundOn(p, r.pockets);
   }
   ui::toast("Pat down: " + persona::name(p), lines, 9.0);
+}
+
+// The plate a car has here (the game's own can't be read): always the same one for the same car.
+hud::PlateCard plateCard(const Vehicle& v, bool valid)
+{
+  uint64_t s = core::mix64(core::mix64(v.a) ^ v.b ^ 0x91A7E5EDull);
+  auto roll = [&](int n) {
+    s = core::mix64(s + 0x9E3779B97F4A7C15ull);
+    return int(s % uint64_t(n));
+  };
+  const char* const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  auto L = [&] { return std::string(1, letters[roll(24)]); };
+  auto N = [&] { return std::string(1, char('0' + roll(10))); };
+  static const char* const kCounties[] = {"VICE-DALE COUNTY", "VICE-DALE COUNTY", "LEONARD COUNTY", "KELLY COUNTY",
+                                          "GRASSRIVERS COUNTY", "MOUNT KALAGA COUNTY"};
+  static const char* const kMonths[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+  hud::PlateCard pc;
+  switch (roll(3))
+  {
+  case 0: pc.text = L() + L() + L() + " " + N() + L() + L(); break;
+  case 1: pc.text = N() + N() + N() + " " + L() + L() + L(); break;
+  default: pc.text = L() + N() + N() + " " + N() + L() + L(); break;
+  }
+  pc.county = kCounties[roll(6)];
+  pc.month = kMonths[roll(12)];
+  pc.expired = !valid;
+  pc.year = pc.expired ? 2024 + roll(2) : 2027 + roll(2);
+  return pc;
 }
 
 void runVehicle(const Ped& p, Contact* c)
@@ -546,33 +585,9 @@ void runVehicle(const Ped& p, Contact* c)
   if (r.stolen)
     persona::conduct(p).stolenVehicle = true;
   // The plate as you read it off the car; dispatch's answer comes over the radio.
-  std::string plate;
-  {
-    uint64_t s = core::mix64(core::mix64(v.a) ^ v.b ^ 0x91A7E5EDull);
-    auto roll = [&](int n) {
-      s = core::mix64(s + 0x9E3779B97F4A7C15ull);
-      return int(s % uint64_t(n));
-    };
-    const char* const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-    auto L = [&] { return std::string(1, letters[roll(24)]); };
-    auto N = [&] { return std::string(1, char('0' + roll(10))); };
-    static const char* const kCounties[] = {"VICE-DALE COUNTY", "VICE-DALE COUNTY", "LEONARD COUNTY", "KELLY COUNTY",
-                                            "GRASSRIVERS COUNTY", "MOUNT KALAGA COUNTY"};
-    static const char* const kMonths[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
-    hud::PlateCard pc;
-    switch (roll(3))
-    {
-    case 0: pc.text = L() + L() + L() + " " + N() + L() + L(); break;
-    case 1: pc.text = N() + N() + N() + " " + L() + L() + L(); break;
-    default: pc.text = L() + N() + N() + " " + N() + L() + L(); break;
-    }
-    plate = pc.text;
-    pc.county = kCounties[roll(6)];
-    pc.month = kMonths[roll(12)];
-    pc.expired = r.registration != "Valid";
-    pc.year = pc.expired ? 2024 + roll(2) : 2027 + roll(2);
-    hud::plateCard(pc, 9.0);
-  }
+  const hud::PlateCard card = plateCard(v, r.registration == "Valid");
+  const std::string plate = card.text;
+  hud::plateCard(card, 9.0);
   const Ped who = p;
   const Vehicle car = v;
   auto result = [who, car, r, plate] {
@@ -618,6 +633,7 @@ void searchVehicle(const Ped& p, Contact* c)
   {
     lines.push_back("You found contraband in the vehicle.");
     persona::conduct(p).contrabandFound = true;
+    foundOn(p, r.trunk);
   }
   ui::toast("Vehicle search", lines, 9.0);
 }
@@ -766,8 +782,8 @@ void book(const Ped& p)
   Ped copy = p;
   const std::string who = persona::name(p);
   const std::vector<std::string> list = persona::charges(p);
-  court::file(who, list, persona::of(p).priorArrests);
-  ui::toast("Booked: " + who, list, 10.0);
+  court::file(who, list, persona::of(p).priorArrests, persona::proof(p));
+  ui::toast("Booked: " + who, chargelist::brief(list, 7), 10.0);
   criminals::booked(p, list);
   career::booked(list);
   core::log("booked %s: %d charge(s)", who.c_str(), int(list.size()));
@@ -865,13 +881,164 @@ void openQuestions(const Ped& p)
             }});
 }
 
+void addCharge(const Ped& p, const std::string& charge)
+{
+  std::vector<std::string>& mine = persona::conduct(p).added;
+  if (chargelist::on(persona::charges(p), charge))
+    return;
+  if (mine.size() >= chargelist::kMost)
+    return core::notify("%d added charges is the most for one person. Take one off first.", int(chargelist::kMost));
+  mine.push_back(charge);
+  core::log("charges: you added \"%s\" to %s (%s)", charge.c_str(), game::ref(p).c_str(), persona::name(p).c_str());
+}
+
+void dropCharge(const Ped& p, const std::string& charge)
+{
+  std::vector<std::string>& mine = persona::conduct(p).added;
+  const auto it = std::find(mine.begin(), mine.end(), charge);
+  if (it == mine.end())
+    return;
+  mine.erase(it);
+  core::log("charges: you took \"%s\" off %s (%s)", charge.c_str(), game::ref(p).c_str(), persona::name(p).c_str());
+}
+
+// Not once they're gone, dead or let go (a page can still be open then).
+bool chargeable(const Ped& p, ui::Items& items)
+{
+  if (game::exists(p) && !game::dead(p) && find(p))
+    return true;
+  items.push_back(ui::info("They aren't with you any more", [] { return std::string(); }));
+  return false;
+}
+
+// What's on file as far as you know: a warrant only once you've run their name. With yours, or without.
+std::vector<std::string> knownCharges(const Ped& p, bool yours = true)
+{
+  std::vector<std::string> list = persona::filed(p);
+  const Contact* c = find(p);
+  if (!list.empty() && !(c && c->idChecked) && list.front().rfind("Outstanding warrant", 0) == 0)
+    list.erase(list.begin());
+  if (yours)
+    chargelist::join(list, persona::conduct(p).added);
+  return list;
+}
+
+// What there is to see here and now that would back a charge up: who they hurt, that they were driving, what the call
+// was about. Kept, for when they're booked.
+void noteEvidence(const Ped& p)
+{
+  persona::Conduct& c = persona::conduct(p);
+  c.driver = c.driver || game::exists(carOf(p, find(p)));
+  const std::string call = callouts::chargeFor(callouts::reasonFor(p));
+  if (!call.empty())
+    c.call = call;
+  const Contact* who = find(p);
+  const Vehicle car = who ? who->vehicle : Vehicle{};
+  auto by = [&](const Ped& v) { return game::damagedBy(v, p) || (game::exists(car) && game::damagedBy(v, car)); };
+  const bool before[] = {c.hurtSomeone, c.killedSomeone, c.hurtOfficer};
+  std::vector<Ped> people = game::casualties(game::pos(p), 300.f);
+  for (const Ped& v : game::nearbyPeds(60.f, 48))
+    if (std::find(people.begin(), people.end(), v) == people.end())
+      people.push_back(v);
+  people.push_back(game::me());
+  for (const Ped& v : people)
+  {
+    if (v == p || !game::exists(v) || !game::isHuman(v) || !by(v))
+      continue;
+    (game::dead(v) ? c.killedSomeone : c.hurtSomeone) = true;
+    c.hurtOfficer = c.hurtOfficer || v == game::me() || game::isCop(v);
+  }
+  if (c.hurtSomeone != before[0] || c.killedSomeone != before[1] || c.hurtOfficer != before[2])
+    core::log("charges: %s hurt someone here: hurt %d, killed %d, an officer %d", game::ref(p).c_str(), int(c.hurtSomeone),
+              int(c.killedSomeone), int(c.hurtOfficer));
+}
+
+// How a charge of yours would do in front of a judge (career mode only): what the menu says about it.
+struct Backing
+{
+  chargelist::Proof proof;
+  const char* says;
+  uint32_t color;
+};
+Backing backing(const std::string& charge, unsigned known)
+{
+  switch (career::enabled() ? chargelist::proof(charge, known) : chargelist::Proof::Sure)
+  {
+  case chargelist::Proof::Word:
+    return {chargelist::Proof::Word, " It's only your word: a judge may throw it out.", ui::kAmber};
+  case chargelist::Proof::None:
+    return {chargelist::Proof::None, " You have nothing to back it up: a judge will throw it out, and may report you.", ui::kRed};
+  default:
+    return {chargelist::Proof::Sure, career::enabled() ? " What you have on them backs it up." : "", ui::kGreen};
+  }
+}
+
+void openChargeGroup(const Ped& p, const chargelist::Group& group)
+{
+  ui::push({group.name, [p, &group](ui::Items& items) {
+              if (!chargeable(p, items))
+                return;
+              const std::vector<std::string> list = persona::charges(p);
+              const std::vector<std::string>& mine = persona::conduct(p).added;
+              const unsigned known = persona::against(p, knownCharges(p, false));
+              for (const chargelist::Charge& one : group.charges)
+              {
+                const std::string charge = one.name;
+                const Backing back = backing(charge, known);
+                const bool added = std::find(mine.begin(), mine.end(), charge) != mine.end();
+                if (!added && chargelist::on(list, charge))
+                {
+                  items.push_back(ui::info(charge, [] { return std::string("On file"); }, "Already on file from what happened."));
+                  continue;
+                }
+                ui::Item it = ui::action(charge,
+                                         std::string(added ? "Select it again to take it off." : "Add it to what they're booked for.") +
+                                             back.says,
+                                         [p, charge, added] { added ? dropCharge(p, charge) : addCharge(p, charge); });
+                if (added)
+                {
+                  it.value = [] { return std::string("Added"); };
+                  it.color = back.color;
+                }
+                items.push_back(it);
+              }
+            }});
+}
+
+// What they'll be booked for, and what you add to it. Yours can be taken off again; what happened stays.
 void openCharges(const Ped& p)
 {
+  if (game::exists(p) && !game::dead(p) && find(p))
+    noteEvidence(p);
   ui::push({"Charges", [p](ui::Items& items) {
-              for (const std::string& c : persona::charges(p))
-                items.push_back(ui::info(c, [] {
-                  return std::string();
-                }));
+              if (!chargeable(p, items))
+                return;
+              const std::vector<std::string>& mine = persona::conduct(p).added;
+              items.push_back(ui::section(inCustody(p) ? "To be booked for" : "If you arrest them"));
+              const std::vector<std::string> list = knownCharges(p);
+              const Contact* who = find(p);
+              const unsigned known = persona::against(p, knownCharges(p, false));
+              if (list.empty())
+                items.push_back(ui::info("Nothing on file", [] { return std::string(); },
+                                         who && who->idChecked
+                                             ? "Booked like this, they're released at the station. Add a charge below."
+                                             : "You haven't run their name for warrants yet. You can add a charge below."));
+              else
+                for (const std::string& c : list)
+                  if (std::find(mine.begin(), mine.end(), c) != mine.end())
+                  {
+                    const Backing back = backing(c, known);
+                    ui::Item it = ui::action(c, std::string("You added this. Select it to take it off.") + back.says,
+                                             [p, c] { dropCharge(p, c); });
+                    it.value = [] { return std::string("Added"); };
+                    it.color = back.color;
+                    items.push_back(it);
+                  }
+                  else
+                    items.push_back(ui::info(c, [] { return std::string(); }, "On file from what happened."));
+              items.push_back(ui::section("Add a charge"));
+              for (const chargelist::Group& g : chargelist::groups())
+                items.push_back(ui::link(g.name, g.what, [p, &g] { openChargeGroup(p, g); }));
             }});
 }
 }
@@ -1071,6 +1238,7 @@ bool disarm(const Ped& p)
     WEAPON::MAKE_PED_DROP_WEAPON(p, TRUE, 0, FALSE, FALSE);
   if (game::armed(p)) // still in hand: put away
     WEAPON::SET_CURRENT_PED_WEAPON(p, 0xA2719263u, TRUE, 0, FALSE, FALSE, 0);
+  foundOn(p, {"Firearm in their hand"});
   persona::conduct(p).weaponFound = true;
   static const char* const kDrop[] = {"Okay, okay! I'm dropping it!", "Alright, it's down! Don't shoot!",
                                       "Gun's down! My hands are up!"};
@@ -1179,6 +1347,7 @@ std::vector<ContextAction> baseActions(const Ped& p)
                      setHold(p, cc->hold == Hold::Drag ? Hold::Stay : Hold::Drag);
                  }});
   out.push_back({"Ask questions", [p] { openQuestions(p); }});
+  out.push_back({"Charges", [p] { openCharges(p); }});
   out.push_back({"Uncuff", [p] { uncuffPerson(p); }});
   if (game::exists(vehicleFor(p)))
     out.push_back({"Put in vehicle", [p] { putIn(p); }});
@@ -1215,6 +1384,9 @@ std::vector<Suggestion> suggestions(const Ped& p)
 
   if (c->role == Role::Custody)
   {
+    if (knownCharges(p).empty())
+      add("Charges", [p] { openCharges(p); },
+          c->idChecked ? "Nothing on file: booked like this, they'd be released." : "Nothing on file that you know of yet.");
     if (duty::canBook())
       add("Book suspect", [p] { book(p); }, "You're at the station.");
     if (!game::inVehicle(p) && game::exists(vehicleFor(p)))
@@ -1239,6 +1411,8 @@ std::vector<Suggestion> suggestions(const Ped& p)
     add("Arrest: DUI", [p] { arrest(p); }, core::fmt("They blew %.3f, over the limit.", r.bac));
   if (cd.weaponFound || cd.contrabandFound)
     add("Arrest: contraband found", [p] { arrest(p); }, cd.weaponFound ? "You found a weapon on them." : "You found contraband.");
+  if (!cd.added.empty())
+    add("Arrest: " + cd.added.front(), [p] { arrest(p); }, "You're charging them with it.");
 
   std::string why;
   const int grounds = cases::grounds(p, &why);
@@ -1269,7 +1443,7 @@ std::vector<Suggestion> suggestions(const Ped& p)
   // Everything checked and nothing serious: finish the stop (not for someone who ran or fought).
   if (!c->highRisk && !cd.fled && !cd.fledVehicle && !cd.fought && !cd.attacked && c->idChecked &&
       (!driving || c->vehicleChecked) && r.warrant.empty() && !cd.dui && !cd.stolenVehicle && !cd.contrabandFound &&
-      !cd.weaponFound)
+      !cd.weaponFound && cd.added.empty())
   {
     if (cd.licenseIssue && grounds != 1)
       add("Issue a citation", [p] { openCitation(p); }, "They were driving without a valid license.");
@@ -1654,6 +1828,33 @@ void moveBlip()
     g_moveBlip = game::blipAdd(game::pos(c->vehicle), "blip_style_heat_vehicle", "blip_car");
   game::blipMove(g_moveBlip, game::pos(c->vehicle));
 }
+
+// Those who gave up, or were cuffed by your backup, away from you: on the map until they're with you.
+struct Mark
+{
+  Ped ped;
+  int blip = 0;
+};
+std::vector<Mark> g_marks;
+void markAway()
+{
+  auto away = [](const Ped& p, float from) {
+    const Contact* c = find(p);
+    return c && game::exists(p) && !game::dead(p) && !game::inVehicle(p) && !transport::carrying(p) && !callouts::marked(p) && game::distTo(p) > from &&
+           (c->role == Role::Custody ? backup::escorting(p) : c->role == Role::Stopped && c->highRiskAt > 0);
+  };
+  for (size_t i = 0; i < g_marks.size();)
+    if (!away(g_marks[i].ped, 30.f))
+    {
+      game::blipRemove(g_marks[i].blip);
+      g_marks.erase(g_marks.begin() + long(i));
+    }
+    else
+      game::blipMove(g_marks[i].blip, game::pos(g_marks[i].ped)), ++i;
+  for (const Contact& c : g_list)
+    if (away(c.ped, 45.f) && std::none_of(g_marks.begin(), g_marks.end(), [&](const Mark& m) { return m.ped == c.ped; }))
+      g_marks.push_back({c.ped, game::blipAdd(game::pos(c.ped), "blip_style_heat_vehicle", "blip_npc_target")});
+}
 } // namespace
 
 Ped loudspeakerTarget(bool* moving)
@@ -1953,7 +2154,7 @@ void releaseNow(const Ped& p, bool cited)
   callouts::released(p);
 }
 
-void arrest(const Ped& p, bool byOfficer)
+void arrest(const Ped& p, bool byOfficer, bool bringing)
 {
   if (!game::exists(p) || game::dead(p))
     return;
@@ -1976,6 +2177,7 @@ void arrest(const Ped& p, bool byOfficer)
   }
   cases::dealt(p, cases::Deal::Arrested);
   Contact& c = ensure(p, Role::Custody);
+  noteEvidence(p);
   c.role = Role::Custody;
   c.pull = Pull::None;
   if (!game::exists(c.vehicle) && game::exists(c.leftCar))
@@ -2005,7 +2207,10 @@ void arrest(const Ped& p, bool byOfficer)
     core::log("arrest %s: cuffed %d", game::ref(p).c_str(), c.cuffed ? 1 : 0);
     c.nextTask = core::now() + (game::inVehicle(p) ? 3.0 : 1.0);
   }
-  if (byOfficer)
+  if (bringing)
+    core::notify("A backup officer has %s in cuffs and is bringing them to you, %s away.", persona::name(p).c_str(),
+                 core::distance(game::distTo(p)).c_str());
+  else if (byOfficer)
     core::notify("A backup officer has %s in cuffs: they're in your custody.", persona::name(p).c_str());
   else
     core::notify("%s is under arrest.", persona::name(p).c_str());
@@ -2063,12 +2268,76 @@ int stoppedCount(bool* traffic)
   return n;
 }
 
+std::vector<Ped> gaveUpAway(float from)
+{
+  std::vector<Ped> out;
+  for (const Contact& c : g_list)
+    if (c.role == Role::Stopped && c.highRiskAt > 0 && !c.cuffed && game::exists(c.ped) && !game::dead(c.ped) &&
+        !game::inVehicle(c.ped) && game::distTo(c.ped) > from)
+      out.push_back(c.ped);
+  return out;
+}
+
 int custodyCount()
 {
   int n = 0;
   for (const Contact& c : g_list)
     n += c.role == Role::Custody ? 1 : 0;
   return n;
+}
+
+std::vector<Ped> withYou()
+{
+  std::vector<Ped> out;
+  for (const Contact& c : g_list)
+    if (c.role != Role::Suspect && game::exists(c.ped) && !game::dead(c.ped))
+      out.push_back(c.ped);
+  return out;
+}
+
+std::string plateOf(const Vehicle& v)
+{
+  return plateCard(v, true).text;
+}
+
+void runPlateOnScreen(const Vehicle& v)
+{
+  if (!game::exists(v))
+    return core::notify("That car is gone.");
+  // Whose stop it is, else whoever is at the wheel: as it would be over the radio.
+  const Ped owner = ownerOf(v);
+  const Ped p = owner.valid() ? owner : game::driverOf(v);
+  const persona::VehicleRecord r = persona::vehicle(v, p);
+  if (Contact* c = find(p))
+    c->vehicleChecked = true;
+  if (r.stolen && p.valid())
+    persona::conduct(p).stolenVehicle = true;
+  const std::string plate = plateOf(v);
+  records::addVehicleRecord(r, v, plate);
+  core::log("mdt: plate %s: %s, %s, %s%s", plate.c_str(), r.owner.c_str(), r.registration.c_str(), r.insurance.c_str(),
+            r.stolen ? ", STOLEN" : "");
+  if (r.stolen)
+    core::notify("MDT: %s is reported stolen.", plate.c_str());
+}
+
+void runOnScreen(const Ped& p)
+{
+  if (!game::exists(p))
+    return core::notify("They're gone.");
+  if (!persona::identified(p))
+    return core::notify("You don't know who this is yet: ask for their ID first.");
+  const persona::Record r = persona::of(p);
+  if (Contact* c = find(p))
+  {
+    c->idChecked = true;
+    if (game::exists(c->vehicle) && r.license != "Valid")
+      persona::conduct(p).licenseIssue = true;
+  }
+  records::addPerson(p);
+  core::log("mdt: name %s %s: license %s, warrant %s", r.first.c_str(), r.last.c_str(), r.license.c_str(),
+            r.warrant.empty() ? "none" : r.warrant.c_str());
+  if (!r.warrant.empty())
+    core::notify("MDT: %s %s has an ACTIVE WARRANT for %s.", r.first.c_str(), r.last.c_str(), r.warrant.c_str());
 }
 
 std::vector<Ped> custody()
@@ -2338,6 +2607,10 @@ void buildPerson(const Ped& p, ui::Items& items)
     items.push_back(ui::action("Arrest", "Take the person into custody. They follow you.", [p] {
       arrest(p);
     }));
+    if (stopped)
+      items.push_back(ui::link("Charges", "What you'd arrest them for. Add your own.", [p] {
+        openCharges(p);
+      }));
     if (stopped && !(c && c->highRisk))
     {
       items.push_back(ui::link("Issue a citation", "Pick a violation and write a ticket.", [p] {
@@ -2359,7 +2632,7 @@ void buildPerson(const Ped& p, ui::Items& items)
   }
   else
   {
-    items.push_back(ui::link("View charges", "What this person will be booked for.", [p] {
+    items.push_back(ui::link("Charges", "What they'll be booked for. Add your own.", [p] {
       openCharges(p);
     }));
     if (!game::inVehicle(p) && c->arrestUntil == 0)
@@ -2636,7 +2909,9 @@ void tick(double now)
     const float d = game::distTo(c.ped);
     // Left behind: let go. Not someone who has just given up far from you (your units caught them): the officer is
     // still cuffing them, and what they did in the chase has to stay on their record.
-    if (c.role == Role::Stopped && d > (now < c.awayOk ? 600.f : 120.f) && !(c.highRisk && now - c.highRiskAt < 120.0))
+    // (An officer on the way to them, or five minutes to get there yourself: they're on your map.)
+    if (c.role == Role::Stopped && d > (now < c.awayOk ? 600.f : 120.f) &&
+        !(c.highRiskAt > 0 && (now - c.highRiskAt < 300.0 || backup::seeingTo(c.ped))))
     {
       core::notify("You left %s behind: they've gone.", persona::name(c.ped).c_str());
       core::log("stop %s: %.0f m from you, let go", game::ref(c.ped).c_str(), d);
@@ -2848,7 +3123,7 @@ void tick(double now)
         else if (!game::inVehicle(c.ped))
         {
           if (d > 2.5f)
-            game::follow(c.ped, self, game::vec(0.6f, -1.4f, 0.f), d > 12.f ? 3.f : 2.f);
+            game::follow(c.ped, self, game::vec(0.6f, -1.4f, 0.f), d > 12.f && !backup::escorting(c.ped) ? 3.f : 2.f);
           c.nextTask = now + 5.0;
         }
         else
@@ -2860,6 +3135,7 @@ void tick(double now)
     ++i;
   }
   moveBlip();
+  markAway();
   for (const Ped& p : bolting)
   {
     if (!find(p))
@@ -2894,6 +3170,9 @@ void clearAll()
   }
   g_list.clear();
   game::blipRemove(g_moveBlip);
+  for (Mark& m : g_marks)
+    game::blipRemove(m.blip);
+  g_marks.clear();
   persona::clearAll();
   // Anyone still on their way into the station goes now (in your view they are only let go).
   for (Booked& b : g_booked)

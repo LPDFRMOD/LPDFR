@@ -33,6 +33,7 @@ struct Nav
   // How many steps up / down this frame: every press counts, even several between two frames (the game can run
   // at 15-20 frames a second, and taps between frames used to be merged into one or lost).
   int upN = 0, downN = 0;
+  bool pad = false; // some of it came from the pad
 };
 
 void load(const core::Ini& ini);
@@ -99,6 +100,20 @@ void contextPromptUp();
 int promptKey();
 void shareKey(int vk);
 constexpr double kSharedTap = 0.25; // seconds, LPDFR_SHARED_TAP in lpdfr.h
+
+// A box on the MDT is typed in: the keyboard is its. LPDFR's own keys on it do nothing, and what's typed comes from
+// typed(): UTF-8, a backspace as '\b', once.
+void setTyping(bool on);
+bool typing();
+std::string typed();
+// A key that isn't an Action or a menu key went down since this was last asked (ask every frame).
+bool keyPressed(int vk);
+// One more pad button held with the modifier, like an action's: the MDT's LT + B. Only read, and kept from the game,
+// while it's on. "" for its name: none set, or no modifier.
+void setExtraPad(const std::string& button);
+void enableExtra(bool on);
+bool extraPressed();
+std::string extraName();
 
 int key(Action a);
 std::string keyName(int vk);

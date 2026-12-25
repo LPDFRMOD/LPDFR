@@ -374,8 +374,9 @@ const std::vector<PersonCmd>& personCmds()
         "can I ask you a few questions", "let me ask you some questions", "I need to ask you some questions",
         "answer some questions for me", "mind if I ask you something", "quick question"},
        {"Ask questions"}},
-      {{"what are you being charged with", "what are the charges", "show me the charges", "view charges"},
-       {"View charges"}},
+      {{"what are you being charged with", "what are the charges", "show me the charges", "view charges",
+        "add a charge", "add charges", "add another charge", "I'm adding a charge", "let's go over the charges"},
+       {"Charges"}},
       {{"book him", "book her", "book them", "book the suspect", "you're being booked", "let's get you booked"},
        {"Book suspect"}},
   };
@@ -534,6 +535,7 @@ std::mutex g_mx;
 std::vector<Phrase> g_grammar;
 bool g_grammarNew = false;
 std::vector<Heard> g_heard;
+std::string g_guess; // what it sounds like so far, while you're still talking
 std::atomic<bool> g_listen{false}, g_quit{false};
 std::atomic<int> g_state{0}; // 0 starting, 1 ready, -1 not available
 HANDLE g_thread = nullptr;
@@ -601,6 +603,7 @@ void fail(const char* why, HRESULT hr, bool retry = false)
 
 constexpr ULONGLONG kInterest = (1ULL << SPEI_RECOGNITION) | (1ULL << SPEI_FALSE_RECOGNITION) |
                                 (1ULL << SPEI_SR_AUDIO_LEVEL) | (1ULL << SPEI_END_SR_STREAM) |
+                                (1ULL << SPEI_HYPOTHESIS) |
                                 (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2);
 std::atomic<int> g_level{0}; // the microphone's level (0..100) while listening
 
@@ -849,6 +852,18 @@ void recogniser()
           g_heard.push_back(h);
         }
       }
+      else if (e.eEventId == SPEI_HYPOTHESIS && e.elParamType == SPET_LPARAM_IS_OBJECT && e.lParam && !cut)
+      {
+        wchar_t* text = nullptr;
+        if (SUCCEEDED(reinterpret_cast<ISpRecoResult*>(e.lParam)
+                          ->GetText(SP_GETWHOLEPHRASE, SP_GETWHOLEPHRASE, TRUE, &text, nullptr)) &&
+            text)
+        {
+          std::lock_guard<std::mutex> lock(g_mx);
+          g_guess = narrow(text);
+          CoTaskMemFree(text);
+        }
+      }
       else if (e.eEventId == SPEI_SR_AUDIO_LEVEL)
         g_level = int(e.wParam);
       else if (e.eEventId == SPEI_FALSE_RECOGNITION && !cut)
@@ -889,6 +904,11 @@ double g_retryAt = 0;         // when to look for a microphone again
 bool g_quickRetry = true;     // the first time soon (it was only just unplugged), then every half minute
 std::string g_loggedFailure;  // so trying again doesn't write the same line each time
 Ped g_talkingTo;
+bool g_toRadio = false; // with someone in front of you: what you're saying is for dispatch
+bool facingSomeone()
+{
+  return game::exists(g_talkingTo) && !game::dead(g_talkingTo);
+}
 Ped g_loudTo; // not near enough to talk to, but they hear your car's loudspeaker
 bool g_loudMoving = false;
 std::vector<std::string> g_questions;
@@ -966,7 +986,7 @@ bool pttHeld()
   bool held = g_key && game::gameFocused() && game::keyDown(g_key);
   if (!held)
     g_keyCame = false; // its release may have gone to the console
-  held = held && g_keyCame;
+  held = held && g_keyCame && !input::typing();
   // The pad button, unless it's VODKA turning a key you hold into pad buttons (that kept push to talk on while you
   // ran or crouched on the keyboard).
   if (!held && g_padButton && game::gameFocused() && padFn() && !input::keyboardEcho())
@@ -975,7 +995,7 @@ bool pttHeld()
     if (padFn()(&pad) && (pad.buttons & g_padButton))
       held = true;
   }
-  held = held && !ui::isOpen();
+  held = held && !ui::menuUp();
   // Held for 20 s straight: taken for stuck, ignored until it's let go.
   static double s_since = 0;
   static bool s_stuck = false;
@@ -1260,6 +1280,24 @@ void runRadio(int id)
   }
 }
 
+// What you've said so far, with someone in front of you: a radio command, or it starts the way one does.
+bool soundsLikeRadio(const std::string& guess)
+{
+  if (radioIntent(guess))
+    return true;
+  std::string phrase;
+  float score = 0.f;
+  const int id = nearest(guess, &phrase, &score);
+  return id >= 0 && id < kRadioCount && keyWords(guess).size() >= 2;
+}
+
+// It was for dispatch, and that only came out once you had finished: the hand goes up for a moment all the same.
+void handToRadio()
+{
+  if (!g_toRadio && facingSomeone())
+    shouldermic::gesture(1.3);
+}
+
 // Something said that isn't a command (small talk, roleplay): a fitting answer from the person you're talking to,
 // by what you said and their mood, or from dispatch. FALSE when it was too short to be anything.
 bool rpReply(const std::string& said)
@@ -1279,7 +1317,9 @@ bool rpReply(const std::string& said)
   };
   auto pick = [](std::initializer_list<const char*> l) { return std::string(*(l.begin() + core::randInt(0, int(l.size()) - 1))); };
   hud::heard(said, true);
-  if (toRadio || !(game::exists(g_talkingTo) && !game::dead(g_talkingTo)))
+  if (toRadio)
+    handToRadio();
+  if (toRadio || !facingSomeone())
     hud::radio(radio::callsign(), said); // your transmission, on the radio card
   if (!toRadio && game::exists(g_talkingTo) && !game::dead(g_talkingTo))
   {
@@ -1388,6 +1428,7 @@ void carryOut(Heard h)
     hud::radio(radio::callsign(), h.text); // your transmission, on the radio card
   if (h.id < kRadioCount)
   {
+    handToRadio();
     radio::chirp();
     runRadio(h.id);
     return;
@@ -1519,6 +1560,11 @@ void tick(double now)
   }
   if (held && !g_held)
   {
+    g_toRadio = false;
+    {
+      std::lock_guard<std::mutex> lock(g_mx);
+      g_guess.clear();
+    }
     if (listStale(contacts::voiceTarget()))
       buildGrammar(true);
     g_listen = true;
@@ -1527,12 +1573,21 @@ void tick(double now)
   if (!held && g_held)
     g_stopAt = now + 0.8; // the end of what you said
   g_held = held;
+  if (held && !g_toRadio && facingSomeone())
+  {
+    std::string guess;
+    {
+      std::lock_guard<std::mutex> lock(g_mx);
+      guess.swap(g_guess);
+    }
+    g_toRadio = !guess.empty() && soundsLikeRadio(guess);
+  }
   if (held)
-    hud::listening(game::exists(g_talkingTo) ? persona::name(g_talkingTo) : std::string(), g_level.load());
+    hud::listening(game::exists(g_talkingTo) && !g_toRadio ? persona::name(g_talkingTo) : std::string(), g_level.load());
   else
     g_level = 0;
   // Let go: the last words are still heard. Not when the menu opened or you left the game's window.
-  const bool away = ui::isOpen() || !game::gameFocused();
+  const bool away = ui::menuUp() || !game::gameFocused();
   if (!held && g_listen && (now >= g_stopAt || away))
   {
     g_listen = false;
@@ -1629,7 +1684,7 @@ bool transmitting()
 
 bool onRadio()
 {
-  return g_held && !(game::exists(g_talkingTo) && !game::dead(g_talkingTo));
+  return g_held && (g_toRadio || !facingSomeone());
 }
 
 void setFreeSpeech(bool on)

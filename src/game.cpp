@@ -625,11 +625,11 @@ bool inSight(const Entity& e)
   return screenPos(pos(e), &x, &y) && x > -0.05f && x < 1.05f && y > -0.05f && y < 1.05f;
 }
 
-void sprint(const Ped& p)
+void sprint(const Ped& p, float pace)
 {
   constexpr uint64_t kMoveBlend = 0x8E96ED3AE167D537ull;
   if (exists(p) && has(kMoveBlend))
-    TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(p, 3.0f);
+    TASK::SET_PED_DESIRED_MOVE_BLEND_RATIO(p, pace);
 }
 
 void handsUp(const Ped& p, const Ped& facing, int ms)

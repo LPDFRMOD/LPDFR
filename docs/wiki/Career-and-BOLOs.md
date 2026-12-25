@@ -37,7 +37,7 @@ BOLOs and other units work either way.
   | Pursuit driving | Three units join your pursuits instead of two. |
   | Crisis negotiation | Suspects give up more often when you order them to. |
   | Tactical operations | Your SWAT officers shoot more accurately. |
-  | Investigations | Your cases are half as likely to be dropped in court. |
+  | Investigations | Your cases are half as likely to be dropped in court, and your word counts for more. |
 
 - **Commendations** for what you do on the street.
 - **Discipline:** nothing is automatic; **someone has to report you**. If you hurt a bystander or kill
@@ -46,6 +46,12 @@ BOLOs and other units work either way.
   Someone booked with nothing to charge them with may complain. Complaints reach Internal Affairs a few
   minutes later; enough of them bring a hearing: cleared, reprimand, suspension (no new shift for ten
   minutes) or demotion.
+- **Charges you add yourself** need something behind them: what you found on them or in their car, what the call was
+  about, whether they ran, fought or hurt someone. The menu tells you how each one stands.
+  - Backed up (green): it stands.
+  - Only your word (amber): fine for one small thing, less likely to stand with every further one.
+  - Nothing behind it (red): the judge throws it out. A serious one, like murder or robbery, is always reported to
+    Internal Affairs; a lesser one now and then.
 - **Transfers:** ask for another department (from the rank of Officer). If approved, the go-on-duty page
   starts you there.
 

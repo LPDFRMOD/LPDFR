@@ -15,6 +15,7 @@ struct Case
 {
   std::string name;
   std::vector<std::string> charges;
+  std::vector<chargelist::Proof> proof; // career mode: what backs each up (empty: nobody looks)
   int priors = 0;
   double filedAt = 0, hearingAt = 0;
   bool decided = false;
@@ -42,6 +43,8 @@ int weight(const std::string& charge)
     int points;
   };
   static const Rule rules[] = {
+      {"manslaughter", 8}, {"convicted felon", 5}, {"aggravated", 5}, {"arson", 5}, {"stalking", 3}, {"fraud", 3},
+      {"paraphernalia", 1}, {"open container", 1}, {"careless", 1}, {"false name", 1}, {"loitering", 1},
       {"attempted murder", 9}, {"murder", 10}, {"homicide", 10}, {"kidnap", 9},       {"armed robbery", 7},
       {"robbery", 6},     {"carjack", 6},    {"shots", 6},            {"shooting", 6},     {"assault on a police", 5},
       {"battery on a law", 5}, {"discharging a firearm", 6}, {"controlled substance", 4},
@@ -68,8 +71,23 @@ std::string months(int m)
 void decide(Case& c)
 {
   c.decided = true;
+  // In career mode the judge looks at what there is behind each charge you added.
+  const chargelist::Heard heard =
+      chargelist::hear(c.charges, c.proof, career::investigator(), [] { return core::randFloat(0.f, 1.f); });
+  if (!heard.out.empty())
+    core::log("court: %s: thrown out: %s (%d with nothing behind them)", c.name.c_str(), chargelist::names(heard.out).c_str(),
+              int(heard.bogus.size()));
+  if (!heard.bogus.empty())
+    career::bogusCharges(chargelist::names(heard.bogus), severity(heard.bogus) >= 5);
+  if (heard.stand.empty())
+  {
+    c.outcome = "Case thrown out";
+    c.detail = "The judge found no evidence for " + chargelist::names(heard.out) + ".";
+    return;
+  }
+  const std::string thrownOut = heard.out.empty() ? std::string() : " Thrown out, no evidence: " + chargelist::names(heard.out) + ".";
   int total = 0, worst = 0;
-  for (const std::string& ch : c.charges)
+  for (const std::string& ch : heard.stand)
   {
     const int w = weight(ch);
     total += w;
@@ -77,7 +95,7 @@ void decide(Case& c)
   }
   // Most cases end in a plea; a thin case (one minor charge) may be dropped; a record makes it worse.
   const int score = worst + (total - worst) / 2 + std::min(c.priors, 4);
-  int dropChance = c.charges.size() == 1 && worst <= 2 ? 25 : worst <= 3 ? 8 : 3;
+  int dropChance = heard.stand.size() == 1 && worst <= 2 ? 25 : worst <= 3 ? 8 : 3;
   if (career::investigator())
     dropChance /= 2;
   if (core::randInt(0, 99) < dropChance)
@@ -104,8 +122,9 @@ void decide(Case& c)
     c.outcome = core::fmt("%d years in state prison", core::randInt(6, 25));
   if (c.priors >= 3 && score >= 5)
     c.outcome += " (habitual offender)";
-  c.detail = plea ? "Pleaded guilty" + std::string(c.charges.size() > 1 ? " to the main charge, the rest dropped." : ".")
+  c.detail = plea ? "Pleaded guilty" + std::string(heard.stand.size() > 1 ? " to the main charge, the rest dropped." : ".")
                   : "Found guilty at trial.";
+  c.detail += thrownOut;
 }
 } // namespace
 
@@ -117,7 +136,8 @@ int severity(const std::vector<std::string>& charges)
   return std::min(worst, 10);
 }
 
-void file(const std::string& name, const std::vector<std::string>& charges, int priors)
+void file(const std::string& name, const std::vector<std::string>& charges, int priors,
+          std::vector<chargelist::Proof> proof)
 {
   // Nothing to answer for: released at the station, no case.
   if (charges.empty() || (charges.size() == 1 && charges[0].rfind("No charges", 0) == 0))
@@ -125,6 +145,7 @@ void file(const std::string& name, const std::vector<std::string>& charges, int 
   Case c;
   c.name = name;
   c.charges = charges;
+  c.proof = std::move(proof);
   c.priors = priors;
   c.filedAt = core::now();
   c.hearingAt = c.filedAt + core::randFloat(150.f, 360.f);

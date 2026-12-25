@@ -2,6 +2,7 @@
 // worked out from the ped's handle, so the same person always gives the same answers. Callouts can change
 // a record (a wanted person, a drunk driver, a stolen car) and every contact keeps a conduct record
 // (fled, fought, contraband found) that becomes the list of charges at booking.
+#include "chargelist.h"
 #include "police.h"
 
 #include <deque>
@@ -320,7 +321,7 @@ Conduct& conduct(const Ped& p)
   return g_conduct.get(p);
 }
 
-std::vector<std::string> charges(const Ped& p)
+std::vector<std::string> filed(const Ped& p)
 {
   std::vector<std::string> out;
   const Record r = of(p);
@@ -352,9 +353,52 @@ std::vector<std::string> charges(const Ped& p)
       if (std::find(out.begin(), out.end(), e) == out.end())
         out.push_back(e);
   }
+  return out;
+}
+
+std::vector<std::string> charges(const Ped& p)
+{
+  std::vector<std::string> out = filed(p);
+  if (const Conduct* c = g_conduct.find(p))
+    chargelist::join(out, c->added);
   if (out.empty())
     out.push_back("No charges on file (released at the station)");
   return out;
+}
+
+unsigned against(const Ped& p, const std::vector<std::string>& onFile)
+{
+  unsigned known = of(p).priorArrests > 0 ? unsigned(chargelist::Priors) : 0u;
+  for (const std::string& c : onFile)
+    known |= chargelist::facts(c);
+  if (const Conduct* c = g_conduct.find(p))
+  {
+    for (const std::string& f : c->found)
+      known |= chargelist::facts(f);
+    known |= chargelist::facts(c->call);
+    known |= (c->driver ? chargelist::Driver : 0u) | (c->hurtSomeone ? chargelist::Hurt : 0u) |
+             (c->killedSomeone ? chargelist::Killed : 0u) |
+             (c->hurtOfficer ? chargelist::Officer | chargelist::Force : 0u);
+  }
+  return known;
+}
+
+std::vector<chargelist::Proof> proof(const Ped& p)
+{
+  std::vector<chargelist::Proof> out;
+  if (!career::enabled())
+    return out;
+  const std::vector<std::string> onFile = filed(p);
+  const unsigned known = against(p, onFile);
+  for (const std::string& c : charges(p))
+    out.push_back(std::find(onFile.begin(), onFile.end(), c) != onFile.end() ? chargelist::Proof::Sure
+                                                                            : chargelist::proof(c, known));
+  return out;
+}
+
+bool charged(const Ped& p)
+{
+  return charges(p).front().rfind("No charges", 0) != 0;
 }
 
 void forget(const Ped& p)

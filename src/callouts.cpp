@@ -3033,7 +3033,7 @@ std::string chargeFor(const std::string& id)
       {"gang", "Unlawful carrying of a firearm"},
       {"parking", "Affray (fighting in public)"},
       {"crowd", "Disorderly conduct"},
-      {"suspended", "Driving while suspended"},
+      {"suspended", "Driving with a suspended license"},
       {"phonedriver", "Careless driving"},
       {"driveby", "Discharging a firearm from a vehicle"},
       {"vanjack", "Grand theft auto"},
@@ -3382,6 +3382,14 @@ void tick(double now)
     all = all && s.resolved;
   if (all && !cases::unfinished(now))
     complete();
+}
+
+bool marked(const Ped& p)
+{
+  for (const Suspect& s : g.suspects)
+    if (s.ped == p && !s.resolved && s.blip)
+      return true;
+  return false;
 }
 
 bool pending()

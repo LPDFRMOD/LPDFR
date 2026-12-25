@@ -3,6 +3,7 @@
 #include "game.h"
 #include "ui.h"
 #include "careerrules.h"
+#include "chargelist.h"
 
 namespace persona
 {
@@ -78,9 +79,22 @@ struct Conduct
   bool fled = false, fledVehicle = false, fought = false, attacked = false, dui = false;
   bool contrabandFound = false, weaponFound = false, stolenVehicle = false, licenseIssue = false;
   std::vector<std::string> extra;
+  std::vector<std::string> added; // by you, from the menu (chargelist.h)
+  // What there is to back a charge up, besides what's above (looked at in career mode).
+  std::vector<std::string> found; // what you found on them or in their car
+  std::string call;               // what the call they were part of was about, as a charge
+  bool driver = false, hurtSomeone = false, killedSomeone = false, hurtOfficer = false;
 };
 Conduct& conduct(const Ped& p);
+// What happened put on file, without what you added (empty: nothing).
+std::vector<std::string> filed(const Ped& p);
+// In career mode, what backs up each of charges(p), in that order. Empty with it off: a judge takes your word.
+std::vector<chargelist::Proof> proof(const Ped& p);
+// What there is against them (chargelist::Fact), going by these charges on file and what you found and saw.
+unsigned against(const Ped& p, const std::vector<std::string>& onFile);
+// What they'd be booked for: what happened, then what you added ("No charges on file..." when there's nothing).
 std::vector<std::string> charges(const Ped& p);
+bool charged(const Ped& p); // there's something on file
 void forget(const Ped& p);
 void clearAll();
 
@@ -255,12 +269,15 @@ void letGo(const Ped& p);
 void stop(const Ped& p, bool mayFlee = true, bool parked = false);
 void release(const Ped& p, bool cited);
 // byOfficer: a backup officer made the arrest (no arrest move for you, the officer has done it).
-void arrest(const Ped& p, bool byOfficer = false);
+// bringing: that officer walks them back to you from where they caught them.
+void arrest(const Ped& p, bool byOfficer = false, bool bringing = false);
 // Hands someone over without booking them at the station (transport unit took them).
 void handOver(const Ped& p);
 // Leave this person's current task alone for a while (hands up after a surrender).
 void hold(const Ped& p, double seconds);
 int custodyCount();
+// Those who gave up on foot, aren't cuffed yet and are more than FROM m away from you.
+std::vector<Ped> gaveUpAway(float from);
 // A suspect who gave up in a car after a chase: a high-risk stop (not a traffic stop).
 bool highRisk(const Ped& p);
 // TRUE once the plate of the car this person was stopped in has been run.
@@ -270,6 +287,12 @@ Ped ownerOf(const Vehicle& v);
 // People you stopped (on foot or in a car) and haven't released, close by; *traffic: one of them is a traffic stop.
 int stoppedCount(bool* traffic = nullptr);
 std::vector<Ped> custody();
+// Everyone you've stopped or arrested.
+std::vector<Ped> withYou();
+// The plate a car has, and running it, or someone whose name you know, on the MDT: no radio, straight on file.
+std::string plateOf(const Vehicle& v);
+void runPlateOnScreen(const Vehicle& v);
+void runOnScreen(const Ped& p);
 // Those in custody who are not in your vehicle.
 std::vector<Ped> custodyOnFoot();
 // Those sitting in your vehicle.
@@ -321,6 +344,7 @@ void clearAll();
 
 namespace callouts
 {
+bool marked(const Ped& p); // a suspect of your call with a marker on the map
 void load();
 // 10-6 (busy: dispatch holds your calls) and 10-8 (back in service).
 void setBusy(bool busy);
@@ -682,6 +706,13 @@ void addVehicle(const Vehicle& v, const Ped& driver);
 // The record exactly as dispatch read it out. Kept per car: by PLATE when given, else by the vehicle handle.
 void addVehicleRecord(const persona::VehicleRecord& r, const Vehicle& v = Vehicle{}, const std::string& plate = std::string());
 void open();
+// What's typed is in the name, letter for letter or word by word (nothing typed: always).
+bool matches(const std::string& name, const std::string& typed);
+// The people or the cars run this shift that match, under a heading. Returns how many.
+int rows(ui::Items& items, const std::string& heading, const std::string& typed, bool people);
+// What came back for someone or a plate. FALSE: not run yet.
+bool person(const Ped& p, std::string* value, std::string* detail, bool* flagged);
+bool plate(const std::string& plate, std::string* value, std::string* detail, bool* flagged);
 }
 
 namespace uniform
@@ -778,6 +809,11 @@ std::vector<Ped> officers();
 bool lendForTransport(Vehicle* car, Ped* driver, std::vector<Ped>* partners);
 // A backup officer who caught a runner cuffs them (the game's arrest move): they're then in your custody.
 void takeIntoCustody(const Ped& officer, const Ped& suspect);
+// Someone gave up with nobody at them: the nearest officer within RANGE m goes and cuffs them, and brings them to you.
+// FALSE when none can.
+bool cuffFor(const Ped& suspect, float range);
+bool seeingTo(const Ped& p);  // an officer is on the way to them, cuffing them or walking them back to you
+bool escorting(const Ped& p); // the last of those
 // Your car standing by the road with you near it: units pull up in a line behind it (none: an empty handle).
 Vehicle parkedCar();
 // How far behind it (middle to middle) the first place in that line is for CAR.
@@ -843,7 +879,9 @@ bool status(std::string* what);
 namespace court
 {
 // A case for someone booked (their charges and prior arrests): heard a few minutes later (court.cpp).
-void file(const std::string& name, const std::vector<std::string>& charges, int priors);
+// proof: what backs each charge up, for a judge who looks (career mode); empty, they all stand.
+void file(const std::string& name, const std::vector<std::string>& charges, int priors,
+          std::vector<chargelist::Proof> proof = {});
 void tick(double now);
 int convictions();
 // "Court cases": every case this game, pending and decided.
@@ -885,6 +923,8 @@ void died(const Ped& p);
 void tick(double now);
 void clear();
 void open(); // the BOLO and criminal files page
+int rows(ui::Items& items, const std::string& heading, const std::string& typed); // the files matching a name
+int wanted(); // BOLOs out
 } // namespace criminals
 
 // Other units' incidents on the radio, some of which you can join (dispatch.cpp).
@@ -912,6 +952,8 @@ std::string shiftLine(); // for the end of watch summary
 void boloArrest(const std::string& name);
 void assisted(const std::string& unit);
 void booked(const std::vector<std::string>& charges);
+// A judge found charges with nothing behind them: `serious` ones are always reported, others now and then.
+void bogusCharges(const std::string& what, bool serious);
 bool has(careerrules::Cert c);
 int pursuitUnits();
 float surrenderBonus();

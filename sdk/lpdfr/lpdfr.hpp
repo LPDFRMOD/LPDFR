@@ -484,6 +484,7 @@ inline int promptKey() { const LpdfrApi* a = api(); return LPDFR_HAS(a, getPromp
 inline void shareKey(HMODULE plugin, int vk) { const LpdfrApi* a = api(); if (LPDFR_HAS(a, shareKey)) a->shareKey(plugin, vk); }
 inline bool menuOpen() { const LpdfrApi* a = api(); return LPDFR_HAS(a, isMenuOpen) && a->isMenuOpen(); }
 inline void closeMenu() { const LpdfrApi* a = api(); if (LPDFR_HAS(a, closeMenu)) a->closeMenu(); }
+inline bool typing() { const LpdfrApi* a = api(); return LPDFR_HAS(a, isTyping) && a->isTyping(); }
 
 // ---- Events ----
 // LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*" for every one that begins that way): fn gets the event's JSON at the start of the next frame.

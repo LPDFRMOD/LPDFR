@@ -103,7 +103,7 @@ void collect(const char* how)
     persona::identify(p); // fingerprinted at the jail
     const std::string who = persona::name(p);
     core::log("transport: %s collected (%s), %d charge(s)", who.c_str(), how, int(persona::charges(p).size()));
-    court::file(who, persona::charges(p), persona::of(p).priorArrests);
+    court::file(who, persona::charges(p), persona::of(p).priorArrests, persona::proof(p));
     {
       std::string charges;
       for (const std::string& ch : persona::charges(p))
@@ -561,7 +561,7 @@ void book(const Ped& p, const char* how)
   const std::string who = persona::name(p);
   const std::vector<std::string> list = persona::charges(p);
   core::log("booked: %s (%s), %d charge(s)", who.c_str(), how, int(list.size()));
-  court::file(who, list, persona::of(p).priorArrests);
+  court::file(who, list, persona::of(p).priorArrests, persona::proof(p));
   std::string text;
   for (const std::string& ch : list)
     text += (text.empty() ? "" : ",") + api::json(ch);

@@ -1,3 +1,4 @@
+#include "mdt.h"
 #include "police.h"
 #include "hud.h"
 #include "radio.h"
@@ -41,6 +42,7 @@ bool owner()
 // Nothing in here waits: it also runs in the handler before a reload, where a script can't.
 void shutdownWorld()
 {
+  mdt::clear();
   ambient::clear();
   dispatch::clear();
   criminals::clear();
@@ -573,6 +575,46 @@ void openSettings()
             }});
 }
 
+// Units to send for, on the radio page and the MDT.
+void addUnitRows(ui::Items& items)
+{
+  items.push_back(ui::section("Request backup"));
+  const char* const desc[] = {
+      "A patrol car with two officers, urgent but no siren.",
+      "A patrol car with two officers, lights and siren.",
+      "A van of four armed tactical officers, lights and siren.",
+      "A police helicopter over you, or over the suspect in a pursuit.",
+      "An ambulance: treats you, your prisoners and whoever is down, and takes the badly hurt to hospital."};
+  for (int t = 0; t < int(backup::Type::Count); ++t)
+    items.push_back(ui::action(backup::typeName(backup::Type(t)), desc[t], [t] {
+      static const char* const kAsk[] = {"can I get another unit out here, code two?", "I need backup, code three!",
+                                         "I need SWAT at my location.", "can I get air support over here?",
+                                         "I need a medic at my location."};
+      radio::call(kAsk[t], [t] { backup::request(backup::Type(t)); }, t == int(backup::Type::Patrol3));
+    }));
+  if (!partner::present())
+    items.push_back(ui::action("Partner", "An officer rides with you for the rest of the shift (or turn "
+                                          "on Partner in Settings for every shift).",
+                               [] {
+                                 radio::call("can you send a partner to ride with me?",
+                                             [] { partner::bring(); });
+                               }));
+  else
+    items.push_back(ui::action("Send your partner home", "They head back to the station.",
+                               [] { partner::sendHome(); }));
+  if (!k9::busy())
+    items.push_back(ui::action("K9 unit", "A handler and a police dog: sniffs cars you stopped for drugs, "
+                                          "runs down suspects on foot.",
+                               [] {
+                                 radio::call("I need a K9 unit at my location.", [] { k9::request(); });
+                               }));
+  if (const int units = backup::count() + backup::emsCount(); units > 0)
+    items.push_back(ui::action(core::fmt("Release units (%d)", units),
+                               "Send every unit with you back to patrol.", [] {
+                                 radio::call("my units can clear. Thanks, guys.", [] { backup::dismiss(); });
+                               }));
+}
+
 void openRadio()
 {
   static std::string s_radarKey, s_lockKey;
@@ -601,41 +643,7 @@ void openRadio()
               dispatch::addRows(items);
               fire::addRows(items);
               k9::addRows(items);
-              items.push_back(ui::section("Request backup"));
-              const char* const desc[] = {
-                  "A patrol car with two officers, urgent but no siren.",
-                  "A patrol car with two officers, lights and siren.",
-                  "A van of four armed tactical officers, lights and siren.",
-                  "A police helicopter over you, or over the suspect in a pursuit.",
-                  "An ambulance: treats you, your prisoners and whoever is down, and takes the badly hurt to hospital."};
-              for (int t = 0; t < int(backup::Type::Count); ++t)
-                items.push_back(ui::action(backup::typeName(backup::Type(t)), desc[t], [t] {
-                  static const char* const kAsk[] = {"can I get another unit out here, code two?", "I need backup, code three!",
-                                                     "I need SWAT at my location.", "can I get air support over here?",
-                                                     "I need a medic at my location."};
-                  radio::call(kAsk[t], [t] { backup::request(backup::Type(t)); }, t == int(backup::Type::Patrol3));
-                }));
-              if (!partner::present())
-                items.push_back(ui::action("Partner", "An officer rides with you for the rest of the shift (or turn "
-                                                      "on Partner in Settings for every shift).",
-                                           [] {
-                                             radio::call("can you send a partner to ride with me?",
-                                                         [] { partner::bring(); });
-                                           }));
-              else
-                items.push_back(ui::action("Send your partner home", "They head back to the station.",
-                                           [] { partner::sendHome(); }));
-              if (!k9::busy())
-                items.push_back(ui::action("K9 unit", "A handler and a police dog: sniffs cars you stopped for drugs, "
-                                                      "runs down suspects on foot.",
-                                           [] {
-                                             radio::call("I need a K9 unit at my location.", [] { k9::request(); });
-                                           }));
-              if (const int units = backup::count() + backup::emsCount(); units > 0)
-                items.push_back(ui::action(core::fmt("Release units (%d)", units),
-                                           "Send every unit with you back to patrol.", [] {
-                                             radio::call("my units can clear. Thanks, guys.", [] { backup::dismiss(); });
-                                           }));
+              addUnitRows(items);
               items.push_back(ui::section("Radar"));
               items.push_back(ui::action("Traffic radar",
                                          "Front and rear antennas while you drive: target, fastest and patrol "
@@ -690,6 +698,74 @@ void openRadio()
                                        [] { criminals::open(); }));
               items.push_back(ui::link("Priority patrol areas", "Where the trouble keeps happening.", [] { town::open(); }));
             }});
+}
+
+// The MDT's tabs (mdt.cpp): the menu's own pages, on the laptop in your car.
+void setMdtTabs()
+{
+  std::vector<mdt::Tab> t;
+  t.push_back({"Dispatch",
+               [] {
+                 ui::push({"Dispatch", [](ui::Items& items) {
+                             callouts::addRows(items);
+                             pursuit::addRows(items);
+                             dispatch::addRows(items);
+                             fire::addRows(items);
+                           }});
+               },
+               [] { return callouts::pending() ? 1 : 0; }});
+  t.push_back({"People", mdt::openPeople, [] { return int(contacts::withYou().size()); }});
+  t.push_back({"Plates", mdt::openPlates, nullptr});
+  t.push_back({"BOLOs", [] { criminals::open(); }, [] { return criminals::wanted(); }});
+  t.push_back({"Units",
+               [] {
+                 ui::push({"Units", [](ui::Items& items) {
+                             addUnitRows(items);
+                             k9::addRows(items);
+                             if (contacts::custodyCount() > 0 && !transport::busy())
+                               items.push_back(ui::action("Request a transport unit",
+                                                          "Another unit takes everyone in custody to jail.",
+                                                          [] { transport::request(); }));
+                           }});
+               },
+               [] { return backup::count() + backup::emsCount(); }});
+  t.push_back({"Custody",
+               [] {
+                 ui::push({"Custody", [](ui::Items& items) {
+                             const std::vector<Ped> list = contacts::custody();
+                             if (list.empty())
+                               items.push_back(ui::info("Nobody is in custody", [] { return std::string(); },
+                                                        "The people you arrest are listed here until they're booked."));
+                             for (const Ped& p : list)
+                             {
+                               ui::Item it = ui::action(persona::name(p),
+                                                        "Their charges, and everything else you can do with them.",
+                                                        [p] { contacts::openFor(p); });
+                               const std::string status = contacts::status(p);
+                               it.value = [status] { return status; };
+                               items.push_back(it);
+                             }
+                             if (!list.empty() && duty::canBook())
+                               items.push_back(ui::colored(ui::action(core::fmt("Book all suspects (%d)", int(list.size())),
+                                                                      "Hand everyone in custody over at the station.",
+                                                                      [] { contacts::bookAll(); }),
+                                                           ui::kGreen));
+                           }});
+               },
+               [] { return contacts::custodyCount(); }});
+  t.push_back({"Court", [] { court::open(); }, nullptr});
+  t.push_back({"My shift",
+               [] {
+                 ui::push({"My shift", [](ui::Items& items) {
+                             items.push_back(ui::link("Shift report", "Arrests, citations, calls and pursuits.", openReport));
+                             items.push_back(ui::link("Career", "Rank, certifications, commendations and transfers.",
+                                                      [] { career::open(); }));
+                             items.push_back(ui::link("Priority patrol areas", "Where the trouble keeps happening.",
+                                                      [] { town::open(); }));
+                           }});
+               },
+               nullptr});
+  mdt::setTabs(std::move(t));
 }
 
 // One press on the wrong row must not end a shift: asked first.
@@ -801,6 +877,14 @@ void buildRoot(ui::Items& items)
                                              contacts::bookAll();
                                            }),
                                 ui::kGreen));
+  if (mdt::usable())
+    items.push_back(ui::action("MDT", "The computer in your car: names, plates, BOLOs, calls and units on the laptop's screen." +
+                                          (mdt::key() ? " Keyboard: " + input::keyName(mdt::key()) + "." : std::string()) +
+                                          (!mdt::padName().empty() ? " Controller: " + mdt::padName() + "." : std::string()),
+                               [] {
+                                 ui::close();
+                                 mdt::open();
+                               }));
   items.push_back(ui::link("Radio", "Backup, pursuit units, transport.", openRadio));
   items.push_back(ui::link("Police computer", "People and vehicles you ran this shift.", [] {
     records::open();
@@ -1226,6 +1310,13 @@ void findHints()
     hint(input::Action::Traffic, moving ? "Traffic stop: tell them to stop there" : "Traffic stop: loudspeaker");
   else if (!trafficHint && driver.valid() && driver != target)
     hint(input::Action::Traffic, "Traffic stop");
+  if (mdt::usable())
+  {
+    const bool keys = input::device() == input::Device::Keyboard;
+    const std::string how = !keys ? mdt::padName() : mdt::key() ? input::keyName(mdt::key()) : std::string();
+    if (!how.empty())
+      g_prompts.push_back({how, "MDT"});
+  }
   Vehicle car;
   if (!(contacts::custodyCount() > 0 && duty::canBook()) && contacts::vehicleToSearch(&car).valid())
     hint(input::Action::Menu, "Police menu: search the vehicle");
@@ -1366,7 +1457,17 @@ void drawStatusBar()
 {
   if (core::now() - g_lastStatusAt >= 0.15)
     findStatus();
-  hud::statusBar(g_lastStatus);
+  if (!mdt::up())
+    return hud::statusBar(g_lastStatus);
+  // The MDT has it all on its own screen.
+  mdt::Header h;
+  h.unit = g_lastStatus.unit;
+  h.department = duty::jurisdiction();
+  h.callsign = g_lastStatus.callsign;
+  h.shift = g_lastStatus.shift;
+  h.state = hud::stateName(g_lastStatus.state);
+  h.color = hud::stateColor(g_lastStatus.state);
+  mdt::setHeader(h);
 }
 
 void drawHud()
@@ -1383,9 +1484,10 @@ int g_keptFrames = 0;    // frames the second fiber drew in its place (the perf 
 
 void drawWaiting()
 {
-  if (ui::isOpen())
-    blockGameInput(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);
-  if (duty::on() && core::now() - g_lastStatusAt < 30.0)
+  ui::keepFromGame();
+  if (mdt::up())
+    mdt::redraw();
+  else if (duty::on() && core::now() - g_lastStatusAt < 30.0)
   {
     hud::statusBar(g_lastStatus);
     drawPlates();
@@ -1476,6 +1578,7 @@ void reloadSettings()
   lightbar::reload();
   holster::reload();
   shouldermic::reload();
+  mdt::reload();
   scene::reload();
   wash::reload();
   fleet::reload();
@@ -1617,6 +1720,7 @@ void scriptMain()
       callouts::load();
       ui::open({"Main", buildRoot});
       ui::close();
+      setMdtTabs();
       core::log("v%s ready (game %u, ViceHook %06X): %s opens the menu", MOD_VERSION, getGameVersion(),
                 getHookVersion(), input::keyName(input::key(input::Action::Menu)).c_str());
       core::notify("%s %s ready. %s (keyboard) or %s (controller) opens the police menu.", MOD_NAME, MOD_VERSION,
@@ -1684,7 +1788,9 @@ void scriptMain()
     PERF("radio", radio::tick(now));
     if (game::exists(game::me()) && !ui::isOpen())
       PERF("marker", drawTargetMarker(now));
+    PERF("mdt", mdt::tick(now));
     PERF("ui", ui::tick(now));
+    mdt::after();
     if (menuWasOpen && !ui::isOpen())
       fleet::clearPreview();
     menuWasOpen = ui::isOpen();

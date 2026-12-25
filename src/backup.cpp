@@ -2,6 +2,7 @@
 // Code 3), a SWAT team, an air unit and EMS. Ground units follow you, fight hostile suspects, run down
 // runners, get back in their car and follow you when you drive off, and chase in pursuits. Released units
 // drive away and are taken out of the world once out of sight.
+#include "bringin.h"
 #include "api.h"
 #include "police.h"
 #include "radio.h"
@@ -39,6 +40,8 @@ struct Member
   bool busyPlaying = false;
   double arrestAt = 0;  // the arrest move started (0: still walking up)
   double arrestSince = 0;
+  Ped escorting;        // police: someone they cuffed away from you, on the way back to you with them
+  bringin::Walk walk;
   double workUntil = 0; // EMS: treatment done at
   double walkSince = 0; // EMS: walking to the patient since
   bool working = false;
@@ -1600,6 +1603,8 @@ void startLeaving(Unit& u, double now)
         contacts::arrest(m.arresting, true);
       m.arresting = Ped{};
     }
+  for (Member& m : u.crew)
+    m.escorting = Ped{};
   u.stage = Stage::Leaving;
   u.leaveAt = now;
   u.clearAt = 0;
@@ -1714,11 +1719,11 @@ int stayOn(bool onlyJobOver)
 }
 
 // Its turn: a word on the radio (and to you, if an officer is near), then off it goes. FALSE while someone of it is
-// still cuffing a suspect.
+// still cuffing a suspect or bringing you one.
 bool clearUnit(Unit& u, double now)
 {
   for (const Member& m : u.crew)
-    if (m.arresting.valid())
+    if (m.arresting.valid() || m.escorting.valid())
       return false;
   const char* line;
   if (u.type == Type::Air)
@@ -1898,13 +1903,101 @@ bool arrestStep(Member& m, double now)
   // The move done (or not taken): the cuffs go on and they're yours.
   if (game::cuffed(s) || now - m.arrestAt > 7.0)
   {
-    contacts::arrest(s, true);
+    const float away = game::distTo(s);
+    contacts::arrest(s, true, away > 25.f);
     radio::unit("Backup unit", "Suspect in custody.");
     m.arresting = Ped{};
     m.arrestAt = 0;
     m.target = Ped{};
     m.nextTask = now + 2.0;
+    if (away > 25.f && contacts::inCustody(s))
+    {
+      m.escorting = s;
+      m.walk = bringin::Walk{};
+      core::log("backup: officer %s walks %s back to you, %.0f m", game::ref(m.ped).c_str(), game::ref(s).c_str(), away);
+    }
     return false;
+  }
+  return true;
+}
+
+// A place for someone on foot 60 to 120 m from you that you can't see.
+bool spotNearYou(Vector3* out)
+{
+  const Vector3 me = game::pos(game::me());
+  const float from = core::randFloat(0.f, 6.2832f);
+  for (int i = 0; i < 8; ++i)
+  {
+    const float a = from + 0.7854f * float(i);
+    Vector3 at;
+    if (!fleet::footSpot(game::vec(me.x + std::cos(a) * 85.f, me.y + std::sin(a) * 85.f, me.z), &at))
+      continue;
+    const float d = game::dist2d(at, me);
+    if (d < 60.f || d > 120.f || pointOnScreen(at))
+      continue;
+    *out = at;
+    return true;
+  }
+  return false;
+}
+
+// The officer walks the one they cuffed back to you (who follows you, as everyone in your custody does). TRUE while busy
+// with it.
+bool escortStep(Member& m, double now)
+{
+  const Ped s = m.escorting;
+  if (!s.valid())
+    return false;
+  // Gone, or someone else has them: nothing to say.
+  if (!game::exists(s) || game::dead(s) || !contacts::inCustody(s) || game::inVehicle(s) || transport::carrying(s) || medicHas(s))
+  {
+    m.escorting = Ped{};
+    m.nextTask = 0;
+    return false;
+  }
+  if (game::inVehicle(m.ped))
+  {
+    if (now >= m.nextTask)
+      game::leaveVehicle(m.ped), m.nextTask = now + 2.0;
+    return true;
+  }
+  const float d = game::distTo(s), apart = game::dist(game::pos(m.ped), game::pos(s));
+  const bool seen = (onScreen(s) && d < 250.f) || (onScreen(m.ped) && game::distTo(m.ped) < 250.f);
+  const bool driving = game::inVehicle(game::me()) && game::speed(game::myVehicle()) > 3.f;
+  switch (bringin::step(m.walk, d, seen, driving, now))
+  {
+  case bringin::Do::Handed:
+    core::log("backup: %s is back with you after %.0f s", game::ref(s).c_str(), now - m.walk.since);
+    radio::pedSay(m.ped, oneOf({"Here's your runner.", "This one's yours. Nearly got away from us.",
+                                "Got them. Not going anywhere now."}));
+    m.escorting = Ped{};
+    m.nextTask = now + 3.0;
+    return false;
+  case bringin::Do::GiveUp:
+    core::log("backup: %s still %.0f m from you after %.0f s: they go on to you alone", game::ref(s).c_str(), d,
+              now - m.walk.since);
+    m.escorting = Ped{};
+    m.nextTask = 0;
+    return false;
+  case bringin::Do::Closer:
+  {
+    Vector3 at;
+    if (!spotNearYou(&at))
+      break;
+    game::teleport(s, at);
+    game::teleport(m.ped, game::offset(s, 0.7f, -1.f, 0.f));
+    bringin::moved(m.walk, game::distTo(s), now);
+    m.nextTask = 0;
+    core::log("backup: %s and the officer brought closer out of your sight, from %.0f to %.0f m", game::ref(s).c_str(), d,
+              game::distTo(s));
+    break;
+  }
+  case bringin::Do::Walk: break;
+  }
+  if (now >= m.nextTask)
+  {
+    game::follow(m.ped, s, game::vec(0.7f, -1.f, 0.f), apart > 6.f ? 3.f : 2.f);
+    m.nextTask = now + 3.0;
   }
   return true;
 }
@@ -2998,6 +3091,8 @@ void onSceneMember(Unit& u, Member& m, double now, const std::vector<Ped>& threa
     }
     return;
   }
+  if (escortStep(m, now))
+    return;
   // A runner on foot nearby: run them down flat out (no shooting); the pursuit has them give up when an
   // officer reaches them, and the officer then cuffs them.
   Ped runner;
@@ -3836,7 +3931,7 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
   }
   bool busy = false; // an officer chasing or cuffing someone doesn't go back to the car
   for (const Member& m : u.crew)
-    busy = busy || m.arresting.valid();
+    busy = busy || m.arresting.valid() || m.escorting.valid();
   // Another suspect still driving, and nothing left to do here: back in the car and after them, whatever you do.
   const Ped away = carOk && !busy ? runnerFor(u, 1500.f) : Ped{};
   const bool after = away.valid() && game::inVehicle(away) && !workNear(u, threats, runners);
@@ -3899,10 +3994,11 @@ void tickUnit(Unit& u, double now, const std::vector<Ped>& threats, const std::v
     bool all = true;
     for (Member& m : u.crew)
     {
-      if (m.arresting.valid())
+      if (m.arresting.valid() || m.escorting.valid())
       {
         all = false;
-        arrestStep(m, now);
+        if (!arrestStep(m, now))
+          escortStep(m, now);
         continue;
       }
       if (aboard(u, m))
@@ -3964,7 +4060,8 @@ bool lendForTransport(Vehicle* car, Ped* driver, std::vector<Ped>* partners)
       continue;
     bool busy = false;
     for (const Member& m : u.crew)
-      busy = busy || m.arresting.valid() || !game::exists(m.ped) || game::dead(m.ped);
+      busy = busy || m.arresting.valid() || (m.escorting.valid() && game::distTo(m.escorting) > 40.f) ||
+             !game::exists(m.ped) || game::dead(m.ped);
     const float d = game::distTo(u.car);
     if (!busy && d < bestD)
       bestD = d, best = &u;
@@ -4415,6 +4512,58 @@ void findEscort(double now)
   startLeaving(*best, now);
 }
 
+bool cuffFor(const Ped& suspect, float range)
+{
+  const Vector3 at = game::pos(suspect);
+  Member* best = nullptr;
+  float bestD = range;
+  for (Unit& u : g_units)
+  {
+    if (!police(u.type) || u.stage != Stage::OnScene || u.released)
+      continue;
+    for (Member& m : u.crew)
+    {
+      if (!game::exists(m.ped) || game::dead(m.ped) || m.arresting.valid() || m.escorting.valid() ||
+          (game::inVehicle(m.ped) && game::speed(m.ped) > 2.f))
+        continue;
+      const float d = game::dist(game::pos(m.ped), at);
+      if (d < bestD)
+        bestD = d, best = &m;
+    }
+  }
+  if (!best)
+    return false;
+  if (best->tasing)
+    taserAway(*best);
+  game::clearTasks(best->ped, false);
+  best->arresting = suspect;
+  best->arrestAt = 0;
+  best->arrestSince = core::now();
+  best->nextTask = 0;
+  core::log("backup: officer %s goes to cuff %s, who gave up (%.0f m from them, %.0f m from you)",
+            game::ref(best->ped).c_str(), game::ref(suspect).c_str(), bestD, game::distTo(suspect));
+  core::notify("A backup officer is taking %s into custody.", persona::name(suspect).c_str());
+  return true;
+}
+
+bool escorting(const Ped& p)
+{
+  for (const Unit& u : g_units)
+    for (const Member& m : u.crew)
+      if (m.escorting == p && p.valid())
+        return true;
+  return false;
+}
+
+bool seeingTo(const Ped& p)
+{
+  for (const Unit& u : g_units)
+    for (const Member& m : u.crew)
+      if (p.valid() && (m.arresting == p || m.escorting == p))
+        return true;
+  return false;
+}
+
 void tick(double now)
 {
   g_tickedOnDuty = duty::on();
@@ -4475,6 +4624,22 @@ void tick(double now)
   const std::vector<Ped> runners = pursuit::runnersOnFoot();
   readSettings();
   g_trouble = !threats.empty() || !runners.empty() || pursuit::active() || !scene::brawlers().empty();
+  // Someone who gave up away from you with nobody at them: an officer goes. Until everyone caught is with you, the units
+  // have a job here.
+  bool caught = false;
+  {
+    static double s_nextLook = 0;
+    const std::vector<Ped> waiting = contacts::gaveUpAway(60.f);
+    const bool look = now >= s_nextLook;
+    if (look)
+      s_nextLook = now + 1.0;
+    for (const Ped& p : waiting)
+      if (look && !seeingTo(p))
+        cuffFor(p, 400.f);
+    for (const Unit& u : g_units)
+      for (const Member& m : u.crew)
+        caught = caught || m.arresting.valid() || m.escorting.valid();
+  }
   // The job they came for is over (no call, chase, stop or prisoner for 20 s): back to patrol, the K9 too.
   // Units called while nothing was going on stay until you release them.
   {
@@ -4484,7 +4649,7 @@ void tick(double now)
     float dd = 0;
     bool c3 = false;
     const bool busyNow = callouts::status(&t, &dd, &w, &c3) >= 2 || pursuit::active() || contacts::stoppedCount() > 0 ||
-                         contacts::custodyCount() > 0 || transport::busy() || dispatch::engaged();
+                         contacts::custodyCount() > 0 || transport::busy() || dispatch::engaged() || caught;
     if (g_dynamic)
     {
       // Trouble (again): nobody who was about to go leaves. A new job: nor do those winding down from the last one.
@@ -4494,7 +4659,7 @@ void tick(double now)
         s_job = true;
         radio::unit("Backup unit", "Hold that, we're staying with you.");
       }
-      if (g_trouble)
+      if (g_trouble || caught)
         g_hot = true, g_coolSince = 0;
       else if (g_hot)
       {

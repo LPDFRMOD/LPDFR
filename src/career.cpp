@@ -562,6 +562,20 @@ void booked(const std::vector<std::string>& charges)
   }
 }
 
+void bogusCharges(const std::string& what, bool serious)
+{
+  load();
+  if (!g_mode || !g_discipline)
+    return;
+  const bool reported = g_complaints.size() < 8 && (serious || core::chance(0.4f));
+  core::log("career: charged someone with %s with nothing behind it: %s", what.c_str(), reported ? "reported" : "not reported");
+  if (!reported)
+    return;
+  g_complaints.push_back({wall() + core::randInt(60, 200), serious ? 2 : 1,
+                          "a judge found nothing behind your charge of " + what});
+  save();
+}
+
 bool has(Cert c)
 {
   load();

@@ -9,6 +9,7 @@
 // On while you're on duty and driving. Turn it on and off from the radio page, with J (radar_key) or by voice
 // ("radar on"); L (radar_lock_key) or "lock it" locks the front target. lpdfr.ini: units (imperial or metric, Settings > Units),
 // radar_alert (the alert speed, in those units; 0: no alert), radar_range (m).
+#include "mdt.h"
 #include "police.h"
 #include "radio.h"
 #include "ui.h"
@@ -436,12 +437,12 @@ void tick(double now)
     load();
   const Ped self = game::me();
   const Vehicle mine = game::myVehicle();
-  const bool driving = duty::on() && game::exists(mine) && game::exists(self) && !ui::isOpen();
+  const bool driving = duty::on() && game::exists(mine) && game::exists(self) && !ui::menuUp();
   // Keys (keyboard only: on a controller, the radio page or your voice).
   const bool k = g_key && game::keyDown(g_key), l = g_lockKey && game::keyDown(g_lockKey);
-  if (duty::on() && game::exists(mine) && k && !g_keyWas)
+  if (duty::on() && game::exists(mine) && k && !g_keyWas && !input::typing())
     toggle();
-  if (driving && l && !g_lockWas)
+  if (driving && l && !g_lockWas && !input::typing())
     lock();
   g_keyWas = k;
   g_lockWas = l;
@@ -468,6 +469,8 @@ void tick(double now)
     alertCheck(now, g_front);
     alertCheck(now, g_rear);
   }
+  if (mdt::up())
+    return; // its screen is where the panel would be: the radar goes on measuring, and beeps for a speeder
   draw();
   markTargets();
 }

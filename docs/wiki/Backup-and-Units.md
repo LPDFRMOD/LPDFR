@@ -59,6 +59,8 @@ Units are never dropped right on top of you. `lpdfr.log` says how each unit came
   14 m, in clear sight) they tase them, and a suspect who's down gives up and is cuffed.
 - In a foot chase they keep after the suspect. When they catch up, the suspect mostly gives up, and the
   officer cuffs them with the game's arrest move. The suspect is then in your custody.
+- Someone who gives up or is caught **away from you** is marked on your map. The nearest officer cuffs them and walks them
+  back to you, and that unit doesn't clear before they're with you. Runners tire after a while, so they get caught.
 - When you drive off, they get back in their car and follow you (unless they're busy with a suspect).
 - With nothing to chase or fight, they **work the scene**: one photographs a body or takes notes by it, one keeps an eye
   on your prisoners, and the others write in their notebooks, check a clipboard or tablet, take photos, make a

@@ -179,6 +179,8 @@ struct BarState
 };
 BarState g_bar;
 
+} // namespace
+
 const char* stateName(State s)
 {
   switch (s)
@@ -212,6 +214,9 @@ uint32_t stateColor(State s)
   }
   return 0xFFFFFFFF;
 }
+
+namespace
+{
 
 // ---- Radio transmissions ----
 struct Transmission
@@ -263,6 +268,9 @@ IdCard g_card;
 double g_cardAt = -100.0, g_cardFor = 0.0;
 float g_dialogueTop = 1.f; // the subtitle's top edge last frame (1: none showing)
 float g_radioX = 0.012f;   // the radio cards' left edge: beside the police menu while it's open
+bool g_under = false;      // the MDT is up: everything under it, right of the map
+constexpr float kUnder = 0.752f;
+float g_reportEnd = 0.f;   // the report card's bottom edge this frame (0: none showing)
 
 // ===================================================================================================================
 void drawRadio(double now)
@@ -277,15 +285,17 @@ void drawRadio(double now)
       break;
   }
   // The police menu covers the left edge (x .015-.265): the cards slide over beside it while it's open.
-  const float wantX = ui::isOpen() ? 0.28f : 0.012f;
-  g_radioX += (wantX - g_radioX) * 0.2f;
+  const float wantX = g_under ? 0.186f : ui::isOpen() ? 0.28f : 0.012f;
+  g_radioX += (wantX - g_radioX) * (g_under ? 1.f : 0.2f);
   if (std::fabs(wantX - g_radioX) < 0.001f)
     g_radioX = wantX;
   const float x0 = g_radioX, w = 0.255f, size = 0.0158f, lineH = 0.0215f, headH = 0.026f;
-  float y = 0.085f;
+  float y = g_under ? kUnder : 0.085f;
   // Newest on top.
   for (auto it = g_radio.rbegin(); it != g_radio.rend(); ++it)
   {
+    if (g_under && y > 0.88f)
+      break;
     const Transmission& t = *it;
     const float age = float(now - t.at);
     const float typeTime = float(t.text.size()) / kRadioCps;
@@ -358,7 +368,7 @@ void drawDialogue(double now)
   const float youH = g_line.you.empty() ? 0.f : 0.024f;
   const float h = 0.012f + youH + 0.026f + lineH * float(lines.size()) + 0.018f * float(g_line.notes.size()) + 0.010f;
   const float x = 0.5f - w * 0.5f;
-  const float y = 0.865f - h - (1.f - ease(age / 0.25f)) * 0.02f;
+  const float y = (g_under ? (ui::hintsUp() ? 0.893f : 0.985f) : 0.865f) - h - (1.f - ease(age / 0.25f)) * 0.02f;
   g_dialogueTop = 0.865f - h;
   const uint32_t moodColor = g_line.mood == 2 ? 0xFF5A4BFF : g_line.mood == 1 ? 0xFFC43DFF : g_line.mood < 0 ? 0x6FA8FFFF : 0x4BE38AFF;
   const char* moodTag = g_line.mood == 2 ? "HOSTILE" : g_line.mood == 1 ? "NERVOUS" : g_line.mood < 0 ? "OFFICER" : "CALM";
@@ -503,14 +513,16 @@ void drawNotes(double now)
   while (g_notes.size() > 4)
     g_notes.pop_front();
   const float w = 0.235f, size = 0.0148f, lineH = 0.0195f;
-  float y = 0.085f;
+  float y = g_under ? std::max(kUnder, g_reportEnd + 0.008f) : 0.085f;
   for (auto it = g_notes.rbegin(); it != g_notes.rend(); ++it)
   {
+    if (g_under && y > (ui::hintsUp() ? 0.86f : 0.93f))
+      break;
     const float age = float(now - it->at);
     const float in = ease(age / 0.25f), a = std::min(in, std::min(1.f, float(kLife - age) / 0.5f));
     const std::vector<std::string> lines = wrap(it->text, size, w - 0.03f);
     const float h = lineH * float(lines.size()) + 0.014f;
-    const float x = 0.988f - w + (1.f - in) * 0.06f;
+    const float x = (g_under ? 0.690f : 0.988f) - w + (1.f - in) * 0.06f;
     drawRect(x + 0.003f, y + 0.004f, w, h, fade(0x00000060, a));
     drawRect(x, y, w, h, fade(0x0B1220EA, a));
     drawRect(x, y, 0.0028f, h, fade(0x3D7BFFFF, a));
@@ -684,6 +696,11 @@ void drawCard(double now)
 } // namespace
 
 // ===================================================================================================================
+void underLaptop(bool on)
+{
+  g_under = on;
+}
+
 void statusBar(const Status& s)
 {
   const double now = core::now();
@@ -887,6 +904,7 @@ Report g_report;
 void drawReport(double now)
 {
   const Report& r = g_report;
+  g_reportEnd = 0.f;
   const float age = float(now - r.at);
   if (age < 0.f || age > float(r.life))
     return;
@@ -901,7 +919,9 @@ void drawReport(double now)
   const float bodyH = lineH * float(lines.size()) + 0.020f, h = headH + bodyH;
   // Above the subtitle (a one or two line subtitle starts about .765 down; a taller one showing, above that).
   const float bottom = std::min(0.755f, g_dialogueTop - 0.010f);
-  const float x = 0.5f - w * 0.5f, y = std::min(0.585f, bottom - h) + (1.f - in) * 0.03f;
+  const float x = g_under ? 0.455f : 0.5f - w * 0.5f;
+  const float y = (g_under ? std::min(kUnder, 0.985f - h) : std::min(0.585f, bottom - h)) + (1.f - in) * 0.03f;
+  g_reportEnd = y + h;
   rounded(x + 0.003f, y + 0.006f, w, h, 0.008f, fade(0x00000070, a));
   rounded(x, y, w, h, 0.008f, fade(0x0B1220F0, a));
   // header: a dark band, a tag in the accent colour, the title

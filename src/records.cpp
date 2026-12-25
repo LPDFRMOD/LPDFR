@@ -36,6 +36,26 @@ std::string handleKey(const char* kind, const Entity& e)
   return core::fmt("%s:%llx:%llx", kind, (unsigned long long)e.a, (unsigned long long)e.b);
 }
 
+std::string upper(const std::string& s, bool lettersOnly)
+{
+  std::string out;
+  for (char c : s)
+    if (!lettersOnly || std::isalnum(static_cast<unsigned char>(c)))
+      out += char(std::toupper(static_cast<unsigned char>(c)));
+  return out;
+}
+
+bool about(const std::string& key, std::string* value, std::string* detail, bool* flagged)
+{
+  for (const Entry& e : g_entries)
+    if (e.key == key)
+    {
+      *value = e.value, *detail = e.detail, *flagged = e.flagged;
+      return true;
+    }
+  return false;
+}
+
 std::string ago(double at)
 {
   const int s = int(core::now() - at);
@@ -74,6 +94,54 @@ void addVehicleRecord(const persona::VehicleRecord& r, const Vehicle& v, const s
   e.detail = (plate.empty() ? std::string() : "Plate: " + plate + ". ") + "Owner: " + r.owner + ". Registration: " + r.registration + ". " + r.insurance + "." +
              (r.stolen ? " REPORTED STOLEN." : "");
   add(e);
+}
+
+bool matches(const std::string& name, const std::string& typed)
+{
+  const std::string all = upper(typed, true);
+  if (all.empty() || upper(name, true).find(all) != std::string::npos)
+    return true;
+  // Or every word of it, in any order ("SMITH J" finds John Smith).
+  const std::string in = upper(name, false);
+  std::string word;
+  for (char c : upper(typed, false) + " ")
+    if (c != ' ')
+      word += c;
+    else
+    {
+      if (!word.empty() && in.find(word) == std::string::npos)
+        return false;
+      word.clear();
+    }
+  return true;
+}
+
+int rows(ui::Items& items, const std::string& heading, const std::string& typed, bool people)
+{
+  int n = 0;
+  for (const Entry& e : g_entries)
+  {
+    const bool person = e.title.rfind("Person: ", 0) == 0;
+    const std::string name = person ? e.title.substr(8) : e.title.rfind("Plate ", 0) == 0 ? e.title.substr(6) : e.title;
+    if (person != people || !matches(name, typed))
+      continue;
+    if (!n++)
+      items.push_back(ui::section(heading));
+    const std::string value = e.value;
+    const double at = e.at;
+    items.push_back(ui::colored(ui::info(name, [value, at] { return value + "  " + ago(at); }, e.detail), e.flagged ? ui::kAmber : 0u));
+  }
+  return n;
+}
+
+bool person(const Ped& p, std::string* value, std::string* detail, bool* flagged)
+{
+  return about(handleKey("ped", p), value, detail, flagged);
+}
+
+bool plate(const std::string& plate, std::string* value, std::string* detail, bool* flagged)
+{
+  return about("plate:" + plate, value, detail, flagged);
 }
 
 void open()

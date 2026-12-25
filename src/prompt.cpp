@@ -14,7 +14,7 @@ std::vector<contacts::ContextAction> g_offers; // this frame's
 
 bool offer(const std::string& text, const std::function<void()>& act)
 {
-  if (ui::isOpen())
+  if (ui::menuUp())
     return false;
   if (g_offers.empty() && input::pressed(input::Action::Context)) // (one at a time: the first asked has the button)
   {
