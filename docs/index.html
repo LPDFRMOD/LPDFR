@@ -11,20 +11,22 @@
 <meta property="og:title" content="LPDFR, a police mod for GTA VI">
 <meta property="og:description" content="Take calls, pull people over, chase the ones who run and see them in court. Free, for GTA VI story mode.">
 <meta property="og:image" content="https://lpdfrmod.github.io/LPDFR/site/preview.png">
-<meta property="og:image:alt" content="The back of a turquoise car with a Leonida plate that reads LPDFR">
+<meta property="og:image:alt" content="A patrol car with its lights on, on a wet road at night in Vice City">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#0b4f33">
+<meta name="theme-color" content="#0a0c1c">
 <link rel="icon" href="site/badge.svg" type="image/svg+xml">
 <link rel="preload" href="site/fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="site/style.css">
+<script>try { if (!document.createElement("canvas").getContext("webgl2") || (navigator.connection || {}).saveData) throw 0; } catch (e) { document.documentElement.className = "flat"; }</script>
+<link rel="stylesheet" href="site/style.css?v=2">
 </head>
 <body>
 <a class="skip" href="#main">Skip to the content</a>
 
-<header class="top wrap">
+<header class="top">
   <a class="brand" href="#main"><img src="site/badge.svg" alt="" width="30" height="36">LPDFR</a>
+  <p class="status" data-status-bar><i></i><span data-status-text>Off duty</span></p>
   <nav aria-label="Main">
-    <a href="#shift">Features</a>
+    <a href="#ride">Features</a>
     <a href="#install">Install</a>
     <a href="#controls">Controls</a>
     <a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Home.md">Wiki</a>
@@ -33,124 +35,151 @@
 </header>
 
 <main id="main">
-<section class="intro wrap">
-  <h1>Be a cop in Vice&nbsp;City</h1>
-  <div class="pitch">
-    <p>LPDFR is a free police mod for GTA&nbsp;VI story mode. Answer calls from dispatch, pull people over, chase the ones who run and see them in court.</p>
-    <p class="actions">
-      <a class="button" data-download href="https://github.com/LPDFRMOD/LPDFR/releases">Download LPDFR <span data-version>0.9.7</span></a>
-      <a href="#install">What you need</a>
-    </p>
-  </div>
-</section>
+<div class="ride" data-ride>
+  <div class="road" aria-hidden="true"><div class="stage"><canvas data-road></canvas><div class="scrim"></div></div></div>
 
-<section class="stop" aria-label="Run a plate">
-  <div class="car" data-car>
-    <div class="lid"></div>
-    <div class="tail">
-      <div class="lamp left"><i></i><i></i><i></i></div>
-      <form class="plate" data-plate>
-        <span class="bolt a"></span><span class="bolt b"></span>
-        <span class="state" aria-hidden="true">Leonida</span>
-        <span class="letters" aria-hidden="true"><b data-first>LPD</b><svg viewBox="0 0 40 44"><path d="M21 12c0-6 4-10 10-10 0 6-4 9-10 10z" fill="#1c8a4c"/><circle cx="20" cy="27" r="15" fill="#f08a24"/></svg><b data-last>FR</b></span>
-        <span class="county" aria-hidden="true">Vice-Dale County</span>
-        <label class="hidden" for="plate">Plate number, up to 7 letters and numbers</label>
-        <input id="plate" name="plate" value="LPDFR" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
-      </form>
-      <div class="lamp right"><i></i><i></i><i></i></div>
-    </div>
-    <div class="bumper"></div>
-    <div class="flash" aria-hidden="true"></div>
-  </div>
+  <section class="scene first" aria-label="LPDFR">
+    <div class="hold"><div class="copy">
+      <h1>Be a cop in Vice&nbsp;City</h1>
+      <p>LPDFR is a free police mod for GTA&nbsp;VI story mode. Take calls, pull people over, chase the ones who run and see them in court.</p>
+      <p class="actions">
+        <a class="button" data-download href="https://github.com/LPDFRMOD/LPDFR/releases">Download LPDFR <span data-version>0.9.7</span></a>
+        <button type="button" class="button line" data-duty data-live>Go on duty</button>
+      </p>
+      <p class="hint" data-live data-hint>Go on duty to work the lights and siren, or scroll to ride along.</p>
+    </div></div>
+  </section>
 
-  <div class="record">
-    <div class="wrap">
-      <div class="ask">
-        <p>Type any plate and run it.</p>
-        <button type="button" class="button" data-run>Run the plate</button>
-        <button type="button" class="button quiet" data-next>Next car</button>
+  <section class="scene" id="ride">
+    <div class="hold"><div class="copy">
+      <h2>Pick your agency</h2>
+      <p>Leonida has 16, from Vice City PD to the Highway Patrol. You get its uniform and its cars, with their own lights and siren.</p>
+      <div class="picker" data-live>
+        <button type="button" aria-label="Previous agency" data-agency="-1"><svg viewBox="0 0 24 24"><path d="M15 4 7 12l8 8"/></svg></button>
+        <p aria-live="polite"><strong data-agency-name>Vice City Police Department</strong><span data-agency-count>1 of 16</span></p>
+        <button type="button" aria-label="Next agency" data-agency="1"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8"/></svg></button>
       </div>
+      <p class="fine" data-live>The paint here is our own sketch. In the game you drive each agency’s real cars.</p>
+    </div></div>
+  </section>
+
+  <section class="scene">
+    <div class="hold"><div class="copy">
+      <h2>Dispatch has a call</h2>
+      <p>There are 35 kinds, from bar fights to carjackings, at places where they’d happen. What you ask people can make them confess, run or fight.</p>
+      <div class="radio" aria-live="polite">
+        <strong data-call-title>Shoplifter</strong>
+        <p data-call-text>Security at 247 Gas in Belville reports a shoplifter who just ran out.</p>
+      </div>
+      <p><button type="button" class="button line" data-call>Next call</button></p>
+    </div></div>
+  </section>
+
+  <section class="scene">
+    <div class="hold"><div class="copy">
+      <h2>Clock the speeders</h2>
+      <p>The radar reads the cars ahead and behind and knows your road’s speed limit. A speeder turns red. Lock it, light them up and pull them over.</p>
+      <div class="radar">
+        <div class="limit"><span>Speed limit</span><b>45</b></div>
+        <div><span>Front</span><b class="over" data-front>72</b><span class="over" data-over>27 over</span></div>
+        <div><span>Patrol</span><b data-patrol>54</b><span>mph</span></div>
+      </div>
+    </div></div>
+  </section>
+
+  <section class="scene" id="plate-scene">
+    <div class="hold"><div class="copy">
+      <h2>Run the plate</h2>
+      <p>Type any plate. Dispatch tells you who owns the car, if it’s stolen, and if someone’s looking for them.</p>
+      <form class="run" data-plate>
+        <label class="hidden" for="plate">Plate number, up to 7 letters and numbers</label>
+        <input id="plate" name="plate" value="QWE 4RT" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+        <button class="button">Run it</button>
+        <button type="button" class="button line" data-next>Next car</button>
+      </form>
       <div class="answer" aria-live="polite" data-answer>
-        <p class="said"><span class="pill clear" data-status>Clear</span> <span data-said>“1 Robert 27, vehicle comes back registered to the Leonida Police Department, no stolen report.”</span></p>
+        <p class="said"><span class="pill clear" data-status>Clear</span> <span data-said>“1 Robert 27, vehicle comes back registered to Elena Castillo, no stolen report.”</span></p>
         <dl>
-          <div><dt>Registered to</dt><dd data-owner>Leonida Police Department</dd></div>
           <div><dt>Registration</dt><dd data-registration>Valid</dd></div>
           <div><dt>Insurance</dt><dd data-insurance>Insured</dd></div>
         </dl>
       </div>
-      <p class="fine">The owners are made up, and dispatch answers much as it does in the game. What you type stays on this page.</p>
-    </div>
+      <p class="fine">The owners are made up. What you type stays on this page.</p>
+    </div></div>
+  </section>
+
+  <section class="scene">
+    <div class="hold"><div class="copy">
+      <h2>A laptop that works</h2>
+      <p>Park and press <kbd>I</kbd>. Search names and plates, check who’s wanted, take calls and send units, with the mouse, the keyboard or a pad. Aim your gun and it’s out of your way.</p>
+      <p class="soon" data-soon>Coming in 0.9.8</p>
+    </div></div>
+  </section>
+
+  <section class="scene">
+    <div class="hold"><div class="copy">
+      <h2>Chase the ones who run</h2>
+      <p>Have a unit lay spike strips, ask for permission to spin them out, or get a roadblock set up ahead. The helicopter calls out where they’re heading and how fast.</p>
+    </div></div>
+  </section>
+
+  <section class="scene last">
+    <div class="hold"><div class="copy">
+      <h2>Finish the shift in court</h2>
+      <p>Call medics, a K9, a prisoner van or a tow truck when you need one. Everyone you book goes before a judge a few minutes later: dropped, a plea, a fine, probation, jail or prison.</p>
+    </div></div>
+  </section>
+</div>
+
+<div class="dock" data-dock hidden role="group" aria-label="Patrol car controls">
+  <div class="keys" role="group" aria-label="Lights"><span>Lights</span>
+    <button type="button" data-lights="1" aria-pressed="false">1</button><button type="button" data-lights="2" aria-pressed="false">2</button><button type="button" data-lights="3" aria-pressed="false">3</button></div>
+  <div class="keys" role="group" aria-label="Siren"><span>Siren</span>
+    <button type="button" data-siren="wail" aria-pressed="false">Wail</button><button type="button" data-siren="yelp" aria-pressed="false">Yelp</button><button type="button" data-siren="priority" aria-pressed="false">Priority</button></div>
+  <div class="keys"><button type="button" class="horn" data-horn>Horn</button></div>
+</div>
+
+<section class="wrap voice">
+  <div>
+    <h2>Say it out loud</h2>
+    <p>Hold <kbd>K</kbd>, or <kbd>R3</kbd> on a controller, and talk. Well over a thousand wordings are understood, and the listening is done by Windows on your own PC.</p>
+    <p><a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Voice-Commands.md">All voice commands</a></p>
   </div>
+  <dl>
+    <div><dt>“I need backup.”</dt><dd>Units come with lights and siren.</dd></div>
+    <div><dt>“Step out of the car.”</dt><dd>The driver gets out, if they feel like it.</dd></div>
+    <div><dt>“Do you know why I pulled you over?”</dt><dd>They answer, in the mood they’re in.</dd></div>
+    <div><dt>“Send a wrecker.”</dt><dd>A tow truck takes the car away.</dd></div>
+  </dl>
 </section>
 
-<section id="shift" class="wrap shift">
-  <h2>What a shift is like</h2>
-
-  <article>
-    <h3>Go on duty</h3>
-    <p>Pick one of Leonida’s 16 agencies, from Vice City PD to the Highway Patrol. You get its uniform, its cars with their own lights and siren, and its own station.</p>
-    <figure class="shot"><img src="ui/agencies.svg" width="1600" height="560" loading="lazy" alt="The go-on-duty page with the agency, uniform and patrol car choices, and Leonida’s 16 agencies with their cars"></figure>
-  </article>
-
-  <article>
-    <h3>Take a call</h3>
-    <p>There are 35 kinds, from bar fights to carjackings, at places where they’d happen. Dispatch sends them over the radio. What you ask people can make them confess, run or fight.</p>
-    <figure class="shot high" data-from=".15"><img src="ui/hud.svg" width="1600" height="330" loading="lazy" alt="The status bar going from on patrol to dispatch, en route and on scene, with radio traffic typed in on a radio card"></figure>
-  </article>
-
-  <article>
-    <h3>Pull someone over</h3>
-    <p>Ask for ID, run the plate, search the car and ask what they’re doing out here, from the menu or out loud. Then it’s a ticket, a warning or handcuffs.</p>
-    <figure class="shot low" data-from=".22"><img src="ui/traffic-stop.svg" width="1600" height="900" loading="lazy" alt="A traffic stop: name plates over the driver and passenger, a marker for a witness off screen, the driver’s answer as a subtitle and the button prompts"></figure>
-  </article>
-
-  <article>
-    <h3>Chase the ones who run</h3>
-    <p>Have a unit lay spike strips, ask for permission to spin them out, or get a roadblock set up ahead. The helicopter calls out where they’re heading and how fast.</p>
-    <figure class="shot"><img src="ui/pursuit.svg" width="1600" height="560" loading="lazy" alt="A vehicle pursuit: the status bar, Air One and dispatch on the radio, pursuit tactics in the police menu and a spike strip across the road"></figure>
-  </article>
-
-  <article>
-    <h3>Work with a team, then go to court</h3>
-    <p>A partner can ride with you every shift. Call a K9, medics, a prisoner van or a tow truck when you need one. Everyone you book goes before a judge a few minutes later.</p>
-    <figure class="shot"><img src="ui/reports.svg" width="1600" height="420" loading="lazy" alt="Report cards for a K9 alert, a court result and a crime on patrol, and the partner’s line as a subtitle"></figure>
-  </article>
+<section class="wrap career">
+  <div>
+    <h2>Earn your gear</h2>
+    <p>In career mode, equipment and units open up with your record and stay yours. Turn career mode off and everything is open from the start.</p>
+    <p class="soon" data-soon>Coming in 0.9.8</p>
+  </div>
+  <table>
+    <thead><tr><th scope="col">What you get</th><th scope="col">Opens at</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Spike strips</th><td>3 pursuits</td></tr>
+      <tr><th scope="row">PIT maneuver</th><td>6 pursuits</td></tr>
+      <tr><th scope="row">Plate reader, with the radar</th><td>10 stops</td></tr>
+      <tr><th scope="row">Roadblocks</th><td>10 pursuits</td></tr>
+      <tr><th scope="row">K9 unit</th><td>10 arrests</td></tr>
+      <tr><th scope="row">Air support</th><td>15 pursuits</td></tr>
+      <tr><th scope="row">SWAT</th><td>20 calls</td></tr>
+    </tbody>
+  </table>
 </section>
 
-<section class="voice">
-  <div class="wrap">
-    <div>
-      <h2>Say it out loud</h2>
-      <p>Hold <kbd>K</kbd>, or <kbd>R3</kbd> on a controller, and talk. Well over a thousand wordings are understood, and the listening is done by Windows on your own PC.</p>
-      <p><a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Voice-Commands.md">All voice commands</a></p>
-    </div>
-    <dl>
-      <div><dt>“I need backup.”</dt><dd>Units come with lights and siren.</dd></div>
-      <div><dt>“Step out of the car.”</dt><dd>The driver gets out, if they feel like it.</dd></div>
-      <div><dt>“Do you know why I pulled you over?”</dt><dd>They answer, in the mood they’re in.</dd></div>
-      <div><dt>“Send a wrecker.”</dt><dd>A tow truck takes the car away.</dd></div>
-    </dl>
+<section class="wrap screens">
+  <h2>What’s on your screen</h2>
+  <div class="grid">
+    <figure><div class="shot low"><img src="ui/traffic-stop.svg" width="1600" height="900" loading="lazy" alt="A traffic stop: name plates over the driver and passenger, a marker for a witness off screen, the driver’s answer as a subtitle and the button prompts"></div><figcaption>A stop: who’s who, and what they say</figcaption></figure>
+    <figure><div class="shot"><img src="ui/pursuit.svg" width="1600" height="560" loading="lazy" alt="A vehicle pursuit: the status bar, Air One and dispatch on the radio, pursuit tactics in the police menu and a spike strip across the road"></div><figcaption>A pursuit: the radio, the tactics and the spikes</figcaption></figure>
+    <figure><div class="shot wide"><img src="ui/reports.svg" width="1600" height="420" loading="lazy" alt="Report cards for a K9 alert, a court result and a crime on patrol, and the partner’s line as a subtitle"></div><figcaption>Reports, and your partner’s word of warning</figcaption></figure>
   </div>
-</section>
-
-<section class="wrap next">
-  <div class="lead">
-    <h2 data-next-title>Coming in 0.9.8</h2>
-    <p data-next-text>These are finished in the source code and will be in the next download.</p>
-  </div>
-  <div class="pair">
-    <article>
-      <figure class="shot"><img src="ui/mdt.png" width="1344" height="758" loading="lazy" alt="The MDT on the patrol car’s laptop, listing the plates of the cars around you"></figure>
-      <h3>A laptop that works</h3>
-      <p>Park and press <kbd>I</kbd>. The camera goes to the laptop in your patrol car, where you can search names and plates, check who’s wanted, take calls and send units.</p>
-    </article>
-    <article>
-      <figure class="shot panel"><img src="ui/radar.svg" width="1600" height="640" alt="The radar panel reading a car at 72 mph in a 45, with the plate reader above it"></figure>
-      <h3>A plate reader on the radar</h3>
-      <p>Press <kbd>J</kbd> and it reads the plates around your car as you drive. A stolen car or a wanted owner gets a tone and a red marker.</p>
-    </article>
-  </div>
-  <p class="more">In career mode you unlock equipment and units as you go: spike strips after 3 pursuits, the plate reader after 10 stops, SWAT after 20 calls. Turn career mode off and everything is open.</p>
 </section>
 
 <section id="install" class="wrap install">
@@ -222,6 +251,6 @@
     <p>Free software under the GPL, version 3 or later. A fan project, not made or approved by Rockstar Games or Take-Two Interactive.</p>
   </div>
 </footer>
-<script src="site/site.js"></script>
+<script src="site/site.js?v=2" defer onerror="document.documentElement.className='flat'"></script>
 </body>
 </html>
