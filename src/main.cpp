@@ -585,13 +585,18 @@ void addUnitRows(ui::Items& items)
       "A van of four armed tactical officers, lights and siren.",
       "A police helicopter over you, or over the suspect in a pursuit.",
       "An ambulance: treats you, your prisoners and whoever is down, and takes the badly hurt to hospital."};
+  using careerrules::Kit;
   for (int t = 0; t < int(backup::Type::Count); ++t)
+  {
+    if ((t == int(backup::Type::Swat) && !career::unlocked(Kit::Swat)) || (t == int(backup::Type::Air) && !career::unlocked(Kit::Air)))
+      continue; // listed at the end, with what opens them
     items.push_back(ui::action(backup::typeName(backup::Type(t)), desc[t], [t] {
       static const char* const kAsk[] = {"can I get another unit out here, code two?", "I need backup, code three!",
                                          "I need SWAT at my location.", "can I get air support over here?",
                                          "I need a medic at my location."};
       radio::call(kAsk[t], [t] { backup::request(backup::Type(t)); }, t == int(backup::Type::Patrol3));
     }));
+  }
   if (!partner::present())
     items.push_back(ui::action("Partner", "An officer rides with you for the rest of the shift (or turn "
                                           "on Partner in Settings for every shift).",
@@ -602,7 +607,7 @@ void addUnitRows(ui::Items& items)
   else
     items.push_back(ui::action("Send your partner home", "They head back to the station.",
                                [] { partner::sendHome(); }));
-  if (!k9::busy())
+  if (!k9::busy() && career::unlocked(Kit::K9))
     items.push_back(ui::action("K9 unit", "A handler and a police dog: sniffs cars you stopped for drugs, "
                                           "runs down suspects on foot.",
                                [] {
@@ -613,6 +618,7 @@ void addUnitRows(ui::Items& items)
                                "Send every unit with you back to patrol.", [] {
                                  radio::call("my units can clear. Thanks, guys.", [] { backup::dismiss(); });
                                }));
+  career::lockedRows(items, {Kit::K9, Kit::Air, Kit::Swat});
 }
 
 void openRadio()
@@ -654,6 +660,13 @@ void openRadio()
                 items.push_back(ui::action(game::exists(radar::locked()) ? "Unlock the radar" : "Lock the front target",
                                            "Freezes the speed of the car ahead in the beam (keyboard: " + s_lockKey + ").",
                                            [] { radar::lock(); }));
+              if (career::unlocked(careerrules::Kit::PlateReader))
+                items.push_back(ui::toggle("Plate reader", &platereader::enabled,
+                                           "Comes on with the radar. Cameras front and back read the plates around you, and a tone "
+                                           "tells you about a stolen car or a wanted owner.",
+                                           [] { platereader::saveSettings(); }));
+              else
+                career::lockedRows(items, {careerrules::Kit::PlateReader});
               items.push_back(ui::section("Traffic control"));
               if (scene::trafficStopped())
                 items.push_back(ui::colored(ui::action(core::fmt("Open the road (%s held)", core::distance(scene::trafficRadius()).c_str()),
@@ -1574,6 +1587,7 @@ void reloadSettings()
   motorpool::load();
   callouts::load();
   radar::reload();
+  platereader::reload();
   voice::reload();
   lightbar::reload();
   holster::reload();
@@ -1756,6 +1770,7 @@ void scriptMain()
       PERF("shouldermic", shouldermic::tick(now));
       PERF("aimlight", weaponparts::aimTick(now));
       PERF("radar", radar::tick(now));
+      PERF("plates", platereader::tick(now));
       PERF("scene", scene::tick(now));
       PERF("voice", voice::tick(now));
       PERF("fleet", fleet::upkeep(now));

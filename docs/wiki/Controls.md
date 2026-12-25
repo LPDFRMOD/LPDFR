@@ -16,7 +16,7 @@ menu's own button is.
 | Push to talk: speak to dispatch or the person in front of you | hold **K** | hold **R3** |
 | Lights and siren off at once (in an emergency vehicle) | **O** | |
 | [MDT](On-Screen-UI.md#the-mdt), the laptop in your patrol car (parked, on duty) | **I** | **LT + B** |
-| Traffic radar on / off (driving, on duty) | **J** | radio page, or say "radar on" |
+| Traffic radar and plate reader on / off (driving, on duty) | **J** | radio page, or say "radar on" |
 | Lock / unlock the radar's front target | **L** | radio page, or say "lock it" |
 
 ## Menus

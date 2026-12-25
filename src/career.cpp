@@ -1,7 +1,8 @@
 // Career: rank from your record, specialist certifications with real effects, commendations, disciplinary hearings for
 // misconduct, and transfers between departments. Kept in mods\lpdfr\career.ini. Career mode is chosen when going on
 // duty: with it off there are no ranks, perks, hearings or transfers, and the shift doesn't count toward your career.
-// lpdfr.ini: career_discipline=0 turns misconduct and hearings off.
+// Equipment and special units (the plate reader, spikes, the K9...) open up with your record: careerrules.h has the list.
+// lpdfr.ini: career_discipline=0 turns misconduct and hearings off, career_unlocks=0 opens everything from the start.
 #include "police.h"
 #include "radio.h"
 #include "careerrules.h"
@@ -13,6 +14,7 @@ namespace career
 namespace
 {
 using careerrules::Cert;
+using careerrules::Kit;
 using careerrules::Plea;
 using careerrules::Verdict;
 
@@ -20,12 +22,13 @@ struct State
 {
   int bolo = 0, assists = 0, bonus = 0, penalty = 0, reprimands = 0, points = 0, rankSeen = -1;
   int certs = 0, awards = 0; // bits
+  int kit = -1;              // bits: what's been unlocked (-1: a career from before there was anything to unlock)
   int lastInfractionShift = 0, transferShift = -100;
   long long hearingAt = 0, transferAt = 0, suspendedUntil = 0;
   duty::Stats casual; // done on shifts with career mode off: left out of the career
   std::string department, transferTo, log;
 } g;
-bool g_loaded = false, g_discipline = true, g_hearingTold = false;
+bool g_loaded = false, g_discipline = true, g_unlocks = true, g_hearingTold = false;
 bool g_mode = true;       // career mode: your choice when going on duty
 
 struct Complaint // reported, on its way to Internal Affairs
@@ -70,6 +73,7 @@ void load()
   core::Ini ini;
   ini.load(core::iniPath());
   g_discipline = ini.geti("career_discipline", 1) != 0;
+  g_unlocks = ini.geti("career_unlocks", 1) != 0;
   core::Ini c;
   c.load(path());
   g.bolo = c.geti("bolo", 0), g.assists = c.geti("assists", 0);
@@ -77,6 +81,7 @@ void load()
   g.reprimands = c.geti("reprimands", 0), g.points = c.geti("points", 0);
   g.rankSeen = c.geti("rank_seen", -1);
   g.certs = c.geti("certs", 0), g.awards = c.geti("awards", 0);
+  g.kit = c.geti("unlocked", -1);
   g.lastInfractionShift = c.geti("infraction_shift", 0), g.transferShift = c.geti("transfer_shift", -100);
   g.hearingAt = std::atoll(c.get("hearing_at", "0").c_str());
   g.transferAt = std::atoll(c.get("transfer_at", "0").c_str());
@@ -108,7 +113,7 @@ void save()
   c.seti("bonus", g.bonus), c.seti("penalty", g.penalty);
   c.seti("reprimands", g.reprimands), c.seti("points", g.points);
   c.seti("rank_seen", g.rankSeen);
-  c.seti("certs", g.certs), c.seti("awards", g.awards);
+  c.seti("certs", g.certs), c.seti("awards", g.awards), c.seti("unlocked", g.kit);
   c.seti("infraction_shift", g.lastInfractionShift), c.seti("transfer_shift", g.transferShift);
   c.set("hearing_at", std::to_string(g.hearingAt));
   c.set("transfer_at", std::to_string(g.transferAt));
@@ -180,6 +185,23 @@ void progress()
     changed = true;
     if (!first)
       ui::toast("Commendation", {a.title}, 8.0);
+  }
+  // What the record has opened. A career from before there was anything to unlock: what it earned is there already.
+  const bool before = g.kit < 0;
+  if (before)
+    g.kit = 0, changed = true;
+  for (int i = 0; i < int(Kit::Count); ++i)
+  {
+    if ((g.kit >> i) & 1 || !careerrules::reached(Kit(i), s))
+      continue;
+    g.kit |= 1 << i;
+    changed = true;
+    const careerrules::Issue& k = careerrules::issue(Kit(i));
+    core::log("career: unlocked: %s%s", k.name, before ? " (already earned)" : "");
+    if (before || !g_unlocks)
+      continue;
+    core::notify("Unlocked: %s.", k.name);
+    ui::toast(std::string("Unlocked: ") + k.name, {k.gives}, 9.0);
   }
   const int r = rankNow();
   if (first)
@@ -487,8 +509,8 @@ void modeRow(ui::Items& items, std::function<void()> changed)
 {
   load();
   items.push_back(ui::toggle("Career mode", &g_mode,
-                             "On: ranks, certifications, hearings and transfers, and this shift counts toward them. "
-                             "Off: just play; nothing this shift counts.",
+                             "On: ranks, certifications, hearings and transfers, and equipment and units that you unlock; this "
+                             "shift counts toward them. Off: just play, with everything open; nothing this shift counts.",
                              [changed] {
                                save();
                                if (changed)
@@ -573,6 +595,52 @@ void bogusCharges(const std::string& what, bool serious)
     return;
   g_complaints.push_back({wall() + core::randInt(60, 200), serious ? 2 : 1,
                           "a judge found nothing behind your charge of " + what});
+  save();
+}
+
+bool unlocked(Kit k)
+{
+  load();
+  if (!g_mode || !g_unlocks)
+    return true;
+  return (g.kit >= 0 && ((g.kit >> int(k)) & 1)) || careerrules::reached(k, sheet());
+}
+
+std::string unlockText(Kit k)
+{
+  const careerrules::Issue& i = careerrules::issue(k);
+  return core::fmt("unlocks at %d %s, you have %d.", i.need, i.unit, sheet().*(i.stat));
+}
+
+void lockedRows(ui::Items& items, std::initializer_list<Kit> kits)
+{
+  for (Kit k : kits)
+  {
+    if (unlocked(k))
+      continue;
+    const careerrules::Issue& i = careerrules::issue(k);
+    const std::string value = core::fmt("%d of %d %s", sheet().*(i.stat), i.need, i.unit);
+    items.push_back(ui::colored(ui::info(i.name, [value] { return value; },
+                                         core::fmt("Locked in career mode until you have %d %s on your record. ", i.need, i.unit) + i.gives),
+                                ui::kGrey));
+  }
+}
+
+bool refused(Kit k)
+{
+  if (unlocked(k))
+    return false;
+  core::notify("%s: %s", careerrules::issue(k).name, unlockText(k).c_str());
+  radio::say(core::fmt("%s, negative. You're not cleared to call for that yet.", radio::callsignSpoken().c_str()), true);
+  return true;
+}
+
+void recovered()
+{
+  load();
+  if (!g_mode)
+    return;
+  g.bonus += 10;
   save();
 }
 
@@ -661,6 +729,18 @@ void open()
                 }
                 else
                   text("Not convened yet", "", "You'll be told when it sits.", ui::kAmber);
+              }
+              if (g_unlocks)
+              {
+                items.push_back(ui::section("Equipment and units"));
+                for (int i = 0; i < int(Kit::Count); ++i)
+                {
+                  const careerrules::Issue& k = careerrules::issue(Kit(i));
+                  if (unlocked(Kit(i)))
+                    text(k.name, "Unlocked", k.gives, ui::kGreen);
+                  else
+                    lockedRows(items, {Kit(i)});
+                }
               }
               items.push_back(ui::section("Certifications"));
               for (int i = 0; i < int(Cert::Count); ++i)

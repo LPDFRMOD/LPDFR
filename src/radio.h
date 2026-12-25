@@ -77,7 +77,8 @@ enum class Sfx
   Back,
   Open,
   Close,
-  Alert // dispatch tone before a call
+  Alert, // dispatch tone before a call
+  Plate  // the plate reader has a hit
 };
 void sfx(Sfx s);
 

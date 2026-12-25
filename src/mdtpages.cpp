@@ -132,16 +132,17 @@ void plates(ui::Items& items)
     const Vehicle v = s.car;
     std::string value, about;
     bool flagged = false;
-    const bool run = records::plate(s.plate, &value, &about, &flagged);
+    const bool run = records::plate(s.plate, &value, &about, &flagged) || platereader::known(v, &value, &about, &flagged);
     ui::Item it = ui::action(s.plate, run ? about : "Select it to run the plate: its owner, registration, insurance, and whether it's stolen.",
                              [v] { contacts::runPlateOnScreen(v); });
     const Ped owner = contacts::ownerOf(v);
     const std::string stopped = owner.valid() ? "stopped, " : "";
     it.value = [run, value, stopped, v] { return (run ? value + "  " : std::string()) + stopped + whereIs(v); };
     if (run)
-      it.color = flagged ? (value == "STOLEN" ? ui::kRed : ui::kAmber) : ui::kGreen;
+      it.color = flagged ? (value == "STOLEN" || value == "WANTED OWNER" ? ui::kRed : ui::kAmber) : ui::kGreen;
     items.push_back(it);
   }
+  found += platereader::rows(items, [&want](const std::string& plate) { return squeezed(plate).find(want) != std::string::npos; });
   found += records::rows(items, "Run this shift", g_plate, false);
   if (!found)
     items.push_back(ui::info(g_plate.empty() ? "No cars around" : "No match for " + g_plate, nothing,

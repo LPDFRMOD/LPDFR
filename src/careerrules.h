@@ -78,6 +78,47 @@ inline bool eligible(Cert c, const Sheet& s, int r)
   return r >= k.rank && s.arrests >= k.arrests && s.callouts >= k.callouts && s.pursuits >= k.pursuits;
 }
 
+// ---- Equipment and units you're given as you go ----
+// Each opens once your record has enough of one thing, and is yours for good: no hearing takes it back.
+enum class Kit
+{
+  PlateReader,
+  Spikes,
+  Pit,
+  Roadblock,
+  K9,
+  Air,
+  Swat,
+  Count
+};
+struct Issue
+{
+  const char* name;
+  const char* gives;
+  int Sheet::* stat;
+  int need;
+  const char* unit; // what is counted, more than one of them
+};
+inline const Issue& issue(Kit k)
+{
+  static const Issue kList[] = {
+      {"Plate reader", "Comes on with the radar: reads the plates around your car and tells you about stolen cars and wanted owners.",
+       &Sheet::stops, 10, "stops"},
+      {"Spike strips", "Lay one where you stand, or have a unit lay one ahead of the suspect.", &Sheet::pursuits, 3, "pursuits"},
+      {"PIT maneuver", "Dispatch hears your requests to spin a suspect's car out.", &Sheet::pursuits, 6, "pursuits"},
+      {"Roadblocks", "Two units block the road ahead of the suspect.", &Sheet::pursuits, 10, "pursuits"},
+      {"K9 unit", "A handler and a police dog: sniffs cars for drugs and runs down suspects on foot.", &Sheet::arrests, 10, "arrests"},
+      {"Air support", "A police helicopter when you ask for one. Dispatch still sends it by itself to look for a suspect who got out of sight.",
+       &Sheet::pursuits, 15, "pursuits"},
+      {"SWAT", "A van of four armed tactical officers when you ask for them.", &Sheet::callouts, 20, "calls"}};
+  return kList[int(k) % int(Kit::Count)];
+}
+inline bool reached(Kit k, const Sheet& s)
+{
+  const Issue& i = issue(k);
+  return s.*(i.stat) >= i.need;
+}
+
 struct Award
 {
   const char* key;

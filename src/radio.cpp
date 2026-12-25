@@ -987,6 +987,16 @@ void sfx(Sfx kind)
           tone(s, 1800.f, 0.035f, 0.13f);
           tone(s, 1200.f, 0.05f, 0.13f);
           break;
+        case Sfx::Plate:
+          // Three quick rising tones, twice.
+          for (int i = 0; i < 2; ++i)
+          {
+            tone(s, 1320.f, 0.07f, 0.20f);
+            tone(s, 1760.f, 0.07f, 0.20f);
+            tone(s, 2350.f, 0.13f, 0.20f);
+            s.insert(s.end(), size_t(kRate / 12), 0.f);
+          }
+          break;
         case Sfx::Alert:
           // The dispatcher's alert tone, out of the radio like the rest.
           tone(s, 1000.f, 0.75f, 0.20f);

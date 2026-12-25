@@ -7,7 +7,8 @@
 // sounds, and a blinking SPEEDING marker sits over it.
 //
 // On while you're on duty and driving. Turn it on and off from the radio page, with J (radar_key) or by voice
-// ("radar on"); L (radar_lock_key) or "lock it" locks the front target. lpdfr.ini: units (imperial or metric, Settings > Units),
+// ("radar on"); L (radar_lock_key) or "lock it" locks the front target. The plate reader (platereader.cpp) comes on and
+// goes off with it, and its panel stands on this one. lpdfr.ini: units (imperial or metric, Settings > Units),
 // radar_alert (the alert speed, in those units; 0: no alert), radar_range (m).
 #include "mdt.h"
 #include "police.h"
@@ -203,7 +204,9 @@ void scan(const Vehicle& mine)
   for (int side = 0; side < 2; ++side)
     if (game::exists(g_beamHit[side]))
       consider(g_beamHit[side], true);
-  for (const Vehicle& v : game::nearbyVehicles(g_range, 64))
+  const std::vector<Vehicle> around = game::nearbyVehicles(g_range, 64);
+  platereader::scan(mine, around, core::now());
+  for (const Vehicle& v : around)
     if (readable(v, mine) && v != g_beamHit[0] && v != g_beamHit[1])
       consider(v, false);
   for (int side = 0; side < 2; ++side)
@@ -254,6 +257,7 @@ void draw()
   const bool frontSpeeding = g_front.speeding() || (g_alert > 0.f && g_front.speed >= g_alert);
   const bool rearSpeeding = g_rear.speeding() || (g_alert > 0.f && g_rear.speed >= g_alert);
   drawRect(x + 0.003f, y + 0.005f, w, h, 0x00000060);
+  platereader::draw(x, y - 0.008f, w);
 
   // The speed limit of your road: a sign left of the panel (a US sign in mph, a red ring in km/h).
   {
@@ -352,8 +356,8 @@ void draw()
 // blinking red SPEEDING tag and its speed against the limit.
 void markCar(const Vehicle& v, float speed, float limit, bool locked)
 {
-  if (!game::exists(v))
-    return;
+  if (!game::exists(v) || platereader::marked(v))
+    return; // (the plate reader has it marked: one marker over a car)
   float sx = 0, sy = 0;
   if (!game::screenPos(game::offset(v, 0.f, 0.f, 1.6f), &sx, &sy))
     return;
@@ -401,10 +405,15 @@ void toggle()
   if (!g_loaded)
     load();
   g_on = !g_on;
-  if (!g_on)
+  if (g_on)
+    platereader::start();
+  else
+  {
     g_locked = Vehicle{};
+    platereader::stop();
+  }
   radio::sfx(g_on ? radio::Sfx::Open : radio::Sfx::Close);
-  core::notify(g_on ? "Radar on." : "Radar off.");
+  core::notify(!g_on ? "Radar off." : platereader::on() ? "Radar and plate reader on." : "Radar on.");
 }
 
 void lock()
@@ -481,6 +490,7 @@ void clear()
   g_locked = Vehicle{};
   g_front = g_rear = Reading{};
   g_alerted.clear();
+  platereader::clear();
 }
 
 void reload()

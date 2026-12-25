@@ -97,6 +97,19 @@ road, read from the road itself. A car going more than 5 mph over the limit of i
 window flashes red with how far over it is, the radar beeps, and a blinking red **SPEEDING** marker sits
 over the car ("72 mph in a 45"). `radar_units = kmh` switches to km/h (and a round limit sign).
 
+**Plate reader (ALPR).** It comes on with the radar, in a panel on top of it. Cameras on the front and back of your car
+read the plates around you, moving or parked, and check each one. Leonida's plates are on the back of the car only: one
+coming towards you is read once it has passed, and one right behind you isn't.
+- **Stolen car** or **wanted owner**: a tone, a red marker over the car and on your map, and dispatch confirms it. Pull it
+  over. One that's parked with nobody in it can go on a tow truck, and gets back to its owner. Another hit within two
+  minutes is only marked, without the tone.
+- **Registration or insurance** out of order: amber in the panel, without a sound.
+- In a chase, on a stop or at a scene it doesn't interrupt you. Hits are on the police computer, and the MDT's **Plates**
+  page lists the latest ones.
+- A car it has read has had its plate run: pull it over and you know already.
+
+In [career mode](Career-and-BOLOs.md#career) you unlock it with 10 stops.
+
 Drivers with a warrant, drugs, drink or a stolen car may floor it. Some forget to signal or stop dead,
 hostile ones may refuse to get out, and someone who went along with it may bolt when you walk back to your car.
 

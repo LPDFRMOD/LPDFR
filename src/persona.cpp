@@ -267,7 +267,16 @@ void setOverride(const Ped& p, const Override& o)
       cur.*field = o.*field;
 }
 
-VehicleRecord vehicle(const Vehicle& v, const Ped& driver)
+namespace
+{
+struct Read // a car whose plate was run or read: who was at the wheel, and what came back
+{
+  Ped driver;
+  VehicleRecord record;
+};
+Registry<Read> g_read;
+
+VehicleRecord fileOf(const Vehicle& v, const Ped& driver)
 {
   uint64_t s = seedOf(v, 0x5EEDCA7ull);
   VehicleRecord r;
@@ -281,6 +290,15 @@ VehicleRecord vehicle(const Vehicle& v, const Ped& driver)
   r.registration = reg < 84 ? "Valid" : reg < 96 ? "Expired" : "Unregistered";
   r.insurance = roll(s, 100) < 88 ? "Insured" : "No insurance";
   r.stolen = roll(s, 100) < 3 && !r.ownerIsDriver;
+  if (!hasDriver && r.stolen && seedOf(v, 0x9A4CEDull) % 12 != 0)
+    r.stolen = false; // (parked: rarer than on the road, a lot full of cars would always have one)
+  // Most warrants are filed under the person. Some are tied to their car too: running the plate brings them up.
+  if (r.ownerIsDriver)
+  {
+    const Override* o = g_overrides.find(driver);
+    if ((o && !o->warrant.empty()) || seedOf(v, 0x3A44A27ull) % 25 == 0)
+      r.ownerWanted = of(driver).warrant;
+  }
   const int items = roll(s, 3);
   for (int i = 0; i < items; ++i)
     r.trunk.push_back(pick(kTrunk, s));
@@ -297,6 +315,7 @@ VehicleRecord vehicle(const Vehicle& v, const Ped& driver)
       if (r.ownerIsDriver)
       {
         r.ownerIsDriver = false;
+        r.ownerWanted.clear();
         r.owner = std::string(roll(s, 2) ? pick(kFirstMale, s) : pick(kFirstFemale, s)) + " " + pick(kLast, s);
       }
     }
@@ -307,6 +326,35 @@ VehicleRecord vehicle(const Vehicle& v, const Ped& driver)
     }
   }
   return r;
+}
+
+} // namespace
+
+VehicleRecord vehicle(const Vehicle& v, const Ped& driver)
+{
+  const bool driven = driver.valid() && game::exists(driver);
+  const Read* known = g_read.find(v);
+  if (!known || (driven && driver == known->driver))
+    return fileOf(v, driver);
+  // Somebody else at the wheel, or nobody: the car is still who it was.
+  VehicleRecord r = known->record;
+  if (driven)
+    r.ownerIsDriver = false;
+  if (const VehicleOverride* o = g_vehicleOverrides.find(v))
+    r.stolen = r.stolen || o->stolen;
+  return r;
+}
+
+void vehicleRead(const Vehicle& v, const Ped& driver)
+{
+  const bool driven = driver.valid() && game::exists(driver);
+  const Read* known = g_read.find(v);
+  if (known && !(driven && driver == known->driver))
+    return;
+  Read r;
+  r.driver = driven ? driver : Ped{};
+  r.record = fileOf(v, driver);
+  g_read.get(v) = r;
 }
 
 void setVehicleOverride(const Vehicle& v, const VehicleOverride& o)
@@ -414,6 +462,7 @@ void clearAll()
   g_identified.items.clear();
   g_conduct.items.clear();
   g_vehicleOverrides.items.clear();
+  g_read.items.clear();
 }
 
 }

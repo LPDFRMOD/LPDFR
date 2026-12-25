@@ -63,10 +63,13 @@ struct VehicleRecord
   bool ownerIsDriver = false;
   std::string registration, insurance;
   bool stolen = false;
+  std::string ownerWanted; // what the owner is wanted for, when the state's files tie the warrant to the car ("" nothing)
   std::vector<std::string> trunk;
   bool contraband = false;
 };
 VehicleRecord vehicle(const Vehicle& v, const Ped& driver);
+// Its plate was run or read with this driver at the wheel (or nobody): what came back stays so, whoever drives it later.
+void vehicleRead(const Vehicle& v, const Ped& driver);
 struct VehicleOverride
 {
   bool stolen = false, contraband = false;
@@ -587,6 +590,26 @@ void clear();
 void reload();
 } // namespace radar
 
+// The automatic plate reader, on with the radar (platereader.cpp).
+namespace platereader
+{
+extern bool enabled; // lpdfr.ini plate_reader
+void saveSettings();
+void start(); // the radar comes on, and goes off
+void stop();
+bool on();
+void scan(const Vehicle& mine, const std::vector<Vehicle>& around, double now); // the cars the radar has around you
+void draw(float x, float bottom, float w);
+void tick(double now); // the cars it had a hit on, marked until they're dealt with or gone
+bool marked(const Vehicle& v);
+// What it read off this car this shift. FALSE: it hasn't.
+bool known(const Vehicle& v, std::string* value = nullptr, std::string* about = nullptr, bool* flagged = nullptr);
+// The latest plates with something wrong that `wanted` picks (the MDT). Returns how many.
+int rows(ui::Items& items, const std::function<bool(const std::string&)>& wanted);
+void clear();
+void reload();
+} // namespace platereader
+
 namespace voice
 {
 void tick(double now);
@@ -955,6 +978,12 @@ void booked(const std::vector<std::string>& charges);
 // A judge found charges with nothing behind them: `serious` ones are always reported, others now and then.
 void bogusCharges(const std::string& what, bool serious);
 bool has(careerrules::Cert c);
+// Equipment and units your record opens (all of them with career mode off).
+bool unlocked(careerrules::Kit k);
+std::string unlockText(careerrules::Kit k); // "unlocks at 10 stops, you have 9."
+void lockedRows(ui::Items& items, std::initializer_list<careerrules::Kit> kits); // a grey row for each still locked
+bool refused(careerrules::Kit k); // locked: TRUE, and you're told so
+void recovered();                 // a stolen car you found went back to its owner
 int pursuitUnits();
 float surrenderBonus();
 int swatAccuracy();

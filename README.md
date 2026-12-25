@@ -98,8 +98,11 @@ Front and rear antennas clock the cars ahead and behind, next to your road's spe
 flashes red with how far over they are, an alert sounds, and a marker shows you which car it is. Lock
 it, light them up and pull them over. **J** turns the radar on, **L** locks.
 
+The **plate reader** comes on with it: cameras front and back run every plate they see, and a tone and a red marker point
+out a stolen car or a wanted owner. In career mode you unlock it, like the K9, the helicopter and SWAT.
+
 <p align="center">
-  <img src="docs/ui/radar.svg" alt="The radar panel reading a car at 72 mph in a 45, with the speed limit sign and a blinking SPEEDING marker over the car" width="100%">
+  <img src="docs/ui/radar.svg" alt="The radar panel reading a car at 72 mph in a 45, with the speed limit sign and a blinking SPEEDING marker over the car, with the plate reader above it" width="100%">
 </p>
 
 ### 🚨 Backup that actually helps

@@ -580,6 +580,7 @@ void runVehicle(const Ped& p, Contact* c)
   if (!game::exists(v))
     return core::notify("There is no vehicle to run.");
   const persona::VehicleRecord r = persona::vehicle(v, p);
+  persona::vehicleRead(v, p);
   if (c)
     c->vehicleChecked = true;
   if (r.stolen)
@@ -604,12 +605,34 @@ void runVehicle(const Ped& p, Contact* c)
     }
     else
       spoken += ", no stolen report.";
+    if (!r.ownerWanted.empty())
+    {
+      spoken += " Be advised, the registered owner is wanted: " + r.ownerWanted + ".";
+      core::notify("Dispatch: the registered owner is wanted: %s. Check who is driving.", r.ownerWanted.c_str());
+    }
     radio::say(spoken);
   };
   radio::call("run a plate for me. " + radio::phonetic(plate) + ".", [result] {
     radio::chirp();
     radio::later(core::randFloat(2.5f, 4.0f), result);
   });
+}
+
+// A car the plate reader read before you stopped it: its plate has been run, and what was wrong with it comes back up.
+void plateKnown(const Ped& p, Contact& c)
+{
+  std::string status, about;
+  bool flagged = false;
+  if (!platereader::known(c.vehicle, &status, &about, &flagged))
+    return;
+  c.vehicleChecked = true;
+  const persona::VehicleRecord r = persona::vehicle(c.vehicle, p); // (as it is now: a call may have made it a stolen one since)
+  if (r.stolen)
+    persona::conduct(p).stolenVehicle = true;
+  records::addVehicleRecord(r, c.vehicle, plateOf(c.vehicle));
+  if (r.stolen || flagged)
+    core::notify("Plate reader: %s. %s", plateOf(c.vehicle).c_str(),
+                 r.stolen ? ("Reported stolen. Registered to " + r.owner + ".").c_str() : about.c_str());
 }
 
 void searchVehicle(const Ped& p, Contact* c)
@@ -1429,7 +1452,11 @@ std::vector<Suggestion> suggestions(const Ped& p)
   if (cases::part(p) && !cases::spokenTo(p))
     add("Ask questions", [p] { openQuestions(p); }, "Get their side of what happened.");
   if (!c->idChecked)
-    add("Ask for ID", [p] { idCheck(p); }, "You don't know who they are yet.");
+  {
+    const std::string wanted = driving && c->vehicleChecked ? persona::vehicle(c->vehicle, p).ownerWanted : std::string();
+    add("Ask for ID", [p] { idCheck(p); },
+        wanted.empty() ? std::string("You don't know who they are yet.") : "The car's owner is wanted (" + wanted + "): see if it's them.");
+  }
   if (driving && !c->vehicleChecked)
     add("Run the plate", [p] { runVehicle(p, find(p)); }, "Check the car's owner, registration and stolen status.");
   if (driving && !c->breathTested && (r.bac > 0.04f || call == "dui" || call == "drunk"))
@@ -1612,6 +1639,7 @@ void stop(const Ped& p, bool mayFlee, bool parked)
     const Vehicle v = game::vehicleOf(p);
     c.highRisk = true;
     c.vehicle = v;
+    plateKnown(p, c);
     game::keep(v);
     game::haltVehicle(v, p);
     c.pull = Pull::Parked;
@@ -1621,6 +1649,7 @@ void stop(const Ped& p, bool mayFlee, bool parked)
   {
     const Vehicle v = game::vehicleOf(p);
     c.vehicle = v;
+    plateKnown(p, c);
     game::keep(v);
     c.pull = Pull::Pulling;
     c.pullStarted = now;
@@ -2308,6 +2337,7 @@ void runPlateOnScreen(const Vehicle& v)
   const Ped owner = ownerOf(v);
   const Ped p = owner.valid() ? owner : game::driverOf(v);
   const persona::VehicleRecord r = persona::vehicle(v, p);
+  persona::vehicleRead(v, p);
   if (Contact* c = find(p))
     c->vehicleChecked = true;
   if (r.stolen && p.valid())
@@ -2318,6 +2348,8 @@ void runPlateOnScreen(const Vehicle& v)
             r.stolen ? ", STOLEN" : "");
   if (r.stolen)
     core::notify("MDT: %s is reported stolen.", plate.c_str());
+  else if (!r.ownerWanted.empty())
+    core::notify("MDT: the owner of %s is wanted: %s.", plate.c_str(), r.ownerWanted.c_str());
 }
 
 void runOnScreen(const Ped& p)

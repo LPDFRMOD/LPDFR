@@ -25,9 +25,24 @@ turn into a call for help or a pursuit.
 
 Career mode is **your choice each time you go on duty** (the *Career mode* row on the *Go on duty* page, also
 shown in the station locker room; your last choice is remembered). With it off there are no ranks, certification
-perks, hearings, suspensions or transfers, and nothing you do that shift counts toward your career. Criminals,
-BOLOs and other units work either way.
+perks, hearings, suspensions or transfers, all equipment and units are open, and nothing you do that shift counts toward
+your career. Criminals, BOLOs and other units work either way.
 
+- **Equipment and units you unlock.** They open with your record and stay yours, whatever a hearing decides:
+
+  | What | Opens at |
+  | --- | --- |
+  | Spike strips | 3 pursuits |
+  | PIT maneuver | 6 pursuits |
+  | Plate reader | 10 stops |
+  | Roadblocks | 10 pursuits |
+  | K9 unit | 10 arrests |
+  | Air support | 15 pursuits |
+  | SWAT | 20 calls |
+
+  Until then they're grey in the menus, with how far you are; the Career page lists them all. Patrol backup, medics, the fire
+  department, transport, tow trucks, your partner, the MDT and the radar are always there, and dispatch still sends the
+  helicopter by itself to look for a suspect who got out of sight. A career from before this keeps what its record has earned.
 - **Ranks**, from Probationary Officer to Captain, earned by points and shifts worked. A career from
   before this feature counts.
 - **Certifications**, each with an effect:

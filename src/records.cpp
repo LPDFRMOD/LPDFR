@@ -89,10 +89,10 @@ void addVehicleRecord(const persona::VehicleRecord& r, const Vehicle& v, const s
   // The plate when we have it, else the car itself; the owner's name only as a last resort.
   e.key = !plate.empty() ? "plate:" + plate : v.valid() ? handleKey("veh", v) : "owner:" + r.owner;
   e.title = plate.empty() ? "Vehicle of " + r.owner : "Plate " + plate + " (" + r.owner + ")";
-  e.flagged = r.stolen || r.registration != "Valid" || r.insurance != "Insured";
-  e.value = r.stolen ? "STOLEN" : r.registration != "Valid" ? r.registration : r.insurance != "Insured" ? "Uninsured" : "Clear";
+  e.flagged = r.stolen || !r.ownerWanted.empty() || r.registration != "Valid" || r.insurance != "Insured";
+  e.value = r.stolen ? "STOLEN" : !r.ownerWanted.empty() ? "WANTED OWNER" : r.registration != "Valid" ? r.registration : r.insurance != "Insured" ? "Uninsured" : "Clear";
   e.detail = (plate.empty() ? std::string() : "Plate: " + plate + ". ") + "Owner: " + r.owner + ". Registration: " + r.registration + ". " + r.insurance + "." +
-             (r.stolen ? " REPORTED STOLEN." : "");
+             (r.stolen ? " REPORTED STOLEN." : "") + (r.ownerWanted.empty() ? std::string() : " Owner wanted: " + r.ownerWanted + ".");
   add(e);
 }
 

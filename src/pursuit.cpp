@@ -980,14 +980,17 @@ void addRows(ui::Items& items)
                                "Police cars and officers nearby join the chase.", [] {
                                  radio::call("I need more units on this pursuit!", [] { requestUnits(); }, true);
                                }));
-  items.push_back(ui::action("Request air support", "A police helicopter finds and follows the suspect from above.",
-                             [] {
-                               radio::call("Can I get air support over this pursuit?",
-                                           [] { backup::request(backup::Type::Air); }, true);
-                             }));
+  using careerrules::Kit;
+  if (career::unlocked(Kit::Air))
+    items.push_back(ui::action("Request air support", "A police helicopter finds and follows the suspect from above.",
+                               [] {
+                                 radio::call("Can I get air support over this pursuit?",
+                                             [] { backup::request(backup::Type::Air); }, true);
+                               }));
   items.push_back(ui::action("Call off the pursuit", "Stop chasing. The suspect gets away.", [] {
     end("Called off");
   }));
+  career::lockedRows(items, {Kit::Spikes, Kit::Pit, Kit::Roadblock, Kit::Air});
 }
 
 bool status(std::string* title, std::string* detail)

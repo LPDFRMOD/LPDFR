@@ -33,6 +33,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `dispatch_incidents` | `1` | Other units' incidents on the radio, some of which you can join. `0`: the old radio chatter. |
 | `dispatch_minutes` | `4` | About how often a new incident starts. |
 | `career_discipline` | `1` | Misconduct that gets reported goes on your file and leads to hearings. |
+| `career_unlocks` | `1` | In career mode, equipment and special units open up with your record. `0`: everything from the start. |
 | `smart_traffic` | `1` | Pulled-over drivers avoid other cars; traffic slows at your stops. |
 | `police_presence` | `1` | Speeders slow for your car; corner deals break up. |
 | `rolling_backup_chance` | `30` | Percent of traffic stops another car checks on. `0`: never. |
@@ -77,6 +78,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `radar_default_limit` | `45` | The limit used where a road has none (`70` in km/h). |
 | `radar_alert` | `0` | Also alert at this speed whatever the limit (`0`: off). |
 | `radar_range` | `160` | How far the antennas read (m, 40 to 300). |
+| `plate_reader` | `1` | The plate reader comes on with the radar. `0`: never (also *Radio > Plate reader*). |
 
 ## Backup on scene
 | Setting | Default | What it does |

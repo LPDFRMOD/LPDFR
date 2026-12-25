@@ -422,9 +422,12 @@ void roadblock()
 
 void addRows(ui::Items& items)
 {
+  // What career mode hasn't opened yet is listed at the end of the pursuit's rows (pursuit.cpp).
+  using careerrules::Kit;
+  const bool spikes = career::unlocked(Kit::Spikes);
   if (!game::exists(suspectCar()))
   {
-    if (!g_strips.empty() || !game::inVehicle(game::me()))
+    if (spikes && (!g_strips.empty() || !game::inVehicle(game::me())))
       items.push_back(ui::action("Lay a spike strip here", "Stand at the road: a strip across it, for a car coming "
                                                            "your way.",
                                  [] {
@@ -433,25 +436,27 @@ void addRows(ui::Items& items)
                                  }));
     return;
   }
-  items.push_back(ui::action("Spike strip ahead", "A unit lays spikes across the road ahead of the suspect.", [] {
-    ui::close();
-    radio::call("I need spikes ahead of this vehicle!", [] { spikesAhead(); }, true);
-  }));
-  items.push_back(ui::action("Roadblock ahead", "Two units block the road ahead of the suspect.", [] {
-    ui::close();
-    radio::call("I need a roadblock up ahead!", [] { roadblock(); }, true);
-  }));
-  if (!g_pit)
+  if (spikes)
+    items.push_back(ui::action("Spike strip ahead", "A unit lays spikes across the road ahead of the suspect.", [] {
+      ui::close();
+      radio::call("I need spikes ahead of this vehicle!", [] { spikesAhead(); }, true);
+    }));
+  if (career::unlocked(Kit::Roadblock))
+    items.push_back(ui::action("Roadblock ahead", "Two units block the road ahead of the suspect.", [] {
+      ui::close();
+      radio::call("I need a roadblock up ahead!", [] { roadblock(); }, true);
+    }));
+  if (g_pit)
+    items.push_back(ui::colored(ui::info("PIT authorized", [] { return std::string(); },
+                                         "Nudge a rear corner of their car to spin it out."),
+                                ui::kGreen));
+  else if (career::unlocked(Kit::Pit))
     items.push_back(ui::action("Request PIT authorization", "Dispatch decides; at lower speeds they usually say yes.",
                                [] {
                                  ui::close();
                                  radio::call("requesting PIT authorization.", [] { requestPit(); });
                                }));
-  else
-    items.push_back(ui::colored(ui::info("PIT authorized", [] { return std::string(); },
-                                         "Nudge a rear corner of their car to spin it out."),
-                                ui::kGreen));
-  if (!game::inVehicle(game::me()))
+  if (spikes && !game::inVehicle(game::me()))
     items.push_back(ui::action("Lay a spike strip here", "A strip across the road where you stand.", [] {
       ui::close();
       spikesHere();

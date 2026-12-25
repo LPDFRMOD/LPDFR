@@ -1190,8 +1190,14 @@ void runRadio(int id)
   {
   case kBackup3: backup::request(Type::Patrol3); break;
   case kBackup2: backup::request(Type::Patrol2); break;
-  case kSwat: backup::request(Type::Swat); break;
-  case kAir: backup::request(Type::Air); break;
+  case kSwat:
+    if (!career::refused(careerrules::Kit::Swat))
+      backup::request(Type::Swat);
+    break;
+  case kAir:
+    if (!career::refused(careerrules::Kit::Air))
+      backup::request(Type::Air);
+    break;
   case kEms: backup::request(Type::Ems); break;
   case kTransport:
     if (contacts::custodyCount() == 0)
