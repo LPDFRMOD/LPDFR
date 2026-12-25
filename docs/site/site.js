@@ -63,17 +63,10 @@
   form.addEventListener("submit", function (e) { e.preventDefault(); run(); });
   $("[data-next]").addEventListener("click", function () { paint = (paint + 1) % PAINT.length; if (road) road.paint(PAINT[paint]); input.value = madeUp(); show(); run(); });
 
-  // ---- agencies. The paint is a sketch, not the game's ----
-  var W = "#eef0f2", K = "#101216", AGENCIES = [
-    ["Vice City Police Department", "POLICE", W, "#1a479c", "#e3b03a", "#12275c", "sweep"], ["Vice Beach Police Department", "POLICE", W, "#0f8f96", "#ff8a6a", "#0b4a52", "sweep"],
-    ["Vice-Dale Police Department", "POLICE", K, "#eef0f2", "#4a7fe0", "#101216", "doors"], ["Hamlet Police Department", "POLICE", W, "#7a1f2b", "#d9c08a", "#f6ead2", "band"],
-    ["Capri Police Department", "POLICE", "#16244a", "#eef0f2", "#c9a24a", "#16244a", "doors"], ["Belville Police Department", "POLICE", W, "#22506e", "#8fc1dc", "#17384e", "sweep"],
-    ["Waning Sands Police Department", "POLICE", "#e9e2d0", "#8a4c1c", "#5a3a1c", "#fff1dc", "band"], ["Ambrosia Police Department", "POLICE", W, "#2f6b3c", "#d8a93a", "#1f4a29", "sweep"],
-    ["Watson Bay Police Department", "POLICE", K, "#eef0f2", "#2f9aa6", "#101216", "doors"], ["Key Lento Police Department", "POLICE", W, "#1f86c9", "#ffd05a", "#0f4a78", "sweep"],
-    ["Port Gellhorn Police Department", "POLICE", K, "#2b2f38", "#c8ccd4", "#eef0f2", "band"], ["Leonard County Sheriff", "SHERIFF", W, "#1f5a34", "#d9aa3c", "#17442a", "sweep"],
-    ["Lummox County Sheriff", "SHERIFF", "#1d4a30", "#d9aa3c", "#eef0f2", "#102a1b", "band"], ["Mariana County Sheriff", "SHERIFF", W, "#5a3a1c", "#d9aa3c", "#3c2611", "sweep"],
-    ["Kelly County Sheriff", "SHERIFF", K, "#d9aa3c", "#eef0f2", "#101216", "doors"], ["Leonida Highway Patrol", "STATE TROOPER", K, "#c79a3c", "#c79a3c", "#101216", "band"]
-  ].map(function (a) { var light = a[2] === W || a[2] === "#e9e2d0", dark = a[6] === "band" ? a[3] : a[5]; return { name: a[0], word: a[1], body: a[2], one: a[3], two: a[4], ink: a[5], look: a[6], small: a[6] === "doors" ? a[5] : light ? dark : "#eef0f2", tag: a[6] === "doors" || a[2] === K ? "#eef0f2" : a[3], roof: light ? dark : "#eef0f2", blue: /Highway/.test(a[0]) }; });
+  // ---- agencies. Each one's paint is drawn in src/liveries.js ----
+  var AGENCIES = [["Vice City Police Department", "vcpd"], ["Vice Beach Police Department", "beach"], ["Vice-Dale Police Department", "dale"], ["Hamlet Police Department", "hamlet"], ["Capri Police Department", "capri"], ["Belville Police Department", "belville"],
+    ["Waning Sands Police Department", "sands"], ["Ambrosia Police Department", "ambrosia"], ["Watson Bay Police Department", "watson"], ["Key Lento Police Department", "lento"], ["Port Gellhorn Police Department", "gellhorn"], ["Leonard County Sheriff", "leonard"],
+    ["Lummox County Sheriff", "lummox"], ["Mariana County Sheriff", "mariana"], ["Kelly County Sheriff", "kelly"], ["Leonida Highway Patrol", "lhp"]].map(function (a) { return { name: a[0], key: a[1], blue: a[1] === "lhp" }; });
   var agency = 0;
   $$("[data-agency]").forEach(function (b) { b.addEventListener("click", function () { agency = (agency + +b.getAttribute("data-agency") + AGENCIES.length) % AGENCIES.length; $("[data-agency-name]").textContent = AGENCIES[agency].name; $("[data-agency-count]").textContent = (agency + 1) + " of " + AGENCIES.length; if (road) road.agency(AGENCIES[agency]); }); });
 
@@ -164,8 +157,8 @@
   function begin() {
     if (document.documentElement.classList.contains("flat")) return; // (decided in the head of the page: no WebGL, or saving data)
     var fonts = document.fonts ? Promise.all(['700 40px "Barlow Condensed"', '600 40px "Barlow Condensed"', "600 20px Barlow"].map(function (f) { return document.fonts.load(f); })) : Promise.resolve();
-    Promise.all([import("./drive.js"), fonts.catch(function () {})]).then(function (all) {
-      road = all[0].start($("[data-road]"), { cars: new URL("site/cars.glb", document.baseURI).href, screen: new URL("ui/mdt.png", document.baseURI).href, agency: AGENCIES[agency], paint: PAINT[paint], plate: halves(), calm: calm, pointer: function () { return mouse; },
+    Promise.all([import("./drive.js?v=3"), fonts.catch(function () {})]).then(function (all) {
+      road = all[0].start($("[data-road]"), { cars: new URL("site/cars.glb?v=3", document.baseURI).href, screen: new URL("ui/mdt.png", document.baseURI).href, agency: AGENCIES[agency], paint: PAINT[paint], plate: halves(), calm: calm, pointer: function () { return mouse; },
         ready: function () { stage.classList.add("live", "fresh"); setTimeout(function () { stage.classList.remove("fresh"); }, 1000); }, failed: flat });
       window.lpdfrRoad = road; road.jump(at); road.duty(onDuty); scene = -1; scroll();
     }).catch(flat);

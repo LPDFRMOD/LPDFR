@@ -1,5 +1,6 @@
 // The night drive behind the page: a patrol car on a wet road, and a camera that follows the scroll.
 // Built into ../drive.js (see README.md here). It draws only; site.js runs the page and tells it what to show.
+import { paintCar, paintWindow, HIGH } from "./liveries.js";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -17,14 +18,14 @@ const ease = t => t * t * (3 - 2 * t);
 // What each part of the page looks at. cam and look are metres from the patrol car (x ahead, y up, z right); "ahead" ones
 // are from the car in front. gap: how far that one is. speed: metres a second. shift: how far the picture moves aside for the text.
 const SHOTS = [
-  { cam: [7.7, 1.04, 5.3], look: [.1, .74, .1], fov: 30, speed: 0, gap: 70, stage: 2, shift: .15, small: { cam: [10.2, 1.2, 4.6], look: [.1, .72, .1] } },
-  { cam: [-.2, 1.08, 10.9], look: [-.05, .76, 0], fov: 30, speed: 0, gap: 70, stage: 1, shift: .19 },
-  { cam: [-7.6, 2.7, 3.7], look: [5, .8, -.9], fov: 38, speed: 17, gap: 70, stage: 3, shift: .24, small: { up: .23 } },
-  { cam: [-1.1, 2.05, -2.3], look: [18, .3, .4], fov: 42, speed: 24, gap: 14, stage: 0, shift: .1 },
-  { cam: [-5.5, .98, 1.15], look: [-2.35, .66, .02], ahead: true, fov: 33, speed: 0, gap: 9.4, stage: 2, shift: .17, small: { cam: [-8.1, 1.15, .7], look: [-2.35, .72, 0], up: .29 } },
-  { cam: [-.30, 1.205, -.20], look: [.33, 1.045, -.055], fov: 41, speed: 0, gap: 9.4, stage: 2, shift: .22, via: [3.4, 1.75, -.1], near: .02, small: { cam: [-.42, 1.24, -.10], look: [.33, 1.03, -.075], fov: 54, up: .2 } },
-  { cam: [-14.5, 6.6, 8.6], look: [4.5, .2, -.8], fov: 34, speed: 44, gap: 8.5, stage: 3, shift: .17, heli: 1, second: 1, cut: true },
-  { cam: [-7.6, .62, 4.2], look: [3, 1.0, -1.2], fov: 36, speed: 13, gap: 70, stage: 1, shift: .26, second: 1 },
+  { cam: [8.0, 1.26, 5.6], look: [.05, .92, .1], fov: 30, speed: 0, gap: 70, stage: 2, shift: .15, fill: .7, small: { cam: [11.9, 1.46, 5.3], look: [.22, .92, .1] } },
+  { cam: [-.25, 1.25, 11.6], look: [-.12, .95, 0], fov: 30, speed: 0, gap: 70, stage: 1, shift: .19, fill: 1.9 },
+  { cam: [-8.0, 2.95, 3.9], look: [5, .95, -.9], fov: 38, speed: 17, gap: 70, stage: 3, shift: .24, fill: 1.0, small: { up: .23 } },
+  { cam: [-1.1, 2.30, -2.4], look: [18, .35, .4], fov: 42, speed: 24, gap: 14, stage: 0, shift: .1 },
+  { cam: [-5.5, .98, 1.15], look: [-2.35, .66, .02], ahead: true, fov: 33, speed: 0, gap: 9.4, stage: 2, shift: .17, small: { cam: [-6.3, 1.12, .55], look: [-2.35, .72, 0], fov: 46, up: .29 } },
+  { cam: [-.20, 1.42, -.20], look: [.43, 1.26, -.055], fov: 41, speed: 0, gap: 9.4, stage: 2, shift: .22, via: [3.5, 2.05, -.1], near: .02, small: { cam: [-.32, 1.455, -.10], look: [.43, 1.245, -.075], fov: 54, up: .2 } },
+  { cam: [-14.5, 6.8, 8.6], look: [4.5, .2, -.8], fov: 34, speed: 44, gap: 8.5, stage: 3, shift: .17, fill: .5, heli: 1, second: 1, cut: true },
+  { cam: [-7.9, .72, 4.4], look: [3, 1.12, -1.2], fov: 36, speed: 13, gap: 70, stage: 1, shift: .26, fill: 1.4, second: 1 },
 ];
 
 export function start(canvas, opts) {
@@ -67,7 +68,7 @@ export function start(canvas, opts) {
       float lamp(vec4 l){ vec2 d = W.xz - l.xy; float q = dot(d,d) + l.z*l.z; return l.w * l.z / (q * sqrt(q)) * 9.; }
       float beam(vec4 h){ vec2 d = W.xz - h.xy; float a = 0.; for(int i=0;i<2;i++){ vec2 e = d - vec2(0., i==0 ? -.62 : .62); if(e.x > 0.){ float w = .32 + e.x * .19; a += exp(-e.y*e.y/(w*w)) * smoothstep(.1,2.6,e.x) * exp(-e.x*.052) / (.6 + e.x*.10); } } return a * h.w; }
       float line(float z, float at, float w){ float f = fwidth(W.z) + .004; return smoothstep(w + f, w - f, abs(z - at)); }
-      float under(vec2 c){ vec2 q = abs(W.xz - c) - vec2(2.0,.66); float s = length(max(q,0.)) + min(max(q.x,q.y),0.); return 1. - smoothstep(-.30,.34,s); }
+      float under(vec2 c){ vec2 q = abs(W.xz - c) - vec2(2.08,.70); float s = length(max(q,0.)) + min(max(q.x,q.y),0.); return 1. - smoothstep(-.30,.34,s); }
       void main(){
         float X = W.x + dist, Z = W.z; vec2 P = vec2(X, Z);
         vec3 n1 = texture2D(noise, P * .62).rgb, n2 = texture2D(noise, P * .071 + .37).rgb, n3 = texture2D(noise, P * .0157).rgb;
@@ -115,38 +116,21 @@ export function start(canvas, opts) {
   const light = (c, d) => { const l = new THREE.PointLight(c, 0, d, 1.8); scene.add(l); return l; };
   const lr = light(RED, 26), lb = light(BLUE, 26), lr2 = light(RED, 24), lb2 = light(BLUE, 24), street = [light(SODIUM, 30), light(SODIUM, 30)];
   const key = new THREE.DirectionalLight(0x8fa4ff, .32); key.position.set(3, 6, 6); scene.add(key);
-  const cabin = new THREE.PointLight(0x9db8ff, 0, 2.2, 1.6); cabin.position.set(.02, 1.22, -.02); scene.add(cabin); // the laptop lights the cabin
+  const cabin = new THREE.PointLight(0x9db8ff, 0, 2.2, 1.6); cabin.position.set(.12, 1.435, -.02); scene.add(cabin); // the laptop lights the cabin
   const beamLight = new THREE.SpotLight(0xfff0d8, 0, 60, .42, .8, 1.3); scene.add(beamLight, beamLight.target);
   const heliLight = new THREE.SpotLight(0xe2edff, 0, 90, .13, .35, .6); scene.add(heliLight, heliLight.target);
+  const lamp = new THREE.SpotLight(0xf3eeff, 0, 0, .30, 1, 0); scene.add(lamp, lamp.target); // a soft light on the patrol car, so its paint can be read
   const shaft = new THREE.Mesh(new THREE.CylinderGeometry(.25, 3.9, 34, 48, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: 2, blending: THREE.AdditiveBlending, uniforms: { k: { value: 0 } }, vertexShader: "varying vec2 u; varying vec3 n, v; void main(){ u = uv; vec4 m = modelViewMatrix * vec4(position,1.); v = -normalize(m.xyz); n = normalize(normalMatrix * normal); gl_Position = projectionMatrix * m; }", fragmentShader: "uniform float k; varying vec2 u; varying vec3 n, v; void main(){ float e = pow(abs(dot(n,v)), 2.2); gl_FragColor = vec4(vec3(.62,.74,1.) * k * e * (.05 + .20*u.y), 1.); }" })); scene.add(shaft);
   const glowTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 128; const x = c.getContext("2d"), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, "rgba(255,255,255,1)"); g.addColorStop(.18, "rgba(255,255,255,.42)"); g.addColorStop(.5, "rgba(255,255,255,.08)"); g.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); })();
   const flare = (color, size) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false })); s.scale.setScalar(size); return s; };
 
-  // --- paint: the patrol car's two sides and top on one picture, drawn again for each agency ---
-  const paper = () => { const c = document.createElement("canvas"); c.width = c.height = 2048; const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return { c, x: c.getContext("2d"), t }; };
+  // --- paint: each car's sides and top on one picture. The patrol car's is drawn again for each agency, in liveries.js ---
+  const paper = high => { const c = document.createElement("canvas"); c.width = 2048; c.height = high; const t = new THREE.CanvasTexture(c); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return { c, x: c.getContext("2d"), t }; };
   const PX = 2048 / 5.6, side = (right, fn, x) => { x.save(); x.translate(0, right ? 512 : 0); x.beginPath(); x.rect(0, 0, 2048, 512); x.clip(); fn(m => (right ? m + 2.8 : 2.8 - m) * PX, z => (1.6 - z) * PX, right ? 1 : -1); x.restore(); };
   function seams(x, X, Z, doors) { x.lineWidth = 3.2; x.strokeStyle = "rgba(0,0,0,.72)"; x.lineJoin = "round"; for (const d of doors) { x.beginPath(); d.forEach(([a, b], i) => i ? x.lineTo(X(a), Z(b)) : x.moveTo(X(a), Z(b))); x.stroke(); } }
-  const police = paper(), other = paper();
-  function livery(a) {
-    const { x, t } = police; x.fillStyle = a.body; x.fillRect(0, 0, 2048, 2048);
-    for (const right of [false, true]) side(right, (X, Z, s) => {
-      const quad = (pts, c) => { x.fillStyle = c; x.beginPath(); pts.forEach(([m, z], i) => i ? x.lineTo(X(m), Z(z)) : x.moveTo(X(m), Z(z))); x.fill(); };
-      if (a.look === "sweep") { quad([[2.7, .74], [.95, .70], [-.6, .84], [-2.8, 1.02], [-2.8, .80], [-.6, .66], [.95, .575], [2.7, .60]], a.one); quad([[2.7, .595], [.95, .568], [-.6, .650], [-2.8, .785], [-2.8, .745], [-.6, .618], [.95, .542], [2.7, .565]], a.two); }
-      else if (a.look === "doors") { quad([[.93, 1.6], [.86, .2], [-1.02, .2], [-1.32, 1.6]], a.one); quad([[2.8, .60], [.89, .60], [.885, .565], [2.8, .565]], a.two); quad([[-1.10, .60], [-2.8, .60], [-2.8, .565], [-1.09, .565]], a.two); }
-      else { quad([[2.8, .82], [-2.8, .82], [-2.8, .66], [2.8, .66]], a.one); quad([[2.8, .645], [-2.8, .645], [-2.8, .605], [2.8, .605]], a.two); }
-      x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = a.ink; const y = a.look === "band" ? .735 : a.look === "doors" ? .80 : .915;
-      x.font = "700 " + (a.look === "band" ? 58 : 74) + "px 'Barlow Condensed', 'Arial Narrow', sans-serif"; if ("letterSpacing" in x) x.letterSpacing = "6px"; x.fillText(a.word, X(a.look === "sweep" ? .20 : -.16), Z(y)); if ("letterSpacing" in x) x.letterSpacing = "0px";
-      x.font = "600 27px Barlow, Arial, sans-serif"; x.fillStyle = a.small || a.ink; x.fillText(a.name, X(a.look === "sweep" ? .20 : -.16), Z(a.look === "doors" ? y - .135 : .43));
-      x.font = "700 40px 'Barlow Condensed', sans-serif"; x.fillStyle = a.tag || a.one; x.fillText("27", X(-1.98), Z(a.look === "sweep" ? .60 : .93)); x.font = "600 20px Barlow, sans-serif"; x.fillText("Emergency 911", X(1.95), Z(a.look === "sweep" ? .50 : .50));
-      seams(x, X, Z, [[[.80, 1.04], [.86, .80], [.86, .34], [-.375, .34], [-.375, 1.04]], [[-.375, .34], [-.98, .34], [-1.03, .52], [-1.20, .70], [-1.33, .84], [-1.33, 1.04]], [[2.8, .845], [2.35, .86], [1.0, .985]], [[-2.8, .93], [-2.0, .985], [-1.75, 1.0]]]);
-      x.fillStyle = "rgba(0,0,0,.5)"; x.beginPath(); x.arc(X(-2.05), Z(.80), 0, 0, 7); x.fill(); void s;
-    }, x);
-    // the top: hood and boot lines, and the unit's number on the roof for the helicopter
-    const T = (m, y) => [(2.8 - m) * PX, 2048 * (.98 - .44 * (y + 1.1) / 2.2)], ink = "rgba(0,0,0,.6)"; if (a.top) { x.fillStyle = a.top; const p = T(-2.8, 1.1), q = T(2.8, -1.1); x.fillRect(q[0], p[1], p[0] - q[0], q[1] - p[1]); }
-    x.strokeStyle = ink; x.lineWidth = 3; for (const l of [[[2.42, -.80], [1.0, -.86]], [[2.42, .80], [1.0, .86]], [[2.42, -.80], [2.42, .80]], [[-1.72, -.80], [-2.40, -.80], [-2.40, .80], [-1.72, .80]]]) { x.beginPath(); l.forEach((p, i) => { const [u, v] = T(...p); i ? x.lineTo(u, v) : x.moveTo(u, v); }); x.stroke(); }
-    const [u, v] = T(-.72, 0); x.save(); x.translate(u, v); x.rotate(Math.PI / 2); x.fillStyle = a.top && a.top !== a.body ? a.ink2 || "#111" : a.roof || a.ink; x.font = "700 120px 'Barlow Condensed', sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText("27", 0, 0); x.restore();
-    t.needsUpdate = true; allBlue = !!a.blue; dirty = true;
-  }
+  const police = paper(HIGH), other = paper(2048);
+  const windowText = (() => { const c = document.createElement("canvas"); c.width = 1024; c.height = 224; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return { x: c.getContext("2d"), t, m: new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: .55, visible: false }) }; })();
+  function livery(a) { paintCar(police.x, a.key); police.t.needsUpdate = true; windowText.m.visible = paintWindow(windowText.x, a.key); windowText.t.needsUpdate = true; allBlue = !!a.blue; dirty = true; }
   let allBlue = false, dirty = true, poles = null;
   function coupePaint(color) { const { x, t } = other; x.fillStyle = color; x.fillRect(0, 0, 2048, 2048); for (const right of [false, true]) side(right, (X, Z) => { seams(x, X, Z, [[[.62, .92], [.70, .72], [.66, .32], [-.60, .32], [-.70, .50], [-.70, .92]], [[2.5, .60], [1.7, .72], [.95, .84]]]); x.fillStyle = "rgba(0,0,0,.16)"; x.fillRect(0, Z(.40), 2048, 200); }, x);
     const T = (m, y) => [(2.8 - m) * PX, 2048 * (.98 - .44 * (y + 1.1) / 2.2)]; x.strokeStyle = "rgba(0,0,0,.6)"; x.lineWidth = 3; x.beginPath(); [[.95, -.80], [2.2, -.74], [2.2, .74], [.95, .80]].forEach((p, i) => { const q = T(...p); i ? x.lineTo(...q) : x.moveTo(...q); }); x.stroke(); t.needsUpdate = true; dirty = true; }
@@ -163,16 +147,17 @@ export function start(canvas, opts) {
   function dress(root, who) {
     const P = who !== "coupe", leds = [], wheels = [], M = {};
     root.traverse(o => { const m = /wheel(\d)$/.exec(o.name || ""); if (m) wheels.push(o); if (!o.isMesh) return; const kind = o.material.name; let n = ""; for (let p = o; p && !/^(police|coupe)_/.test(n); p = p.parent) n = p.name || "";
-      if (/_led/.test(n)) { const id = /led([FRS])(\d)/.exec(n), red = id[1] === "S" ? id[2] === "1" : +id[2] < 4; o.material = new THREE.MeshStandardMaterial({ color: 0x101015, roughness: .3, emissive: red ? RED : BLUE, emissiveIntensity: 0 }); leds.push({ m: o.material, row: id[1], i: +id[2], red }); return; }
+      if (/_led/.test(n)) { const id = /led([FRSP])(\d)/.exec(n), red = id[1] === "S" ? id[2] === "1" : +id[2] < 4; o.material = new THREE.MeshStandardMaterial({ color: 0x101015, roughness: .3, emissive: red ? RED : BLUE, emissiveIntensity: 0 }); leds.push({ m: o.material, row: id[1], i: +id[2], red }); return; }
       if (/_mdt/.test(n)) { o.material = M.mdt = new THREE.MeshBasicMaterial({ color: 0x000000 }); return; }
       if (/_gauges|_radiolcd/.test(n)) { o.material = new THREE.MeshBasicMaterial({ color: new THREE.Color(/gauges/.test(n) ? 0xffa050 : 0x68ff9a).multiplyScalar(0) }); if (/gauges/.test(n)) o.material.map = dialsTex; (M.dials ||= []).push([o.material, new THREE.Color(/gauges/.test(n) ? 0xffffff : 0x2a9a60)]); return; }
-      if (!M[kind]) { const phys = (o2) => new THREE.MeshPhysicalMaterial(o2); M[kind] = kind === "paint" || kind === "paint2" ? phys({ map: P ? police.t : other.t, roughness: .42, metalness: P ? 0 : .15, clearcoat: 1, clearcoatRoughness: .06 }) : kind === "glass" ? phys({ color: 0x05070a, roughness: .04, metalness: 0, transparent: true, opacity: .5, clearcoat: 1, side: 2, depthWrite: false }) : kind === "barglass" ? phys({ color: 0x8a90a0, roughness: .05, transparent: true, opacity: .16, clearcoat: 1, depthWrite: false }) :
+      if (!M[kind]) { const phys = (o2) => new THREE.MeshPhysicalMaterial(o2); M[kind] = kind === "paint" || kind === "paint2" ? phys({ map: P ? police.t : other.t, emissiveMap: P ? police.t : null, emissive: P ? 0xe9e4ff : 0, emissiveIntensity: 0, roughness: .42, metalness: P ? 0 : .15, clearcoat: 1, clearcoatRoughness: .06 }) : kind === "glass" ? phys({ color: 0x05070a, roughness: .04, metalness: 0, transparent: true, opacity: .5, clearcoat: 1, side: 2, depthWrite: false }) : kind === "barglass" ? phys({ color: 0x8a90a0, roughness: .05, transparent: true, opacity: .16, clearcoat: 1, depthWrite: false }) :
         kind === "head" ? lampMat(0xb9c0c8) : kind === "tail" ? lampMat(0x7a0608) : kind === "amber" ? lampMat(0xa04a06) : kind === "reverse" ? lampMat(0x9a9ea4) : kind === "plate" ? new THREE.MeshStandardMaterial({ map: plates[P ? 0 : 1].t, roughness: .45, emissiveMap: plates[P ? 0 : 1].t, emissive: 0xffffff, emissiveIntensity: .05 }) :
-        kind === "chrome" ? new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 1, roughness: .16 }) : kind === "steel" ? new THREE.MeshStandardMaterial({ color: 0x565a62, metalness: .9, roughness: .38 }) : new THREE.MeshStandardMaterial({ color: kind === "cabin" ? 0x17191f : kind === "rubber" ? 0x0b0b0c : 0x0d0e11, roughness: kind === "cabin" ? .82 : .6 });
+        kind === "lamp" ? new THREE.MeshStandardMaterial({ color: 0xaeb6c0, metalness: .3, roughness: .12 }) : kind === "chrome" ? new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 1, roughness: .16 }) : kind === "steel" ? new THREE.MeshStandardMaterial({ color: 0x565a62, metalness: .9, roughness: .38 }) : new THREE.MeshStandardMaterial({ color: kind === "cabin" ? 0x17191f : kind === "rubber" ? 0x0b0b0c : 0x0d0e11, roughness: kind === "cabin" ? .82 : .6 });
         if (kind === "tail") M[kind].emissive.set(0xff0a08); if (kind === "amber") M[kind].emissive.set(0xff7a10); if (kind === "head") M[kind].emissive.set(0xfff0d8); }
       o.material = M[kind]; });
     const g = new THREE.Group(); g.add(root); scene.add(g); root.position.set(0, 0, 0);
-    const lamps = P ? [flare(RED, 2.6), flare(BLUE, 2.6)] : [], heads = [-1, 1].map(s => { const f = flare(0xffe9c8, 1.9); f.position.set(P ? 2.72 : 2.5, P ? .63 : .55, s * .60); g.add(f); return f; }); lamps.forEach((f, i) => { f.position.set(-.32, 1.60, i ? .30 : -.30); g.add(f); });
+    if (P) { const w = new THREE.Mesh(new THREE.PlaneGeometry(.78, .171), windowText.m); w.position.set(-2.452, 1.418, 0); w.rotation.set(0, -Math.PI / 2, 0); w.rotateX(-.80); w.renderOrder = 3; g.add(w); }
+    const lamps = P ? [flare(RED, 2.6), flare(BLUE, 2.6)] : [], heads = [-1, 1].map(s => { const f = flare(0xffe9c8, 1.9); f.position.set(P ? 2.34 : 2.5, P ? .985 : .55, s * (P ? .70 : .60)); g.add(f); return f; }); lamps.forEach((f, i) => { f.position.set(-.06, 1.88, i ? .30 : -.30); g.add(f); });
     return { g, M, leds, wheels, lamps, heads, P };
   }
   const manager = new THREE.LoadingManager();
@@ -213,8 +198,8 @@ export function start(canvas, opts) {
   function police3(car, stage, t, lights, uni, off) {
     const s = STAGE[stage], x = car.g.position.x, z = car.g.position.z, k = s && now.power > .02 ? now.power : 0; let R = 0, B = 0;
     if (k) { const w = calm ? .5 : .5 + .5 * Math.tanh(2.4 * Math.sin(2 * Math.PI * s.rate * t + off)); R = s.k * w * k; B = s.k * (1 - w) * k; }
-    for (const l of car.leds) { let on = 0; if (k && (l.row === "S" || (l.row === "F" ? s.front : s.back))) { const mine = calm || (l.red ? Math.sin(2 * Math.PI * s.rate * t + off) > -.05 : Math.sin(2 * Math.PI * s.rate * t + off) < .05), fast = calm || stage < 2 || Math.sin(2 * Math.PI * (stage > 2 ? 9 : 6) * t + l.i * (stage > 2 ? 1.6 : 0)) > -.35; on = mine && fast ? 1 : 0; } l.m.emissive.setHex(allBlue || !l.red ? BLUE : RED); l.m.emissiveIntensity = on * 9 * k; }
-    const [a, b] = lights; a.color.setHex(allBlue ? BLUE : RED); a.position.set(x - .2, 2.15, z - .75); b.position.set(x - .2, 2.15, z + .75); const inside = mix(.22, 1, clamp(Math.abs(now.p - 5) * 2.2)); a.intensity = R * 13 * inside; b.intensity = B * 19 * inside;
+    for (const l of car.leds) { let on = 0; if (k && (l.row === "S" || (l.row === "F" || l.row === "P" ? s.front : s.back))) { const mine = calm || (l.red ? Math.sin(2 * Math.PI * s.rate * t + off) > -.05 : Math.sin(2 * Math.PI * s.rate * t + off) < .05), fast = calm || stage < 2 || Math.sin(2 * Math.PI * (stage > 2 ? 9 : 6) * t + l.i * (stage > 2 ? 1.6 : 0)) > -.35; on = mine && fast ? 1 : 0; } l.m.emissive.setHex(allBlue || !l.red ? BLUE : RED); l.m.emissiveIntensity = on * 9 * k; }
+    const [a, b] = lights; a.color.setHex(allBlue ? BLUE : RED); a.position.set(x - .06, 2.40, z - .80); b.position.set(x - .06, 2.40, z + .80); const inside = mix(.22, 1, clamp(Math.abs(now.p - 5) * 2.2)); a.intensity = R * 13 * inside; b.intensity = B * 19 * inside;
     car.lamps[0].material.color.setHex(allBlue ? BLUE : RED); car.lamps[0].material.opacity = R * .34; car.lamps[1].material.opacity = B * .46;
     if (allBlue) { uni[0].value.set(x, z, 1.7, 0); uni[1].value.set(x, z, 1.7, (R + B) * 1.1); } else { uni[0].value.set(x - .2, z - .8, 1.7, R * 1.0); uni[1].value.set(x - .2, z + .8, 1.7, B * 1.25); }
   }
@@ -225,19 +210,20 @@ export function start(canvas, opts) {
     const t = clock(), dt = Math.min(.05, last ? t - last : .016), real = last ? t - last : 0; last = t;
     const n = SHOTS.length - 1, follow = calm ? 1 : 1 - Math.exp(-dt * 6.5); now.p = mix(now.p, clamp(want.p, 0, n), follow);
     const i = Math.min(n - 1, Math.floor(now.p)), f = now.p - i, a = SHOTS[i], b = SHOTS[i + 1], k = b.cut ? (f < .5 ? 0 : 1) : ease(clamp((f - .12) / .76)), soft = 1 - Math.exp(-dt * 1.6), near = SHOTS[Math.round(now.p)];
+    const fill = mix(a.fill || 0, b.fill || 0, k); lamp.intensity = fill * .36; for (const c of [cars.a, cars.c]) c.M.paint.emissiveIntensity = fill * .115; // most of it evenly, or the gloss would only show a glare lamp.position.set(camera.position.x * .9 - 1, 11, camera.position.z * .7 + 1); lamp.target.position.set(0, .85, 0);
     now.gap = mix(a.gap, b.gap, k); now.speed = mix(now.speed, calm ? 0 : mix(a.speed, b.speed, k), 1 - Math.exp(-dt * 3)); now.dist += now.speed * dt; now.power = mix(now.power, want.duty ? 1 : 0, 1 - Math.exp(-dt * 5)); now.heli = mix(now.heli, near.heli || 0, soft * 1.6); now.second = near.second ? 1 : 0;
     const chase = clamp(now.p - 5.4) * (1 - clamp(now.p - 6.4)), sway = calm ? 0 : Math.sin(t * .9) * .5 * chase, stage = want.stage ?? near.stage, pw = now.power;
     const { a: CA, b: CB, c: CC } = cars; const atStop = clamp(1 - Math.abs(now.p - 4.5) / 1.1);
     CA.g.position.set(0, 0, -.35 * atStop + sway * .4); CA.g.rotation.y = .05 * atStop + (calm ? 0 : Math.cos(t * .9) * .018 * chase);
     CB.g.position.set(now.gap, 0, LANE + (now.p > 5.4 ? -1.2 + sway * 2.1 : .15)); CB.g.rotation.y = calm ? 0 : -Math.cos(t * .9) * .045 * chase; CB.g.visible = now.gap < 58;
     CC.g.visible = !!now.second; CC.g.position.set(now.p > 6.5 ? 9.5 : -7.2, 0, now.p > 6.5 ? -3.7 : -3.3 - sway * .5); 
-    for (const c of [CA, CB, CC]) { for (const w of c.wheels) w.rotation.z -= now.speed * dt / .335; }
+    for (const c of [CA, CB, CC]) { for (const w of c.wheels) w.rotation.z -= now.speed * dt / (c.P ? .385 : .335); }
     if (!calm) { const s = Math.min(1, now.speed / 20); CA.g.position.y = Math.sin(t * 11) * .004 * s; CB.g.position.y = Math.sin(t * 12.3 + 1) * .004 * s; CC.g.position.y = Math.sin(t * 10.1 + 2) * .004 * s; }
     police3(CA, stage, t, [lr, lb], [RU.red, RU.blue], 0); if (CC.g.visible) police3(CC, stage, t, [lr2, lb2], [RU.red2, RU.blue2], 1.9); else { lr2.intensity = lb2.intensity = 0; RU.red2.value.w = RU.blue2.value.w = 0; }
     const gy = a => { a.M.head.emissiveIntensity = 5.5 * pw; a.M.tail.emissiveIntensity = .5 + pw * (now.speed < 2 ? 2.4 : .7); a.M.amber.emissiveIntensity = .12; for (const h of a.heads) h.material.opacity = .55 * pw * clamp((camera.position.x - a.g.position.x - 1) / 4); }; gy(CA); gy(CC);
     for (const [m, c] of CA.M.dials) m.color.copy(c).multiplyScalar(pw * (Math.abs(now.p - 5) < .6 && W / H > .95 ? .3 : 1.5)); CA.M.mdt.color.setScalar(CA.M.mdt.map ? 1.25 * pw : 0);
     const stopped = near.ahead || Math.abs(now.p - 5) < .6, blink = calm || (t * 1.4) % 1 < .5 ? 1 : 0; CB.M.head.emissiveIntensity = 4; CB.M.tail.emissiveIntensity = stopped ? 1.5 : 1.0; CB.M.amber.emissiveIntensity = stopped ? .15 + 2.6 * blink : .15; for (const h of CB.heads) h.material.opacity = 0; CB.M.plate.emissiveIntensity = .16; CA.M.plate.emissiveIntensity = .12;
-    beamLight.position.set(2.5, .75, CA.g.position.z); beamLight.target.position.set(20, .35, CA.g.position.z); beamLight.intensity = (near.ahead || Math.abs(now.p - 5) < .7 ? 7 : 34) * pw;
+    beamLight.position.set(2.62, 1.0, CA.g.position.z); beamLight.target.position.set(20, .35, CA.g.position.z); beamLight.intensity = (near.ahead || Math.abs(now.p - 5) < .7 ? 7 : 34) * pw;
     RU.head.value.set(2.75, CA.g.position.z, 0, pw * mix(1, .42, clamp(1.6 - Math.abs(now.p - 4.5)))); RU.head2.value.set(CC.g.position.x + 2.75, CC.g.position.z, 0, CC.g.visible ? pw : 0); RU.tail.value.set(CB.g.position.x - 2.7, CB.g.position.z, .8, CB.g.visible ? .10 : 0);
     heliLight.position.set(CB.g.position.x - 6, 32, 7); heliLight.target.position.set(CB.g.position.x - .4, 0, CB.g.position.z); heliLight.intensity = 190 * now.heli; RU.heli.value.set(CB.g.position.x - .4, CB.g.position.z, 3.6, now.heli); shaft.visible = now.heli > .02; if (shaft.visible) { A.copy(heliLight.position); B.copy(heliLight.target.position); shaft.position.lerpVectors(A, B, .5); shaft.quaternion.setFromUnitVectors(L.set(0, 1, 0), pos.subVectors(A, B).normalize()); shaft.material.uniforms.k.value = now.heli; }
     RU.carA.value.set(CA.g.position.x, CA.g.position.z); RU.carB.value.set(CB.g.position.x, CB.g.position.z); RU.carC.value.set(CC.g.visible ? CC.g.position.x : -90, CC.g.position.z); RU.dist.value = now.dist % 45864; // (a whole number of dashes, lamps and noise)

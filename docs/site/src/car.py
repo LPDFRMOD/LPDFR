@@ -1,5 +1,4 @@
-# The two cars of the website, built from curves: an original police sedan and a coupe (no game files).
-# blender -b --factory-startup -P car.py -- car.glb     (see README.md; also saves car.blend next to it)
+# blender -b -P car.py -- out.glb   A police SUV and a coupe of our own, built from curves.
 import bpy, bmesh, math, sys, numpy as np
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree
@@ -89,7 +88,7 @@ def prism(name, poly, axis, lo, hi): # polygon in the plane across axis, from lo
 def rounded(poly, r, n=4):
     out=[]; k=len(poly)
     for i in range(k):
-        a,b,c=[Vector((*poly[(i+d)%k],0)) for d in (-1,0,1)]; p=b+(a-b).normalized()*r; q=b+(c-b).normalized()*r
+        a,b,c=[Vector((*poly[(i+d)%k],0)) for d in (-1,0,1)]; p=b+(a-b).normalized()*min(r,(a-b).length*.45); q=b+(c-b).normalized()*min(r,(c-b).length*.45)
         for t in [j/n for j in range(n+1)]: w=(1-t)**2*p+2*t*(1-t)*b+t*t*q; out.append((w.x,w.y))
     return out
 
@@ -204,92 +203,12 @@ def plate_uv(o,ax,c,w,h,flip):
     uv=o.data.uv_layers.new(name='UVMap')
     for l in o.data.loops: v=o.data.vertices[l.vertex_index].co; uv.data[l.index].uv=((.5+flip*(v.y-c[1])/w),.5+(v.z-c[2])/h)
 
-def police(P,N,root,T,GT):
-    # front
-    decal(N+'_grille',T,'+X',[(-.40,.555),(.40,.555),(.42,.715),(-.42,.715)],'black',.004,.012,16,5,root)
-    for k in range(5): z=.575+.030*k; decal(f'{N}_bar{k}',T,'+X',[(-.40,z),(.40,z),(.402,z+.008),(-.402,z+.008)],'steel',.016,.008,16,1,root)
-    for s in (1,-1):
-        a,b=sorted((s*.47,s*.845)); decal(f'{N}_lampbed{s}',T,'+X',[(a,.55),(b,.55),(b,.71),(a,.715)],'black',.003,.01,12,5,root)
-        a,b=sorted((s*.49,s*.70)); decal(f'{N}_head{s}',T,'+X',[(a,.565),(b,.565),(b,.698),(a,.700)],'head',.012,.014,10,5,root)
-        a,b=sorted((s*.715,s*.83)); decal(f'{N}_front_amber{s}',T,'+X',[(a,.565),(b,.565),(b,.69),(a,.696)],'amber',.012,.012,6,4,root)
-        # rear
-        a,b=sorted((s*.52,s*.875)); decal(f'{N}_tailbed{s}',T,'-X',[(a,.635),(b,.635),(b,.86),(a,.86)],'black',.003,.012,10,6,root)
-        a,b=sorted((s*.63,s*.86)); decal(f'{N}_tail{s}',T,'-X',[(a,.65),(b,.65),(b,.845),(a,.845)],'tail',.014,.014,8,6,root)
-        a,b=sorted((s*.535,s*.615)); decal(f'{N}_reverse{s}',T,'-X',[(a,.65),(b,.65),(b,.74),(a,.74)],'reverse',.014,.012,4,3,root); decal(f'{N}_rear_amber{s}',T,'-X',[(a,.752),(b,.752),(b,.845),(a,.845)],'amber',.014,.012,4,3,root)
-        ax='+Y' if s>0 else '-Y'
-        for k,x in enumerate((-.02,-.98)): decal(f'{N}_handle{s}{k}',T,ax,[(x-.085,.845),(x+.085,.845),(x+.085,.875),(x-.085,.875)],P['paint'],.018,.014,6,2,root)
-        decal(f'{N}_trim{s}a',T,ax,[(-1.0,.50),(1.10,.50),(1.10,.545),(-1.0,.545)],'black',.004,.012,30,2,root)
-        decal(f'{N}_marker{s}',T,ax,[(2.18,.60),(2.36,.60),(2.36,.66),(2.18,.665)],'amber',.004,.008,4,2,root)
-        # mirrors
-        m=box(f'{N}_mirror{s}',(.60,s*1.01,1.045),(.10,.19,.125),P['paint'],.035,4,root); box(f'{N}_mirrorarm{s}',(.61,s*.90,1.0),(.06,.12,.035),'black',.01,2,root)
-        # spotlight
-        cyl(f'{N}_spot{s}',(.72,s*.86,1.13),.062,.11,'chrome','X',28,root); cyl(f'{N}_spotlens{s}',(.779,s*.86,1.13),.054,.006,'lamp','X',28,root)
-        tube(f'{N}_spotarm{s}',[(.68,s*.86,1.10),(.66,s*.80,1.04)],.012,'chrome',root)
-    # bumpers
-    for nm,x0,sg in (('fb',2.50,1),('rb',-2.53,-1)):
-        pts=[(x0-sg*.62,.985,.445),(x0-sg*.22,.975,.445),(x0+sg*.03,.90,.445),(x0+sg*.125,.70,.445),(x0+sg*.165,.35,.445),(x0+sg*.175,0,.445)]; pts=pts+[(x,-y,z) for x,y,z in pts[-2::-1]]
-        # a rounded bar following the ends
-        v=[]; f=[]; prof=[(-.035,-.115),(.012,-.105),(.022,-.05),(.022,.045),(.008,.085),(-.035,.09)]; path=roundpath(pts,.08,4); k=len(prof)
-        for i,p in enumerate(path):
-            d=(path[min(i+1,len(path)-1)]-path[max(i-1,0)]).normalized(); no=Vector((d.y,-d.x,0))*(1 if sg>0 else -1)
-            if no.x*sg<-.2 or (abs(no.x)<.2 and no.y*p.y<0): no=-no
-            v+=[tuple(p+no*a+Vector((0,0,b))) for a,b in prof]
-        f=[(i*k+j,i*k+(j+1)%k,(i+1)*k+(j+1)%k,(i+1)*k+j) for i in range(len(path)-1) for j in range(k)]+[tuple(range(k)),tuple((len(path)-1)*k+j for j in range(k))]
-        o=recalc(obj(f'{N}_{nm}',v,f,P['paint'],True,root)); autosmooth(o,50)
-        box(f'{N}_{nm}strip',(x0+sg*.196,0,.455),(.012,1.25,.05),'black',.004,2,root)
-    # push bumper
-    for s in (1,-1):
-        tube(f'{N}_push{s}',roundpath([(2.62,s*.36,.34),(2.80,s*.36,.36),(2.82,s*.36,.74),(2.74,s*.34,.80)],.05),.026,'black',root)
-        box(f'{N}_pad{s}',(2.852,s*.36,.55),(.03,.075,.36),'rubber',.012,2,root)
-        tube(f'{N}_wing{s}',roundpath([(2.81,s*.36,.70),(2.77,s*.72,.70),(2.60,s*.93,.68),(2.60,s*.93,.50),(2.77,s*.72,.48),(2.81,s*.36,.48)],.07),.018,'black',root)
-    for z in (.42,.70): tube(f'{N}_pushbar{z}',[(2.81,-.36,z),(2.81,.36,z)],.022,'black',root)
-    # rear plate, in its recess
-    decal(N+'_platebed',T,'-X',[(-.23,.655),(.23,.655),(.23,.835),(-.23,.835)],'black',.002,.006,6,4,root)
-    # exhaust, antennas
-    cyl(N+'_pipe',(-2.62,-.55,.305),.032,.16,'chrome','X',20,root)
-    for y,x,h in ((.18,-1.95,.62),(-.30,-2.05,.40),(0,-.72,.22)): z0=1.02 if x<-1.5 else 1.50; tube(f'{N}_ant{y}',[(x,y,z0),(x-.03*h,y,z0+h)],.004,'black',root); cyl(f'{N}_antb{y}',(x,y,z0+.012),.022,.03,'black','Z',16,root)
-    # the light bar: a base, lamps in two rows facing front and back, a clear cover
-    bx,bz=-.32,1.545
-    box(N+'_barbase',(bx,0,bz-.022),(.30,1.24,.035),'black',.014,3,root); 
-    for s in (1,-1): box(f'{N}_barfoot{s}',(bx,s*.50,bz-.055),(.16,.05,.055),'black',.01,2,root)
-    c=box(N+'_barcover',(bx,0,bz+.030),(.285,1.22,.07),'barglass',.026,4,root)
-    for i in range(8):
-        y=(i-3.5)*.148
-        for fr,dx in (('F',.112),('R',-.112)): box(f'{N}_led{fr}{i}',(bx+dx,-y,bz+.026),(.022,.128,.042),'led',.006,2,root)
-    for s in (1,-1): box(f'{N}_ledS{0 if s<0 else 1}',(bx,s*.592,bz+.026),(.15,.02,.042),'led',.006,2,root)
-    # cabin
-    box(N+'_dash',(.60,0,.90),(.42,1.50,.26),'cabin',.09,4,root); box(N+'_floor',(-.3,0,.46),(2.2,1.5,.05),'cabin',0,1,root); box(N+'_hoodcluster',(.44,.38,1.02),(.20,.36,.10),'cabin',.04,3,root)
-    quad(N+'_gauges',(.330,.38,1.012),.25,.066,root)
-    for s in (1,-1):
-        box(f'{N}_seat{s}',(-.22,s*.38,.62),(.52,.50,.18),'cabin',.07,4,root); box(f'{N}_back{s}',(-.50,s*.38,.94),(.16,.48,.62),'cabin',.07,4,root,None); box(f'{N}_rest{s}',(-.53,s*.38,1.29),(.10,.24,.15),'cabin',.045,4,root)
-        box(f'{N}_doorin{s}',(-.3,s*.80,.78),(2.0,.05,.42),'cabin',.02,2,root)
-    box(N+'_rearseat',(-1.12,0,.72),(.30,1.36,.50),'cabin',.08,4,root)
-    for k in range(9): y=(k-4)*.155; tube(f'{N}_cage{k}',[(-.70,y,.60),(-.70,y,1.40)],.006,'black',root)
-    for z in (1.02,1.38): tube(f'{N}_cageh{z}',[(-.70,-.64,z),(-.70,.64,z)],.012,'black',root)
-    st=lathe(N+'_wheel_rim',[(.175+.013*math.cos(a*math.pi/6),.013*math.sin(a*math.pi/6)) for a in range(12)],'cabin',48,root,True); R=Matrix.Translation((.20,.38,.98))@Matrix.Rotation(math.radians(-66),4,'Y')@Matrix.Rotation(math.pi/2,4,'X'); st.data.transform(R)
-    hub=cyl(N+'_wheel_hub',(0,0,0),.055,.03,'cabin','Y',24,root); hub.data.transform(R)
-    for a in (0,140,220): sp=box(f'{N}_spoke{a}',(.088,0,0),(.17,.016,.034),'cabin',.005,2,root); sp.data.transform(R@Matrix.Rotation(math.radians(a),4,'Y'))
-    tube(N+'_column',[(.22,.38,.97),(.50,.38,.86)],.03,'cabin',root)
-    # the laptop, on its arm, turned to the driver
-    LM=Matrix.Translation((.20,-.02,.93))@Matrix.Rotation(math.radians(-24),4,'Z')
-    a=box(N+'_lapbase',(-.02,0,0),(.24,.34,.022),'black',.006,2,root); a.data.transform(LM)
-    a=box(N+'_keys',(-.045,0,.0125),(.13,.29,.004),'cabin',.002,1,root); a.data.transform(LM)
-    TL=LM@Matrix.Translation((.105,0,.012))@Matrix.Rotation(math.radians(14),4,'Y')
-    a=box(N+'_laplid',(.006,0,.115),(.014,.34,.23),'black',.006,2,root); a.data.transform(TL)
-    w,h=.312,.176; sc=obj(N+'_mdt',[(-.0025,w/2,.118-h/2),(-.0025,-w/2,.118-h/2),(-.0025,-w/2,.118+h/2),(-.0025,w/2,.118+h/2)],[(0,1,2,3)],'screen',False,root); uv=sc.data.uv_layers.new(name='UVMap')
-    for li,c2 in zip(sc.data.polygons[0].loop_indices,((0,0),(1,0),(1,1),(0,1))): uv.data[li].uv=c2
-    sc.data.transform(TL)
-    if sc.data.polygons[0].normal.x>0: print('mdt faces the wrong way')
-    tube(N+'_laparm',[(.22,-.03,.92),(.24,-.05,.55)],.022,'black',root)
-    box(N+'_radio',(.36,-.05,.80),(.05,.19,.07),'black',.008,2,root); box(N+'_radiolcd',(.3335,-.05,.812),(.002,.11,.022),'screen',0,1,root)
-    tag(P,N,root,T,(.0,.745))
-
 def quad(name,c,w,h,root):
     o=obj(name,[(c[0],c[1]+w/2,c[2]-h/2),(c[0],c[1]-w/2,c[2]-h/2),(c[0],c[1]-w/2,c[2]+h/2),(c[0],c[1]+w/2,c[2]+h/2)],[(0,1,2,3)],'screen',False,root); uv=o.data.uv_layers.new(name='UVMap')
     for li,c2 in zip(o.data.polygons[0].loop_indices,((0,0),(1,0),(1,1),(0,1))): uv.data[li].uv=c2
     return o
 def tag(P,N,root,T,c):
-    w,h=.36,.178; hit,no,_,_=T.ray_cast(Vector((-4,0,c[1])),Vector((1,0,0))); x=hit.x-.014; z=c[1]
+    w,h=.36,.178; x=min(T.ray_cast(Vector((-4,0,c[1]+d)),Vector((1,0,0)))[0].x for d in (-h/2,0,h/2))-.014; z=c[1]
     sl=math.atan2(-no.z,-no.x) if False else 0
     o=obj(N+'_plate',[(x,w/2,z-h/2),(x,-w/2,z-h/2),(x,-w/2,z+h/2),(x,w/2,z+h/2)],[(0,1,2,3)],'plate',False,root); uv=o.data.uv_layers.new(name='UVMap')
     for li,c2 in zip(o.data.polygons[0].loop_indices,((0,0),(1,0),(1,1),(0,1))): uv.data[li].uv=c2
@@ -324,17 +243,249 @@ def coupe(P,N,root,T,GT):
     bm=bmesh.new(); bmesh.ops.create_uvsphere(bm,u_segments=20,v_segments=14,radius=.105); me=bpy.data.meshes.new('h'); bm.to_mesh(me); bm.free(); h=bpy.data.objects.new(N+'_headtop',me); COL.objects.link(h); me.materials.append(MATS['cabin']); h.parent=root; me.transform(Matrix.Translation((-.42,.36,1.155))); autosmooth(h,80)
     tag(P,N,root,T,(0,.695))
 
-SEDAN=dict(name='police',well=.33,paint='paint',extra=police,section=SEC,crease={4:.55,7:.45,2:.3},wheels=(-1.46,1.56),wr=.338,arch=.405,track=.835,rim='steel',holes=14,holer=.020,cabin=(-1.30,.72,.80),
- stations=[(-2.62,.74,.42,.84,0),(-2.61,.86,.36,.92,.01),(-2.55,.925,.32,.985,.02),(-2.38,.955,.30,1.012,.028),(-1.9,.970,.28,1.022,.032),(-1.2,.980,.27,1.015,.03),(-.4,.985,.27,1.00,.03),(.4,.985,.27,.985,.03),(.95,.98,.27,.965,.04),(1.5,.972,.28,.92,.05),(2.05,.955,.29,.862,.05),(2.40,.925,.32,.805,.04),(2.54,.875,.36,.76,.02),(2.57,.76,.42,.70,0)],
- green=[(.955,1.02,-1.78,.875,.16),(1.02,.93,-1.66,.850,.16),(1.12,.72,-1.52,.812,.15),(1.24,.46,-1.34,.762,.15),(1.36,.18,-1.13,.702,.15),(1.425,.02,-.99,.655,.15),(1.458,-.08,-.89,.60,.16),(1.478,-.20,-.77,.48,.17),(1.486,-.34,-.63,.28,.13)],
- side=[[(.665,1.045),(-.335,1.045),(-.335,1.375),(.105,1.375)],[(-.415,1.045),(-1.27,1.045),(-1.03,1.375),(-.415,1.375)]],
- screen=[(.735,.585,1.03,1.415),(.705,.56,1.045,1.40)])
+# ---------------------------------------------------------------- the patrol car: a big seven seat SUV
+def lerp(T,x): # a table [(x,value),...], smooth between its points
+    if x<=T[0][0]: return T[0][1]
+    for (a,p),(b,q) in zip(T,T[1:]):
+        if x<=b: t=(x-a)/(b-a); return p+(q-p)*t
+    return T[-1][1]
+def smooth(a,b,x): t=max(0,min(1,(x-a)/(b-a))); return t*t*(3-2*t)
+def resample(p,n):
+    d=[0]
+    for a,b in zip(p,p[1:]): d.append(d[-1]+math.dist(a,b))
+    out=[]; j=0
+    for i in range(n):
+        s=d[-1]*i/(n-1)
+        while j<len(d)-2 and d[j+1]<s: j+=1
+        t=(s-d[j])/max(1e-9,d[j+1]-d[j]); out.append(tuple(p[j][k]+(p[j+1][k]-p[j][k])*t for k in range(2)))
+    return out
+def plan(xf,xr,w,df,dr,n=3.0,na=20,ns=84,nr=18,bow=0.): # half an outline seen from above, from the middle of the front to the middle of the back
+    q=[k/60 for k in range(61)]
+    f=[(xf-df*(1-(1-t**n)**(1/n)),w*t) for t in [math.sin(a*math.pi/2) for a in q]]; r=[(xr+dr*(1-(1-t**n)**(1/n))+bow*t*t*(t<1),w*t) for t in [math.sin(a*math.pi/2) for a in reversed(q)]]
+    f=resample(f,na); r=resample(r,nr); s=[(f[-1][0]+(r[0][0]-f[-1][0])*k/ns,w) for k in range(1,ns)]
+    return f+s+r
+def shell(name,rows,m,parent,capz=None,capn=9,floor=False): # rows of half outlines [(x,y,z)...], mirrored; closed on top by rungs from side to side
+    k=len(rows[0]); V=[]; F=[]
+    for r in rows: V+=[tuple(p) for p in r]+[(p[0],-p[1],p[2]) for p in r]
+    W=2*k
+    for i in range(len(rows)-1):
+        for j in range(k-1):
+            a=i*W+j; F.append((a,a+1,a+1+W,a+W)); b=a+k; F.append((b+1,b,b+W,b+1+W))
+    if capz:
+        t=(len(rows)-1)*W; grid=[]
+        for j in range(k):
+            x,y,z=rows[-1][j]; line=[t+j]
+            for c in range(1,capn): v=1-2*c/capn; V.append((x,y*v,z+capz(x,y*v,y))); line.append(len(V)-1)
+            line.append(t+k+j); grid.append(line)
+        for g,h in zip(grid,grid[1:]):
+            for c in range(capn): F.append((g[c],g[c+1],h[c+1],h[c]))
+    if floor:
+        for j in range(k-1): F.append((j,k+j,k+j+1,j+1))
+    o=obj(name,V,F,m,True,parent); bm=bmesh.new(); bm.from_mesh(o.data); bmesh.ops.remove_doubles(bm,verts=bm.verts,dist=2e-4); bmesh.ops.dissolve_degenerate(bm,edges=bm.edges,dist=1e-5); bmesh.ops.recalc_face_normals(bm,faces=bm.faces)
+    t=max(bm.faces,key=lambda f:f.calc_center_median().z)
+    if t.normal.z<0: bmesh.ops.reverse_faces(bm,faces=bm.faces)
+    bm.to_mesh(o.data); bm.free(); return o
+def closed(o,what):
+    bm=bmesh.new(); bm.from_mesh(o.data); bad=[e for e in bm.edges if not e.is_manifold]; v=bm.calc_volume(signed=True); bm.free(); print(what,'open edges',len(bad),'volume',round(v,3))
+def around(name,tree,c,poly,m,off=.004,thick=0.,nu=16,nv=6,parent=None): # like decal, but thrown from all round: poly corners are (angle in degrees, z), angles from the front to the left, seen from c
+    vs=[]
+    for j in range(nv+1):
+        for i in range(nu+1):
+            u,v=i/nu,j/nv; a,z=[(1-v)*((1-u)*poly[0][k]+u*poly[1][k])+v*((1-u)*poly[3][k]+u*poly[2][k]) for k in (0,1)]
+            d=Vector((math.cos(math.radians(a)),math.sin(math.radians(a)),0)); hit,no,_,_=tree.ray_cast(Vector((c[0],c[1],z))+d*4,-d)
+            if hit is None: print('around: off the surface',name); hit=Vector((c[0],c[1],z))+d; no=d
+            if no.dot(d)<0: no=-no
+            vs.append(hit+no*off)
+    W=nu+1; f=[(j*W+i,j*W+i+1,(j+1)*W+i+1,(j+1)*W+i) for j in range(nv) for i in range(nu)]; o=obj(name,vs,f,m,True,parent); d=o.data.polygons[len(f)//2]
+    if d.normal.dot(d.center-Vector((c[0],c[1],d.center.z)))<0: o.data.flip_normals()
+    if thick: md=o.modifiers.new('t','SOLIDIFY'); md.thickness=thick; md.offset=1; apply(o); bev(o,min(.008,thick*.45),2,50); autosmooth(o,40)
+    return o
+def ring(name,tree,ax,poly,r,m,parent,off=.0): # a seal round an opening
+    s=1 if ax[0]=='+' else -1; i='XYZ'.index(ax[1]); pts=[]
+    P=poly+poly[:1]
+    for a,b in zip(P,P[1:]):
+        k=max(1,int(math.dist(a,b)/.07))
+        for t in range(k): pts.append((a[0]+(b[0]-a[0])*t/k,a[1]+(b[1]-a[1])*t/k))
+    out=[]
+    for a,b in pts+pts[:1]:
+        o=Vector((s*4,a,b)) if i==0 else Vector((a,s*4,b)); d=Vector((-s,0,0)) if i==0 else Vector((0,-s,0)); hit,no,_,_=tree.ray_cast(o,d)
+        if hit: out.append(hit-d*off)
+    return tube(name,out,r,m,parent,8)
+
+WX,WR,TR=1.48,.385,.845
+SIDE=[(.27,.880),(.33,.905),(.40,.930),(.48,.950),(.56,.966),(.64,.978),(.70,.984),(.725,.974),(.78,.962),(.86,.964),(.94,.970),(1.02,.975),(1.06,.973),(1.10,.962),(1.15,.944),(1.19,.920),(1.215,.892),(1.23,.86)]
+NOSE=[(.27,2.33),(.32,2.40),(.42,2.425),(.50,2.40),(.62,2.392),(.74,2.405),(.80,2.385),(.92,2.375),(1.0,2.345),(1.06,2.315),(1.10,2.285),(1.14,2.235),(1.17,2.17),(1.20,2.08),(1.23,1.98)]
+TAIL=[(.27,-2.60),(.36,-2.68),(.46,-2.745),(.62,-2.755),(.68,-2.740),(.705,-2.690),(.80,-2.678),(.95,-2.668),(1.10,-2.640),(1.17,-2.625),(1.215,-2.61),(1.23,-2.60)]
+HOOD=[(-3,1.23),(.85,1.23),(1.05,1.232),(1.3,1.222),(1.6,1.205),(1.9,1.180),(2.1,1.150),(2.25,1.115),(2.42,1.07)]
+def suv(N,paint):
+    root=bpy.data.objects.new(N,None); COL.objects.link(root)
+    # --- the lower body ---
+    H=[k/34 for k in range(35)]; Z=[.27+(1.23-.27)*(t if t<.8 else .8+(t-.8)*1.0) for t in H]; rows=[]
+    for z in Z:
+        o=plan(lerp(NOSE,z),lerp(TAIL,z),lerp(SIDE,z),.70,.58,bow=.0); r=[]
+        for x,y in o:
+            zt=lerp(HOOD,x); zz=.27+(z-.27)*(zt-.27)/.96; w=1.0
+            # the wheel arches stand out, and the hips behind the back door
+            for wx,k in ((WX,.026),(-WX,.034)):
+                d=math.hypot(x-wx,zz-.39); w+=k*smooth(.74,.52,d)*smooth(.10,.45,zz)*(y>.6)
+            # a hollow along the doors, under the shoulder line
+            w-=.010*smooth(.95,.6,x)*smooth(-1.25,-.8,x)*math.exp(-((zz-.80)/.055)**2)*(y>.9)
+            r.append((x,y*w,zz))
+        rows.append(r)
+    def crown(x,y,w):
+        c=.030*(1-(y/max(w,.01))**2) if x>.9 else .010*(1-(y/max(w,.01))**2)
+        if x>1.0: e=smooth(2.36,2.0,x); c+=e*(.016*smooth(.47,.40,abs(y))-.007*smooth(.21,.16,abs(y))+.020*smooth(.62,.80,abs(y))*smooth(.93,.84,abs(y)))
+        return c
+    body=shell(N+'_body',rows,paint,root,crown,22,True); T=bvh(body); closed(body,'body')
+    for wx in (WX,-WX):
+        for s in (1,-1): cut(body,cyl('c',(wx,s*.92,WR+.012),.452,.62,'black','Y',72))
+    body.data.materials.clear(); body.data.materials.append(MATS[paint]); c=box('c',(-.55,0,1.02),(3.30,1.62,1.0),'black'); cut(body,c); body.data.materials.clear(); body.data.materials.append(MATS[paint]); body.data.materials.append(MATS['cabin'])
+    for p in body.data.polygons: q=p.center; p.material_index=1 if (-2.202<q.x<1.102 and abs(q.y)<.812 and .515<q.z<1.21) else 0
+    autosmooth(body,34)
+    # --- glass, pillars and roof ---
+    G=[(1.205,1.245,-2.628,.892),(1.235,1.215,-2.606,.880),(1.30,1.119,-2.552,.856),(1.38,.99,-2.468,.829),(1.46,.862,-2.384,.800),(1.54,.722,-2.296,.770),(1.61,.592,-2.215,.744),(1.665,.480,-2.150,.722),(1.705,.385,-2.10,.700),(1.732,.30,-2.055,.670),(1.750,.20,-2.00,.622)]
+    rows=[[(x,y,z) for x,y in plan(xf,xr,w,.40,.27,3.2,bow=.03)] for z,xf,xr,w in G]
+    gh=shell(N+'_top',rows,paint,root,lambda x,y,w: .022*(1-(y/max(w,.01))**2)*smooth(.35,-.2,x)*smooth(-2.1,-1.4,x)+.004*(1-(y/max(w,.01))**2),14); GT=bvh(gh)
+    md=gh.modifiers.new('t','SOLIDIFY'); md.thickness=.045; md.offset=-1; gh.data.materials.append(MATS['cabin']); md.material_offset=1; md.use_rim=True; apply(gh); closed(gh,'top')
+    WIN=[[(.655,1.250),(-.205,1.240),(-.228,1.645),(.150,1.638)],[(-.352,1.240),(-1.205,1.255),(-1.030,1.600),(-.975,1.647),(-.372,1.647)],[(-1.690,1.240),(-2.330,1.240),(-2.030,1.622),(-1.400,1.622),(-1.385,1.575)]]
+    for i,poly in enumerate(WIN):
+        r=rounded(poly,.045 if i<2 else .07,5); cut(gh,prism('c',r,'Y',-2,2))
+        xs=[p[0] for p in poly]; big=[(max(xs)+.03,1.225),(min(xs)-.03,1.225),(min(xs)-.03,1.66),(max(xs)+.03,1.66)]
+        for s,ax in ((1,'+Y'),(-1,'-Y')):
+            # the glass, in the shape of the opening
+            g=decal(f'{N}_glass{i}{ax[0]}',GT,ax,big,'glass',-.010,0,18,8,root); bm=bmesh.new(); bm.from_mesh(g.data)
+            for a,b in zip(r,r[1:]+r[:1]):
+                n=Vector((b[1]-a[1],0,-(b[0]-a[0]))); mid=Vector((sum(p[0] for p in r)/len(r)-a[0],0,sum(p[1] for p in r)/len(r)-a[1]))
+                if n.dot(mid)>0: n=-n
+                if n.length>1e-6: bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=Vector((a[0],0,a[1]))+n.normalized()*.012,plane_no=n,clear_outer=True)
+            bm.to_mesh(g.data); bm.free(); ring(f'{N}_seal{i}{ax[0]}',GT,ax,r,.009,'black',root,.001)
+    for s,ax in ((1,'+Y'),(-1,'-Y')):
+        decal(f'{N}_bpillar{s}',GT,ax,[(-.200,1.236),(-.357,1.236),(-.378,1.650),(-.224,1.650)],'black',.003,.004,4,8,root); decal(f'{N}_divider{s}',GT,ax,[(-.985,1.245),(-1.012,1.245),(-1.012,1.640),(-.985,1.640)],'black',-.003,.006,2,8,root)
+        decal(f'{N}_belt{s}',GT,ax,[(.70,1.222),(-2.36,1.222),(-2.36,1.238),(.68,1.238)],'black',.004,.005,60,1,root)
+    for k,ax,(w0,w1,z0,z1),lim in (('f','+X',(.735,.600,1.262,1.668),(-.2,3)),('r','-X',(.700,.575,1.285,1.622),(-3,-1.7))):
+        poly=[(-w0,z0),(w0,z0),(w1,z1),(-w1,z1)]; r=rounded(poly,.06); cut(gh,prism('c',r,'X',*lim)); decal(f'{N}_glass_{k}',GT,ax,poly,'glass',-.012,0,20,9,root); ring(f'{N}_sealx{k}',GT,ax,r,.009,'black',root,.001)
+    autosmooth(gh,30)
+    # the spoiler over the back window, and the roof's ribs
+    v=[]; f=[]; n=17
+    for i in range(n):
+        y=-.66+1.32*i/(n-1); b=.055*(y/.66)**2
+        v+=[(-1.98,y,1.752-.028*(y/.66)**2),(-2.17+b,y,1.742-.030*(y/.66)**2),(-2.262+b,y,1.722-.030*(y/.66)**2),(-2.255+b,y,1.703-.030*(y/.66)**2),(-2.06+b,y,1.690-.03*(y/.66)**2)]
+    f=[(i*5+j,i*5+(j+1)%5,(i+1)*5+(j+1)%5,(i+1)*5+j) for i in range(n-1) for j in range(5)]+[tuple(range(5)),tuple((n-1)*5+j for j in range(5))]
+    autosmooth(recalc(obj(N+'_spoiler',v,f,paint,True,root)),40); box(N+'_stoplamp',(-2.252,0,1.712),(.018,.34,.014),'tail',.003,2,root)
+    for y in (.20,.40,.58):
+        for s in (1,-1): box(f'{N}_rib{s}{y}',(-.98,s*y,1.7705-.050*(y/.72)**2.2),(1.90,.016,.012),paint,.004,2,root)
+    # --- wheels: black steel, a chrome cap ---
+    tw=.122
+    for i,(wx,s) in enumerate([(WX,1),(WX,-1),(-WX,1),(-WX,-1)]):
+        e=bpy.data.objects.new(f'{N}_wheel{i}',None); COL.objects.link(e); e.parent=root; e.location=(wx,s*TR,WR); o=s
+        lathe(f'{N}_tire{i}',[(.236,-tw+.01),(.315,-tw),(WR-.030,-tw+.008),(WR-.006,-tw+.026),(WR,-tw+.05),(WR,-.052),(WR-.007,-.048),(WR-.007,-.040),(WR,-.036),(WR,-.004),(WR-.007,0),(WR-.007,.008),(WR,.012),(WR,.046),(WR-.007,.050),(WR-.007,.058),(WR,.062),(WR,tw-.05),(WR-.006,tw-.026),(WR-.030,tw-.008),(.315,tw),(.236,tw-.01)],'rubber',84,e)
+        lathe(f'{N}_rim{i}',[(.243,o*(tw+.001)),(.232,o*(tw+.003)),(.224,o*(tw-.006)),(.216,o*(tw-.034)),(.206,o*(tw-.060)),(.182,o*(tw-.064)),(.155,o*(tw-.040)),(.118,o*(tw-.026)),(.090,o*(tw-.030)),(.072,o*(tw-.030))],'black',84,e)
+        lathe(f'{N}_cap{i}',[(.072,o*(tw-.030)),(.066,o*(tw-.006)),(.050,o*(tw+.004)),(.026,o*(tw+.010)),(0,o*(tw+.012))],'chrome',40,e)
+        for h in range(16): a=2*math.pi*h/16; q=box(f'{N}_slot{i}_{h}',(0,0,0),(.030,.022,.046),'cabin',.008,2,e); q.data.transform(Matrix.Translation((.170*math.cos(a),o*(tw-.054),.170*math.sin(a)))@Matrix.Rotation(-a,4,'Y'))
+        for h in range(5): a=2*math.pi*h/5+.3; cyl(f'{N}_nut{i}_{h}',(.098*math.cos(a),o*(tw-.020),.098*math.sin(a)),.011,.022,'chrome','Y',8,e)
+        cyl(f'{N}_drum{i}',(0,-o*.02,0),.215,.10,'black','Y',32,e)
+        well=cyl(f'{N}_well{i}',(wx,s*(TR-.115),WR+.012),.455,.46,'black','Y',56,root); bm=bmesh.new(); bm.from_mesh(well.data); outer=[f for f in bm.faces if abs(f.normal.y)>.9 and f.calc_center_median().y*s>(TR-.115)]; bmesh.ops.delete(bm,geom=outer,context='FACES'); bmesh.ops.bisect_plane(bm,geom=bm.verts[:]+bm.edges[:]+bm.faces[:],plane_co=(0,0,.30),plane_no=(0,0,-1),clear_outer=True); bmesh.ops.reverse_faces(bm,faces=bm.faces); bm.to_mesh(well.data); bm.free()
+        A=[]
+        for k in range(41):
+            a=math.radians(-14+208*k/40); px=wx+.455*math.cos(a); pz=WR+.012+.455*math.sin(a); hit,no,_,_=T.ray_cast(Vector((px,s*4,pz)),Vector((0,-s,0)))
+            if hit: A.append((px,hit.y-s*.006,pz))
+        tube(f'{N}_lip{i}',A,.013,paint,root)
+    # --- the face ---
+    decal(N+'_grille',T,'+X',[(-.445,.775),(.445,.775),(.495,1.035),(-.495,1.035)],'black',.003,.010,20,8,root)
+    for k in range(4): z=.812+.062*k; w=.452+.05*(z-.775)/.26; decal(f'{N}_bar{k}',T,'+X',[(-w,z),(w,z),(w+.003,z+.017),(-w-.003,z+.017)],'steel' if k in (1,2) else 'black',.016,.012,20,1,root)
+    ring(N+'_grillering',T,'+X',rounded([(-.455,.765),(.455,.765),(.508,1.045),(-.508,1.045)],.03),.010,'steel',root,.006)
+    decal(N+'_low',T,'+X',[(-.625,.462),(.625,.462),(.555,.655),(-.555,.655)],'black',.003,.010,22,6,root)
+    for k in range(3): z=.505+.046*k; w=.600-.35*(z-.462); decal(f'{N}_lowbar{k}',T,'+X',[(-w,z),(w,z),(w-.004,z+.013),(-w+.004,z+.013)],'steel',.013,.008,20,1,root)
+    for s in (1,-1):
+        A=lambda y,x=2.3: math.degrees(math.atan2(y,x-1.75))
+        c=(1.75,0)
+        around(f'{N}_lampbed{s}',T,c,[(s*42,.905),(s*82,.985),(s*86,1.070),(s*40,1.045)],'black',.003,.008,18,6,root)
+        around(f'{N}_head{s}',T,c,[(s*43.5,.921),(s*60,.940),(s*60.5,1.040),(s*42,1.032)],'head',.010,.008,12,6,root)
+        around(f'{N}_headin{s}',T,c,[(s*61.5,.945),(s*70,.965),(s*71,1.045),(s*62,1.041)],'reverse',.010,.006,8,5,root)
+        around(f'{N}_front_amber{s}',T,c,[(s*71.5,.968),(s*80.5,.990),(s*83,1.052),(s*72.5,1.046)],'amber',.010,.006,8,5,root)
+        a,b=sorted((s*.655,s*.850)); lo=(.585,.640) if s>0 else (.640,.585)
+        decal(f'{N}_fogbed{s}',T,'+X',[(a,lo[0]),(b,lo[1]),(b,.770),(a,.775)],'black',.003,.008,8,6,root); a,b=sorted((s*.675,s*.830)); decal(f'{N}_drl{s}',T,'+X',[(a,.735),(b,.735),(b,.757),(a,.757)],'reverse',.010,.008,8,2,root); cyl(f'{N}_fog{s}',(2.300,s*.735,.675),.034,.03,'lamp','X',24,root)
+        # --- the back ---
+        c2=(-2.05,0)
+        around(f'{N}_tailbed{s}',T,c2,[(s*126.2,.900),(s*115,.925),(s*102.5,1.188),(s*127.6,1.188)],'black',.003,.010,16,8,root)
+        around(f'{N}_tail{s}',T,c2,[(s*125,.918),(s*116.6,.942),(s*104.6,1.174),(s*126.3,1.174)],'tail',.012,.010,14,8,root)
+        around(f'{N}_reverse{s}',T,c2,[(s*124.4,1.020),(s*114.5,1.020),(s*113,1.055),(s*124.6,1.055)],'reverse',.024,.005,8,2,root)
+        around(f'{N}_rear_amber{s}',T,c2,[(s*124.4,1.064),(s*113.5,1.064),(s*112,1.100),(s*124.6,1.100)],'amber',.024,.005,8,2,root)
+        a,b=sorted((s*.60,s*.80)); decal(f'{N}_reflector{s}',T,'-X',[(a,.585),(b,.585),(b,.612),(a,.612)],'tail',.004,.006,6,1,root); cyl(f'{N}_pipe{s}',(-2.655,s*.58,.375),.042,.16,'chrome','X',24,root); cyl(f'{N}_pipein{s}',(-2.738,s*.58,.375),.034,.004,'black','X',24,root)
+        # --- the sides ---
+        ax='+Y' if s>0 else '-Y'
+        for k,x in enumerate((-.045,-1.185)):
+            decal(f'{N}_cup{s}{k}',T,ax,[(x-.055,1.082),(x+.055,1.082),(x+.055,1.138),(x-.055,1.138)],'cabin',.0015,0,6,4,root)
+            hy=T.ray_cast(Vector((x,s*4,1.11)),Vector((0,-s,0)))[0].y; tube(f'{N}_handle{s}{k}',roundpath([(x-.108,hy-s*.002,1.108),(x-.095,hy+s*.024,1.110),(x+.090,hy+s*.024,1.114),(x+.105,hy-s*.002,1.114)],.012),.0125,paint,root)
+        decal(f'{N}_clad{s}',T,ax,[(-.985,.275),(.99,.275),(.965,.385),(-.985,.385)],'black',.004,.010,44,3,root)
+        decal(f'{N}_trim{s}',T,ax,[(-.93,.425),(.86,.425),(.86,.462),(-.93,.462)],'black',.004,.010,40,2,root)
+        m=box(f'{N}_mirror{s}',(.755,s*1.075,1.285),(.13,.215,.150),paint,.045,5,root); box(f'{N}_mirrorglass{s}',(.690,s*1.075,1.285),(.006,.170,.108),'chrome',.002,1,root); box(f'{N}_mirrorarm{s}',(.77,s*.945,1.235),(.08,.14,.045),'black',.014,2,root)
+        # spotlights at the windscreen's feet
+        cyl(f'{N}_spot{s}',(.93,s*.880,1.385),.068,.115,'chrome','X',30,root,.052); cyl(f'{N}_spotlens{s}',(.991,s*.880,1.385),.058,.006,'lamp','X',30,root); tube(f'{N}_spotarm{s}',[(.885,s*.875,1.35),(.86,s*.835,1.30)],.013,'chrome',root)
+        # the push bar
+        tube(f'{N}_push{s}',roundpath([(2.40,s*.30,.40),(2.60,s*.30,.42),(2.615,s*.30,1.00),(2.52,s*.29,1.055)],.05),.030,'black',root); box(f'{N}_pad{s}',(2.650,s*.30,.71),(.032,.080,.50),'rubber',.012,2,root)
+        tube(f'{N}_wing{s}',roundpath([(2.60,s*.30,.90),(2.565,s*.62,.90),(2.36,s*.86,.875),(2.355,s*.865,.60),(2.545,s*.62,.56),(2.60,s*.30,.56)],.08),.020,'black',root)
+        box(f'{N}_ledP{0 if s<0 else 1}',(2.655,s*.13,.985),(.022,.115,.034),'led',.006,2,root)
+    for z in (.47,.985): tube(f'{N}_pushbar{z}',[(2.605,-.30,z),(2.605,.30,z)],.024,'black',root)
+    decal(N+'_lip',T,'+X',[(-.80,.300),(.80,.300),(.80,.352),(-.80,.352)],'black',.004,.022,24,2,root)
+    decal(N+'_diffuser',T,'-X',[(-.86,.285),(.86,.285),(.86,.440),(-.86,.440)],'black',.004,.008,24,3,root); decal(N+'_step',T,'-X',[(-.66,.548),(.66,.548),(.66,.600),(-.66,.600)],'black',.003,.006,20,2,root)
+    decal(N+'_platebed',T,'-X',[(-.40,.895),(.40,.895),(.44,1.105),(-.44,1.105)],'black',.001,.004,12,5,root); decal(N+'_hatchbar',T,'-X',[(-.45,1.110),(.45,1.110),(.45,1.138),(-.45,1.138)],'black',.004,.016,16,2,root); decal(N+'_hatchhandle',T,'-X',[(-.10,.775),(.10,.775),(.085,.825),(-.085,.825)],'cabin',.002,0,6,3,root)
+    tube(N+'_wiper',[(-2.605,.02,1.262),(-2.540,-.10,1.292),(-2.520,-.36,1.300)],.007,'black',root)
+    for s in (1,-1): tube(f'{N}_wiperf{s}',[(1.235,s*.12-.10,1.243),(1.175,s*.30-.10,1.275),(1.12,s*.42+.16,1.300)],.007,'black',root)
+    for y,x,h in ((.30,-1.62,.42),(-.34,-1.85,.30),(0,-1.30,.10)): tube(f'{N}_ant{y}',[(x,y,1.76),(x-.03*h,y,1.76+h)],.0045,'black',root); cyl(f'{N}_antb{y}',(x,y,1.774),.024,.03,'black','Z',16,root)
+    # --- the light bar ---
+    bx,bz=-.06,1.858
+    box(N+'_barbase',(bx,0,bz-.026),(.30,1.20,.034),'black',.013,3,root)
+    for s in (1,-1): box(f'{N}_barfoot{s}',(bx,s*.50,bz-.070),(.15,.055,.080),'black',.01,2,root)
+    box(N+'_barcover',(bx,0,bz+.018),(.285,1.18,.058),'barglass',.024,4,root)
+    for i in range(8):
+        y=(i-3.5)*.143
+        for fr,dx in (('F',.112),('R',-.112)): box(f'{N}_led{fr}{i}',(bx+dx,-y,bz+.016),(.022,.124,.036),'led',.006,2,root)
+    for s in (1,-1): box(f'{N}_ledS{0 if s<0 else 1}',(bx,s*.572,bz+.016),(.15,.020,.036),'led',.006,2,root)
+    # --- the cabin ---
+    old=set(COL.objects)
+    box(N+'_dash',(.80,0,.90),(.62,1.56,.26),'cabin',.09,4,root); box(N+'_hoodcluster',(.52,.40,1.02),(.20,.38,.10),'cabin',.04,3,root); quad(N+'_gauges',(.412,.40,1.012),.25,.066,root)
+    for s in (1,-1): box(f'{N}_seat{s}',(-.20,s*.40,.62),(.52,.50,.18),'cabin',.07,4,root); box(f'{N}_back{s}',(-.48,s*.40,.94),(.16,.48,.62),'cabin',.07,4,root); box(f'{N}_rest{s}',(-.51,s*.40,1.27),(.10,.24,.15),'cabin',.045,4,root)
+    box(N+'_rearseat',(-1.30,0,.72),(.30,1.40,.60),'cabin',.08,4,root)
+    for k in range(9): y=(k-4)*.158; tube(f'{N}_cage{k}',[(-.74,y,.60),(-.74,y,1.46)],.006,'black',root)
+    for z in (1.02,1.44): tube(f'{N}_cageh{z}',[(-.74,-.66,z),(-.74,.66,z)],.012,'black',root)
+    st=lathe(N+'_wheel_rim',[(.180+.013*math.cos(a*math.pi/6),.013*math.sin(a*math.pi/6)) for a in range(12)],'cabin',48,root,True); R=Matrix.Translation((.26,.40,.98))@Matrix.Rotation(math.radians(-66),4,'Y')@Matrix.Rotation(math.pi/2,4,'X'); st.data.transform(R)
+    hub=cyl(N+'_wheel_hub',(0,0,0),.055,.03,'cabin','Y',24,root); hub.data.transform(R)
+    for a in (0,140,220): sp=box(f'{N}_spoke{a}',(.088,0,0),(.17,.016,.034),'cabin',.005,2,root); sp.data.transform(R@Matrix.Rotation(math.radians(a),4,'Y'))
+    tube(N+'_column',[(.28,.40,.97),(.58,.40,.86)],.03,'cabin',root)
+    LM=Matrix.Translation((.24,-.02,.93))@Matrix.Rotation(math.radians(-24),4,'Z')
+    a=box(N+'_lapbase',(-.02,0,0),(.24,.34,.022),'black',.006,2,root); a.data.transform(LM); a=box(N+'_keys',(-.045,0,.0125),(.13,.29,.004),'cabin',.002,1,root); a.data.transform(LM)
+    TL=LM@Matrix.Translation((.105,0,.012))@Matrix.Rotation(math.radians(14),4,'Y'); a=box(N+'_laplid',(.006,0,.115),(.014,.34,.23),'black',.006,2,root); a.data.transform(TL)
+    w,h=.312,.176; sc=obj(N+'_mdt',[(-.0025,w/2,.118-h/2),(-.0025,-w/2,.118-h/2),(-.0025,-w/2,.118+h/2),(-.0025,w/2,.118+h/2)],[(0,1,2,3)],'screen',False,root); uv=sc.data.uv_layers.new(name='UVMap')
+    for li,c2 in zip(sc.data.polygons[0].loop_indices,((0,0),(1,0),(1,1),(0,1))): uv.data[li].uv=c2
+    sc.data.transform(TL)
+    if sc.data.polygons[0].normal.x>0: print('mdt faces the wrong way')
+    tube(N+'_laparm',[(.26,-.03,.92),(.28,-.05,.55)],.022,'black',root); box(N+'_radio',(.44,-.05,.80),(.05,.19,.07),'black',.008,2,root); box(N+'_radiolcd',(.4135,-.05,.812),(.002,.11,.022),'screen',0,1,root)
+    for o in set(COL.objects)-old: o.data.transform(Matrix.Translation((.06,0,.215)))
+    box(N+'_floor',(-.55,0,.50),(3.2,1.60,.05),'cabin',0,1,root)
+    tag(dict(name=N),N,root,T,(0,1.000))
+    # --- where the paint is on its picture (2048 x 2560, 382 dots a metre): left side, right side, top, then back and front ---
+    U,VH=2048/5.36,2560
+    for o in [o for o in COL.objects if o.parent==root and o.type=='MESH' and any(m and m.name==paint for m in o.data.materials)]:
+        me=o.data; uv=me.uv_layers.new(name='UVMap') if not me.uv_layers else me.uv_layers[0]
+        for p in me.polygons:
+            c=p.center; n=p.normal; back=n.x<-.62 and c.x<-1.95; front=n.x>.62 and c.x>1.7; up=n.z>.70 and c.z>.95
+            for li in p.loop_indices:
+                x,y,z=me.vertices[me.loops[li].vertex_index].co; a=(2.54-x)*U
+                if back: q=(382-y*U,1986+(1.70-z)*U)
+                elif front: q=(1146+y*U,1986+(1.70-z)*U)
+                elif up: q=(a,1604+y*U)
+                elif c.y>=0: q=(a,(1.80-z)*U)
+                else: q=(2048-a,611+(1.80-z)*U)
+                uv.data[li].uv=(q[0]/2048,1-q[1]/VH)
+    return root
+
 COUPE=dict(name='coupe',well=.30,paint='paint2',extra=coupe,section=SEC,crease={4:.75,7:.6,2:.3},wheels=(-1.32,1.36),wr=.330,arch=.392,track=.835,rim='chrome',holes=5,holer=.036,cabin=(-1.10,.55,.77),
  stations=[(-2.34,.80,.36,.80,0),(-2.33,.90,.31,.87,.008),(-2.27,.945,.28,.918,.014),(-2.0,.965,.25,.930,.02),(-1.3,.980,.23,.925,.022),(-.5,.980,.22,.900,.022),(.3,.975,.22,.872,.022),(.8,.97,.22,.845,.03),(1.4,.96,.23,.79,.035),(1.95,.94,.24,.705,.03),(2.25,.90,.27,.64,.02),(2.38,.84,.31,.59,.01),(2.41,.72,.36,.545,0)],
  green=[(.85,.98,-1.90,.86,.16),(.91,.84,-1.72,.835,.16),(1.00,.58,-1.50,.790,.15),(1.09,.32,-1.26,.738,.15),(1.17,.06,-1.03,.680,.15),(1.215,-.10,-.88,.630,.15),(1.238,-.20,-.78,.57,.16),(1.252,-.32,-.66,.44,.15),(1.257,-.42,-.56,.24,.06)],
  side=[[(.50,.925),(-.62,.925),(-.56,1.165),(.00,1.165)],[(-.70,.925),(-1.22,.925),(-.92,1.165),(-.64,1.165)]],
  screen=[(.715,.555,.905,1.205),(.69,.54,.935,1.195)])
-a=car(SEDAN); b=car(COUPE)
+a=suv('police','paint'); b=car(COUPE)
 # wheels turn about their own middle: their parts hang on an empty there
 polys=sum(len(o.data.polygons) for o in COL.objects if o.type=='MESH'); print('faces',polys)
 def join(root,keep):

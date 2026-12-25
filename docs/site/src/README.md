@@ -2,7 +2,9 @@
 
 `../drive.js` and `../cars.glb` are built files. This is what they are built from:
 
-- `drive.js`: the scene (the road, the lights, the cars' paint and the camera for each part of the page)
+- `drive.js`: the scene (the road, the lights and the camera for each part of the page)
+- `liveries.js`: the patrol car's paint for each of the 16 agencies: stripes, badges and lettering, drawn by us after the game's liveries. No game file is in it.
+- `words.js`: the lettering as outlines, made by `words.mjs` from open fonts
 - `car.py`: the two cars, modelled by a Blender script. They are our own, not the game's.
 
 ## Building
@@ -19,6 +21,13 @@ npm install three@0.188 esbuild@0.28 gltfpack@1.3
 NODE_PATH=$PWD/node_modules npx esbuild REPO/docs/site/src/drive.js --bundle --minify --format=esm --target=es2021 --legal-comments=eof --outfile=REPO/docs/site/drive.js
 ```
 
+**The lettering**, after a change to `words.mjs` (build the scene again afterwards):
+
+```
+npm install fontkit wawoff2 @fontsource-variable/{archivo,saira,jost,lora,libre-bodoni} @fontsource/{arvo,barlow,barlow-semi-condensed,kaushan-script,chakra-petch,courgette}
+node words.mjs node_modules words.js
+```
+
 **The cars**, after a change to `car.py`:
 
 ```
@@ -32,7 +41,8 @@ To look at the page, serve the `docs` folder (`python -m http.server -d docs`): 
 
 ## Licences
 
-The scene and the cars are under this repository's GPL. The built `drive.js` contains [three.js](https://github.com/mrdoob/three.js), MIT licence,
+The scene, the paint and the cars are under this repository's GPL. The outlines in `words.js` come from Archivo, Saira, Jost, Lora, Libre Bodoni, Arvo, Barlow,
+Barlow Semi Condensed, Kaushan Script, Chakra Petch and Courgette, all under the [SIL Open Font License 1.1](https://openfontlicense.org). The built `drive.js` contains [three.js](https://github.com/mrdoob/three.js), MIT licence,
 Copyright 2010-2026 three.js authors:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the
