@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LPDFR, a police mod for GTA VI</title>
+<meta name="description" content="Be a cop in Vice City. LPDFR is a free police mod for GTA VI story mode: calls from dispatch, traffic stops, pursuits, backup and court.">
+<link rel="canonical" href="https://lpdfrmod.github.io/LPDFR/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lpdfrmod.github.io/LPDFR/">
+<meta property="og:title" content="LPDFR, a police mod for GTA VI">
+<meta property="og:description" content="Take calls, pull people over, chase the ones who run and see them in court. Free, for GTA VI story mode.">
+<meta property="og:image" content="https://lpdfrmod.github.io/LPDFR/site/preview.png">
+<meta property="og:image:alt" content="The back of a turquoise car with a Leonida plate that reads LPDFR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0b4f33">
+<link rel="icon" href="site/badge.svg" type="image/svg+xml">
+<link rel="preload" href="site/fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site/style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="top wrap">
+  <a class="brand" href="#main"><img src="site/badge.svg" alt="" width="30" height="36">LPDFR</a>
+  <nav aria-label="Main">
+    <a href="#shift">Features</a>
+    <a href="#install">Install</a>
+    <a href="#controls">Controls</a>
+    <a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Home.md">Wiki</a>
+    <a href="https://github.com/LPDFRMOD/LPDFR">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="intro wrap">
+  <h1>Be a cop in Vice&nbsp;City</h1>
+  <div class="pitch">
+    <p>LPDFR is a free police mod for GTA&nbsp;VI story mode. Answer calls from dispatch, pull people over, chase the ones who run and see them in court.</p>
+    <p class="actions">
+      <a class="button" data-download href="https://github.com/LPDFRMOD/LPDFR/releases">Download LPDFR <span data-version>0.9.7</span></a>
+      <a href="#install">What you need</a>
+    </p>
+  </div>
+</section>
+
+<section class="stop" aria-label="Run a plate">
+  <div class="car" data-car>
+    <div class="lid"></div>
+    <div class="tail">
+      <div class="lamp left"><i></i><i></i><i></i></div>
+      <form class="plate" data-plate>
+        <span class="bolt a"></span><span class="bolt b"></span>
+        <span class="state" aria-hidden="true">Leonida</span>
+        <span class="letters" aria-hidden="true"><b data-first>LPD</b><svg viewBox="0 0 40 44"><path d="M21 12c0-6 4-10 10-10 0 6-4 9-10 10z" fill="#1c8a4c"/><circle cx="20" cy="27" r="15" fill="#f08a24"/></svg><b data-last>FR</b></span>
+        <span class="county" aria-hidden="true">Vice-Dale County</span>
+        <label class="hidden" for="plate">Plate number, up to 7 letters and numbers</label>
+        <input id="plate" name="plate" value="LPDFR" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" enterkeyhint="go">
+      </form>
+      <div class="lamp right"><i></i><i></i><i></i></div>
+    </div>
+    <div class="bumper"></div>
+    <div class="flash" aria-hidden="true"></div>
+  </div>
+
+  <div class="record">
+    <div class="wrap">
+      <div class="ask">
+        <p>Type any plate and run it.</p>
+        <button type="button" class="button" data-run>Run the plate</button>
+        <button type="button" class="button quiet" data-next>Next car</button>
+      </div>
+      <div class="answer" aria-live="polite" data-answer>
+        <p class="said"><span class="pill clear" data-status>Clear</span> <span data-said>“1 Robert 27, vehicle comes back registered to the Leonida Police Department, no stolen report.”</span></p>
+        <dl>
+          <div><dt>Registered to</dt><dd data-owner>Leonida Police Department</dd></div>
+          <div><dt>Registration</dt><dd data-registration>Valid</dd></div>
+          <div><dt>Insurance</dt><dd data-insurance>Insured</dd></div>
+        </dl>
+      </div>
+      <p class="fine">The owners are made up, and dispatch answers much as it does in the game. What you type stays on this page.</p>
+    </div>
+  </div>
+</section>
+
+<section id="shift" class="wrap shift">
+  <h2>What a shift is like</h2>
+
+  <article>
+    <h3>Go on duty</h3>
+    <p>Pick one of Leonida’s 16 agencies, from Vice City PD to the Highway Patrol. You get its uniform, its cars with their own lights and siren, and its own station.</p>
+    <figure class="shot"><img src="ui/agencies.svg" width="1600" height="560" loading="lazy" alt="The go-on-duty page with the agency, uniform and patrol car choices, and Leonida’s 16 agencies with their cars"></figure>
+  </article>
+
+  <article>
+    <h3>Take a call</h3>
+    <p>There are 35 kinds, from bar fights to carjackings, at places where they’d happen. Dispatch sends them over the radio. What you ask people can make them confess, run or fight.</p>
+    <figure class="shot high" data-from=".15"><img src="ui/hud.svg" width="1600" height="330" loading="lazy" alt="The status bar going from on patrol to dispatch, en route and on scene, with radio traffic typed in on a radio card"></figure>
+  </article>
+
+  <article>
+    <h3>Pull someone over</h3>
+    <p>Ask for ID, run the plate, search the car and ask what they’re doing out here, from the menu or out loud. Then it’s a ticket, a warning or handcuffs.</p>
+    <figure class="shot low" data-from=".22"><img src="ui/traffic-stop.svg" width="1600" height="900" loading="lazy" alt="A traffic stop: name plates over the driver and passenger, a marker for a witness off screen, the driver’s answer as a subtitle and the button prompts"></figure>
+  </article>
+
+  <article>
+    <h3>Chase the ones who run</h3>
+    <p>Have a unit lay spike strips, ask for permission to spin them out, or get a roadblock set up ahead. The helicopter calls out where they’re heading and how fast.</p>
+    <figure class="shot"><img src="ui/pursuit.svg" width="1600" height="560" loading="lazy" alt="A vehicle pursuit: the status bar, Air One and dispatch on the radio, pursuit tactics in the police menu and a spike strip across the road"></figure>
+  </article>
+
+  <article>
+    <h3>Work with a team, then go to court</h3>
+    <p>A partner can ride with you every shift. Call a K9, medics, a prisoner van or a tow truck when you need one. Everyone you book goes before a judge a few minutes later.</p>
+    <figure class="shot"><img src="ui/reports.svg" width="1600" height="420" loading="lazy" alt="Report cards for a K9 alert, a court result and a crime on patrol, and the partner’s line as a subtitle"></figure>
+  </article>
+</section>
+
+<section class="voice">
+  <div class="wrap">
+    <div>
+      <h2>Say it out loud</h2>
+      <p>Hold <kbd>K</kbd>, or <kbd>R3</kbd> on a controller, and talk. Well over a thousand wordings are understood, and the listening is done by Windows on your own PC.</p>
+      <p><a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Voice-Commands.md">All voice commands</a></p>
+    </div>
+    <dl>
+      <div><dt>“I need backup.”</dt><dd>Units come with lights and siren.</dd></div>
+      <div><dt>“Step out of the car.”</dt><dd>The driver gets out, if they feel like it.</dd></div>
+      <div><dt>“Do you know why I pulled you over?”</dt><dd>They answer, in the mood they’re in.</dd></div>
+      <div><dt>“Send a wrecker.”</dt><dd>A tow truck takes the car away.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section class="wrap next">
+  <div class="lead">
+    <h2 data-next-title>Coming in 0.9.8</h2>
+    <p data-next-text>These are finished in the source code and will be in the next download.</p>
+  </div>
+  <div class="pair">
+    <article>
+      <figure class="shot"><img src="ui/mdt.png" width="1344" height="758" loading="lazy" alt="The MDT on the patrol car’s laptop, listing the plates of the cars around you"></figure>
+      <h3>A laptop that works</h3>
+      <p>Park and press <kbd>I</kbd>. The camera goes to the laptop in your patrol car, where you can search names and plates, check who’s wanted, take calls and send units.</p>
+    </article>
+    <article>
+      <figure class="shot panel"><img src="ui/radar.svg" width="1600" height="640" alt="The radar panel reading a car at 72 mph in a 45, with the plate reader above it"></figure>
+      <h3>A plate reader on the radar</h3>
+      <p>Press <kbd>J</kbd> and it reads the plates around your car as you drive. A stolen car or a wanted owner gets a tone and a red marker.</p>
+    </article>
+  </div>
+  <p class="more">In career mode you unlock equipment and units as you go: spike strips after 3 pursuits, the plate reader after 10 stops, SWAT after 20 calls. Turn career mode off and everything is open.</p>
+</section>
+
+<section id="install" class="wrap install">
+  <h2>Install</h2>
+  <div class="cols">
+    <ol>
+      <li><strong>Download the zip</strong> and unpack it anywhere.</li>
+      <li><strong>Check for ViceHook.</strong> You need version 0.15 or newer in your game’s mods folder. It isn’t in the zip: <a href="https://github.com/0x000NULL/vicehook/releases">get ViceHook</a>.</li>
+      <li><strong>Copy <code>LPDFR.asi</code></strong> into the mods folder, over the old one if you’re updating. Your settings are kept.</li>
+      <li><strong>Load story mode.</strong> LPDFR starts by itself and shows how to open its menu.</li>
+    </ol>
+    <div class="need">
+      <h3>What you need</h3>
+      <ul>
+        <li>GTA VI Xbox Series build 1.0.2.1, running on PC through VODKA or larp</li>
+        <li>ViceHook 0.15 or newer</li>
+        <li>Windows 10 or 11</li>
+      </ul>
+      <p>This is an early test build, so expect rough edges. If you have VCPDFR, remove it first.</p>
+      <p class="actions"><a class="button" data-download href="https://github.com/LPDFRMOD/LPDFR/releases">Download LPDFR <span data-version>0.9.7</span></a></p>
+      <p class="fine" data-count hidden></p>
+    </div>
+  </div>
+</section>
+
+<section id="controls" class="wrap controls">
+  <h2>Controls</h2>
+  <div class="scroll">
+  <table>
+    <thead><tr><th scope="col">What it does</th><th scope="col">Keyboard</th><th scope="col">Controller</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Police menu</th><td><kbd>M</kbd></td><td><kbd>LT</kbd> + D-pad right</td></tr>
+      <tr><th scope="row">Talk to someone</th><td><kbd>Y</kbd></td><td><kbd>LT</kbd> + D-pad up</td></tr>
+      <tr><th scope="row">Pull a car over</th><td><kbd>B</kbd></td><td><kbd>LT</kbd> + D-pad left</td></tr>
+      <tr><th scope="row">Radio: calls, backup, transport</th><td><kbd>T</kbd></td><td><kbd>LT</kbd> + D-pad down</td></tr>
+      <tr><th scope="row">Commands for the person in front of you</th><td>Hold right mouse</td><td>Hold <kbd>LT</kbd></td></tr>
+      <tr><th scope="row">Speak to dispatch or a person</th><td>Hold <kbd>K</kbd></td><td>Hold <kbd>R3</kbd></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>You can change every key in the police menu. <a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Controls.md">Full list of controls</a></p>
+</section>
+
+<section class="wrap add">
+  <h2>Add to it</h2>
+  <div class="cols">
+    <div>
+      <a href="https://github.com/LPDFRMOD/6LS"><img src="https://raw.githubusercontent.com/LPDFRMOD/6LS/main/docs/images/banner.jpg" loading="lazy" alt="6LS, siren control for GTA VI"></a>
+    </div>
+    <div>
+      <h3><a href="https://github.com/LPDFRMOD/6LS">6LS siren control</a></h3>
+      <p>A siren box for your patrol car: lights without siren, a siren you cycle tone by tone, an air horn, turn signals and a control head on screen.</p>
+      <h3><a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/SDK.md">Make your own plugin</a></h3>
+      <p>Plugins can add callouts and menu rows, call backup, and react to every stop, arrest and verdict. New calls can also be written in a plain text file, no code needed.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p class="links">
+      <a href="https://github.com/LPDFRMOD/LPDFR/issues">Report a bug</a>
+      <a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Home.md">Wiki</a>
+      <a href="https://github.com/LPDFRMOD/LPDFR">Source code</a>
+      <a href="https://github.com/LPDFRMOD/LPDFR/releases">All downloads</a>
+    </p>
+    <p><a href="https://github.com/DignityDC">DignityDC</a> made career mode, the repeat criminals and BOLOs, the other units working their own calls, the fires and 24 of the callouts. LPDFR is a fork of VCPDFR and builds on the work of many GTA&nbsp;VI modders: <a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Credits.md">full credits</a>.</p>
+    <p>Free software under the GPL, version 3 or later. A fan project, not made or approved by Rockstar Games or Take-Two Interactive.</p>
+  </div>
+</footer>
+<script src="site/site.js"></script>
+</body>
+</html>
