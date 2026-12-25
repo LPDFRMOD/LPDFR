@@ -869,6 +869,7 @@ void call(const std::string& words, std::function<void()> then, bool urgent, boo
   {
     hud::radio(callsign(), text);
     chirp();
+    shouldermic::gesture(std::max(1.5, std::min(4.0, 1.0 + 0.045 * double(text.size()))));
     if (then)
       then();
     return;
@@ -881,6 +882,11 @@ void call(const std::string& words, std::function<void()> then, bool urgent, boo
   l.fetch = prefetch(text, false, 0, l.male, 40, urgent ? eleven::Mood::Shouting : eleven::Mood::Radio, true);
   l.then = addThen(std::move(then));
   queueRadio(l);
+}
+
+bool youTalking()
+{
+  return g_voiceBusy != 0 && g_radioWasYou;
 }
 
 void youSay(const std::string& words, std::function<void()> then, bool loudspeaker)
@@ -1058,6 +1064,8 @@ void tick(double now)
   const bool radioFirst = radioReady && (!pedReady || g_queue.front().at <= g_pedQueue.front().at);
   if (radioFirst)
   {
+    if (g_queue.front().who == Who::You && !shouldermic::ready(now))
+      return; // your hand goes to the microphone first
     if (InterlockedCompareExchange(&g_voiceBusy, 1, 0) != 0)
       return;
     const RadioLine l = g_queue.front();

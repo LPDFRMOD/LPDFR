@@ -578,6 +578,8 @@ bool freeSpeech();
 void setFreeSpeech(bool on);
 // TRUE while you hold push to talk (and while your last words are still being heard): the radio stays quiet.
 bool transmitting();
+// You hold push to talk and it's dispatch you're talking to, not someone in front of you.
+bool onRadio();
 } // namespace voice
 
 // The scene around you on duty: calm bystanders, the shots-fired 10-99 call, traffic control (scene.cpp).
@@ -644,7 +646,19 @@ namespace holster
 void tick(double now);
 void clear();
 void reload();
+bool busy(); // your gun is being drawn or put away right now
 } // namespace holster
+
+// Your left hand goes to your shoulder microphone while you talk on the radio (shouldermic.cpp).
+namespace shouldermic
+{
+void tick(double now);
+void clear();
+void reload();
+// Asked each frame before you start talking: TRUE once the hand is there (or can't go there; 0.7 s at the latest).
+bool ready(double now);
+void gesture(double seconds); // up there this long, for something you say without a voice
+} // namespace shouldermic
 
 namespace tow
 {

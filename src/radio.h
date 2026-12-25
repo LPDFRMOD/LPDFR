@@ -21,6 +21,8 @@ void say(const std::string& spoken, bool force = false);
 // script fiber when you've finished (at once when you said it into your microphone yourself, or your voice is off; 9 s
 // at the latest). Dispatch's lines said after this are heard after it.
 void call(const std::string& words, std::function<void()> then = nullptr, bool urgent = false, bool bare = false);
+// You're saying something on the radio right now (your own voice; push to talk is voice::onRadio).
+bool youTalking();
 // You say this to someone in front of you, then the same. loudspeaker: over your car's.
 void youSay(const std::string& words, std::function<void()> then = nullptr, bool loudspeaker = false);
 // You're still asking something (one question at a time).

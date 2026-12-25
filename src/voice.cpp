@@ -1627,6 +1627,11 @@ bool transmitting()
   return g_held || g_listen;
 }
 
+bool onRadio()
+{
+  return g_held && !(game::exists(g_talkingTo) && !game::dead(g_talkingTo));
+}
+
 void setFreeSpeech(bool on)
 {
   g_freeSpeech = on;

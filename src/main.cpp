@@ -54,6 +54,7 @@ void shutdownWorld()
   coroner::clear();
   fire::clear();
   tow::clear();
+  shouldermic::clear();
   holster::clear();
   weaponparts::clear();
   radar::clear();
@@ -1474,6 +1475,7 @@ void reloadSettings()
   voice::reload();
   lightbar::reload();
   holster::reload();
+  shouldermic::reload();
   scene::reload();
   wash::reload();
   fleet::reload();
@@ -1647,6 +1649,7 @@ void scriptMain()
       PERF("fire", fire::tick(now));
       PERF("tow", tow::tick(now));
       PERF("holster", holster::tick(now));
+      PERF("shouldermic", shouldermic::tick(now));
       PERF("aimlight", weaponparts::aimTick(now));
       PERF("radar", radar::tick(now));
       PERF("scene", scene::tick(now));

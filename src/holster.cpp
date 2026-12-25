@@ -287,4 +287,9 @@ void reload()
 {
   g_loaded = false;
 }
+
+bool busy()
+{
+  return g_move.has_value();
+}
 } // namespace holster

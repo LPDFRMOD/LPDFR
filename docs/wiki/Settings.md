@@ -57,6 +57,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `duty_weapon_light` | `1` | Fit the weapon light on the duty K17. |
 | `aim_light` | `1` | The K17's light comes on while you aim. |
 | `duty_holster` | `1` | Police holster animations for your sidearm. |
+| `radio_animation` | `1` | Your hand goes to your shoulder microphone while you talk on the radio, on foot. `2`: in vehicles too. `0`: never. |
 | `patrol_car` | `1` | Park a patrol car for you at the start of a shift. |
 
 ## Traffic radar

@@ -186,9 +186,9 @@ It's an **LPDFR plugin**, and also works without LPDFR.
 
 1. Download **`LPDFR-<version>.zip`** from the [latest release](https://github.com/LPDFRMOD/LPDFR/releases/latest)
    and unpack it anywhere.
-2. Run **`install.bat`** and pick your game's mods folder. It installs LPDFR, and also **ViceHook** (included) if
-   you don't have it or have an older one. A newer ViceHook, or another mod's own build, is left as it is.
-3. Start the game and load story mode. LPDFR starts by itself.
+2. You need **[ViceHook](https://github.com/0x000NULL/vicehook/releases) 0.15 or newer** in your game's mods folder.
+3. Copy **`LPDFR.asi`** from the zip into the mods folder, over the old one if you're updating. Your settings are kept.
+4. Start the game and load story mode. LPDFR starts by itself.
 
 Using VCPDFR? Remove it first: two police mods fight over the world. Your career stats carry over.
 More help: [Installing](docs/wiki/Installing.md) · [Troubleshooting](docs/wiki/Troubleshooting.md)

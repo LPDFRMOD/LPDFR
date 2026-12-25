@@ -15,6 +15,11 @@ Your officer says their side out loud: the questions you ask, and what you tell 
 The answer comes, and the units are sent, when you've finished talking. What you say into the microphone yourself isn't
 said again. **Settings → Radio & sound → Your voice** turns it off.
 
+On foot, your left hand goes to your **shoulder microphone** while you talk on the radio, and stays there until you've
+finished. It does the same while you hold push to talk, unless it's someone in front of you you're talking to. You can
+keep walking; aiming, shooting, fighting and drawing your gun come first. `radio_animation` in `lpdfr.ini`: `2` does it in
+vehicles too, `0` never.
+
 ## People talk back
 Drivers greet you, answer your questions out loud and react when they're searched, cited, arrested, chased
 or caught. Each person has their own voice and mood (calm, nervous or hostile) and their own way of talking:
