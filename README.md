@@ -14,6 +14,7 @@
 
 <p align="center">
   <img src="https://visitor-badge.laobi.icu/badge?page_id=LPDFRMOD.LPDFR&left_text=visitors" alt="Visitors">
+  <a href="https://github.com/LPDFRMOD/LPDFR/releases"><img src="https://img.shields.io/github/downloads/LPDFRMOD/LPDFR/total?label=downloads&color=blue" alt="Downloads"></a>
 </p>
 
 # Be a cop in Vice City
