@@ -15,6 +15,7 @@
 <p align="center">
   <img src="https://visitor-badge.laobi.icu/badge?page_id=LPDFRMOD.LPDFR&left_text=visitors" alt="Visitors">
   <a href="https://github.com/LPDFRMOD/LPDFR/releases"><img src="https://img.shields.io/github/downloads/LPDFRMOD/LPDFR/total?label=downloads&color=blue" alt="Downloads"></a>
+  <a href="https://lpdfrmod.github.io/LPDFR/"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Flpdfr.warn.wtf%2Fbadge" alt="Playing now"></a>
 </p>
 
 # Be a cop in Vice City
@@ -156,6 +157,10 @@ arrests, stops and calls. Built into the plugin: no extra program to run. Turn i
 
 LPDFR also tells you when a new version is out: a notification when you load in, and an **Update
 available** row in the police menu that opens the download page.
+
+It also counts how many people are playing right now, for the number at the top of this page. For that it
+sends a random number while you play, and nothing about you or your game. `player_count=0` in `lpdfr.ini`
+leaves you out ([what is sent](docs/wiki/Settings.md#player-count)).
 
 One voice at a time: dispatch, your partner and the people you talk to take turns, subtitles appear as
 they're spoken, and nothing talks over you on push to talk.

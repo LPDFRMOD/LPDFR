@@ -200,6 +200,17 @@ clears when you close the game.
 | --- | --- | --- |
 | `check_updates` | `1` | When the game starts, ask GitHub whether a newer LPDFR is out. If so you get a notification and an **Update available** row at the top of the police menu that opens the download page. Nothing is downloaded for you. `0` turns it off. |
 
+## Player count
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `player_count` | `1` | Counts you among the people playing LPDFR right now. The number is on the website, in the README and at the end of the Settings page in the police menu. `0` turns it off. |
+| `player_count_server` | LPDFR's | The address of the counter. Only change it if you run your own (`server/count.py`). |
+
+While you play, LPDFR sends the counter a random number about every 2 minutes. The number is made up when the game starts
+and never saved. No name, no game details and nothing from your PC is sent. Like any website, the counter sees your
+internet address; it keeps it in memory for 5 minutes, only to stop one person faking a crowd, and never writes it down.
+The address goes through Cloudflare, which stands in front of the counter.
+
 ## Written by LPDFR
 These hold what LPDFR learned and your progress. Leave them alone unless you want to reset something:
 - `saved_cars_<department>`: the real police cars it copied (one long line each);

@@ -54,6 +54,7 @@ pinned official ViceHook (downloaded once and checked against the release's SHA-
 | `scene.cpp` | Calm streets, shots fired, attackers, traffic control. |
 | `voice.cpp` | Voice commands (SAPI). |
 | `radio.cpp`, `radiofx.h`, `eleven.cpp`, `lines.cpp` | The radio, voices, what people say. |
+| `update.cpp`, `playing.cpp` | The check for a newer version; the count of people playing (its server is `server/count.py`). |
 | `ui.cpp`, `input.cpp` | The overlay UI, button icons, input and bindings. |
 | `game.cpp` | Wrappers around the game's natives. |
 

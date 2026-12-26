@@ -176,4 +176,14 @@
     var count = $("[data-count]"); count.textContent = "Downloaded " + n.toLocaleString("en-US") + " times so far."; count.hidden = false;
     if (newer(version, "0.9.8")) $$("[data-soon]").forEach(function (e) { e.textContent = "New since 0.9.8"; });
   }).catch(function () {});
+
+  // ---- how many are playing right now (server/count.py). No answer, or nobody: the line stays away ----
+  function playing() {
+    if (document.hidden) return;
+    fetch("https://lpdfr.warn.wtf/count").then(function (r) { return r.ok ? r.json() : {}; }).catch(function () { return {}; }).then(function (a) {
+      var n = a.now > 0 ? a.now : 0, line = $("[data-playing]"); line.hidden = !n;
+      line.lastChild.textContent = n === 1 ? "1 person is playing right now" : n.toLocaleString("en-US") + " people are playing right now";
+    });
+  }
+  if (window.fetch) { playing(); setInterval(playing, 60000); document.addEventListener("visibilitychange", playing); }
 })();

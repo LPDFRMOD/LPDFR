@@ -73,6 +73,9 @@ code { font: 600 .95em Consolas, monospace; color: var(--enamel); }
 .first .copy > p { max-width: 33rem; font-size: 1.25rem; color: var(--enamel); }
 .copy > p { color: #d9e0f2; }
 .first .copy > .hint { font-size: 1.05rem; color: var(--dim); }
+.first .copy > .playing { display: flex; align-items: center; gap: .55rem; font-size: 1.05rem; }
+.first .copy > .playing[hidden] { display: none; }
+.playing i { flex: none; width: .62rem; height: .62rem; border-radius: 50%; background: #37c978; }
 .soon { font: 600 1.35rem/1 var(--stamped); color: var(--lamp) !important; }
 
 .picker { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: .9rem; width: min(100%, 27rem); }

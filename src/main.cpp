@@ -572,6 +572,15 @@ void openSettings()
               items.push_back(ui::info("Version", [] {
                 return std::string(MOD_VERSION);
               }));
+              if (playing::count() > 0)
+                items.push_back(ui::info(
+                    "Playing LPDFR right now",
+                    [] {
+                      const int n = playing::count();
+                      return n < 1 ? std::string("Not known") : n == 1 ? std::string("Just you") : core::fmt("%d people", n);
+                    },
+                    "Everyone in the game with LPDFR at this moment, you included. To leave yourself out, set "
+                    "player_count=0 in lpdfr.ini."));
             }});
 }
 
@@ -1780,6 +1789,7 @@ void scriptMain()
       PERF("backup", backup::tick(now));
       PERF("discord", discord::tick(now));
       PERF("update", update::tick(now));
+      playing::tick();
       PERF("court", court::tick(now));
       PERF("criminals", criminals::tick(now));
       PERF("dispatch", dispatch::tick(now));
@@ -1896,6 +1906,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
         voice::shutdown(false);
         discord::shutdown(false);
         update::shutdown(false);
+        playing::shutdown();
         beforeReload(); // after the radio is stopped: signing off starts no sound or download
       });
     keyboardHandlerRegister(input::onKeyboard);
@@ -1907,6 +1918,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
     voice::shutdown(false);
     discord::shutdown(false);
     update::shutdown(false);
+    playing::shutdown();
     if (g_shared)
     {
       InterlockedCompareExchange64(&g_shared->owner, 0, g_token);

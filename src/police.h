@@ -922,6 +922,15 @@ void openDownload();
 void shutdown(bool wait);
 } // namespace update
 
+namespace playing
+{
+// Counts this game among the people playing LPDFR right now (playing.cpp). Nothing else about you is sent.
+void tick();
+// How many are playing, you included; 0: not known (yet), or player_count=0.
+int count();
+void shutdown();
+} // namespace playing
+
 namespace discord
 {
 // Discord Rich Presence (discord.cpp): what you are doing on shift, for your friends list.
