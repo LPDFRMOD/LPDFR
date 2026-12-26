@@ -12,7 +12,7 @@ Vehicle myVehicle();
 bool exists(const Entity& e);
 bool isPed(const Entity& e);
 bool isVehicle(const Entity& e);
-bool dead(const Entity& e);
+bool dead(const Entity& e); // (someone laid out, below, still counts as dead)
 Vector3 pos(const Entity& e);
 float heading(const Entity& e); // degrees, 0 north, 90 west
 // A heading from the game (radians in this build) to degrees, and back.
@@ -197,6 +197,13 @@ void forgetCasualty(const Ped& p);
 double deadFor(const Ped& p);
 // Brings a dead or downed ped back on their feet, full health. False if the game wouldn't.
 bool reviveOnFeet(const Ped& p);
+// A dead person made to lie as an animation has them (the coroner's gurney): a body only follows the ragdoll, so to the
+// game they're alive meanwhile, asleep to everything and unhurtable. To all of LPDFR they are dead all along. FALSE: the
+// game wouldn't do it (yet). layDown: a body again.
+bool layOut(const Ped& p);
+bool laidOut(const Ped& p);
+void layDown(const Ped& p);
+void unseen(const Entity& e, bool on); // not drawn, and nothing else about it changed
 // Walk about on their own.
 void wander(const Ped& p);
 

@@ -98,9 +98,14 @@ bool isVehicle(const Entity& e)
   return exists(e) && ENTITY::IS_ENTITY_A_VEHICLE(e) != FALSE;
 }
 
+namespace
+{
+std::vector<Entity> g_laidOut; // alive to the game only so that an animation can be played on them
+}
+
 bool dead(const Entity& e)
 {
-  return !exists(e) || ENTITY::IS_ENTITY_DEAD(e) != FALSE;
+  return !exists(e) || ENTITY::IS_ENTITY_DEAD(e) != FALSE || (!g_laidOut.empty() && laidOut(e));
 }
 
 Vector3 pos(const Entity& e)
@@ -365,6 +370,11 @@ void teleport(const Entity& e, Vector3 at)
 void show(const Entity& e)
 {
   ENTITY::SET_ENTITY_VISIBLE(e, TRUE);
+}
+
+void unseen(const Entity& e, bool on)
+{
+  ENTITY::SET_ENTITY_VISIBLE(e, on ? FALSE : TRUE);
 }
 
 bool visible(const Entity& e)
@@ -1218,6 +1228,42 @@ bool reviveOnFeet(const Ped& p)
   ENTITY::SET_ENTITY_HEALTH(p, ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE), Entity{}, FALSE, FALSE);
   TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
   return !dead(p);
+}
+
+bool laidOut(const Ped& p)
+{
+  return std::find(g_laidOut.begin(), g_laidOut.end(), p) != g_laidOut.end();
+}
+
+bool layOut(const Ped& p)
+{
+  if (!exists(p))
+    return false;
+  if (laidOut(p))
+    return true;
+  g_laidOut.erase(std::remove_if(g_laidOut.begin(), g_laidOut.end(), [](const Entity& e) { return !exists(e); }),
+                  g_laidOut.end());
+  if (dead(p) && !reviveOnFeet(p))
+    return false;
+  ignoreWorld(p, true);
+  setInvincible(p, true);
+  PED::SET_PED_CAN_RAGDOLL(p, FALSE);
+  AUDIO::DISABLE_PED_PAIN_AUDIO(p, TRUE);
+  g_laidOut.push_back(p);
+  return true;
+}
+
+void layDown(const Ped& p)
+{
+  if (!laidOut(p))
+    return;
+  g_laidOut.erase(std::remove(g_laidOut.begin(), g_laidOut.end(), p), g_laidOut.end());
+  if (!exists(p))
+    return;
+  show(p);
+  PED::SET_PED_CAN_RAGDOLL(p, TRUE);
+  setInvincible(p, false);
+  ENTITY::SET_ENTITY_HEALTH(p, 0, Entity{}, FALSE, FALSE);
 }
 
 std::vector<Ped> casualties(Vector3 around, float radius)

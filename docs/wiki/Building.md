@@ -46,6 +46,8 @@ pinned official ViceHook (downloaded once and checked against the release's SHA-
 | `menurows.h` | How the menu's rows are laid out: long texts go on over the next line, and the page scrolls by the rows' heights (used by `ui.cpp`). |
 | `wayin.h` | Finds a drivable way over open ground (round trees, walls, water and steep banks) and drives a unit along it; nothing of the game in it. |
 | `offroad.cpp` | Asks the game about the ground for `wayin.h` and steers backup, EMS, the K9, transport, the coroner and the tow truck in to you off the road, and out again. |
+| `gurney.h` | Where things go on the coroner's gurney and round it (the hands that push it, the body, its place beside a body); nothing of the game in it. |
+| `anim.cpp` | Plays the game's own animation clips on a person or a thing. |
 | `radar.cpp`, `platereader.cpp` | The traffic radar and the plate reader that comes on with it. |
 | `platerules.h` | Which plates the reader's cameras can see and what its windows show; nothing of the game in it. |
 | `fleet.cpp`, `vparts.cpp`, `elights.cpp`, `lightbar.cpp` | Police vehicles: models, looks, parts, lights. |

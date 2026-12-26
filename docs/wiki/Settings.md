@@ -106,7 +106,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `ems_transport` | `1` | Someone badly hurt (or brought back) walks to the ambulance with a medic and is driven to hospital. `0`: everyone is treated on scene. |
 | `ems_brief` | `1` | A medic walks over and tells you what they did before the unit leaves. `0`: a notice only. |
 | `coroner` | `1` | When EMS can't revive someone, the coroner is called and collects the body. `0`: the body stays. |
-| `coroner_in_view` | `1` | If the game won't let the body lie on the gurney, it's taken away while the attendants kneel over it, even with you watching. `0`: only when you aren't looking. |
+| `coroner_in_view` | `1` | If the game won't let the body lie on the gurney, it's taken away while the attendants stand over it, even with you watching. `0`: only when you aren't looking. |
 | `coroner_body_up` | `0` | Moves the body up (or down, negative) on the gurney, in metres. |
 | `ems_line_up` | `1` | At a traffic stop, or with your car parked along the road, the ambulance pulls up in line behind your car as backup does. `0`: it stops at the roadside near the patient. |
 | `k9_dog_rides` | `1` | The K9 rides in the back of the handler's car and gets out with them. `0`: it appears beside the car on arrival, as before. |
