@@ -33,6 +33,8 @@ constexpr float kHeaderH = 0.064f, kSubH = 0.030f, kRowH = 0.031f;
 constexpr int kVisible = 13; // rows of one line; fewer when some take more
 constexpr float kLineH = 0.0228f; // each further line of a row
 constexpr float kText = 0.0205f;
+// The visible Segoe UI glyphs sit below the line center returned by the overlay.
+constexpr float kRowTextOffset = kText * 0.229f;
 
 constexpr uint32_t kNavy = 0x0A1A3FF2;
 constexpr uint32_t kBar = 0x070B16F2;
@@ -1238,10 +1240,8 @@ void tick(double)
   // ---- Drawing ----
   const double now = core::now();
   static double s_lastFrame = 0, s_openAt = 0;
-  static float s_selY = -1.f, s_selH = kRowH;
-  static std::string s_page;
   if (now - s_lastFrame > 0.3)
-    s_openAt = now, s_selY = -1.f; // just opened: slide in, put the highlight in place
+    s_openAt = now;
   s_lastFrame = now;
   const float openT = std::min(1.f, float(now - s_openAt) / 0.2f);
   const float slide = 1.f - (1.f - openT) * (1.f - openT) * (1.f - openT);
@@ -1306,20 +1306,16 @@ void tick(double)
   }
   y += kSubH;
 
-  // The highlight glides to the selected row (it jumps on a new page).
+  // Follow the selected row immediately, including when the list scrolls or wraps.
   float selTarget = rowsTop;
   for (int i = top.scroll; i < top.sel && i < n; ++i)
     selTarget += heights[size_t(i)];
   const float selH = n > 0 ? heights[size_t(top.sel)] : kRowH;
-  if (s_page != top.page.title || s_selY < 0.f)
-    s_selY = selTarget, s_selH = selH, s_page = top.page.title;
-  s_selY += (selTarget - s_selY) * 0.38f;
-  s_selH += (selH - s_selH) * 0.38f;
   if (n > 0 && !items[size_t(top.sel)].header)
   {
     const float w = kW - 0.012f - (more ? 0.006f : 0.f);
-    rounded(X + 0.006f, s_selY + 0.003f, w, s_selH - 0.006f, 0.008f, 0x2D63D8F4);
-    rounded(X + 0.006f, s_selY + 0.003f, w, (kRowH - 0.006f) * 0.48f, 0.008f, 0xFFFFFF16);
+    rounded(X + 0.006f, selTarget + 0.003f, w, selH - 0.006f, 0.008f, 0x2D63D8F4);
+    rounded(X + 0.006f, selTarget + 0.003f, w, (kRowH - 0.006f) * 0.48f, 0.008f, 0xFFFFFF16);
   }
 
   for (int i = top.scroll; i < top.scroll + visible; ++i)
@@ -1346,7 +1342,7 @@ void tick(double)
       const uint32_t col = sel ? kWhite : (it.color ? it.color : 0xD6DEEAFF);
       const float right = X + kW - (more ? 0.016f : 0.012f);
       const Shown& s = rows[size_t(i)];
-      const float text = y + (kRowH - kText) * 0.5f;
+      const float text = y + (kRowH - kText) * 0.5f - kRowTextOffset;
       for (size_t k = 0; k < s.row->label.size(); ++k)
         drawText(s.row->label[k].c_str(), X + 0.014f, text + kLineH * float(k), kText, col, 0);
       if (s.toggle)
