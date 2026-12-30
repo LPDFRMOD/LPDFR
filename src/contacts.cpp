@@ -404,6 +404,12 @@ hud::IdCard leonidaCard(const Ped& p, const persona::Record& r)
   c.cls = r.license == "None" ? "ID" : "E";
   c.donor = roll(100) < 45;
   c.status = r.license;
+  c.document = core::fmt("%c%02d%04d%06d", initial, roll(100), roll(10000), roll(1000000));
+  SYSTEMTIME today{};
+  GetLocalTime(&today);
+  const int from = (r.year + 21) * 10000 + r.month * 100 + r.day, day = today.wYear * 10000 + today.wMonth * 100 + today.wDay;
+  if (from > day)
+    c.until21 = core::fmt("%02d/%02d/%04d", r.month, r.day, r.year + 21);
   return c;
 }
 
@@ -624,10 +630,13 @@ void runVehicle(const Ped& p, Contact* c)
   if (r.stolen)
     persona::conduct(p).stolenVehicle = true;
   // The plate as you read it off the car; dispatch's answer comes over the radio.
-  const hud::PlateCard card = plates::card(v, r.registration == "Valid");
+  hud::PlateCard card = plates::card(v, r.registration == "Valid");
   const std::string plate = card.text;
   if (!plate.empty())
+  {
+    card.design = plates::designOf(v);
     hud::plateCard(card, 9.0);
+  }
   const Ped who = p;
   const Vehicle car = v;
   auto result = [who, car, r, plate] {
