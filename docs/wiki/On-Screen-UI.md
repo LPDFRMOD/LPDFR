@@ -47,6 +47,17 @@ Running a plate shows it, with the characters that are on the car: LEONIDA acros
 and THE VICE STATE along the bottom, and the registration sticker in the corner (red and out of date when the
 registration has lapsed). Dispatch's answer comes over the radio.
 
+On an explicit **Run the plate** check, LPDFR uses the car's fitted plate style to select locally installed artwork.
+The number still comes from the same plate lookup as dispatch. Unknown styles and missing images use the built-in
+plate display. The radar and automatic reader keep their existing display.
+
+To use your own artwork, put it under `mods/lpdfr/cards/`. The person card takes `license.png` or `idcard.png` and
+optional portraits named `man.png`, `woman.png`, `man_cut.png` and `woman_cut.png`, plus an optional `donor.png`.
+The plate backgrounds go in `cards/plates/` under the style names in `src/platestyles.inc`. A numbered style uses
+`plate-<number>.png`. A local `cards/plates.txt` can map a part ID to a different filename stem, one hex ID and
+stem per line. The plate glyph atlas, `cards/glyphs.png`, uses 80 × 152 cells for `A–Z`, `0–9` and `-`, with
+rows for black, green, white, red, blue and yellow. Restart the game after adding or changing artwork.
+
 ## Name plates
 A card over the head of the person you deal with:
 - **a coloured edge and tag:** SUSPECT (amber), HOSTILE or FLEEING (red), VICTIM (green), OFFICER (blue),

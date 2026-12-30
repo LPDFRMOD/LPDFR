@@ -2,6 +2,7 @@
 // (vehiclePlateGet, 0.21 and later). Dispatch, the plate reader, the MDT and the plate on your screen all take it from
 // here. Under an older ViceHook a car gets a plate made up from what it is, always the same one.
 #include "plates.h"
+#include "cards.h"
 #include "platetext.h"
 
 #include <deque>
@@ -100,6 +101,24 @@ hud::PlateCard madeUp(const Vehicle& v)
   return pc;
 }
 } // namespace
+
+// Which of the game's plate designs is on this car: a plate style is one of its parts.
+std::string designOf(const Vehicle& v)
+{
+  uint32_t style = 0;
+  int number = 0;
+  if (!vparts::slotItem(v, 0x5F2AC772u, &style) || !cards::isStyle(style, &number))
+    for (const uint32_t part : vparts::list(v))
+      if (cards::isStyle(part, &number))
+      {
+        style = part;
+        break;
+      }
+  const std::string name = cards::design(style);
+  if (name == "Unknown" && number > 0)
+    return core::fmt("plate-%d", number);
+  return name;
+}
 
 std::string of(const Vehicle& v)
 {
