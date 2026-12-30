@@ -81,6 +81,8 @@ void cyclePromptMode();
 // buttons of Interact, Traffic and Action (d-pad up, left, A; keys 1, 2, 3) pick commands for that person
 // and Menu (d-pad right; key 4) opens their full menu. main sets the mode from the frame before.
 void setContextMode(bool on);
+bool canKeepKeys();          // ViceHook can read physical keys while they are blocked
+bool keyHeld(int vk);
 bool contextMode();          // the command panel is up: A and the d-pad are its own
 // TRUE on duty: with the modifier held, the d-pad, A and B are kept from the game. FALSE (off duty): only while the
 // menu's own button is pressed with it.

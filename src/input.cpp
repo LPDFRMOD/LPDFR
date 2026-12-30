@@ -869,6 +869,26 @@ void setContextMode(bool on)
   g_contextMode = on;
 }
 
+namespace
+{
+using KeyIsDownFn = BOOL (*)(int);
+KeyIsDownFn keyIsDownFn()
+{
+  static const KeyIsDownFn fn = reinterpret_cast<KeyIsDownFn>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "keyIsDown"));
+  return fn;
+}
+} // namespace
+
+bool canKeepKeys()
+{
+  return keyIsDownFn() != nullptr;
+}
+
+bool keyHeld(int vk)
+{
+  return keyIsDownFn() ? game::gameFocused() && keyIsDownFn()(vk) != FALSE : game::keyDown(vk);
+}
+
 bool contextMode()
 {
   return g_contextMode;

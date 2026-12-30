@@ -14,6 +14,7 @@
 #include "radio.h"
 #include "repair.h"
 #include "shiftscreen.h"
+#include "thirdeye.h"
 #include "sobriety.h"
 #include "booking.h"
 #include "fleet.h"
@@ -60,6 +61,7 @@ bool owner()
 // Nothing in here waits: it also runs in the handler before a reload, where a script can't.
 void shutdownWorld()
 {
+  thirdeye::clear();
   shiftscreen::clear(); // first: you're yourself again, where you stood
   repair::clear();
   mdt::clear();
@@ -420,6 +422,9 @@ void openSettings()
                                        "The plugins in mods\\lpdfr\\plugins and whether each one loaded.", [] {
                                          ui::push({"Plugins", [](ui::Items& rows) { api::addPluginRows(rows); }});
                                        }));
+              items.push_back(ui::toggle("Third eye (keyboard and mouse)", &thirdeye::enabled,
+                                         "On foot, hold Left Alt to point at someone and click their police commands.",
+                                         thirdeye::save));
               items.push_back(ui::section("Gameplay"));
               items.push_back(ui::toggle("Automatic callouts", &duty::autoCallouts,
                                          "Dispatch sends you calls on its own while you are on duty.", [] {
@@ -1115,6 +1120,48 @@ Ped officerTarget()
   return best;
 }
 
+// The controller command panel and the third eye use the same target commands.
+std::vector<contacts::ContextAction> targetCommands(const Ped& p)
+{
+  if (backup::canDismiss(p))
+    return {{"Dismiss this unit", [p] { backup::dismissUnit(p); }},
+            {"Dismiss all backup", [] { backup::dismiss(true); }}};
+  if (game::dead(p))
+    return {{backup::pronounced(p) ? "Call the coroner" : "Call medic", [p] { backup::medic(p); }}};
+  return contacts::contextActions(p);
+}
+
+bool hasInteractionMenu(const Ped& p)
+{
+  return !backup::canDismiss(p) && !game::dead(p);
+}
+
+bool canShowTargetCommands(const Ped& p)
+{
+  float nearest = 1e9f;
+  for (const Ped& runner : pursuit::runnersOnFoot())
+    nearest = std::min(nearest, game::distTo(runner));
+  panelrules::Facing f;
+  f.runner = pursuit::involves(p);
+  f.onFoot = !game::inVehicle(p);
+  f.yours = contacts::isStopped(p) || contacts::inCustody(p);
+  f.away = game::distTo(p);
+  return panelrules::shows(f, nearest);
+}
+
+thirdeye::Actions thirdEyeCommands(const Ped& p)
+{
+  if (!canShowTargetCommands(p))
+    return {};
+  auto actions = targetCommands(p);
+  if (hasInteractionMenu(p))
+    actions.push_back({"More...", [p] {
+                         radio::sfx(radio::Sfx::Open);
+                         openInteraction(p);
+                       }});
+  return actions;
+}
+
 // Hold LT (or the right mouse button) on someone close: LPDFR's command list for them on the right of the
 // screen. D-pad up / down (arrows) picks a command, A (Enter or 3) does it, d-pad right opens the full menu.
 void handleContext()
@@ -1127,7 +1174,7 @@ void handleContext()
   const double now = core::now();
 
   Ped facing;
-  if (duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld() && !scene::fistfight())
+  if (!thirdeye::capturing() && duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld() && !scene::fistfight())
   {
     const Ped t = contacts::interactionTarget();
     if (t.valid() && game::distTo(t) < 20.f)
@@ -1142,17 +1189,9 @@ void handleContext()
   // Chasing someone on foot: no panel. The button is for bringing them down, or for ordering them to stop.
   if (facing.valid())
   {
-    float nearest = 1e9f;
-    for (const Ped& r : pursuit::runnersOnFoot())
-      nearest = std::min(nearest, game::distTo(r));
-    panelrules::Facing f;
-    f.runner = pursuit::involves(facing);
-    f.onFoot = !game::inVehicle(facing);
-    f.yours = contacts::isStopped(facing) || contacts::inCustody(facing);
-    f.away = game::distTo(facing);
-    if (!panelrules::shows(f, nearest))
+    if (!canShowTargetCommands(facing))
     {
-      if (f.runner)
+      if (pursuit::involves(facing))
         contacts::offerSurrender(facing);
       s_guard.changed(now); // (they give up and the panel comes: not with the press that was meant to tackle them)
       facing = Ped{};
@@ -1172,17 +1211,9 @@ void handleContext()
     return;
 
   const bool officer = backup::canDismiss(facing);
-  if (officer)
-  {
-    acts.push_back({"Dismiss this unit", [p = facing] { backup::dismissUnit(p); }});
-    acts.push_back({"Dismiss all backup", [] { backup::dismiss(true); }});
-  }
-  else if (game::dead(facing))
-    acts.push_back({backup::pronounced(facing) ? "Call the coroner" : "Call medic", [p = facing] { backup::medic(p); }});
-  else
-    for (contacts::ContextAction& a : contacts::contextActions(facing))
-      acts.push_back(std::move(a));
-  const bool body = officer || game::dead(facing); // a body or your own officer has no full menu
+  for (auto& action : targetCommands(facing))
+    acts.push_back(std::move(action));
+  const bool body = !hasInteractionMenu(facing);
   const int n = int(acts.size()) + (body ? 0 : 1); // the commands, then "More..."
   auto labelOf = [&](int i) { return i < int(acts.size()) ? acts[size_t(i)].label : std::string("More..."); };
   // The list changes as you learn more about them: the highlight stays on its command. If that one is gone, a press
@@ -1736,6 +1767,7 @@ void stopWorld()
 // `lpdfr reload`: every module reads its part of lpdfr.ini again.
 void reloadSettings()
 {
+  thirdeye::load();
   core::reloadUnits();
   lang::load();
   duty::load();
@@ -1799,6 +1831,7 @@ void bindingNotices()
 void scriptMain()
 {
   api::bindScript();
+  thirdeye::setSource(thirdEyeCommands);
   game::setFrameHook(drawWaiting);
   if (!g_shared && !attach())
   {
@@ -1893,6 +1926,7 @@ void scriptMain()
       stopped = false;
       game::removeLeftoverBlips();
       lang::load();
+      thirdeye::load();
       duty::load();
       partner::load();
       k9partner::load();
@@ -1917,6 +1951,7 @@ void scriptMain()
     input::tick(now, ui::isOpen());
     bindingNotices();
     Perf::frameStart();
+    PERF("third eye", thirdeye::tick(now));
     if (game::exists(game::me()))
     {
       PERF("offroad", offroad::tick(now));
@@ -1984,6 +2019,7 @@ void scriptMain()
     PERF("repair", repair::tick(now));
     PERF("mdt", mdt::tick(now));
     PERF("ui", ui::tick(now));
+    thirdeye::draw();
     mdt::after();
     shiftscreen::after();
     repair::after();

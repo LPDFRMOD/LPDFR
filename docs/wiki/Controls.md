@@ -43,6 +43,19 @@ can do with them right now, the likeliest first:
 | In custody | Take by the arm / Let go, Follow me / Stay here, Put in vehicle, Ask questions, Uncuff |
 | In custody, in a car | Take out |
 
+### Third eye (optional keyboard and mouse)
+
+In **Settings**, turn on **Third eye (keyboard and mouse)**. While on duty and on foot, hold **Left Alt**
+and point at a person or the driver of an occupied vehicle. Pause over the target to settle the list, or
+right-click to pin it so you can let go of Alt. Left-click a command, scroll for more rows, or choose
+**More...** to open the existing interaction menu. Press **Esc** or right-click a pinned list to dismiss it.
+Using the controller closes the mouse overlay and returns to the usual controller controls.
+
+Third eye is off by default. The LT command panel, D-pad navigation, controller prompts and bindings
+work as before. The existing right-mouse/arrow-key shortcut also remains available. The mouse list
+uses the same target commands and foot-chase restrictions as the command panel. World prompts still
+use their existing controls. Third eye requires a ViceHook build with the `raycast` and `keyIsDown` APIs.
+
 ## Chasing someone on foot
 Within about 3 m of a runner the prompt **Tackle them** comes up: the Context button (LT + A on a controller) brings them
 down, and you cuff them right there. With your weapon on them the same button orders them to give up.
