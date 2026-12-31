@@ -4,11 +4,13 @@
 // investigators, a news crew and onlookers. Kept in mods\lpdfr\town.txt.
 // lpdfr.ini: neighbourhood_memory, hotspots, crime_scenes (1/0), grudges (2 all, 1 nobody comes with a gun, 0 only words), memory_after_minutes (20), scene_after_minutes (30).
 #include "police.h"
+#include "anim.h"
 #include "booking.h"
 #include "fleet.h"
 #include "radio.h"
 #include "mdt.h"
 #include "meeting.h"
+#include "phone.h"
 #include "townrules.h"
 #include "waitrules.h"
 
@@ -50,24 +52,41 @@ meetrules::Act g_visit = meetrules::Act::Thanks;
 int g_grudges = 2;                                    // lpdfr.ini grudges: 2 everything, 1 no guns, 0 only words
 double g_lastVisit = -1e9, g_lastFight = 0, g_lastGun = 0, g_slowSince = 0;
 
+// What somebody there does. Never one of the game's scenarios: some of them are gym moves (pull-ups), whatever they're called.
+enum class Job
+{
+  Watch,
+  Kneel, // down by where it happened
+  Film,
+  Call,
+  Read
+};
+struct Worker
+{
+  Ped p;
+  Job job = Job::Watch;
+  int step = 0; // 0 not yet, 1 at it (Kneel: going down), 2 down, -1 not any more
+  double at = 0;
+};
+// Down on a knee: the clips the medics and the coroner go down with (backup.cpp).
+constexpr uint32_t kKneelIn = 0xB925A009u, kKneelBase = 0x6B4DB6F4u;
+constexpr anim::Clip kKneelDown{kKneelIn, 0x5055E0ADu};   // enter_front_rf, 5.0 s: they stand about for the first half
+constexpr anim::Clip kKneelStay{kKneelBase, 0x44E21C90u}; // base, goes round
+
 struct Aftermath // a crime scene you've come back to
 {
   bool on = false;
   std::vector<Ped> people;
-  std::vector<std::pair<Ped, uint32_t>> jobs;
+  std::vector<Worker> jobs;
   std::vector<Vehicle> cars;
   Vector3 at{};
-  double since = 0, nextJob = 0;
+  double since = 0;
 } g_aftermath;
 
 bool g_making = false;
 int g_gen = 0;
 double g_aftermathOver = -1000; // when you last left one
 int g_hotBlips[4] = {0, 0, 0, 0};
-
-// The game's scenarios (the ones backup.cpp's officers use).
-constexpr uint32_t kNotebook = 0x34609DACu, kClipboard = 0xD5BA327Du, kPhone = 0x924F0761u, kPhonePhoto = 0xF7356024u,
-                   kCamera = 0x7A36875Au, kArms = 0x03F4C5C7u;
 
 long long wall()
 {
@@ -530,8 +549,59 @@ void watch()
 }
 
 // ---- Going back to a scene ----
+// They stop what they're doing: the scene is over, or something's up with them.
+void leaveJob(Worker& w)
+{
+  if (w.step > 0 && w.job == Job::Kneel && game::exists(w.p))
+    for (anim::Clip c : {kKneelDown, kKneelStay})
+      anim::stop(w.p, c);
+  if (w.step > 0 && w.job != Job::Kneel && w.job != Job::Watch)
+    phone::use(w.p, phone::Use::None);
+  w.step = -1;
+}
+
+void doJob(Worker& w, double now)
+{
+  if (w.step < 0)
+    return;
+  if (!game::exists(w.p) || game::dead(w.p) || game::ragdoll(w.p) || contacts::known(w.p) || pursuit::involves(w.p))
+    return leaveJob(w);
+  if (now < w.at)
+    return;
+  if (w.job == Job::Kneel)
+  {
+    const bool in = anim::ready(kKneelIn), base = anim::ready(kKneelBase);
+    if (!anim::available() || !in || !base)
+      return;
+    anim::How how;
+    if (w.step == 0)
+    {
+      how.from = 0.52f, how.in = 0.4f, how.flags = anim::kHoldEnd;
+      anim::play(w.p, kKneelDown, how);
+      w.step = 1, w.at = now + 2.3;
+      return;
+    }
+    if (w.step == 1 || !anim::playing(w.p, kKneelStay))
+    {
+      how.in = 0.3f, how.flags = anim::kLoop;
+      anim::play(w.p, kKneelStay, how);
+    }
+    w.step = 2, w.at = now + 3.0;
+    return;
+  }
+  game::standStill(w.p, 60000);
+  if (w.step == 0 && w.job != Job::Watch)
+    phone::use(w.p, w.job == Job::Film ? phone::Use::Film : w.job == Job::Call ? phone::Use::Call : phone::Use::Read);
+  w.step = 1, w.at = now + 50.0;
+}
+
 void endAftermath()
 {
+  for (Worker& w : g_aftermath.jobs)
+    leaveJob(w);
+  if (g_aftermath.on)
+    for (uint32_t d : {kKneelIn, kKneelBase})
+      anim::drop(d);
   for (Ped& p : g_aftermath.people)
     if (game::exists(p))
     {
@@ -543,7 +613,7 @@ void endAftermath()
       const bool seen = game::inSight(p);
       game::release(p);
       if (!seen)
-        game::removePed(p);
+        phone::drop(p), game::removePed(p);
       else
         game::wander(p);
     }
@@ -575,7 +645,7 @@ void buildAftermath(Vector3 at, std::vector<uint64_t> faces, int gen)
   made.on = true;
   made.at = mid;
   made.since = core::now();
-  auto person = [&](const std::vector<std::string>& models, float dx, float dy, uint32_t job) {
+  auto person = [&](const std::vector<std::string>& models, float dx, float dy, Job job) {
     if (gen != g_gen)
       return;
     const Vector3 spot = game::vec(mid.x + dx, mid.y + dy, mid.z);
@@ -587,22 +657,24 @@ void buildAftermath(Vector3 at, std::vector<uint64_t> faces, int gen)
     game::claim(p);
     game::ignoreWorld(p, true);
     made.people.push_back(p);
-    made.jobs.push_back({p, job});
+    Worker w;
+    w.p = p, w.job = job;
+    made.jobs.push_back(w);
   };
   auto face = [&]() -> std::vector<std::string> {
     return {core::fmt("0x%llX", (unsigned long long)faces[size_t(core::randInt(0, int(faces.size()) - 1))])};
   };
   // Investigators and an officer keeping people back.
-  person(duty::streetOfficers(code, false), 0.8f, 0.4f, kClipboard);
-  person(duty::streetOfficers(code, true), -1.2f, -0.2f, kNotebook);
-  person(duty::streetOfficers(code, false), 3.5f, -2.5f, kArms);
+  person(duty::streetOfficers(code, false), 0.8f, 0.4f, Job::Kneel);
+  person(duty::streetOfficers(code, true), -1.2f, -0.2f, Job::Watch);
+  person(duty::streetOfficers(code, false), 3.5f, -2.5f, Job::Watch);
   // The news crew, and people who've stopped to look.
   if (!faces.empty())
   {
-    person(face(), -5.f, 3.f, kCamera);
-    person(face(), -3.8f, 4.2f, kPhone);
-    person(face(), 4.5f, 3.8f, kPhonePhoto);
-    person(face(), 5.8f, 2.6f, kArms);
+    person(face(), -5.f, 3.f, Job::Film);
+    person(face(), -3.8f, 4.2f, Job::Call);
+    person(face(), 4.5f, 3.8f, Job::Film);
+    person(face(), 5.8f, 2.6f, Job::Read);
   }
   if (onRoad && gen == g_gen)
   {
@@ -671,12 +743,9 @@ void tickAftermath(double now)
   const float d = game::dist2d(game::pos(game::me()), g_aftermath.at);
   if (d > 260.f || now - g_aftermath.since > 600.0 || pursuit::active())
     return endAftermath();
-  if (now < g_aftermath.nextJob || d > 150.f)
-    return;
-  g_aftermath.nextJob = now + 6.0;
-  for (const auto& j : g_aftermath.jobs)
-    if (game::exists(j.first) && !game::dead(j.first) && !contacts::known(j.first) && !game::inScenario(j.first))
-      game::scenario(j.first, j.second);
+  if (d < 150.f)
+    for (Worker& w : g_aftermath.jobs)
+      doJob(w, now);
 }
 } // namespace
 

@@ -40,6 +40,9 @@ sideways. Play it with a controller or keyboard and mouse, and even talk to disp
 
 ## What's new in 0.9.12
 
+**0.9.13 is a quick fix on top of it, please update:** opening the police menu next to the car of somebody you'd stopped or arrested could
+crash LPDFR, and people at some scenes did pull-ups.
+
 ### 🔎 Evidence decides your cases
 In career mode a judge wants proof. Bag the gun they dropped, find casings and blood **with your flashlight**, take a **DNA sample** for
 the lab, and get people to talk. The more you have, the stronger the case. With only your word for it, most charges get thrown out.

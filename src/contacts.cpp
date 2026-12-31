@@ -4156,8 +4156,11 @@ Ped vehicleToSearch(Vehicle* car)
     if (!game::exists(c.vehicle) || !game::exists(c.ped) || game::vehicleOf(c.ped) == c.vehicle)
       continue;
     const float d = game::dist(me, game::pos(c.vehicle));
-    if (d < best)
-      best = d, owner = c.ped, *car = c.vehicle;
+    if (d >= best)
+      continue;
+    best = d, owner = c.ped;
+    if (car) // (the menu only asks whose it is)
+      *car = c.vehicle;
   }
   return owner;
 }

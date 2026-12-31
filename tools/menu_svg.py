@@ -67,7 +67,7 @@ PAGES = [
         ("l", "Controls"),
         ("l", "Lights, traffic and stations"),
         ("w", "Language", "English"),
-        ("w", "About and testing", "0.9.12"),
+        ("w", "About and testing", "0.9.13"),
     ], 3, "The look, prompts, units and the radar's size.", False),
 ]
 

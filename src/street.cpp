@@ -9,6 +9,7 @@
 // flagdown_minutes (6), accident_minutes (12).
 #include "police.h"
 #include "fleet.h"
+#include "phone.h"
 #include "radio.h"
 
 namespace street
@@ -18,7 +19,6 @@ namespace
 constexpr uint64_t kDriveStyle = 0x827750982531E41Cull; // SET_DRIVE_TASK_DRIVING_STYLE
 constexpr uint64_t kAbility = 0xFBD03A3C4E6A0057ull;    // SET_DRIVER_ABILITY
 constexpr uint64_t kFullBeam = 0x9408EC238C9C66B2ull;   // SET_VEHICLE_FULLBEAM
-constexpr uint32_t kPhone = 0x924F0761u, kPhonePhoto = 0xF7356024u;
 
 bool g_loaded = false, g_traffic = true, g_presence = true, g_flags = true, g_crashes = true;
 int g_backupChance = 30;
@@ -688,7 +688,7 @@ struct Crash
   std::vector<Ped> callers;
   Vector3 at{};
   int blip = 0;
-  double since = 0;
+  double since = 0, stand = 0;
   bool visited = false;
 } g_crash;
 double g_nextCrash = 0;
@@ -699,6 +699,7 @@ void endCrash()
   for (const Ped& p : g_crash.callers)
     if (game::exists(p))
     {
+      phone::use(p, phone::Use::None);
       game::unclaim(p);
       if (!contacts::known(p))
       {
@@ -814,11 +815,23 @@ void tickCrash(double now)
         game::claim(p);
         game::ignoreWorld(p, true);
         game::turnToFace(p, g_crash.b);
-        game::scenario(p, g_crash.callers.size() == 2 ? kPhonePhoto : kPhone);
+        game::standStill(p, 60000);
+        g_crash.stand = now + 50.0;
+        phone::use(p, g_crash.callers.size() == 2 ? phone::Use::Film : phone::Use::Call); // (never a scenario: some are gym moves)
       }
     return;
   }
   const float d = game::dist2d(game::pos(game::me()), g_crash.at);
+  for (const Ped& p : g_crash.callers)
+    if (!game::exists(p) || game::dead(p) || contacts::known(p)) // (you're talking to them)
+      phone::use(p, phone::Use::None);
+  if (now >= g_crash.stand)
+  {
+    g_crash.stand = now + 50.0;
+    for (const Ped& p : g_crash.callers)
+      if (game::exists(p) && !game::dead(p) && !contacts::known(p))
+        game::standStill(p, 60000);
+  }
   if (g_crash.stage == 2)
   {
     if (now - g_crash.since > 2.5)

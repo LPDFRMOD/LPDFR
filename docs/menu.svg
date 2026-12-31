@@ -180,7 +180,7 @@
 <text x="468" y="371.5" font-size="19" fill="#9fb0c8" text-anchor="end">English</text>
 <text x="63" y="405.5" font-size="19" fill="#d6deea">About and testing</text>
 <path d="M477 393 L483 399 L477 405" fill="none" stroke="#7f8da3" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="468" y="405.5" font-size="19" fill="#9fb0c8" text-anchor="end">0.9.12</text>
+<text x="468" y="405.5" font-size="19" fill="#9fb0c8" text-anchor="end">0.9.13</text>
 <rect x="60" y="422" width="426" height="1" fill="#fff" opacity="0.08"/>
 <circle cx="151.5" cy="439" r="10.5" fill="#141a26"/><circle cx="151.5" cy="439" r="9.5" fill="none" stroke="#5dc24b" stroke-width="2"/><text x="151.5" y="443.5" font-size="12" font-weight="700" fill="#5dc24b" text-anchor="middle">A</text>
 <text x="167" y="444" font-family="Bahnschrift, 'Segoe UI', Arial, sans-serif" font-size="14.5" fill="#9fb0c8">select</text>
