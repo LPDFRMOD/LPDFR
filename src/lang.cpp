@@ -214,9 +214,24 @@ void save()
   ini.save(core::iniPath());
 }
 
+void writeMissing();
+
+// Another file from here on: what the one before it had no line for goes into that one's own list, not into the new one's.
+void changeTo(const std::string& code)
+{
+  if (code == g_code)
+    return;
+  if (g_noting && g_code != "en")
+    writeMissing();
+  g_code = code;
+  std::lock_guard<std::mutex> lock(g_mx);
+  g_missing.clear();
+  g_missingWritten = 0;
+}
+
 void choose(const std::string& code)
 {
-  g_code = code;
+  changeTo(code);
   save();
   readNow();
 }
@@ -441,10 +456,11 @@ void load()
 {
   core::Ini ini;
   ini.load(core::iniPath());
-  g_code = ini.get("language", "en");
+  std::string code = ini.get("language", "en");
   // A file name, nothing else ("..\x" isn't one).
-  if (g_code.empty() || g_code.find_first_of("\\/:*?\"<>|") != std::string::npos)
-    g_code = "en";
+  if (code.empty() || code.find_first_of("\\/:*?\"<>|") != std::string::npos)
+    code = "en";
+  changeTo(code);
   g_noting = ini.geti("language_missing", 0) != 0;
   readNow();
 }

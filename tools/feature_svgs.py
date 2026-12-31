@@ -178,10 +178,11 @@ def pursuit():
                     0x3D7BFFFF)
     b += radio_card(0.012, 0.205, "DISPATCH", ["1 Robert 27, unit is deploying spikes", "ahead of the suspect in Little Havana."])
     # the pursuit section of the police menu
-    rows = [("Pursuit", None, "section"), ("Unknown male", "in vehicle  64 m", "row"), ("Spike strip ahead", None, "row"),
+    rows = [("Pursuit", None, "section"), ("Spike strip ahead", None, "row"),
             ("Roadblock ahead", None, "row"), ("Request PIT authorization", None, "row"),
-            ("Request pursuit units (2 with you)", None, "row"), ("Call off the pursuit", None, "row")]
-    card, _ = menu_card(0.80, 0.07, 0.19, "Main", rows, 2, crumbs="")
+            ("Request pursuit units (2 with you)", None, "row"), ("Unknown male", "in vehicle  64 m", "row"),
+            ("Call off the pursuit", None, "row")]
+    card, _ = menu_card(0.80, 0.07, 0.19, "Backup and units", rows, 1, crumbs="")
     b += card
     save("pursuit.svg", W, H, b)
 
@@ -195,7 +196,7 @@ def states():
     b = backdrop(W, H, street=False)
     bars = [
         ("10-11", 0xFFB020FF, "Traffic stop: Marco Delgado", "Ocean Beach  \u00b7  calls held"),
-        ("10-11", 0xFFB020FF, "Felony stop: Unknown male", "Little Havana  \u00b7  calls held"),
+        ("10-11", 0xFFB020FF, "Code 5 stop: Unknown male", "Little Havana  \u00b7  calls held"),
         ("10-15", 0xB07CFFFF, "2 prisoners in custody", "Vice-Dale  \u00b7  calls held"),
         ("ON PATROL", 0x2FBF71FF, "Patrolling Washington Beach", "Available for calls"),
     ]

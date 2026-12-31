@@ -390,6 +390,30 @@ inline float width(const std::string& s)
     w += wide(codepoint(s, i, &i)) ? 1.8f : 1.f;
   return w;
 }
+// How long a text of ours stays up to be read, in seconds: three words a second and a moment to see it. Chinese and the
+// like have no spaces between the words: five characters a second there.
+inline double readingTime(const std::string& s)
+{
+  int words = 0, signs = 0;
+  bool in = false;
+  for (size_t i = 0; i < s.size();)
+  {
+    const uint32_t c = codepoint(s, i, &i);
+    if (wide(c))
+      ++signs, in = false;
+    else if (c == ' ' || c == '\n')
+      in = false;
+    else if (!in)
+      ++words, in = true;
+  }
+  return std::max(4.5, std::min(10.0, double(words) / 3.0 + double(signs) / 5.0 + 1.5));
+}
+// How long the voices take over it (a dispatcher says ten to twelve letters a second), with a moment after. S: the
+// English, since that's what they speak whatever is on the screen.
+inline double speakingTime(const std::string& s)
+{
+  return double(letters(s)) / 11.5 + 2.0;
+}
 inline bool endsWide(const std::string& s)
 {
   size_t i = s.size();

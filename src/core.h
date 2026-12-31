@@ -19,7 +19,7 @@
 #include "main.h"
 
 #define MOD_NAME "LPDFR"
-#define MOD_VERSION "0.9.11"
+#define MOD_VERSION "0.9.12"
 #define MOD_DIR L"lpdfr"
 
 extern HMODULE g_module;
@@ -27,7 +27,7 @@ extern HMODULE g_module;
 namespace core
 {
 std::string fmt(const char* f, ...);
-// TRUE when all N bytes at P can be read. Asks Windows once a region, not once a page.
+// TRUE when all N bytes at P can be read. Reads one byte of each page through Windows (a bad address doesn't fault).
 bool readable(uint64_t p, size_t n);
 void log(const char* f, ...);
 // Writes buffered log lines out: at most every 250 ms (called each frame), or now with force (shutdown).
@@ -46,7 +46,7 @@ bool metric();
 void setMetric(bool on);
 void reloadUnits(); // read from lpdfr.ini again the next time they're asked for
 std::string distance(float metres);       // "320 ft", "0.4 mi" / "250 m", "1.2 km"
-std::string spokenDistance(float metres); // "about 300 feet", "about 2.5 miles" / "about 300 metres"
+std::string spokenDistance(float metres); // "about 300 feet", "about 2.5 miles" / "about 300 meters"
 float speedValue(float ms);               // m/s in mph or km/h
 const char* speedUnit();                  // "mph" / "km/h"
 std::string speed(float ms);              // "45 mph" / "72 km/h"

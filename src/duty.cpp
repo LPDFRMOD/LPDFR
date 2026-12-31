@@ -1,13 +1,17 @@
 #include "affairs.h"
+#include "armory.h"
 #include "arrestscene.h"
 #include "sobriety.h"
 #include "escort.h"
+#include "footage.h"
+#include "handsup.h"
 #include "carsetup.h"
 #include "police.h"
 #include "parking.h"
 #include "shiftscreen.h"
 #include "radio.h"
 #include "fleet.h"
+#include "stepout.h"
 #include "witness.h"
 
 namespace duty
@@ -28,6 +32,7 @@ float g_bookingRange = 80.f;
 double g_shiftStart = 0, g_nextWanted = 0;
 bool g_wantedSuppressed = false;
 Stats g_career, g_shift;
+bool g_read = false; // lpdfr.ini has been read (not yet: it's there, but another program had it)
 
 // A police department: where its station is, and the area code of its officers' ped models
 // (s_m_x_<code>_policeambient_00). Its jurisdiction is the part of the map closer to its station than to
@@ -167,7 +172,36 @@ void removePatrolCar()
 double g_arrived = -1e9;  // when you were last taken to a station: the street there takes a few seconds to load
 bool g_noCurb = false;    // there was no room for your car near you
 bool g_carOwed = false;   // so it's parked for you as soon as there is
+bool g_owedSwap = false;  // for the one you have, which is all right
+int g_owedTries = 0;      // there was room, and the game made none
 double g_nextOwed = 0;
+
+constexpr int kNewShifts = 3; // so many shifts you're told what you're issued and which keys do what
+stepout::Step g_getOut;       // out of the car first, then off duty
+
+// Your patrol car is here, and in one piece.
+bool haveCar()
+{
+  return game::exists(g_patrolCar) && !game::dead(g_patrolCar) && game::distTo(g_patrolCar) < 40.f;
+}
+
+void oweCar(bool swap, double in)
+{
+  g_carOwed = true;
+  g_owedSwap = swap;
+  g_owedTries = 0;
+  g_nextOwed = core::now() + in;
+}
+
+// You were taken away from it (you died): there's another where you are now.
+void carAfterRespawn()
+{
+  if (haveCar() || (!givePatrolCar && !game::exists(g_patrolCar)))
+    return;
+  core::log("patrol car: yours is %s: another one is parked here",
+            !game::exists(g_patrolCar) ? "gone" : core::fmt("%.0f m away", game::distTo(g_patrolCar)).c_str());
+  oweCar(false, 3.0); // (your weapons first, and the street has to load)
+}
 
 // Yours from now on: open, on your map, and it stays.
 void yourCar(const Vehicle& v)
@@ -304,8 +338,7 @@ void offerPatrolCar()
       return;
     if (g_noCurb)
     {
-      g_carOwed = true;
-      g_nextOwed = core::now() + 4.0;
+      oweCar(false, 4.0);
       core::notify("There's no room to park your patrol car here. It's parked for you as soon as there is.");
       return;
     }
@@ -314,23 +347,38 @@ void offerPatrolCar()
                "like it is parked for you.");
 }
 
-// The car there was no room for when the shift started, once you're somewhere with room. In another police car by
-// then, you have one.
+// The car there was no room for, when the shift started or you asked for one, once you're somewhere with room. In another
+// police car by then, or back at your own, you have one (unless you asked for another in its place).
 void owedTick(double now)
 {
   if (!g_carOwed || now < g_nextOwed)
     return;
   g_nextOwed = now + 4.0;
+  if (!g_on)
+  {
+    g_carOwed = false;
+    return;
+  }
+  if (game::dead(game::me()))
+    return;
   constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull;
   const Vehicle in = game::myVehicle();
+  const bool seated = game::exists(in) && !game::dead(in); // (a wreck is no car)
   // (A car LPDFR built is a plain one to the game.)
-  if (game::exists(in) && !fleet::madeHere(in) &&
-      !(game::has(kLawVehicle) && (vh::invoke<uint64_t>(kLawVehicle, in) & 0xFF)))
+  if (seated && !fleet::madeHere(in) && !(game::has(kLawVehicle) && (vh::invoke<uint64_t>(kLawVehicle, in) & 0xFF)))
     return; // (driving somebody's car: when you're out of it)
-  if (!g_on || game::exists(g_patrolCar) || game::exists(in))
+  if (!g_owedSwap && (seated || haveCar()))
+  {
+    core::log("patrol car: no other one needed: %s", seated ? "you're in a police car" : "yours is here");
     g_carOwed = false;
-  else if (!spawnPatrolCar() && !g_noCurb)
-    g_carOwed = false; // (there was room, but the game made none)
+    return;
+  }
+  if ((seated && game::speed(in) > 2.f) || (g_owedSwap && pursuit::active()))
+    return; // (not at a curb you're driving past, nor in place of the car you're in a chase with)
+  if (spawnPatrolCar() || g_noCurb || ++g_owedTries < 3)
+    return;
+  g_carOwed = false; // (there was room, but the game made none)
+  core::notify("No patrol car could be parked for you here. Try again near a road.");
 }
 
 // Getting into one of the game's own police cars near your station: its exact look (livery, paint, light
@@ -633,6 +681,8 @@ void loadStations(const core::Ini& ini)
     Station s{parts[0], float(atof(parts[1].c_str())), float(atof(parts[2].c_str())), float(atof(parts[3].c_str()))};
     s.locker = true;
     s.area = false; // the department stays the one whose area it's in
+    if (std::any_of(g_stations.begin(), g_stations.end(), [&](const Station& o) { return !o.builtIn && game::dist(spot(o), spot(s)) < 0.1f; }))
+      continue; // (the same one twice: an older version left it under its old number too)
     for (size_t k = 0; k < before.size(); ++k)
       if (game::dist(spot(before[k]), spot(s)) < 0.1f)
       {
@@ -658,6 +708,10 @@ void saveStations(core::Ini& ini)
   for (const Station& s : g_stations)
     if (!s.builtIn && n < kMaxStations)
       ini.set(core::fmt("station_%d", n++), core::fmt("%s|%.2f|%.2f|%.2f", s.name.c_str(), s.x, s.y, s.z));
+  // The numbers after the last one: with one taken out of the file, the rest have moved up and would be there twice.
+  for (; n < kMaxStations; ++n)
+    if (const std::string key = core::fmt("station_%d", n); !ini.get(key).empty())
+      ini.set(key, "");
 }
 }
 
@@ -665,6 +719,9 @@ void load()
 {
   core::Ini ini;
   ini.load(core::iniPath());
+  if (ini.unread && g_read)
+    return; // another program has it just now: what's in use stays
+  g_read = !ini.unread;
   input::load(ini);
   radio::load(ini);
   fleet::load(ini);
@@ -679,7 +736,10 @@ void load()
   givePatrolCar = ini.geti("patrol_car", 1) != 0;
   {
     // By name: the list may grow.
-    const std::string car = ini.get("undercover_car", ""), paint = ini.get("undercover_paint", "");
+    const std::string car = ini.get("undercover_car", "");
+    std::string paint = ini.get("undercover_paint", "");
+    if (paint == "Grey") // (as it was spelled up to 0.9.11)
+      paint = "Gray";
     g_undercover = -1, g_undercoverPaint = 0;
     for (int i = 0; i < careerrules::kUndercover; ++i)
       if (car == fleet::undercoverName(i))
@@ -703,6 +763,25 @@ void load()
 
 void save()
 {
+  if (!g_read)
+  {
+    // It couldn't be read at the start: what's in it comes first, or your record and settings would be written over with
+    // nothing. What you've done since then is added.
+    core::Ini there;
+    there.load(core::iniPath());
+    if (there.unread)
+      return; // still not: what you've done and changed meanwhile stays in use
+    const Stats since = g_career;
+    load();
+    if (!g_read)
+    {
+      g_career = since;
+      return;
+    }
+    g_career.arrests += since.arrests, g_career.citations += since.citations, g_career.warnings += since.warnings;
+    g_career.callouts += since.callouts, g_career.stops += since.stops, g_career.pursuits += since.pursuits;
+    g_career.shifts += since.shifts;
+  }
   core::Ini ini;
   ini.load(core::iniPath());
   input::save(ini);
@@ -750,18 +829,19 @@ void set(bool want)
     game::storyPaused(true);
     if (g_department.empty())
       g_department = jurisdiction();
-    core::notify("Dispatch: %s, %s is 10-8, in service. Stay safe out there.", shortName(g_department).c_str(),
-                 radio::callsign().c_str());
+    const bool fresh = g_career.shifts <= kNewShifts; // (every shift ever, career mode or not)
+    core::log("shift %d for %s%s", g_career.shifts, g_department.c_str(), fresh ? ": what's issued and the keys are told" : "");
     radio::call("show me ten eight.");
     radio::say(core::fmt("Copy %s, ten eight, in service in %s.", radio::callsignSpoken().c_str(),
                          radio::district(game::pos(game::me())).c_str()));
-    const int n = armory::equip(game::me());
+    const int n = armory::issue(game::me(), fresh);
     if (n == 0)
       core::notify("No duty weapons could be issued (see lpdfr.log).");
     offerPatrolCar();
-    core::notify("%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.",
-                 input::prompt(input::Action::Menu).c_str(), input::prompt(input::Action::Interact).c_str(),
-                 input::prompt(input::Action::Traffic).c_str(), input::prompt(input::Action::Radio).c_str());
+    if (fresh)
+      core::notify("%s: police menu. %s: pull over. %s: talk. %s: radio.", input::prompt(input::Action::Menu).c_str(),
+                   input::prompt(input::Action::Traffic).c_str(), input::prompt(input::Action::Interact).c_str(),
+                   input::prompt(input::Action::Radio).c_str());
   }
   else
   {
@@ -769,10 +849,13 @@ void set(bool want)
     criminals::clear();
     town::clear();
     witness::clear();
+    footage::clear();
     street::clear();
+    scene::clear(); // (before the chase and the stops: a driver you hold traffic with who is in one of those is left to it)
     pursuit::clear();
     transport::clear();
     escort::clear();
+    handsup::clear();
     sobriety::clear();
     arrestscene::clear();
     coroner::clear();
@@ -790,12 +873,11 @@ void set(bool want)
       game::neverWanted(false);
       g_wantedSuppressed = false;
     }
-    if (atStation() && !affairs::relieved())
-      core::notify("Sergeant: Good work today. Get some rest.");
     g_department.clear();
     g_pendingDept.clear();
     g_startCar = 0;
     g_carOwed = false;
+    g_getOut.cancel();
     const bool sentHome = affairs::relieved();
     career::shiftEnded();
     if (sentHome)
@@ -805,13 +887,18 @@ void set(bool want)
       radio::call("ten seven, end of watch.");
       radio::say(core::fmt("Copy %s, ten seven. Good work today.", radio::callsignSpoken().c_str()));
     }
-    ui::toast("End of watch: " + radio::callsign(),
-              {core::fmt("Time on duty: %d:%02d", int(core::now() - g_shiftStart) / 3600,
-                         (int(core::now() - g_shiftStart) / 60) % 60),
-               core::fmt("Arrests %d   Citations %d   Warnings %d", g_shift.arrests, g_shift.citations, g_shift.warnings),
-               core::fmt("Calls %d   Pursuits %d   Stops %d", g_shift.callouts, g_shift.pursuits, g_shift.stops),
-               career::shiftLine()},
-              10.0);
+    std::vector<std::string> lines = {
+        core::fmt("Time on duty: %d:%02d", int(core::now() - g_shiftStart) / 3600, (int(core::now() - g_shiftStart) / 60) % 60),
+        core::fmt("Arrests %d   Citations %d   Warnings %d", g_shift.arrests, g_shift.citations, g_shift.warnings),
+        core::fmt("Calls %d   Pursuits %d   Stops %d", g_shift.callouts, g_shift.pursuits, g_shift.stops), career::shiftLine()};
+    // How far it's got you ("412 of 500 XP to Senior Officer").
+    std::string rank, next;
+    float part = 0.f;
+    if (career::standing(&rank, &next, &part))
+      lines.push_back(next);
+    if (!sentHome && affairs::uncounted())
+      lines.push_back("Too short to count toward your probation.");
+    ui::toast("End of watch: " + radio::callsign(), lines, 10.0);
   }
   save();
 }
@@ -979,12 +1066,14 @@ void clearAfterDeath()
   criminals::clear();
   town::clear();
   street::clear();
+  scene::clear(); // (before the chase and the stops, as at the end of a shift)
   ambient::clear();
   tactics::clear();
   k9::clear();
   pursuit::clear();
   transport::clear();
   escort::clear();
+  handsup::clear();
   sobriety::clear();
   arrestscene::clear();
   coroner::clear();
@@ -1027,16 +1116,14 @@ void onRespawned()
         break;
       }
   rearmSoon(true);
+  carAfterRespawn();
   if (!s)
   {
-    core::notify("Back in service.");
     radio::say(core::fmt("All units, officer down. %s, ten eight.", radio::callsignSpoken().c_str()));
     return;
   }
-  const std::string where = shortName(s->name);
-  core::notify("You were taken to %s. Back in service.", where.c_str());
   radio::say(core::fmt("All units, officer down. %s is at %s, ten eight.", radio::callsignSpoken().c_str(),
-                       where.c_str()));
+                       shortName(s->name).c_str()));
 }
 
 // You're no longer the officer in uniform (the game gave you another character, or no new officer could be made).
@@ -1091,8 +1178,8 @@ void openUndercover()
   };
   ui::push({"Undercover cars", [](ui::Items& items) {
               const int now = undercoverNow();
-              items.push_back(ui::choice("Colour", fleet::undercoverPaints(), &g_undercoverPaint,
-                                         "The colours the game gives its own unmarked police cars. Pick the colour, then the car.",
+              items.push_back(ui::choice("Color", fleet::undercoverPaints(), &g_undercoverPaint,
+                                         "The colors the game gives its own unmarked police cars. Pick the color, then the car.",
                                          [](int) { save(); }));
               items.back().adjust = [step = items.back().adjust](int dir) {
                 step(dir);
@@ -1121,12 +1208,30 @@ void openUndercover()
             }});
 }
 
-void newPatrolCar()
+namespace
+{
+// Another patrol car: now, or as soon as there's room for it (owedTick, which says so if it never works out).
+void anotherCar(bool swap)
 {
   if (!g_on)
     return core::notify("Go on duty first.");
-  if (!spawnPatrolCar())
-    core::notify("No patrol car could be parked for you here. Try again near a road.");
+  g_carOwed = false;
+  if (spawnPatrolCar())
+    return;
+  core::log("patrol car: another one asked for, %s: later", g_noCurb ? "no curb with room here" : "but the game made none");
+  oweCar(swap, 4.0);
+  core::notify("There's no room to park your patrol car here. It's parked for you as soon as there is.");
+}
+} // namespace
+
+void newPatrolCar()
+{
+  anotherCar(true);
+}
+
+void askNewCar()
+{
+  anotherCar(haveCar()); // (yours is right here: then it's a swap all the same)
 }
 
 void addStationHere()
@@ -1152,6 +1257,15 @@ void addStationHere()
 
 void tick(double now)
 {
+  // lpdfr.ini couldn't be read at the start: asked for again each second, or you'd play on with a new install's settings.
+  static double s_readAgain = 0;
+  if (!g_read && now >= s_readAgain)
+  {
+    s_readAgain = now + 1.0;
+    save();
+    if (g_read)
+      core::log("settings: lpdfr.ini could be read now: your settings and record are back");
+  }
   static double nextBlipCheck = 0;
   if (now >= nextBlipCheck)
   {
@@ -1164,6 +1278,14 @@ void tick(double now)
 
   learnTick(now);
   owedTick(now);
+  if (g_getOut.waiting() && (!g_on || pursuit::active()))
+    g_getOut.cancel();
+  switch (g_getOut.tick(now))
+  {
+  case stepout::Now::Out: clockOut(); break;
+  case stepout::Now::Stuck: core::notify("Get out of your vehicle to change back, then go off duty."); break;
+  default: break;
+  }
   if (g_on && game::exists(g_patrolCar))
   {
     const bool in = game::myVehicle() == g_patrolCar;
@@ -1251,6 +1373,7 @@ void tick(double now)
         core::log("on duty again after dying: scene cleared, duty weapons re-issued");
         clearAfterDeath();
         armory::equip(game::me(), true);
+        carAfterRespawn();
       }
     }
     respectTick(now);
@@ -1524,8 +1647,15 @@ std::string keyFor(const std::string& dept)
 
 std::string startAgency()
 {
-  const std::string home = career::homeDepartment();
-  return home.empty() ? jurisdiction() : home;
+  const std::string home = career::homeDepartment(), last = career::lastDepartment();
+  if (home.empty())
+    return jurisdiction();
+  // In career mode the one you worked for last, as long as there is one by that name; else your own department.
+  if (!last.empty())
+    for (const std::string& n : agencyNames())
+      if (shortName(n) == shortName(last))
+        return n;
+  return home;
 }
 
 void chooseAgency(const std::string& dept)
@@ -1655,9 +1785,7 @@ void openClockIn()
   // Each time the page opens, the agency starts as the jurisdiction you're in (career mode: your own department).
   static const auto preselect = [] {
     const std::vector<std::string> names = agencyNames();
-    // Your own department once you have one (a transfer changes it), else whoever polices here.
-    const std::string home = career::homeDepartment();
-    const std::string here = home.empty() ? jurisdiction() : home;
+    const std::string here = startAgency();
     s_agency = 0;
     for (size_t i = 0; i < names.size(); ++i)
       if (shortName(names[i]) == shortName(here))
@@ -1690,7 +1818,7 @@ void openClockIn()
                 uniNames.push_back(u.label);
               s_uniform = std::max(0, std::min(int(unis.size()) - 1, s_uniform));
               items.push_back(ui::choice("Uniform", uniNames, &s_uniform,
-                                         "Choose for me: a " + sname + " officer (Settings > Officer picks male or female)."));
+                                         "Choose for me: a " + sname + " officer (male or female: Settings > You and your partners)."));
               const Station* st = homeStation();
               const bool ownStation = st && shortName(st->name) == sname;
               items.push_back(ui::toggle("Stay here", &s_stayHere,
@@ -1717,8 +1845,17 @@ void openClockIn()
                   carNames.push_back(m.name);
                 static int s_car = 0;
                 static std::string s_carDept;
+                static size_t s_carsOpen = 0; // (career mode switched on or off: the list is another one)
                 if (s_carDept != dept)
                   s_carDept = dept, s_car = 0;
+                else if (s_carsOpen != cars.size())
+                {
+                  s_car = 0;
+                  for (size_t i = 0; i < cars.size(); ++i)
+                    if (g_startCar && cars[i].key == g_startCar)
+                      s_car = int(i) + 1;
+                }
+                s_carsOpen = cars.size();
                 s_car = std::max(0, std::min(int(carNames.size()) - 1, s_car));
                 g_startCar = s_car > 0 ? cars[size_t(s_car - 1)].key : 0;
                 if (undercoverNow() < 0) // (an undercover car takes its place)
@@ -1731,7 +1868,7 @@ void openClockIn()
                                          [] { openUndercover(); }));
                 items.back().value = [] { return undercoverChoice(); };
               }
-              career::modeRow(items, [] { preselect(); });
+              career::modeRow(items, {});
               items.push_back(ui::section(""));
               items.push_back(ui::colored(ui::action("Start shift: " + sname,
                                                      s_stayHere ? "You change into uniform here and start your shift."
@@ -1758,7 +1895,13 @@ void clockOut()
 {
   // Your own character takes the officer's place where they stand: not inside a car.
   if (uniform::wearing() && game::inVehicle(game::me()))
-    return core::notify("Get out of your vehicle to change back, then go off duty.");
+  {
+    if (pursuit::active() || !g_getOut.begin())
+      core::notify("Get out of your vehicle to change back, then go off duty.");
+    else if (g_getOut.waiting())
+      ui::close();
+    return;
+  }
   uniform::takeOff();
   set(false);
 }

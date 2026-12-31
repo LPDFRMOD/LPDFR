@@ -8,6 +8,7 @@
 // the pattern hashes and the availability check from ViceNativeELS, MIT, licenses/ViceNativeELS-LICENSE.txt).
 // VIbrant hooks the game itself; here the same is done with the game's natives through ViceHook. Its code patch for
 // the horn branch is not used.
+#include "fleet.h"
 #include "police.h"
 
 #include <algorithm>
@@ -117,7 +118,7 @@ void scan(double now, const Vehicle& mine)
   std::vector<std::pair<float, Vehicle>> found;
   for (const Vehicle& v : game::nearbyVehicles(80.f, 96))
   {
-    if (v == mine || !game::sirenOn(v) || !policeCar(v, now))
+    if (v == mine || !game::sirenOn(v) || !policeCar(v, now) || fleet::held(v)) // (held: out of sight while it's built)
       continue;
     found.push_back({game::distTo(v), v});
   }

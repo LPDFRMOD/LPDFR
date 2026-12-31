@@ -134,17 +134,26 @@ int request(const wchar_t* verb, const std::wstring& path, const std::string& bo
       WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &code,
                           &len, WINHTTP_NO_HEADER_INDEX);
       status = int(code);
+      bool whole = true;
       for (;;)
       {
         DWORD avail = 0;
-        if (!WinHttpQueryDataAvailable(r, &avail) || avail == 0)
+        whole = WinHttpQueryDataAvailable(r, &avail) != FALSE;
+        if (!whole || avail == 0)
           break;
         const size_t at = out->size();
         out->resize(at + avail);
         DWORD got = 0;
-        if (!WinHttpReadData(r, &(*out)[at], avail, &got))
+        whole = WinHttpReadData(r, &(*out)[at], avail, &got) != FALSE;
+        out->resize(at + (whole ? got : 0));
+        if (!whole)
           break;
-        out->resize(at + got);
+      }
+      // The connection broke off half way: no answer. (Half a line would be saved, and said cut off from then on.)
+      if (!whole && status == 200)
+      {
+        status = 0;
+        out->clear();
       }
     }
     WinHttpCloseHandle(r);
@@ -422,7 +431,11 @@ std::vector<float> toSamples(const std::string& pcm)
 void load(const core::Ini& ini)
 {
   Locked l(true);
-  g_key = ini.get("elevenlabs_key");
+  const std::string key = ini.get("elevenlabs_key");
+  // (The settings read again with the same key: the voices that have spoken on it still have, and a unit keeps its own.)
+  if (key != g_key)
+    g_ready.clear();
+  g_key = key;
   g_on = ini.geti("elevenlabs", 1) != 0;
   g_model = ini.get("elevenlabs_model", kModel);
   g_dispatcher = ini.get("elevenlabs_dispatcher_voice");
@@ -433,7 +446,6 @@ void load(const core::Ini& ini)
   g_accountMen.clear();
   g_accountWomen.clear();
   g_gone.clear();
-  g_ready.clear();
   g_libraryWorks = false;
   g_library = ini.geti("elevenlabs_library", 1) != 0;
   g_cacheMb = std::max(0, ini.geti("voice_cache_mb", 300));
@@ -647,7 +659,7 @@ std::vector<float> speak(const std::string& line, const std::string& voiceId, Mo
     if (n >= 3)
       g_restUntil = GetTickCount64() + (refused(status) ? kRestRefusedMs : kRestMs);
     core::log("elevenlabs: speech failed (HTTP %d%s)%s", status,
-              status == 401 ? ": check elevenlabs_key" : status == 429 ? ": too many requests or out of credits" : "",
+              money ? ": out of credits" : status == 401 ? ": check elevenlabs_key" : status == 429 ? ": too many requests or out of credits" : "",
               n < 3 ? "" : refused(status) ? "; only saved lines and Windows voices for 30 min" : "; only saved lines and Windows voices for 5 min");
     return saved();
   }
@@ -750,8 +762,10 @@ void wake(const volatile long& stop)
       if (i < list->size())
       {
         const std::string& id = (*list)[i].id;
-        if (there(cachePath(id, kind, kLine)))
+        const std::wstring file = cachePath(id, kind, kLine);
+        if (there(file))
         {
+          touch(file); // (nobody ever says it: it would be the first one cleared away, and paid for again)
           Locked l(true);
           g_ready.insert(id);
         }

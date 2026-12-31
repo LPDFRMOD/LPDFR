@@ -4,11 +4,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <map>
+#include <vector>
 
 namespace cards
 {
@@ -103,27 +103,63 @@ const std::map<uint32_t, std::string>& added()
   if (!s_read)
   {
     s_read = true;
-    const auto list = std::filesystem::path(core::iniPath()).parent_path() / "cards" / "plates.txt";
-    std::ifstream in(list);
-    std::string part, name;
-    while (in >> part >> name)
+    std::wstring list = core::iniPath();
+    list = list.substr(0, list.find_last_of(L"\\/") + 1) + L"cards\\plates.txt";
+    if (FILE* in = _wfopen(list.c_str(), L"r"))
     {
-      char* end = nullptr;
-      const unsigned long id = std::strtoul(part.c_str(), &end, 16);
-      if (id != 0 && *end == '\0' && part.size() <= 8 && name.size() <= 64 &&
-          name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos)
-        s_map[uint32_t(id)] = name;
+      char line[160];
+      while (std::fgets(line, sizeof(line), in))
+      {
+        unsigned id = 0;
+        char name[65] = {}, more = 0;
+        if (std::sscanf(line, "%8x %64[A-Za-z0-9_-] %c", &id, name, &more) == 2 && id != 0)
+          s_map[id] = name;
+      }
+      std::fclose(in);
     }
   }
   return s_map;
 }
 } // namespace
 
-void ready(const std::string& name)
+namespace
 {
-  const int id = art(name);
-  if (id >= 0)
-    preloadTextures(&id, 1);
+void preload(const std::vector<std::string>& names)
+{
+  std::vector<int> ids;
+  for (const std::string& n : names)
+    if (const int id = art(n); id >= 0)
+      ids.push_back(id);
+  if (!ids.empty())
+    preloadTextures(ids.data(), int(ids.size()));
+}
+} // namespace
+
+void ready(const hud::PlateCard& p)
+{
+  if (!p.design.empty())
+    preload({"plates/" + p.design, "glyphs"});
+}
+
+void ready(const hud::IdCard& c)
+{
+  const std::string who = c.sex == "F" ? "woman" : "man";
+  std::vector<std::string> names{c.cls == "ID" ? "idcard" : "license", who, who + "_cut"};
+  if (c.donor)
+    names.push_back("donor");
+  preload(names);
+}
+
+bool have(const hud::IdCard& c)
+{
+  return art(c.cls == "ID" ? "idcard" : "license") >= 0;
+}
+
+std::string shown(const std::string& design)
+{
+  if (art("plates/" + design) >= 0)
+    return design;
+  return art("plates/LeonidaOranges") >= 0 ? "LeonidaOranges" : "";
 }
 
 std::string design(uint32_t style)
@@ -131,13 +167,13 @@ std::string design(uint32_t style)
   if (const auto it = added().find(style); it != added().end())
     return it->second;
   const auto it = std::lower_bound(std::begin(kStyles), std::end(kStyles), style, [](const Style& s, uint32_t x) { return s.part < x; });
-  return it != std::end(kStyles) && it->part == style ? it->name : "Unknown";
+  return it != std::end(kStyles) && it->part == style ? it->name : kUnknown;
 }
 
 bool isStyle(uint32_t part, int* number)
 {
   *number = 0;
-  if (design(part) != "Unknown")
+  if (design(part) != kUnknown)
     return true;
   const auto it = std::lower_bound(std::begin(kNumbered), std::end(kNumbered), part, [](const Numbered& s, uint32_t x) { return s.part < x; });
   if (it == std::end(kNumbered) || it->part != part)
@@ -146,36 +182,38 @@ bool isStyle(uint32_t part, int* number)
   return true;
 }
 
-uint32_t plateInk(const std::string& name)
+namespace
 {
-  // Use dark equivalents for white and yellow ink on the light fallback background.
-  constexpr uint32_t kInk[] = {0x17232BFF, 0x0B6B45FF, 0x303844FF, 0x902D2DFF, 0x224C7BFF, 0x645524FF};
-  const Design* d = find(name);
-  return d && d->colour < int(std::size(kInk)) ? kInk[d->colour] : 0x0B6B45FF;
+const std::string kSet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-"; // as they stand in glyphs.png
+auto glyphPart()
+{
+#ifdef VICEHOOK_BUILDING
+  return drawImagePart;
+#else
+  return imagePart();
+#endif
+}
+} // namespace
+
+bool can(const hud::PlateCard& p)
+{
+  if (p.design.empty() || art("plates/" + p.design) < 0)
+    return false;
+  const Design* d = find(p.design);
+  if (d && d->colour >= 6)
+    return p.text.empty();
+  return art("glyphs") >= 0 && glyphPart() && std::all_of(p.text.begin(), p.text.end(), [](unsigned char c) {
+           return c == ' ' || kSet.find(char(std::toupper(c))) != std::string::npos;
+         });
 }
 
 bool plate(const hud::PlateCard& p, float x, float y, float w, float h, float aspect, float alpha)
 {
-  if (p.design.empty())
+  if (!can(p))
     return false;
   const Design* d = find(p.design);
-  const int colour = d ? d->colour : 0;
-  if (colour >= 6 && !p.text.empty())
-    return false;
-  const int back = art("plates/" + p.design);
-  if (back < 0)
-    return false;
-  static const std::string kSet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
-  const int glyphs = colour < 6 ? art("glyphs") : -1;
-#ifdef VICEHOOK_BUILDING
-  const auto glyph = drawImagePart;
-#else
-  const auto glyph = imagePart();
-#endif
-  if (colour < 6 && (glyphs < 0 || !glyph || std::any_of(p.text.begin(), p.text.end(), [](unsigned char c) {
-        return c != ' ' && kSet.find(char(std::toupper(c))) == std::string::npos;
-      })))
-    return false;
+  const int colour = d ? d->colour : 0, back = art("plates/" + p.design), glyphs = colour < 6 ? art("glyphs") : -1;
+  const auto glyph = glyphPart();
   drawImage(back, x, y, w, h, alpha);
   if (colour >= 6)
     return true;
@@ -222,6 +260,7 @@ bool license(const hud::IdCard& c, float x, float y, float w, float h, float asp
     return false;
   static const int s_bold = createFont("Arial", 700, FALSE), s_hand = createFont("Segoe Script", 400, FALSE);
   // The card is laid out at 1012 by 638.
+  (void)aspect;
   auto X = [&](float v) { return x + v / 1012.f * w; };
   auto Y = [&](float v) { return y + v / 638.f * h; };
   // Text on its base line; made smaller where it wouldn't fit in `room`.
@@ -233,7 +272,6 @@ bool license(const hud::IdCard& c, float x, float y, float w, float h, float asp
       z *= room / 1012.f * w / wide;
     drawTextFont(s.c_str(), X(px), Y(base) - z * 0.905f, z, fade(col, alpha), 0, font);
   };
-  (void)aspect;
   constexpr uint32_t kInk = 0x14181AFF, kRed = 0xC22A2EFF;
   drawImage(back, x, y, w, h, alpha);
   if (photo >= 0)
@@ -252,7 +290,7 @@ bool license(const hud::IdCard& c, float x, float y, float w, float h, float asp
   if (!only)
     put("NONE", 426, 391, 27, kInk), put(c.cls, 936, 151, 32, kInk);
   put(c.eyes, 692, 391, 27, kInk);
-  if (!only && c.status == "Valid")
+  if (!only && c.safe)
     put("SAFE DRIVER", 344, 445, 25, kRed);
   if (c.donor && art("donor") >= 0)
     drawImage(art("donor"), X(606), Y(420), 150.f / 1012.f * w, 30.f / 638.f * h, alpha);

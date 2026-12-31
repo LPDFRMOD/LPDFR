@@ -2,6 +2,7 @@
 // Some turn into an officer calling for help or a pursuit: get there (Radio menu > Respond sets the route) and the
 // scene is real. lpdfr.ini: dispatch_incidents=0 turns it off, dispatch_minutes=N how often one starts (default 4).
 #include "police.h"
+#include "booking.h"
 #include "fleet.h"
 #include "radio.h"
 #include "incidents.h"
@@ -139,7 +140,7 @@ void advance(Incident& i, double now)
   case Stage::NeedsHelp:
     radio::unit(i.unit, core::fmt("%s, I need another unit at %s, now!", i.unit.c_str(), i.place.c_str()));
     radio::say(core::fmt("All units, officer needs assistance at %s, %s.", i.place.c_str(), where.c_str()));
-    core::notify("%s needs help at %s. Radio menu > Respond.", i.unit.c_str(), i.place.c_str());
+    core::notify("%s needs help at %s. Respond from the police menu.", i.unit.c_str(), i.place.c_str());
     i.blip = game::blipAdd(i.at, "blip_style_enemy", nullptr);
     break;
   case Stage::Pursuit:
@@ -148,7 +149,7 @@ void advance(Incident& i, double now)
     i.to = to ? game::vec(to->x, to->y, to->z) : i.at;
     radio::unit(i.unit, core::fmt("%s, I'm in pursuit from %s!", i.unit.c_str(), i.place.c_str()));
     radio::say(core::fmt("All units, %s is in pursuit in %s. Any unit able to join?", i.unit.c_str(), where.c_str()));
-    core::notify("%s is in a pursuit. Radio menu > Respond to join.", i.unit.c_str());
+    core::notify("%s is in a pursuit. Join from the police menu.", i.unit.c_str());
     i.blip = game::blipAdd(i.at, "blip_style_enemy", "blip_car");
     i.report = now + 25.0;
     break;
@@ -201,10 +202,17 @@ bool joinPursuit(const Incident& i, double now)
   return true;
 }
 
+// Stopped, in custody, in a chase or booked (on the way to jail, no longer in your custody): not this scene's to let go.
+bool taken(const Ped& s)
+{
+  return contacts::isStopped(s) || contacts::inCustody(s) || pursuit::involves(s) ||
+         (!contacts::known(s) && (transport::carrying(s) || booking::has(s)));
+}
+
 void abandon(Ped officer, Vehicle car, std::vector<Ped> suspects)
 {
   for (Ped& s : suspects)
-    if (game::exists(s) && !contacts::isStopped(s) && !contacts::inCustody(s) && !pursuit::involves(s))
+    if (game::exists(s) && !taken(s))
     {
       contacts::dropSuspect(s);
       game::ignoreWorld(s, false);
@@ -327,7 +335,7 @@ void finish(bool helped, const char* why)
         !game::dead(g_scene.car))
     {
       for (Ped& s : loose)
-        if (game::exists(s) && !contacts::isStopped(s) && !contacts::inCustody(s) && !pursuit::involves(s))
+        if (game::exists(s) && !taken(s))
         {
           contacts::dropSuspect(s);
           game::ignoreWorld(s, false);
@@ -449,14 +457,21 @@ bool enabled()
   return g_enabled;
 }
 
+// (On your way there counts: 4 of the first 6 had a call offered on top.)
 bool engaged()
 {
-  return g_scene.on || g_making;
+  return g_scene.on || g_making ||
+         std::any_of(g_list.begin(), g_list.end(), [](const Incident& i) { return i.accepted && joinable(i.stage); });
 }
 
 std::vector<Ped> hostiles()
 {
-  return g_scene.on && !g_scene.pursuit ? g_scene.suspects : std::vector<Ped>{};
+  std::vector<Ped> out;
+  if (g_scene.on && !g_scene.pursuit)
+    for (const Ped& s : g_scene.suspects)
+      if (game::exists(s) && !game::dead(s) && !contacts::inCustody(s) && !contacts::isStopped(s))
+        out.push_back(s);
+  return out;
 }
 
 std::vector<Ped> officers()
@@ -466,6 +481,18 @@ std::vector<Ped> officers()
     out.push_back(g_scene.officer);
   return out;
 }
+
+namespace
+{
+// You're working with people: who goes where can wait until you're done.
+bool handsFull(double now)
+{
+  std::string title, where;
+  float dist = 0.f;
+  bool code3 = false;
+  return callouts::status(&title, &dist, &where, &code3) == 3 || contacts::stoppedCount() > 0 || now - contacts::lastTalk() < 10.0;
+}
+} // namespace
 
 void tick(double now)
 {
@@ -482,12 +509,37 @@ void tick(double now)
   if (g_next == 0)
     g_next = now + core::randFloat(40.f, 90.f);
   const bool talking = voice::transmitting();
+  // Routine radio of the others waits, a little apart, so that it doesn't all come the moment you're done. What asks for
+  // you (a unit in trouble or in a chase, and how it ends) comes through.
+  const bool full = handsFull(now);
+  static double s_fullSince = 0;
+  if (full != (s_fullSince != 0))
+  {
+    if (!full && now - s_fullSince > 30.0)
+      core::log("dispatch: the other units kept quiet for %.0f s", now - s_fullSince);
+    s_fullSince = full ? now : 0;
+  }
+  if (full)
+  {
+    if (now >= g_next)
+      g_next = now + core::randFloat(15.f, 40.f);
+    for (Incident& i : g_list)
+      if (now >= i.until && !joinable(i.stage))
+        i.until = now + core::randFloat(5.f, 20.f);
+  }
   if (now >= g_next && !talking)
   {
     g_next = now + double(g_minutes) * 60.0 * core::randFloat(0.6f, 1.4f);
     if (g_list.size() < 2 && !pursuit::active())
       create(now);
   }
+  // You took a call or are in a chase of your own since you said you'd come: the route on the map is that one's.
+  static int s_routes = 0;
+  const int routes = (callouts::active() ? 1 : 0) | (pursuit::routed() ? 2 : 0);
+  if (routes & ~s_routes)
+    for (Incident& i : g_list)
+      i.accepted = false;
+  s_routes = routes;
   const Vector3 here = game::pos(game::me());
   for (size_t k = 0; k < g_list.size();)
   {
@@ -504,7 +556,7 @@ void tick(double now)
       else if (const Place* to = placeNear(i.at, 600.f, 1800.f))
         i.to = game::vec(to->x, to->y, to->z);
       game::blipMove(i.blip, i.at);
-      if (now >= i.report && !talking)
+      if (now >= i.report && !talking && (!full || i.accepted))
       {
         i.report = now + 25.0;
         radio::unit(i.unit, core::fmt("%s, still in pursuit, now in %s!", i.unit.c_str(), radio::district(i.at).c_str()));
@@ -560,6 +612,7 @@ void addRows(ui::Items& items)
                        }
                    }),
         ui::kAmber));
+    items.back().now = ui::worth::kAssist;
   }
 }
 

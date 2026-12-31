@@ -54,9 +54,10 @@ inline float step(float d)
 }
 
 // Does telling them what happened settle it? They don't send it then. medics: you called an ambulance. armed: your gun is out.
-inline bool persuaded(bool death, bool medics, bool armed, int temper, float r)
+// camera: yours has been recording, and they can see it is.
+inline bool persuaded(bool death, bool medics, bool armed, int temper, float r, bool camera = false)
 {
-  float p = 0.35f + (medics ? 0.25f : 0.f) - (death ? 0.25f : 0.f) - (armed ? 0.2f : 0.f) - 0.004f * float(temper - 50);
+  float p = 0.35f + (camera ? 0.15f : 0.f) + (medics ? 0.25f : 0.f) - (death ? 0.25f : 0.f) - (armed ? 0.2f : 0.f) - 0.004f * float(temper - 50);
   p = std::max(0.02f, std::min(0.85f, p));
   return r < p;
 }

@@ -35,6 +35,11 @@ struct Asked
 };
 std::vector<Asked> g_asked;
 
+bool askedBefore(const Ped& p, const std::string& text)
+{
+  return std::any_of(g_asked.begin(), g_asked.end(), [&](const Asked& a) { return a.ped == p && a.text == text; });
+}
+
 int bumpAsked(const Ped& p, const std::string& text)
 {
   for (Asked& a : g_asked)
@@ -167,7 +172,7 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
                         1));
   else if (call == "fight")
     add("Who started this?", one({"Not me! Ask them!", "They jumped me first.", "It's nothing, we're friends.",
-                                  "He swung first, everybody saw it.", "Does it matter? It's done."},
+                                  "They swung first, everybody saw it.", "Does it matter? It's done."},
                                  2));
   else if (call == "suspicious" || call == "trespass")
     add("What are you doing here?",
@@ -250,7 +255,7 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
                                         : uh(one({"I panicked.", "I didn't know I hit anything!", "I was going to call it in."}, 35), nervous));
   else if (call == "reckless" || call == "racing")
     add("Were you racing someone?", hostile ? one({"Racing? In this?", "Maybe. You'll never catch him now."}, 36)
-                                            : one({"No, no racing.", "It was a friendly thing, nobody got hurt.", "He started it at the light."}, 36));
+                                            : one({"No, no racing.", "It was a friendly thing, nobody got hurt.", "They started it at the light."}, 36));
   else if (call == "shots" || call == "armed")
     add("Did you fire a weapon tonight?", r.armed ? (hostile ? one({"Lawyer.", "You see me with a gun?"}, 37) : uh("No... no, I didn't fire anything.", true))
                                                   : one({"No! I was ducking like everyone else.", "I don't even own a gun."}, 37));
@@ -258,7 +263,7 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
     add("When were you last in court?", hostile ? one({"None of your business.", "Ask the judge."}, 38)
                                                 : uh(one({"Last year? I lose track.", "I had a date coming up, I think.", "I don't remember."}, 38), nervous));
   else if (call == "officer")
-    add("Do you know you just assaulted a police officer?", hostile ? one({"He started it.", "Good."}, 39)
+    add("Do you know you just assaulted a police officer?", hostile ? one({"They started it.", "Good."}, 39)
                                                                     : one({"I didn't know he was police, I swear!", "I'm sorry, I lost it."}, 39));
   else if (!call.empty())
     add("What happened here?", hostile ? one({"Nothing. Go away.", "You tell me, you're the cop."}, 40)
@@ -436,6 +441,9 @@ std::vector<Question> forPed(const Ped& p, bool stopped, bool custody, const Veh
         !r.warrant.empty() ? uh(one({"I don't think so.", "Not that I know of.", "No. Why, does it say I do?"}, 46),
                                 nervous || hostile)
                            : one({"No, never been in trouble.", "No.", "Never even had a parking ticket."}, 46));
+  // (Of the call's own questions cases.cpp knows it: some are worth asking twice.)
+  for (size_t i = story.size(); i < q.size(); ++i)
+    q[i].asked = askedBefore(p, q[i].text);
   return q;
 }
 

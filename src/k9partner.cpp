@@ -287,6 +287,7 @@ void putIn(const Vehicle& v, int seat, double now)
 {
   dogs::letGo(g_dog);
   game::clearTasks(g_dog, true);
+  shutDoor(); // (opened for it, and it didn't get that far)
   g_car = v, g_seat = seat, g_side = seat == 1 ? -1.f : 1.f;
   g_fixed = false;
   fix(g_car, seatPose(), false);
@@ -432,6 +433,12 @@ void inCar(const Ped& me, double now, float dt)
   else if (g_outSince == 0)
     g_outSince = now;
   const bool job = g_job == Job::Chase || g_job == Job::Sniff || g_job == Job::SniffThem || g_job == Job::Pet;
+  if (g_job == Job::Stay && !(mine == g_car) && game::distTo(g_dog) > 150.f && !game::inSight(g_dog))
+  {
+    // (As on foot: told to stay, it sat in the car you left for the rest of the shift.)
+    core::notify("%s comes after you.", g_name.c_str());
+    setJob(Job::None, now);
+  }
   bool leave = g_leaving || job;
   if (!leave && out && g_job != Job::Stay && now - g_outSince > 0.7)
   {
@@ -792,11 +799,35 @@ void guard(double now)
 }
 
 // ---- Petting it ----
-void petting(const Ped& me, double now)
+uint32_t petDict(const Ped& me)
 {
   const bool male = !game::has(kIsMale) || PED::IS_PED_MALE(me) != FALSE;
-  const uint32_t dict = core::joaat(male ? "gameplay@creatures@land@mammal@dog@x-large@interaction@male@pat"
-                                         : "gameplay@creatures@land@mammal@dog@x-large@interaction@female@pat");
+  return core::joaat(male ? "gameplay@creatures@land@mammal@dog@x-large@interaction@male@pat"
+                          : "gameplay@creatures@land@mammal@dog@x-large@interaction@female@pat");
+}
+
+// You want something else of it halfway: it's no longer fixed to you, and your own clip ends too. (Told to stay, come or
+// sniff, it stayed fixed in front of you, wherever you went.)
+void stopPetting()
+{
+  if (g_job != Job::Pet)
+    return;
+  const Ped me = game::me();
+  const uint32_t dict = petDict(me);
+  if (g_petting == 2)
+  {
+    anim::stop(me, {dict, core::joaat("pat_01")});
+    anim::stop(g_dog, {dict, core::joaat("pat_01_animal")});
+  }
+  if (g_petting > 0)
+    loose();
+  anim::drop(dict);
+  g_petting = 0;
+}
+
+void petting(const Ped& me, double now)
+{
+  const uint32_t dict = petDict(me);
   const anim::Clip yours{dict, core::joaat("pat_01")}, its{dict, core::joaat("pat_01_animal")};
   // In front of you, looking at you: read off the clip, your hand is on its head there.
   const Pose place{0.08f, 0.95f, g_high - kPersonHigh, 180.f};
@@ -943,6 +974,8 @@ void goneTick()
 void walkOff()
 {
   dogs::letGo(g_dog);
+  if (g_shutAt == 0)
+    shutDoor(); // (sent home as it was about to get in)
   if (!game::inSight(g_dog))
     takeAway(g_dog);
   else
@@ -979,6 +1012,16 @@ void bring()
     return core::notify("%s is already with you.", g_name.c_str());
   if (career::refused(Kit::K9Partner))
     return;
+  if (g_leaving && game::exists(g_dog) && !game::dead(g_dog))
+  {
+    // Sent home a moment ago and still in the car: it stays. (A second dog was made, and nobody saw to this one again.)
+    g_leaving = false;
+    g_blip = game::blipAdd(game::pos(g_dog), "blip_style_friendly", "blip_npc_target");
+    game::blipColour(g_blip, {"color_blue"});
+    game::blipScale(g_blip, 0.6f);
+    core::log("k9 partner: stays after all");
+    return core::notify("%s is with you.", g_name.c_str());
+  }
   bringIt(false);
 }
 
@@ -989,7 +1032,7 @@ void sendHome()
     return forget();
   game::blipRemove(g_blip);
   if (g_job == Job::Pet)
-    loose(), dogs::letGo(g_dog), g_petting = 0;
+    stopPetting(), dogs::letGo(g_dog);
   setJob(Job::None, core::now());
   if (g_where == Where::Foot)
     return walkOff();
@@ -1012,8 +1055,7 @@ void sendAfter()
     return core::notify("Nobody for %s to go after.", g_name.c_str());
   g_target = t;
   g_called = true;
-  if (g_job == Job::Pet)
-    loose(), g_petting = 0;
+  stopPetting();
   dogs::letGo(g_dog);
   setJob(Job::Chase, now);
   core::notify("%s is after %s!", g_name.c_str(), persona::name(t).c_str());
@@ -1029,6 +1071,7 @@ void sniff()
   const Ped p = game::exists(v) ? Ped{} : personHere();
   if (!game::exists(v) && !p.valid())
     return core::notify("%s sniffs people you stopped and their cars: stand by one.", g_name.c_str());
+  stopPetting();
   dogs::letGo(g_dog);
   g_called = true;
   g_noseAt = 0;
@@ -1053,6 +1096,7 @@ void stay()
 {
   if (!present())
     return core::notify("Your K9 partner isn't with you.");
+  stopPetting();
   setJob(Job::Stay, core::now());
   core::notify("%s stays there.", g_name.c_str());
 }
@@ -1062,6 +1106,7 @@ void heel()
   if (!present())
     return core::notify("Your K9 partner isn't with you.");
   g_called = true;
+  stopPetting();
   dogs::rise(g_dog, core::now());
   setJob(Job::None, core::now());
   core::notify("%s comes to you.", g_name.c_str());
@@ -1084,6 +1129,7 @@ void addRows(ui::Items& items)
   const std::string& n = g_name;
   items.push_back(ui::section(core::fmt("%s, your K9 partner", n.c_str())));
   if (const Ped t = quarry(now); t.valid() && g_job != Job::Chase)
+  {
     items.push_back(ui::colored(ui::action(core::fmt("Send %s after %s", n.c_str(), persona::name(t).c_str()),
                                            "It runs them down and keeps them on the ground until you cuff them.",
                                            [] {
@@ -1091,11 +1137,14 @@ void addRows(ui::Items& items)
                                              sendAfter();
                                            }),
                                 ui::kRed));
+    items.back().now = ui::worth::kSendDog;
+  }
   if (g_job != Job::Sniff && g_job != Job::SniffThem)
   {
     const bool car = game::exists(k9::carHere());
     const Ped p = car ? Ped{} : personHere();
     if (car || p.valid())
+    {
       items.push_back(ui::colored(ui::action(car ? core::fmt("%s: sniff the car", n.c_str())
                                                  : core::fmt("%s: sniff %s", n.c_str(), persona::name(p).c_str()),
                                              "It sits down when it smells drugs or contraband: probable cause for a search.",
@@ -1104,6 +1153,8 @@ void addRows(ui::Items& items)
                                                sniff();
                                              }),
                                   ui::kAmber));
+      items.back().now = ui::worth::kDogSniff;
+    }
   }
   if (g_where == Where::Car && !game::inVehicle(game::me()))
     items.push_back(ui::action(core::fmt("Let %s out of the car", n.c_str()), "It comes to your side.", [] { heel(); }));
@@ -1234,6 +1285,10 @@ void tick(double now)
   const bool driving = game::exists(mine) && game::speed(mine) > 1.5f;
   if (game::exists(mine) != g_wasDriving)
     g_wasDriving = !g_wasDriving, g_next = 0; // (in or out of a car just now: told anew at once)
+  // The door opened for it is shut again when you drive off or get out before it's in. (It stayed open, and the next car's
+  // wasn't opened for it.)
+  if (!g_shut && g_shutAt == 0 && !(game::exists(mine) && mine == g_door && game::speed(mine) <= 3.f))
+    shutDoor();
   switch (g_job)
   {
   case Job::Chase: return chase(now);

@@ -1,7 +1,12 @@
 # Settings (`lpdfr.ini`)
 
 `mods\lpdfr\lpdfr.ini` holds LPDFR's settings. Most are in the in-game **Settings** menu; the rest are here.
-Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` is off.
+Edit the file while the game is closed. `1` is on, `0` is off.
+
+`lpdfr reload` in the ViceHook console reads the file again while you play, but not all of it. These are only read when LPDFR
+starts: most of `backup_...`, `ems_...` and `units_...`, career mode, criminals, other units' incidents, the street and the
+neighborhood, crimes on patrol, `suspects_run`, `smart_pull_over`, `copy_my_car`, `search_areas`, `aim_light`, Discord,
+updates and the player count.
 
 ## General
 | Setting | Default | What it does |
@@ -12,6 +17,10 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `never_wanted_on_duty` | `1` | Other police leave you alone on duty. |
 | `show_prompts` | `1` | Button prompts at the bottom of the screen. |
 | `prompts` | `auto` | Prompt buttons: `auto` (the device you used last), `keyboard` or `pad`. |
+| `screen_look` | `standard` | How LPDFR looks on the screen: `standard`, or `bare` for only words and more of the street (also *Settings > Screen > Screen look*). |
+| `hide_when_paused` | `1` | Everything LPDFR draws is gone while the game is paused or another program is in front. `0` leaves it on the screen. |
+| `xp_bar` | `1` | In career mode a bar at the top of the screen shows the XP you've just earned and what's left to the next rank (also *Settings > Screen > XP bar*). `0`: no bar. |
+| `units` | `imperial` | Speeds and distances everywhere LPDFR shows or says them: `imperial` (mph, feet, miles) or `metric` (km/h, meters, kilometers). Also *Settings > Screen > Units*. |
 | `pad_hold` | `1` | While LPDFR uses the D-pad, A and B (cross, circle), the game doesn't. `1`: on a PlayStation controller the game's own actions on them are switched off too, for launchers that read it directly. `0`: ViceHook's way only. `2`: only by switching the actions off, on any controller (for testing). |
 | `language` | `en` | The translation in use: the name of its file in `mods\lpdfr\lang\` without `.tsv` ([Translating](Translating.md)). |
 | `language_missing` | `0` | `1`: texts the translation has no line for are listed in a `.missing.tsv` file beside it. |
@@ -34,15 +43,19 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `criminals` | `1` | People you arrested, cited or lost can turn up again. |
 | `criminal_minutes` | `8` | About how often one of them may turn up. |
 | `bolo_delay_minutes` | `15` | The soonest a suspect who got away is seen again (up to three times this). |
-| `dispatch_incidents` | `1` | Other units' incidents on the radio, some of which you can join. `0`: the old radio chatter. |
+| `dispatch_incidents` | `1` | Other units' incidents on the radio, some of which you can join. `0`: made-up radio chatter instead (`radio_chatter`). |
 | `dispatch_minutes` | `4` | About how often a new incident starts. |
+| `evidence` | `1` | In career mode a judge goes by the evidence you have: things to find with your flashlight, DNA samples and the lab ([more](Career-and-BOLOs.md#evidence)). `0`: none of it, and charges are judged as before. |
 | `career_discipline` | `1` | In career mode, people who see you hurt someone for nothing film you or report you, and it leads to hearings. `0`: nobody does. |
+| `bodycam_pictures` | `1` | With a body camera plugin, in career mode: a complaint keeps up to ten pictures of your screen from when it happened, for the hearing. They stay on this PC, in `mods\lpdfr\bodycam`, and are deleted with the complaint. `0`: only the words. |
 | `career_dismissal` | `1` | On a final warning the board can end your career, and it starts over. `0`: you're demoted at worst. |
 | `career_unlocks` | `1` | In career mode, equipment and special units open up with your record, cars with your rank. `0`: everything from the start. |
 | `smart_traffic` | `1` | Pulled-over drivers avoid other cars; traffic slows at your stops. |
 | `police_presence` | `1` | Speeders slow for your car; corner deals break up. Not for an undercover car with its lights off. |
 | `rolling_backup_chance` | `30` | Percent of traffic stops another car checks on. `0`: never. |
+| `code_five_stops` | `1` | A stopped car that comes back stolen or wanted becomes a Code 5 stop: your backup orders everyone out at gunpoint. `0`: they only cover you. |
 | `suspects_run` | `1` | Stopped people with a warrant, a stolen car and the like sometimes run, drive off or fight. `0`: they go along with it. |
+| `walk_backwards` | `1` | Someone with their hands up who's told *Walk back to me* turns their back to you and walks backwards. `0`: they walk toward you, facing you. |
 | `smart_pull_over` | `1` | Drivers look for a place off the lanes to stop, and move over again when they're still in one. `0`: the old way, at the game's own side of the road. |
 | `copy_my_car` | `1` | *Copy my car*: a stopped driver does what your patrol car does. `0`: not in the menus. |
 | `flagdowns` | `1` | People flag you down. |
@@ -71,7 +84,8 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `duty_weapon_light` | `1` | Fit the weapon light on the duty K17. |
 | `aim_light` | `1` | The K17's light comes on while you aim. |
 | `duty_holster` | `1` | Police holster animations for your sidearm. |
-| `holster_keep` | `1` | Your sidearm stays in its holster until you draw it, after a car ride too. `0` leaves it to the game. |
+| `holster_keep` | `1` | Your sidearm can be seen in its holster: after a car ride and some animations the game leaves it there unseen, and LPDFR shows it again. It never draws it, only you do. `0` leaves it to the game. |
+| `holster_parts` | `1` | The gun LPDFR hangs in the holster is put together from the pistol's real parts. `0` hangs the game's plain gray block. |
 | `radio_animation` | `2` | Your hand goes to your shoulder microphone while you talk on the radio. `1`: on foot only. `0`: never. |
 | `patrol_car` | `1` | A patrol car of your own at the start of a shift. |
 | `start_screen` | `1` | The start of shift screen, with your officer beside the car. `0`: a page in the police menu instead. |
@@ -92,15 +106,16 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | --- | --- | --- |
 | `radar_key` | `J` | Key that turns the radar on and off (`none` for no key). |
 | `radar_lock_key` | `L` | Key that locks and unlocks the front target. |
-| `radar_units` | `mph` | `mph` or `kmh`. |
+| `radar_on` | `0` | How you left the radar. `1`: it's on again the first time you drive a police car each shift. |
+| `radar_units` | `mph` | `mph` or `kmh`. The old setting: it only counts while there's no `units` in the file (*Settings > Screen > Units* writes that one). |
 | `radar_tolerance` | `5` | How far over the road's limit counts as speeding (`8` in km/h). |
 | `radar_default_limit` | `45` | The limit used where a road has none (`70` in km/h). |
 | `radar_alert` | `0` | Also alert at this speed whatever the limit (`0`: off). |
 | `radar_range` | `160` | How far the antennas read (m, 40 to 300). |
-| `radar_look` | `lpdfr` | How the radar and the plate reader look and sound: `lpdfr` or `wraith`, a Wraith ARS 2X (also *Settings > Radar look*). |
-| `radar_size` | `100` | How big the radar and the plate reader are, in percent (40 to 160), in either look (also *Settings > Radar size*). |
-| `plate_reader` | `1` | The plate reader comes on with the radar. `0`: never (also *Radio > Plate reader*). |
-| `plate_reader_tags` | `1` | The plate and what came back for it over the car, in the radar's marker or for a moment by itself. `0`: not shown; a stolen car or a wanted owner is always marked (also *Radio > Show the car it read*). |
+| `radar_look` | `lpdfr` | How the radar and the plate reader look and sound: `lpdfr` or `wraith`, a Wraith ARS 2X (also *Settings > Screen > Radar look*). |
+| `radar_size` | `100` | How big the radar and the plate reader are, in percent (40 to 160), in either look (also *Settings > Screen > Radar size*). |
+| `plate_reader` | `1` | The plate reader comes on with the radar. `0`: never (also *Your car and gear > Plate reader*). |
+| `plate_reader_tags` | `1` | The plate and what came back for it over the car, in the radar's marker or for a moment by itself. `0`: not shown; a stolen car or a wanted owner is always marked (also *Your car and gear > Show the car it read*). |
 
 ## Backup on scene
 | Setting | Default | What it does |
@@ -108,7 +123,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `backup_idle_scenarios` | `0` | `1`: officers on scene with nothing to do play the game's animations (notes, phone, photos). Off by default: some looked like gym moves. Off, they stand by and watch the scene. |
 | `backup_idle_skip` | | Scenario hashes (comma separated) officers on scene won't play. Each one played is logged as `backup: officer on scene plays scenario ...`. |
 | `backup_guard` | `1` | Walk away from a prisoner and one unit on scene stays with them until you're back. `0`: off. |
-| `backup_clear_traffic` | `1` | Traffic in the way of a unit coming to you is taken off the road where you aren't looking (Settings > World > Clear traffic for units). Each car taken is logged as `clearway: ...`. `0`: off. |
+| `backup_clear_traffic` | `1` | Traffic in the way of a unit coming to you is taken off the road where you aren't looking (Settings > Lights, traffic and stations > Clear traffic for units). Each car taken is logged as `clearway: ...`. `0`: off. |
 | `backup_style_code3` | `4018023F` | The driving flags (hex) of a unit responding Code 3: brakes for cars and people it can't get round, steers round and overtakes, doesn't wait at lights. |
 | `backup_style_code2` | `001040BF` | The same for Code 2: drives with the traffic, steers round what stands in its lane. |
 | `backup_your_road` | `1` | Units, the K9 car and the transport car drive in along the road you came by, behind your parked car (in the log: `approach: ...`). `0`: by the game's own route, as before. |
@@ -129,14 +144,14 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | `ems_transport` | `1` | Someone badly hurt (or brought back) walks to the ambulance with a medic and is driven to hospital. `0`: everyone is treated on scene. |
 | `ems_brief` | `1` | A medic walks over and tells you what they did before the unit leaves. `0`: a notice only. |
 | `arrest_animations` | `1` | You, backup, your partner and the tactical team cuff people with the game's own arrest animations: on their feet, on the ground, or after a tackle. The same for taking the cuffs off and for a pat down. `0`: all of it happens at once, and nobody is tackled. |
-| `sobriety_animations` | `1` | The field sobriety test and the breathalyzer (for someone on foot) with the game's own animations. `0`: you get the result at once. |
+| `sobriety_animations` | `1` | The field sobriety test and the breathalyzer (for someone on foot) with the game's own animations. `0`: the field test gives you its result at once, and the breathalyzer is just held out to them. |
 | `drunk_walk` | `1` | Someone drunk you're dealing with sways and staggers on their feet. `0`: they stand and walk like anyone else. |
 | `coroner` | `1` | When EMS can't revive someone, the coroner is called and collects the body. `0`: the body stays. |
 | `coroner_in_view` | `1` | If the game won't let the body lie on the gurney, it's taken away while the attendants stand over it, even with you watching. `0`: only when you aren't looking. |
 | `coroner_body_up` | `0` | Moves the body up (or down, negative) on the gurney, in metres. |
 | `ems_line_up` | `1` | At a traffic stop, or with your car parked along the road, the ambulance pulls up in line behind your car as backup does. `0`: it stops at the roadside near the patient. |
 | `escort_by_arm` | `1` | You, transport officers and backup take a prisoner by the arm with the game's own animation and walk them. `0`: the prisoner walks along beside you, as before. |
-| `k9_partner` | `0` | `1`: your own police dog joins you every shift (Settings > K9 partner; in career mode once it's unlocked). |
+| `k9_partner` | `0` | `1`: your own police dog joins you every shift (Settings > You and your partners > K9 partner; in career mode once it's unlocked). |
 | `k9_name` | `Rex` | Its name, up to 20 characters: any name you like. |
 | `k9_breed` | `0` | `0`: Belgian Malinois. `1`: German shepherd. |
 | `k9_dog_rides` | `1` | The K9 rides in the back of the handler's car and gets out with them. `0`: it appears beside the car on arrival, as before. |
@@ -147,6 +162,7 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `lightbar` | `1` | Siren button in stages: lights only, lights and siren, off. |
+| `lightbar_lights_only` | `1` | The stage with only the lights. `0`: the siren button is the game's own, without stages. |
 | `lightbar_quick_off` | `0.4` | Seconds for a double tap to switch the lights off (`0`: no double tap). |
 | `lightbar_off_key` | `O` | Key that switches everything off (`none` for no key). |
 | `lightbar_stick_blip` | `0` | `1`: pushing the left stick up blips the siren again. |
@@ -177,21 +193,22 @@ Edit the file while the game is closed (or use `lpdfr reload`). `1` is on, `0` i
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `radio_voice` | `1` | The dispatcher speaks. |
-| `radio_chatter` | `1` | Other calls in the county between yours. |
-| `ped_voices` | `game` | People talk out loud. |
+| `radio_chatter` | `1` | Made-up calls in the county between yours. Only heard with `dispatch_incidents = 0`: otherwise the other units on the radio are real ones. |
+| `ped_voices` | `game` | `game`: people talk out loud, with an ElevenLabs voice if you have a key, else with a Windows one. `windows`: the same, and the few lines `game` only shows as subtitles are spoken too. `off`: subtitles only, for your officer as well. |
 | `officer_voice` | `1` | Your officer says your questions and radio calls out loud. |
-| `voices_outside` | `1` | People's voices come from where they stand, with the street around them. `0`: the plain recording in both ears (also *Settings > Voices from where they stand*). |
+| `voices_outside` | `1` | People's voices come from where they stand, with the street around them. `0`: the plain recording in both ears (also *Settings > Sound and voice > Voices from where they stand*). |
 | `sounds` | `1` | Radio chirps, tones and menu sounds. |
 | `radio_volume` | `80` | Volume of the dispatcher and LPDFR's sounds (%). |
 | `elevenlabs_key` and others | | See [Radio and voices](Radio-and-Voices.md). |
 
 ## Tow truck
-The tow unit is a flatbed: the game's Yankee with its car carrier body. The car is drawn up onto the deck and goes with the truck.
+The tow unit is a flatbed: the game's Yankee with its car carrier body. The driver backs the car up two ramps onto the deck, and it goes with the truck. Nothing longer than 7.5 m fits on it.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `tow_body` | `flatbed` | `flatbed`: the Yankee with the car carrier body, the car loaded onto its deck. `hook`: the Yankee as the wrecker, the car hung behind it (as before). |
-| `tow_load_animation` | `1` | The car is dragged behind the truck and drawn up onto the deck. `0`: it is put on the deck in one go. |
+| `tow_load_animation` | `1` | The car goes to the truck on its own wheels, up two ramps and onto the deck. `0`: it is put on the deck in one go. |
+| `tow_driver_drives` | `1` | The driver gets in at the car's wheel and backs it onto the deck. A car that can't be driven (on its roof, burnt out) is pulled up by the winch. `0`: always the winch. |
 | `tow_load_tilt` | `1` | The car tilts as it climbs onto the deck. `0`: it stays level (if it ever tilts the wrong way). |
 | `tow_bed_adjust` | `0` | Raises (or, below 0, lowers) the car on the deck or the trailer (m). |
 | `tow_deck_height` | | Height of the deck above the truck's middle (m). Empty: measured on the truck, else `0.28` from the game's data. |
@@ -216,7 +233,8 @@ The tow unit is a flatbed: the game's Yankee with its car carrier body. The car 
 | --- | --- | --- |
 | `partner` | `0` | `1`: an officer rides with you every shift (Settings: Partner). |
 | `patrol_events` | `1` | Crimes on patrol: things happen near you between calls. `0` turns them off. |
-| `patrol_event_minutes` | `4` | Roughly how often something happens on patrol. |
+| `patrol_event_minutes` | `10` | Roughly how often something happens on patrol (1 to 60). |
+| `patrol_event_quiet_minutes` | `3` | Nothing happens until you've been free this long (1 to 30). |
 
 ## Discord status
 | Setting | Default | What it does |
@@ -231,12 +249,12 @@ clears when you close the game.
 ## Updates
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `check_updates` | `1` | When the game starts, ask GitHub whether a newer LPDFR is out. If so you get a notification and an **Update available** row at the top of the police menu that opens the download page. Nothing is downloaded for you. `0` turns it off. |
+| `check_updates` | `1` | When the game starts, ask GitHub whether a newer LPDFR is out. If so you get a notification and **Update available** beside *Settings* in the police menu, with a row that opens the download page. Nothing is downloaded for you. `0` turns it off. |
 
 ## Player count
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `player_count` | `1` | Counts you among the people playing LPDFR right now. The number is on the website, in the README and at the end of the Settings page in the police menu. `0` turns it off. |
+| `player_count` | `1` | Counts you among the people playing LPDFR right now. The number is on the website, in the README and under *Settings > About and testing* in the police menu. `0` turns it off. |
 | `player_count_server` | LPDFR's | The address of the counter. Only change it if you run your own (`server/count.py`). |
 
 While you play, LPDFR sends the counter a random number about every 2 minutes. The number is made up when the game starts
@@ -250,4 +268,12 @@ These hold what LPDFR learned and your progress. Leave them alone unless you wan
 - `real_cars_<department>`, `lightbar_preset_<model>`, `police_liveries`, `dept_look_*`: department vehicles;
 - key bindings (`key_*`, `pad_*`, `pad_modifier`, `pad_layout`);
 - `recent_calls`: the calls dispatch gave you lately, held back so they don't come round again soon;
-- `career_*`: your career stats.
+- `station_1` to `station_7`: stations you added (`Name|x|y|z`; you can change the name);
+- `patrol_car_models`: what the motor pool hands out; `motorpool_x`, `motorpool_y` and `motorpool_z`: where its officer stands;
+- `start_uniform_<agency>`, `start_car_<agency>`: what you last picked on the start of shift screen;
+- `plugins_off`: the plugins you turned off;
+- `told_investigations`: `1` once you've been told how to work a call; delete the line to be told again;
+- `holster_ways`: `0` once asking the game to show your holstered gun did nothing, twice; delete the line to have it try again;
+- `career_arrests`, `career_stops` and the like: your stats of all time. Career mode itself (rank, certifications, unlocks,
+  discipline) is in `career.ini` beside this file; `last_department` in it is the agency you worked for last, when it wasn't
+  your own.

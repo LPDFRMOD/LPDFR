@@ -47,6 +47,52 @@ inline bool opens(uint32_t c)
   return false;
 }
 
+// Costly: a press on it can't be taken back.
+enum class Kind { Heading, Text, Action, Costly };
+
+// The rows that are, by their labels as the code has them (the English): the highlight never comes to one of these by
+// itself.
+inline bool costly(const std::string& label)
+{
+  for (const char* t : {"10-99", "Code 4", "Call off", "Call it off", "Cancel t", "Decline the call", "Delete it", "End my shift",
+                        "Forget patrol cars", "Go off duty", "Let go with a warning", "Release"})
+    if (label.rfind(t, 0) == 0)
+      return true;
+  return label.rfind("Send ", 0) == 0 && label.size() > 10 && label.compare(label.size() - 5, 5, " home") == 0; // (a partner)
+}
+
+// The row a page opens on: the first one that does something, past the few lines above it that are only there to read. A
+// page that begins with more of those, or with a costly row under them, opens at its top.
+constexpr int kTextsAbove = 3;
+inline int firstRow(const std::vector<Kind>& rows)
+{
+  int texts = 0, first = -1;
+  for (int i = 0; i < int(rows.size()) && texts <= kTextsAbove; ++i)
+  {
+    if (rows[size_t(i)] == Kind::Action)
+      return i;
+    if (rows[size_t(i)] == Kind::Costly && first >= 0)
+      return first;
+    if (rows[size_t(i)] == Kind::Text)
+      ++texts, first = first < 0 ? i : first;
+  }
+  return std::max(0, first);
+}
+
+// The row under the highlight went and another one stands there now (AT): a costly one makes way for the nearest above it
+// that isn't, or else below.
+inline int landOn(const std::vector<Kind>& rows, int at)
+{
+  const int n = int(rows.size());
+  if (at < 0 || at >= n || rows[size_t(at)] != Kind::Costly)
+    return at;
+  for (int step : {-1, 1})
+    for (int i = at + step; i >= 0 && i < n; i += step)
+      if (rows[size_t(i)] == Kind::Action || rows[size_t(i)] == Kind::Text)
+        return i;
+  return at;
+}
+
 // Words into lines no wider than WIDTH; a word wider than that is broken. Never empty.
 inline std::vector<std::string> wrap(const std::string& text, float width, const Measure& measure)
 {

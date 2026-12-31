@@ -585,13 +585,16 @@ std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot)
   return "";
 }
 
-// The gun in your hands put away and drawn again, so the game builds it from its parts as they are now.
+// The gun in someone's hands put away and drawn again, so the game builds it from its parts as they are now. Yours is only put
+// away: it's built from them when you draw it.
 void redraw(const Ped& p, uint32_t weapon)
 {
   uint64_t cur = 0;
   vh::invoke<uint64_t>(0x465FE2ABC5781BB4ull, p, reinterpret_cast<Any>(&cur), int32_t(0), FALSE);
   if (uint32_t(cur) != weapon)
     return;
+  if (p == game::me())
+    return holster::emptyHands(p);
   WEAPON::SET_CURRENT_PED_WEAPON(p, 0xA2719263u, TRUE, 0, FALSE, FALSE, 0);
   game::waitFrame();
   game::waitFrame();

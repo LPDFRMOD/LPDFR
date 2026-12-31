@@ -68,7 +68,7 @@
   <section class="scene">
     <div class="hold"><div class="copy">
       <h2>Dispatch has a call</h2>
-      <p>There are 35 kinds, from bar fights to carjackings, at places where they’d happen. What you ask people can make them confess, run or fight.</p>
+      <p>There are 59 kinds, from bar fights to carjackings, at places where they’d happen. What you ask people can make them confess, run or fight.</p>
       <div class="radio" aria-live="polite">
         <strong data-call-title>Shoplifter</strong>
         <p data-call-text>Security at 247 Gas in Belville reports a shoplifter who just ran out.</p>
@@ -128,7 +128,7 @@
   <section class="scene last">
     <div class="hold"><div class="copy">
       <h2>Finish the shift in court</h2>
-      <p>Call medics, a K9, a prisoner van or a tow truck when you need one. Everyone you book goes before a judge a few minutes later: dropped, a plea, a fine, probation, jail or prison.</p>
+      <p>Call medics, a K9, a car for your prisoners or a tow truck when you need one. Everyone you book goes before a judge a few minutes later. In career mode the judge wants evidence: the gun they dropped, casings you find with your flashlight, a DNA match.</p>
     </div></div>
   </section>
 </div>
@@ -180,6 +180,7 @@
   <h2>What’s on your screen</h2>
   <div class="grid">
     <figure><div class="shot low"><img src="ui/traffic-stop.svg" width="1600" height="900" loading="lazy" alt="A traffic stop: name plates over the driver and passenger, a marker for a witness off screen, the driver’s answer as a subtitle and the button prompts"></div><figcaption>A stop: who’s who, and what they say</figcaption></figure>
+    <figure class="full"><div class="shot whole"><img src="ui/evidence.jpg" width="1700" height="800" loading="lazy" alt="Evidence cards for a pistol, blood and a DNA match, a suspect’s page with how strong each charge is, and what the judge made of a case"></div><figcaption>Career mode: what you found, how strong the case is, and what the judge made of it</figcaption></figure>
     <figure><div class="shot"><img src="ui/pursuit.svg" width="1600" height="560" loading="lazy" alt="A vehicle pursuit: the status bar, Air One and dispatch on the radio, pursuit tactics in the police menu and a spike strip across the road"></div><figcaption>A pursuit: the radio, the tactics and the spikes</figcaption></figure>
     <figure><div class="shot wide"><img src="ui/reports.svg" width="1600" height="420" loading="lazy" alt="Report cards for a K9 alert, a court result and a crime on patrol, and the partner’s line as a subtitle"></div><figcaption>Reports, and your partner’s word of warning</figcaption></figure>
   </div>
@@ -189,9 +190,9 @@
   <h2>Install</h2>
   <div class="cols">
     <ol>
-      <li><strong>Get the newest ViceHook first</strong>, even if you already have one. LPDFR needs version 0.36.0 or newer, and it isn’t in LPDFR’s zip. <a href="https://github.com/0x000NULL/vicehook/releases/latest">Download ViceHook</a> and copy <code>bin\ViceHook.dll</code> into your game’s mods folder, over the old one.</li>
+      <li><strong>Get the newest ViceHook first</strong>, even if you already have one. LPDFR needs version 0.36.0 or newer, and it isn’t in LPDFR’s zip. <a href="https://github.com/0x000NULL/vicehook/releases/latest">Download ViceHook</a> and copy <code>bin\ViceHook.dll</code> into your game’s mods folder, over the old one. That folder is wherever your <code>ViceHook.dll</code> is now. The first time, with VODKA it’s <code>mods</code> next to <code>vodka.exe</code>, with larp <code>%LOCALAPPDATA%\larp\mods</code>, or <code>mods</code> next to <code>larp.exe</code> if you have one.</li>
       <li><strong>Download LPDFR’s zip</strong> and unpack it anywhere.</li>
-      <li><strong>Copy <code>LPDFR.asi</code></strong> into the mods folder, over the old one if you’re updating. Your settings are kept.</li>
+      <li><strong>Copy <code>LPDFR.asi</code></strong> into the mods folder, over the old one if you’re updating, and the zip’s <code>cards</code> folder into <code>mods\lpdfr</code>. Your settings are kept.</li>
       <li><strong>Load story mode.</strong> LPDFR starts by itself and shows how to open its menu.</li>
     </ol>
     <div class="need">
@@ -236,6 +237,13 @@
     <div>
       <h3><a href="https://github.com/LPDFRMOD/6LS">6LS siren control</a></h3>
       <p>A siren box for your patrol car: lights without siren, a siren you cycle tone by tone, an air horn, turn signals and a control head on screen.</p>
+    </div>
+    <div>
+      <a href="https://github.com/LPDFRMOD/LPDFR-Body-Camera"><img src="https://raw.githubusercontent.com/LPDFRMOD/LPDFR-Body-Camera/main/images/banner.jpg" loading="lazy" alt="LPDFR Body Camera, a body camera for GTA VI"></a>
+    </div>
+    <div>
+      <h3><a href="https://github.com/LPDFRMOD/LPDFR-Body-Camera">LPDFR Body Camera</a></h3>
+      <p>A camera on your officer’s chest that records your calls, stops and pursuits, with a red light and a stamp on screen while it does.</p>
       <h3><a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/SDK.md">Make your own plugin</a></h3>
       <p>Plugins can add callouts and menu rows, call backup, and react to every stop, arrest and verdict. New calls can also be written in a plain text file, no code needed.</p>
     </div>
@@ -246,6 +254,7 @@
 <footer>
   <div class="wrap">
     <p class="links">
+      <a href="https://discord.gg/nenkF5Sz7C">Discord</a>
       <a href="https://github.com/LPDFRMOD/LPDFR/issues">Report a bug</a>
       <a href="https://github.com/LPDFRMOD/LPDFR/blob/master/docs/wiki/Home.md">Wiki</a>
       <a href="https://github.com/LPDFRMOD/LPDFR">Source code</a>

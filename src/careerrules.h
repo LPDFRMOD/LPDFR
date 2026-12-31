@@ -11,8 +11,9 @@ struct Sheet
 {
   int arrests = 0, citations = 0, warnings = 0, callouts = 0, stops = 0, pursuits = 0, shifts = 0;
   int bolo = 0, assists = 0, commendations = 0;
-  int bonus = 0, penalty = 0; // points added by commendations' work, taken by hearings
+  int bonus = 0, penalty = 0; // points for courses and stolen cars found, and those hearings took
 };
+constexpr int kCourse = 40, kStolenCar = 10; // into the bonus
 
 inline int xp(const Sheet& s)
 {
@@ -135,7 +136,7 @@ inline const Issue& issue(Kit k)
       {"Undercover Bison 1800", "An unmarked pickup truck with lights all round.", &Sheet::shifts, 0, "shifts", 4},
       {"Undercover Gauntlet", "An unmarked muscle car with lights all round: the fastest of them.", &Sheet::shifts, 0, "shifts", 5},
       {"K9 partner", "Your own police dog: it rides with you, sniffs out drugs and brings runners down. Turn it on in Settings, or ask "
-                     "for it on the radio page.",
+                     "for it under Backup and units.",
        &Sheet::arrests, 15, "arrests"}};
   static_assert(sizeof(kList) / sizeof(kList[0]) == size_t(Kit::Count), "one row for each kit");
   return kList[int(k) % int(Kit::Count)];

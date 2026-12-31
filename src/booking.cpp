@@ -40,6 +40,9 @@ struct Officer
   double since = 0, deadline = 0, next = 0;
   double slowSince = 0, seenAt = 0;
   int tries = 0;
+  Vector3 spot{}; // on the way in: where they last got to, and when
+  double spotAt = 0;
+  int stuck = 0; // ... and how often they stood there for too long
 };
 
 struct Prisoner
@@ -298,7 +301,9 @@ void setStep(Officer& o, Step s, double now, double limit)
   o.since = o.next = o.seenAt = now; // (not seen for a while: counted from here)
   o.deadline = now + limit;
   o.slowSince = 0;
-  o.tries = 0;
+  o.tries = o.stuck = 0;
+  o.spot = game::pos(o.ped);
+  o.spotAt = now;
 }
 
 // The back door they sit at, room to open it.
@@ -496,7 +501,7 @@ bool officerTick(Officer& o, double now)
     if (bookrules::inside(now - o.since, now - o.seenAt, toDoor < 3.f, game::distTo(o.ped)))
     {
       core::log("booking: %s taken inside after %.0f s, %.0f m from the door%s", game::ref(o.who).c_str(), now - o.since, toDoor,
-                seen ? ", in your view (out of time)" : "");
+                now - o.since > bookrules::kWalkIn ? " (out of time: as soon as you looked away)" : "");
       const Ped who = o.who;
       drop(who);
       takeAway(who);
@@ -512,11 +517,28 @@ bool officerTick(Officer& o, double now)
       if (g_probe < 0 && o.tries++ < 2)
         startLooking();
     }
+    if (game::dist2d(at, o.spot) > 2.f)
+      o.spot = at, o.spotAt = now;
+    else if (bookrules::stuck(now - o.spotAt, toDoor))
+    {
+      // Not by the arm from here on (the two of them don't get through everywhere), then another way in as well.
+      ++o.stuck;
+      o.spotAt = now;
+      core::log("booking: officer %s and %s get nowhere, %.0f m from the door: %s", game::ref(o.ped).c_str(), game::ref(o.who).c_str(),
+                toDoor, o.stuck == 1 ? "they walk behind the officer now" : "another way in is looked for");
+      escort::letGo(o.who, "they get nowhere like this");
+      if (o.stuck > 1 && g_probe < 0)
+        startLooking();
+      game::clearTasks(o.ped, false);
+      game::follow(o.who, o.ped, game::vec(0.5f, -0.7f, 0.f), 1.f);
+      o.next = now + 0.3;
+      return true;
+    }
     if (now < o.next || (arm && !escort::settled(o.who)))
       return true;
     o.next = now + 4.0;
     const float apart = game::dist2d(at, game::pos(o.who));
-    if (!arm && apart < 2.3f && now - o.since < 60.0 && now - o.since > 1.0 && escort::take(o.ped, o.who)) // (it had to let go)
+    if (!arm && o.stuck == 0 && apart < 2.3f && now - o.since < 60.0 && now - o.since > 1.0 && escort::take(o.ped, o.who)) // (it had to let go)
     {
       game::clearTasks(o.ped, false);
       o.next = now + 0.5;
@@ -629,6 +651,10 @@ bool has(const Ped& p)
 std::string hudLine()
 {
   int waiting = 0;
+  float nearest = 1e9f; // the first one on the way
+  for (const Officer& o : g_officers)
+    if (o.step == Step::Coming && game::exists(o.ped))
+      nearest = std::min(nearest, game::distTo(o.ped));
   for (const Prisoner& q : g_prisoners)
     waiting += std::none_of(g_officers.begin(), g_officers.end(),
                             [&](const Officer& o) { return o.who == q.ped && (o.step == Step::Take || o.step == Step::In); })
@@ -636,7 +662,8 @@ std::string hudLine()
                    : 0;
   if (waiting == 0)
     return "";
-  return waiting == 1 ? "An officer is coming out for your prisoner" : "Officers are coming out for your prisoners";
+  return std::string(waiting == 1 ? "An officer is coming out for your prisoner" : "Officers are coming out for your prisoners") +
+         (nearest < 1e8f ? "  " + core::distance(nearest) : std::string());
 }
 
 void tick(double now)
@@ -667,9 +694,12 @@ void tick(double now)
     if (!alive(q.ped))
     {
       core::log("booking: %s is %s", game::ref(q.ped).c_str(), game::exists(q.ped) ? "dead" : "gone");
-      game::unclaim(q.ped);
-      if (game::exists(q.ped))
-        game::release(q.ped);
+      if (q.filed) // (not booked yet: still yours, and the medics' or the coroner's now)
+      {
+        game::unclaim(q.ped);
+        if (game::exists(q.ped))
+          game::release(q.ped);
+      }
       drop(q.ped);
     }
     else if (!q.filed && (!contacts::inCustody(q.ped) || transport::carrying(q.ped) || !duty::on() || game::distTo(q.ped) > 60.f ||
@@ -687,6 +717,16 @@ void tick(double now)
     }
     else if (q.failed >= 2)
       without(q.ped, "two officers didn't make it");
+    else if (q.filed && !game::kept(q.ped))
+    {
+      // (The call or the chase they were part of ended meanwhile, and let go of them.)
+      core::log("booking: %s was let go of by a call that ended: still the station's", game::ref(q.ped).c_str());
+      game::keep(q.ped);
+      game::ignoreWorld(q.ped, true);
+      game::clearTasks(q.ped, false);
+      if (!game::inVehicle(q.ped) && !escort::held(q.ped))
+        game::standStill(q.ped, -1);
+    }
   }
   for (size_t i = 0; i < g_officers.size();)
     if (officerTick(g_officers[i], now))

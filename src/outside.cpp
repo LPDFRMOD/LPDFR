@@ -3,7 +3,7 @@
 // the camera, like the game's own sounds), which way they face, whether car windows are between you, and what walls are
 // round them (rays, once a line), and plays it in stereo in short pieces, so it follows them and your camera.
 //
-// lpdfr.ini: voices_outside = 1 (Settings > Voices from where they stand).
+// lpdfr.ini: voices_outside = 1 (Settings > Sound and voice).
 #include "outside.h"
 #include "police.h"
 #include "streetvoice.h"
@@ -23,6 +23,8 @@ std::vector<streetvoice::Wall> g_walls;    // under g_mx
 float g_scatter = 0.f;                     // under g_mx
 Ped g_who;                                 // script thread
 bool g_you = false;
+Ped g_spoke;                               // script thread: the last one who spoke (not you), and where from
+streetvoice::Place g_spokeAt;
 
 // A car or anything else with a cabin round you.
 Vehicle cabinOf(const Ped& p)
@@ -131,10 +133,13 @@ void start(const Ped& who, bool you)
   const bool there = look(&s);
   {
     std::lock_guard<std::mutex> lock(g_mx);
-    g_place = there ? s.place : streetvoice::Place{};
+    // (Gone by the time their line starts: from where they were last heard, not from right in front of you.)
+    g_place = there ? s.place : !you && who.valid() && who == g_spoke ? g_spokeAt : streetvoice::Place{};
     g_walls.clear();
     g_scatter = 0.f;
   }
+  if (there && !you)
+    g_spoke = who, g_spokeAt = s.place;
   if (there && enabled && !s.place.cabin)
     feelWalls(s);
 }
@@ -148,6 +153,8 @@ void tick()
   const bool cabin = g_place.cabin;
   g_place = s.place;
   g_place.cabin = cabin; // (a line that began in the car is one of the car's)
+  if (!g_you)
+    g_spoke = g_who, g_spokeAt = g_place;
 }
 
 void shape(std::vector<float>& words)

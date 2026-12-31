@@ -1,5 +1,6 @@
 # Writes docs/menu.svg: LPDFR's police menu as it looks in game, cycling through its pages.
 import sys
+import textwrap
 
 out = sys.argv[1]
 W, H = 1200, 780
@@ -11,69 +12,63 @@ PAGE_TIME = 4.0                   # seconds a page shows
 FADE = 0.35
 
 # Each page: title, rows, selected row index, description, footer extras.
-# Row kinds: ("s", label) section, ("l", label) link (>), ("v", label, value), ("t", label, on) toggle.
+# Row kinds: ("s", label) section, ("r",) a fine line, ("l", label) a page (>), ("w", label, value) a page with what's set,
+# ("v", label, value), ("t", label, on) toggle.
 PAGES = [
     ("Main", [
-        ("s", "Callout"),
-        ("v", "Possible DUI (Peacock Bay)", "Respond"),
-        ("s", "Patrol"),
-        ("l", "Interact: Marco Delgado"),
-        ("l", "Traffic stop: Marco Delgado"),
-        ("l", "In custody (1)"),
-        ("l", "Radio"),
-        ("l", "Police computer"),
-        ("s", "Shift"),
-        ("l", "Shift report"),
-        ("l", "Controls"),
+        ("v", "Respond: Possible DUI", ""),
+        ("v", "Decline the call", ""),
+        ("v", "MDT", ""),
+        ("r",),
+        ("l", "Backup and units"),
+        ("w", "Calls and dispatch", "Call waiting"),
+        ("l", "People and cases"),
+        ("l", "Your car and gear"),
+        ("w", "Career and shift", "Sergeant"),
+        ("l", "Plugins"),
         ("l", "Settings"),
-        ("v", "Go off duty", ""),
-    ], 6, "Backup, pursuit units, radar, transport and the tow truck.", False),
-    ("Radio", [
+        ("l", "Go off duty"),
+    ], 4, "Officers, medics, a transport or a tow truck, and the units with you.", False),
+    ("Backup and units", [
         ("s", "Request backup"),
         ("v", "Patrol unit (Code 2)", ""),
         ("v", "Patrol unit (Code 3)", ""),
-        ("v", "SWAT team", ""),
-        ("v", "Air unit", ""),
         ("v", "EMS", ""),
-        ("s", "Traffic control"),
-        ("v", "Radius", "< 50 m >"),
-        ("v", "Stop all traffic", ""),
-        ("s", "Services"),
-        ("v", "Call a tow truck", ""),
         ("v", "Request a transport unit", ""),
+        ("v", "Call a tow truck", ""),
+        ("v", "Air One", ""),
+        ("v", "K9 unit", ""),
+        ("v", "SWAT team", ""),
+        ("r",),
+        ("v", "Release units (2)", ""),
+        ("v", "Stop all traffic", "< 160 ft >"),
+        ("l", "Partner and K9 partner"),
+    ], 2, "A patrol car with two officers, lights and siren.", False),
+    ("Your car and gear", [
+        ("v", "MDT", ""),
         ("s", "Radar"),
         ("t", "Traffic radar", True),
-    ], 2, "A patrol car with two officers, lights and siren.", False),
-    ("Settings", [
-        ("s", "Gameplay"),
-        ("t", "Automatic callouts", True),
-        ("v", "Callout distance", "< Medium >"),
-        ("t", "No wanted level on duty", True),
-        ("v", "Officer", "< Male >"),
-        ("s", "Voice commands"),
-        ("v", "Microphone", "< Windows default >"),
-        ("v", "Free speech", "< On >"),
-        ("s", "Screen"),
-        ("t", "Button prompts", True),
-        ("v", "Prompts show", "< Automatic >"),
-        ("l", "Controls"),
+        ("v", "Lock the front target", ""),
+        ("t", "Plate reader", True),
+        ("t", "Show the car it read", True),
+        ("s", "You and your car"),
+        ("v", "Repair vehicle", ""),
+        ("v", "Refill ammo", ""),
+        ("v", "Refill health", "100 %"),
+        ("r",),
+        ("w", "Undercover cars", "A marked car"),
         ("l", "Department vehicles"),
-    ], 6, "The microphone your voice commands are heard on.", True),
-    ("Shift report", [
-        ("s", "This shift"),
-        ("v", "Time on duty", "1:24:07"),
-        ("v", "Arrests", "3"),
-        ("v", "Citations", "5"),
-        ("v", "Warnings", "2"),
-        ("v", "Calls handled", "6"),
-        ("v", "Pursuits", "2"),
-        ("s", "Career"),
-        ("v", "Shifts", "14"),
-        ("v", "Arrests", "38"),
-        ("v", "Citations", "61"),
-        ("v", "Calls handled", "57"),
-        ("v", "Pursuits", "19"),
-    ], 2, "Arrests you made this shift.", False),
+    ], 4, "Reads the plates around you while the radar is on. A tone means a stolen car or a wanted owner.", True),
+    ("Settings", [
+        ("w", "Calls and patrol", "Every 3 min"),
+        ("l", "You and your partners"),
+        ("w", "Sound and voice", "Volume 80%"),
+        ("w", "Screen", "Standard"),
+        ("l", "Controls"),
+        ("l", "Lights, traffic and stations"),
+        ("w", "Language", "English"),
+        ("w", "About and testing", "0.9.12"),
+    ], 3, "The look, prompts, units and the radar's size.", False),
 ]
 
 TOTAL = PAGE_TIME * len(PAGES)
@@ -185,10 +180,18 @@ def xbox(cx, cy, letter, color):
 
 
 CR = 14  # corner radius
-NROWS = max(len(pg[1]) for pg in PAGES)
-rows_h = SUB + ROW * NROWS
 foot_h = 34
-card_h = HEAD + rows_h + 6 + foot_h
+
+
+def tall(row):
+    return ROW * 0.5 if row[0] == "r" else ROW
+
+
+def card_of(rows):
+    return HEAD + SUB + sum(tall(r) for r in rows) + 6 + foot_h
+
+
+card_h = min(card_of(pg[1]) for pg in PAGES)  # of the shortest page: the others draw what's below it
 FONT_B = "Bahnschrift, 'Segoe UI', Arial, sans-serif"
 
 # The card and its shadow, then the header (the same on every page).
@@ -204,12 +207,15 @@ p.append('<text x="%d" y="%d" font-family="%s" font-size="40" font-weight="700" 
 p.append('<text x="%d" y="%d" font-family="%s" font-size="12.5" fill="#c9d6ea" letter-spacing="1.5">LEONIDA POLICE  ·  FIRST RESPONSE</text>' % (MX + 63, MY + 61, FONT_B))
 p.append(light_bar(MX, MY + HEAD - 4, MW, 4))
 
-BREAD = {"Main": "", "Radio": "Main  ›  ", "Settings": "Main  ›  ", "Shift report": "Main  ›  "}
+BREAD = {pg[0]: "" if k == 0 else "Main  ›  " for k, pg in enumerate(PAGES)}
 
 for i, (title, rows, sel, desc, change) in enumerate(PAGES):
     g = ['<g opacity="%d">' % (1 if i == 0 else 0), opacity_anim(i)]
     y = MY + HEAD
-    selectable = [k for k, r in enumerate(rows) if r[0] != "s"]
+    selectable = [k for k, r in enumerate(rows) if r[0] not in "sr"]
+    if card_of(rows) > card_h:
+        top, more = MY + card_h - 2 * CR, card_of(rows) - card_h + 2 * CR
+        g.append('<rect x="%d" y="%g" width="%d" height="%g" rx="%d" fill="#0a1122" opacity="0.95"/>' % (MX, top, MW, more, CR))
     # Where you are: breadcrumb, and the count as a pill.
     g.append('<rect x="%d" y="%d" width="%d" height="%d" fill="#070c18" opacity="0.96"/>' % (MX, y, MW, SUB))
     trail = BREAD.get(title, "")
@@ -224,7 +230,8 @@ for i, (title, rows, sel, desc, change) in enumerate(PAGES):
     # The highlight glides from the first row to the one picked, then flashes as it's pressed.
     first = selectable[0]
     t0 = i * PAGE_TIME
-    y_from, y_to = rows_top + ROW * first + 3, rows_top + ROW * sel + 3
+    y_from = rows_top + sum(tall(r) for r in rows[:first]) + 3
+    y_to = rows_top + sum(tall(r) for r in rows[:sel]) + 3
     g.append('<g>'
              '<rect x="%d" y="%g" width="%d" height="%d" rx="9" fill="#2d63d8" opacity="0.96">%s</rect>'
              '<rect x="%d" y="%g" width="%d" height="%g" rx="9" fill="#fff" opacity="0.09">%s</rect>'
@@ -234,7 +241,9 @@ for i, (title, rows, sel, desc, change) in enumerate(PAGES):
                 MX + 7, y_from, MW - 14, ROW - 6, eased_move("y", y_from, y_to, t0 + 0.7, t0 + 1.6), press_anim(i)))
     for k, r in enumerate(rows):
         cy = y + ROW / 2
-        if r[0] == "s":
+        if r[0] == "r":
+            g.append('<rect x="%d" y="%g" width="%d" height="1" fill="#fff" opacity="0.11"/>' % (MX + 15, y + ROW * 0.25, MW - 30))
+        elif r[0] == "s":
             caps = r[1].upper()
             g.append('<text x="%d" y="%g" font-family="%s" font-size="12.5" font-weight="700" letter-spacing="1.2" fill="#6f9cff">%s</text>'
                      % (MX + 15, cy + 5.5, FONT_B, esc(caps)))
@@ -250,16 +259,18 @@ for i, (title, rows, sel, desc, change) in enumerate(PAGES):
                          '<text x="%g" y="%g" font-family="%s" font-size="11.5" font-weight="700" fill="%s" text-anchor="middle">%s</text>'
                          % (right - 42, cy - 10.5, "#2fbf71" if on else "#3a4456", right - 21, cy + 4,
                             FONT_B, "#06140c" if on else "#b8c4d6", "ON" if on else "OFF"))
-            elif r[0] == "l":
+            if r[0] in "lw":
                 g.append('<path d="M%g %g L%g %g L%g %g" fill="none" stroke="%s" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'
                          % (right - 7, cy - 6, right - 1, cy, right - 7, cy + 6, "#ffffff" if k == sel else "#7f8da3"))
-            elif r[2]:
+            if r[0] in "vw" and r[2]:
                 v = r[2]
+                if r[0] == "w":
+                    right -= 16
                 if v.startswith("< ") and v.endswith(" >"):
                     v = "‹ " + v[2:-2] + " ›"
                 col = "#4be38a" if v == "Respond" else ("#e6ecf5" if k == sel else "#9fb0c8")
                 g.append('<text x="%d" y="%g" font-size="%d" fill="%s" text-anchor="end">%s</text>' % (right, cy + 6.5, TEXT, col, esc(v)))
-        y += ROW
+        y += tall(r)
     # Button help, centred, under a fine rule.
     y += 6
     g.append('<rect x="%d" y="%d" width="%d" height="1" fill="#fff" opacity="0.08"/>' % (MX + 12, y, MW - 24))
@@ -267,6 +278,7 @@ for i, (title, rows, sel, desc, change) in enumerate(PAGES):
     widths = [26 + 7.6 * len(t) + 18 for _, _, t in items]
     if change:
         widths.append(26 + 7.6 * len("change") + 18)
+    widths.append(62 + 7.6 * len("pages") + 18)
     fx = MX + (MW - (sum(widths) - 18)) / 2
     cy = y + foot_h / 2
     for (letter, color, word), w in zip(items, widths):
@@ -280,14 +292,23 @@ for i, (title, rows, sel, desc, change) in enumerate(PAGES):
                  '<rect x="%g" y="%g" width="7" height="7" fill="#fff"/><rect x="%g" y="%g" width="7" height="7" fill="#fff"/>'
                  '<text x="%g" y="%g" font-family="%s" font-size="14.5" fill="#9fb0c8">change</text>'
                  % (cx - 3.5, cy - 10.5, cx - 10.5, cy - 3.5, cx - 10.5, cy - 3.5, cx + 3.5, cy - 3.5, fx + 26, cy + 5, FONT_B))
+        fx += widths[2]
+    for k, name in enumerate(("LB", "RB")):  # from one page straight to the next
+        g.append('<rect x="%g" y="%g" width="27" height="15" rx="4.5" fill="#141a26" stroke="#9fb0c8" stroke-width="1.2"/>'
+                 '<text x="%g" y="%g" font-family="%s" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">%s</text>'
+                 % (fx + k * 30, cy - 7.5, fx + k * 30 + 13.5, cy + 3.8, FONT_B, name))
+    g.append('<text x="%g" y="%g" font-family="%s" font-size="14.5" fill="#9fb0c8">pages</text>' % (fx + 62, cy + 5, FONT_B))
     y += foot_h
     # What the selected row does, on a card below.
     y += 10
-    g.append('<rect x="%d" y="%d" width="%d" height="38" rx="11" fill="#000" opacity="0.38"/>' % (MX + 4, y + 6, MW))
-    g.append('<rect x="%d" y="%d" width="%d" height="38" rx="11" fill="#0a1122" opacity="0.93"/>' % (MX, y, MW))
-    g.append('<circle cx="%d" cy="%d" r="9" fill="#3d7bff"/><text x="%d" y="%d" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">i</text>'
+    lines = textwrap.wrap(desc, 56)
+    h = 19 + 19 * len(lines)
+    g.append('<rect x="%d" y="%g" width="%d" height="%d" rx="11" fill="#000" opacity="0.38"/>' % (MX + 4, y + 6, MW, h))
+    g.append('<rect x="%d" y="%g" width="%d" height="%d" rx="11" fill="#0a1122" opacity="0.93"/>' % (MX, y, MW, h))
+    g.append('<circle cx="%d" cy="%g" r="9" fill="#3d7bff"/><text x="%d" y="%g" font-family="Georgia, serif" font-size="13" font-weight="700" fill="#fff" text-anchor="middle">i</text>'
              % (MX + 20, y + 19, MX + 20, y + 23.5))
-    g.append('<text x="%d" y="%d" font-size="15.5" fill="#b8c4d6">%s</text>' % (MX + 38, y + 24.5, esc(desc)))
+    for k, line in enumerate(lines):
+        g.append('<text x="%d" y="%g" font-size="15.5" fill="#b8c4d6">%s</text>' % (MX + 38, y + 24.5 + 19 * k, esc(line)))
     g.append('</g>')
     p.append("\n".join(g))
 

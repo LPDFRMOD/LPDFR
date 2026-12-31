@@ -19,6 +19,7 @@
 
 #include "shiftscreen.h"
 
+#include "affairs.h"
 #include "carsetup.h"
 #include "fleet.h"
 #include "lang.h"
@@ -27,6 +28,7 @@
 #include "radio.h"
 #include "shiftpanel.h"
 #include "shiftstage.h"
+#include "stepout.h"
 
 namespace shiftscreen
 {
@@ -134,6 +136,17 @@ void keepParts()
   ini.save(core::iniPath());
 }
 
+// What Undo took off, for as long as the page with the parts is up.
+carbuild::Setup g_undone;
+
+// The first of the agency's cars that's open to you.
+void firstOpenCar()
+{
+  g_car = 0;
+  while (g_car + 1 < int(g_cars.size()) && locked(g_cars[size_t(g_car)]))
+    ++g_car;
+}
+
 void chooseAgency(int i, const core::Ini& ini)
 {
   const int n = int(g_agencies.size());
@@ -181,9 +194,7 @@ void chooseAgency(int i, const core::Ini& ini)
       c.built = fleet::buildList(c.under, g_key, c.key());
       c.setup = carsetup::load(ini, c.under >= 0 ? std::string() : g_key, c.parts);
     }
-  g_car = 0;
-  while (g_car + 1 < int(g_cars.size()) && locked(g_cars[size_t(g_car)]))
-    ++g_car;
+  firstOpenCar();
   const std::string driven = ini.get("start_car_" + g_key, "");
   for (int k = 0; k + 1 < int(g_cars.size()); ++k)
     if (g_cars[size_t(k)].name == driven && !locked(g_cars[size_t(k)]))
@@ -203,7 +214,7 @@ void chooseAgency(int i)
   chooseAgency(i, ini);
 }
 
-// Where you'd work: your own department (career mode), or whoever polices here.
+// Where you'd work: who you worked for last or your own department (career mode), or whoever polices here.
 void startingAgency()
 {
   g_agencies = duty::agencyNames();
@@ -839,6 +850,7 @@ void start(State s, double now)
 }
 
 void hostOn(bool on);
+stepout::Step g_getOut; // out of the car first, then the screen
 
 // Back to where you were.
 void leave(const char* why, double now)
@@ -960,10 +972,21 @@ void buildParts(ui::Items& items)
   if (c.setup.own())
   {
     ui::Item it = ui::action("Undo", "Everything back to how the car comes.", [] {
+      g_undone = g_cars[size_t(g_car)].setup;
       g_cars[size_t(g_car)].setup = carbuild::Setup{};
       g_partsChanged = true;
     });
     it.value = [] { return std::string("Back to how it comes"); };
+    add(std::move(it), -1);
+  }
+  else if (g_undone.own()) // (the same row: the highlight stays on it)
+  {
+    ui::Item it = ui::action("Undo", "What you had on it before you undid it all.", [] {
+      g_cars[size_t(g_car)].setup = g_undone;
+      g_undone = carbuild::Setup{};
+      g_partsChanged = true;
+    });
+    it.value = [] { return std::string("Put my picks back"); };
     add(std::move(it), -1);
   }
   add(ui::action("Done", "Your picks are kept: this car has them each shift.", [] { ui::pop(); }), -1);
@@ -979,7 +1002,11 @@ void build(ui::Items& items)
     g_views.push_back(view);
   };
   const std::string name = duty::shortName(g_dept);
-  add(choice("Agency", name, "Who you work for this shift. Their uniform, their cars, their backup.",
+  const std::string home = career::enabled() ? duty::shortName(career::homeDepartment()) : std::string();
+  add(choice("Agency", name,
+             !career::enabled() ? "Who you work for this shift. Their uniform, their cars, their backup."
+             : home.empty()     ? "Your first career shift makes this your department."
+                                : core::fmt("Your career department is %s, but you can work a shift for anyone.", home.c_str()),
              [](int by) { chooseAgency(g_agency + by); }), kCar);
   add(choice("Uniform", g_uniforms[size_t(g_uniform)].name,
              ownClothes() ? "You go on duty as you are, with a badge and a duty weapon." : "What you wear on this shift.",
@@ -994,7 +1021,7 @@ void build(ui::Items& items)
   }
   {
     const Car& c = chosenCar();
-    std::string desc = "The car you see is the one you drive, in the colours of " + name + ".", tag;
+    std::string desc = "The car you see is the one you drive, in the colors of " + name + ".", tag;
     if (c.under >= 0)
     {
       const careerrules::Kit kit = careerrules::undercover(c.under);
@@ -1002,7 +1029,14 @@ void build(ui::Items& items)
       if (locked(c))
       {
         tag = career::progress(kit); // (withheld by the board, or the rank it takes)
-        desc = core::fmt("Locked in career mode until you make %s. ", careerrules::rank(careerrules::issue(kit).rank).name) + desc;
+        if (affairs::withheld(kit) > 0)
+        {
+          desc = career::unlockText(kit);
+          desc[0] = char(toupper(static_cast<unsigned char>(desc[0])));
+          desc += " Your file is under Discipline on the MDT.";
+        }
+        else
+          desc = core::fmt("Locked in career mode until you make %s. ", careerrules::rank(careerrules::issue(kit).rank).name) + desc;
       }
     }
     else if (locked(c))
@@ -1021,7 +1055,7 @@ void build(ui::Items& items)
     {
       const std::vector<std::string> paints = fleet::undercoverPaints();
       g_paint = std::max(0, std::min(int(paints.size()) - 1, g_paint));
-      add(choice("Colour", paints[size_t(g_paint)], "The colours the game gives its own unmarked police cars.",
+      add(choice("Color", paints[size_t(g_paint)], "The colors the game gives its own unmarked police cars.",
                  [n = int(paints.size())](int by) { turnTo(&g_paint, by, n); }), kCar);
     }
     if (!c.parts.empty())
@@ -1045,10 +1079,12 @@ void build(ui::Items& items)
   }
   {
     ui::Items one;
+    // The agency stays the one you picked. A car your rank doesn't open makes way for the first one it does.
     career::modeRow(one, [] {
-      // Your own department, once you have one there.
-      if (career::enabled() && duty::shortName(duty::startAgency()) != duty::shortName(g_dept))
-        startingAgency();
+      if (locked(chosenCar()))
+        firstOpenCar();
+      core::log("start screen: career mode %s, still %s, car: %s", career::enabled() ? "on" : "off", g_dept.c_str(),
+                chosenCar().name.c_str());
     });
     for (ui::Item& it : one)
       add(std::move(it), kCar);
@@ -1057,10 +1093,11 @@ void build(ui::Items& items)
                                                     : g_noRoom ? "You start your shift on foot: your car is parked near you."
                                                                : "You start your shift at the wheel.", [] { go(); }),
                             ui::kGreen);
+  // (The button's hint isn't drawn, it only turns it gray: the reason is on the button itself.)
   if (locked(chosenCar()))
-    it.hint = "Locked", it.desc = "Pick a car you've unlocked first.";
+    it.label = "Locked car", it.hint = "Locked", it.desc = "Pick a car you've unlocked first.";
   if (const int s = career::suspendedSeconds())
-    it.hint = "Suspended", it.desc = core::fmt("You're suspended for another %d:%02d. Turn Career mode off to play anyway.", s / 60, s % 60);
+    it.label = core::fmt("Suspended: %d:%02d", s / 60, s % 60), it.hint = "Suspended", it.desc = core::fmt("You're suspended for another %d:%02d. Turn Career mode off to play anyway.", s / 60, s % 60);
   add(std::move(it), kCar);
 }
 
@@ -1246,7 +1283,14 @@ void open()
   if (!game::exists(me) || game::dead(me))
     return;
   if (game::inVehicle(me)) // (suspended: it opens all the same, Career mode is switched off here; go() holds you back)
-    return core::notify("Get out of your vehicle first, then go on duty.");
+  {
+    if (!g_getOut.begin())
+      core::notify("Get out of your vehicle first, then go on duty.");
+    else if (g_getOut.waiting())
+      ui::close();
+    return;
+  }
+  g_getOut.cancel();
   const double now = core::now();
   {
     core::Ini ini;
@@ -1259,6 +1303,7 @@ void open()
   startingAgency();
   g_staged = g_away = g_posing = false;
   g_onParts = g_ownLook = g_partsChanged = false;
+  g_undone = carbuild::Setup{};
   g_kind = g_lookedAt = g_flash = -1;
   g_officerIs.clear(), g_officerWant.clear(), g_carIs.clear(), g_carWant.clear();
   g_officerFailed = g_carFailed = g_carWhole = g_womanPicked = g_still = false;
@@ -1284,7 +1329,17 @@ void tick(double now)
 {
   g_drew = false;
   if (g_state == State::Closed)
+  {
+    if (g_getOut.waiting() && (duty::on() || ui::isOpen() || input::screenTaken())) // you're doing something else
+      g_getOut.cancel();
+    switch (g_getOut.tick(now))
+    {
+    case stepout::Now::Out: open(); break;
+    case stepout::Now::Stuck: core::notify("Get out of your vehicle first, then go on duty."); break;
+    default: break;
+    }
     return;
+  }
   const float dt = float(std::max(0.0, std::min(0.1, now - g_last)));
   g_last = now;
   if (g_state == State::Revealing)
@@ -1297,7 +1352,10 @@ void tick(double now)
     if (!g_onParts && ui::pageTitle() != kTitle)
       return leave("the police menu was opened", now);
     if (!g_onParts)
+    {
       keepParts();
+      g_undone = carbuild::Setup{};
+    }
   }
   else
     g_onParts = false;
@@ -1372,6 +1430,7 @@ void keepInput()
 
 void clear()
 {
+  g_getOut.cancel();
   if (g_state == State::Closed)
     return;
   keepParts();

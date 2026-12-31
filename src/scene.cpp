@@ -7,9 +7,10 @@
 //    2: not asked, they're sent at once.
 //  - Under fire: anyone in a fight with you or your backup, or who just hurt you, is an attacker. Backup units
 //    on scene take them on, and if they run for it a pursuit starts and the officers go after them.
-//  - Traffic control: from the radio page, stop all traffic within a radius of where you stand (shown on the
+//  - Traffic control: from the police menu, stop all traffic within a radius of where you stand (shown on the
 //    map); drivers wait until you open the road again or walk well away.
 #include "api.h"
+#include "footage.h"
 #include "outofit.h"
 #include "police.h"
 #include "radio.h"
@@ -141,6 +142,7 @@ void gunfireTick(double now)
       core::log("under fire: %s opens fire (%.0f m away)", game::ref(p).c_str(), game::dist(game::pos(p), game::pos(me)));
     }
     it->seen = it->lastShot = g_lastAttackerShot = now;
+    footage::saw(footagerules::Seen::Fire, p);
     offerShots(now);
   }
 }
@@ -525,7 +527,7 @@ void stopTraffic(bool on, float radius)
       game::blipColour(g_radiusBlip, {"color_red"});
     }
     core::log("traffic control: stopped within %.0f m of %.0f, %.0f", radius, g_trafficAt.x, g_trafficAt.y);
-    core::notify("Traffic stopped within %s. Open the road from the radio page.", core::distance(radius).c_str());
+    core::notify("Traffic stopped within %s. Open the road from the police menu.", core::distance(radius).c_str());
     radio::call("I'm holding traffic at my location.");
     return;
   }

@@ -19,11 +19,13 @@ Remove your `elevenlabs_key` line from anything you share.
 
 ## Common problems
 **Anything odd at all? Look at your ViceHook first.** LPDFR needs the [newest one](https://github.com/0x000NULL/vicehook/releases/latest),
-0.36.0 or newer; the first line of `mods\ViceHook.log` says which you have. [How to update it](Installing.md#install).
+0.36.0 or newer; the first line of `mods\ViceHook.log` says which you have. [How to update it](Installing.md#install). With an
+older one a notice says **Your ViceHook is too old** when LPDFR starts.
 
 **LPDFR doesn't start.** Check that `LPDFR.asi` is next to `ViceHook.dll`, and that `auto_start` isn't `0`
 (otherwise type `lpdfr` in the ViceHook console). ViceHook 0.32 and newer leave a mod out of the next start when the game
-crashed in it: type `mods on LPDFR.asi` in the console to turn it back on, and send us the log of the crash.
+crashed in it: type `mods on LPDFR.asi` in the console to turn it back on, and send us the log of the crash. If no mod
+starts at all, look in VODKA's launcher: it has a switch that turns every mod off.
 
 **Buttons in the menu also do things in the game (circle punches, D-pad up takes out the phone).** This happened in
 0.9.8 and older on PlayStation controllers the launcher reads directly: ViceHook can't keep those presses from the game.
@@ -40,7 +42,7 @@ when any plugin takes more than 5 ms a frame. Other mods can be the cause too.
 cars are then dressed the way 0.9.9 did it. Send `lpdfr.log` too: the lines `fleet: ... part by part` say which parts
 didn't go on. See [Department vehicles](Department-Vehicles.md).
 
-**Backup stops and goes on its way to you.** Run **Drive test** (Settings, on foot beside a road): three patrol cars are
+**Backup stops and goes on its way to you.** Run **Drive test** (Settings > About and testing, on foot beside a road): three patrol cars are
 driven past you, each dressed another way, and LPDFR counts how often each one loses its speed. The answer is on screen
 and in `lpdfr.log` (`drive test:`).
 

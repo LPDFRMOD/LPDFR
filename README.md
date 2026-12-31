@@ -5,6 +5,7 @@
 <p align="center">
   <a href="https://github.com/LPDFRMOD/LPDFR/releases/latest"><b>⬇ Download</b></a> ·
   <a href="#install">Install</a> ·
+  <a href="#whats-new-in-0912">What's new</a> ·
   <a href="#what-you-can-do">Features</a> ·
   <a href="#controls">Controls</a> ·
   <a href="#featured-mods">Featured mods</a> ·
@@ -37,6 +38,43 @@ sideways. Play it with a controller or keyboard and mouse, and even talk to disp
 
 ---
 
+## What's new in 0.9.12
+
+### 🔎 Evidence decides your cases
+In career mode a judge wants proof. Bag the gun they dropped, find casings and blood **with your flashlight**, take a **DNA sample** for
+the lab, and get people to talk. The more you have, the stronger the case. With only your word for it, most charges get thrown out.
+[How evidence works](docs/wiki/Career-and-BOLOs.md#evidence)
+
+<p align="center">
+  <img src="docs/ui/evidence.jpg" alt="Evidence cards for a pistol, blood and a DNA match, a suspect's page with how strong each charge is, and what the judge made of a case" width="100%">
+</p>
+
+### 🧭 A police menu that's easy to find your way in
+What matters right now is on top, and everything else is on the same few pages every time. Flip through them with **LB** and **RB**, or **Page
+Up** and **Page Down**. Calling Code 2 backup takes 2 presses instead of 7.
+
+### 🖥️ Two looks for your screen
+**Standard** has the status bar, cards and panels. **Bare** shows only words, so you see more of the street. Pick one in
+*Settings > Screen*. Either way it all goes away while the game is paused.
+
+<p align="center">
+  <img src="docs/ui/looks.jpg" alt="The same moment in both looks: Standard with its bar and cards on the left, Bare with only words on the right" width="100%">
+</p>
+
+### And also
+- **Code 5 stops:** on a stolen car or a wanted driver, backup takes cover with guns on the car and calls everyone out, one at a time.
+- **XP bar:** see what you just earned, your rank, and how far it is to the next one.
+- **Real-looking licenses and plates:** a Leonida driver license and ID card, and 41 plate designs, also on the plate reader. By
+  **[Im2Slothy](https://github.com/Im2Slothy)**.
+- **Hands up:** armed people drop what they're holding and keep their hands up. Say *walk back to me* and they turn around and come
+  to you backwards.
+- **Breathalyzer** with its own screen: watch the number climb while they blow.
+- **Tow trucks** pull the car up the ramps on its own wheels, with the driver at the wheel.
+- **Drivers pull over much sooner,** and hold up less traffic.
+- **Fairer Internal Affairs:** nobody reports you for using force on somebody who had just run you down, fought you or pulled a gun.
+
+---
+
 ## What you can do
 
 ### 🚓 Go on duty
@@ -48,18 +86,19 @@ your gear (K17 with a weapon light, taser, baton, flashlight), see your officer 
 start at that agency's own station or right where you are. Or go undercover: eight unmarked cars with hidden lights, which you unlock
 one by one in career mode. You can also put parts on your car or take them off: light bar, ram bar, visor lights and more.
 Everything is in one police menu: **M** on keyboard, **LT + D-pad →** on
-a controller. It also repairs your car and refills your ammo and health.
+a controller. What matters right now is on top, and everything else is on a few pages you flip through with **LB** and **RB**
+(Page Up and Page Down). It also repairs your car and refills your ammo and health.
 
 <p align="center">
   <img src="docs/ui/agencies.svg" alt="The go-on-duty page with the agency, uniform and patrol car choices, and Leonida's 16 agencies with their cars" width="100%">
 </p>
 
 <p align="center">
-  <img src="docs/menu.svg" alt="LPDFR's police menu in game: the main page, the radio, settings and the shift report" width="100%">
+  <img src="docs/menu.svg" alt="LPDFR's police menu in game: the first page, backup and units, your car and gear, and settings" width="100%">
 </p>
 
 ### 📻 Answer calls
-35 kinds of call, from DUIs and bar fights to carjackings and street takeovers, at places where they'd
+59 kinds of call, from DUIs and bar fights to carjackings and street takeovers, at places where they'd
 happen: a shoplifter at a store or gas station, a drunk at a bar, a domestic at a home, out of the game's own
 named places ("report of a shoplifter at 247 Gas, Belville"). Dispatch sends them over the radio, the status
 bar along the top follows you from **dispatch** to **en route** to **on scene**, and calls come round fairly,
@@ -74,7 +113,7 @@ and a judge has the last word.
 ### 🛑 Traffic stops
 Pull a car over and they signal and stop somewhere safe. Talk to the people in it (the one you face glows),
 ask questions out loud or from the menu, put a drunk driver through the field sobriety test (the eyes, walk and
-turn, one-leg stand) and the breathalyzer, search the car, then write a ticket, give a warning or make an arrest. Conversations play as subtitles, coloured by mood, with anything you notice underneath.
+turn, one-leg stand) and the breathalyzer (the number climbs on its screen), search the car, then write a ticket, give a warning or make an arrest. Conversations play as subtitles, coloured by mood, with anything you notice underneath.
 
 <p align="center">
   <img src="docs/ui/traffic-stop.svg" alt="A traffic stop: name plates over the driver and passenger, a marker for a witness off screen, push to talk, the driver's answer as a subtitle and the prompts" width="100%">
@@ -83,15 +122,16 @@ turn, one-leg stand) and the breathalyzer, search the car, then write a ticket, 
 Ask for ID and they hand you a **Leonida licence**; run the plate and you see the **plate**, while dispatch
 reads you the result over the radio. You're **10-11** while you're on it, and dispatch holds your calls.
 
-Someone who ran, fought or gave up at gunpoint is a **felony stop**: engine off, out of the car with their
-hands up, walk back to you, on your knees, cuffs.
+A stolen car, a wanted owner or driver, or somebody who ran from you makes it a **Code 5 stop**: your backup takes
+cover with their guns on the car and calls everyone out, one at a time. On your own, it goes the same way with you: out of the car with their
+hands up, turn around and walk backwards to you, on your knees, cuffs. Whatever they're holding, they drop it first.
 
 <p align="center">
-  <img src="docs/ui/states.svg" alt="The status bar on a traffic stop (10-11), a felony stop, with prisoners in custody (10-15), and on patrol with a crime nearby" width="100%">
+  <img src="docs/ui/states.svg" alt="The status bar on a traffic stop (10-11), a Code 5 stop, with prisoners in custody (10-15), and on patrol with a crime nearby" width="100%">
 </p>
 
 <p align="center">
-  <img src="docs/ui/papers.svg" alt="A Leonida driver licence and a Leonida licence plate" width="100%">
+  <img src="docs/ui/papers.png" alt="A Leonida driver license and a Leonida license plate" width="80%">
 </p>
 
 ### 💻 A working MDT
@@ -116,7 +156,7 @@ ones on the cars: what you read on the bumper is what the reader shows and what 
   <img src="docs/ui/radar.svg" alt="The radar panel reading a car at 72 mph in a 45, with the speed limit sign and a blinking SPEEDING marker over the car, with the plate reader above it" width="100%">
 </p>
 
-Two looks to choose from in *Settings > Radar look*: LPDFR's own panels, or a **Wraith ARS 2X**, with its displays, its
+Two looks to choose from in *Settings > Screen > Radar look*: LPDFR's own panels, or a **Wraith ARS 2X**, with its displays, its
 lamp test and its voice ("front, closing"). *Radar size* makes either one smaller or bigger.
 
 <p align="center">
@@ -124,7 +164,7 @@ lamp test and its voice ("front, closing"). *Radar size* makes either one smalle
 </p>
 
 ### 🚨 Backup that actually helps
-Patrol units (Code 2 or 3), SWAT, air support, EMS that can revive the wounded, a transport van for your
+Patrol units (Code 2 or 3), SWAT, air support, EMS that can revive the wounded, a transport car for your
 prisoners and a tow truck. Units arrive within about 30 seconds and fight anyone shooting at you. On a
 traffic stop they pull up behind you and cover the car; in a foot chase they run suspects down, tase
 them and cuff them; with nothing to do they work the scene (notes, photos, guarding your prisoners).
@@ -149,7 +189,7 @@ heading and how fast. When it's over, your officer throws up **four fingers** to
 Turn on **Partner** and an officer rides with you every shift: runs the plate on a stop, covers the
 passenger side, tells you what they notice at the car (a bulge under a shirt, the smell of drink,
 something under the seat), calls a medic when you're hit and backup when you're outgunned, fights anyone who
-shoots at you and runs suspects down. Call a **K9 unit** to sniff a stopped car for drugs (an alert is
+shoots at you, and runs suspects down and cuffs them. Call a **K9 unit** to sniff a stopped car for drugs (an alert is
 probable cause to search) or send the dog after a runner.
 
 Or have **your own K9 partner**, unlocked in career mode: a Malinois or a German shepherd that rides in the back, walks
@@ -161,11 +201,25 @@ at your side, sniffs cars and people, and brings runners down.
 
 ### ⚖️ Court
 Everyone you book goes before a judge a few minutes later: charges dropped, a plea, a fine, probation, jail or
-prison, by the charges and their record. Every case is on the radio page under **Court cases**.
+prison, by the charges and their record. Every case is in the police menu under **People and cases > Court cases**.
+
+In career mode a judge goes by the **evidence** you have. The menu shows how strong each case is, from *Thin* to *Airtight*, and what would
+still help. [How evidence works](docs/wiki/Career-and-BOLOs.md#evidence)
+
+### 🎖️ Career mode
+Turn it on when you go on duty, and your shift counts. Earn **XP** and work your way up from Probationary Officer to Captain. Cars open up
+with your rank, and the K9, air support, SWAT, spike strips and more with your record.
+
+It also has consequences. Hurt somebody who was no threat, and the people who saw it film you or report you. Then you sit in a
+**hearing** on your MDT, where it can cost you a suspension, a rank or the job. [Everything about careers](docs/wiki/Career-and-BOLOs.md#career)
+
+<p align="center">
+  <img src="docs/ui/xpbar.jpg" alt="The XP bar under the status bar: 35 XP for a BOLO arrest floats up, and the bar fills" width="80%">
+</p>
 
 ### 🎙️ Voice commands
 Hold **K** (or **R3**) and say "I need backup", "license and registration" or "step out of the car". A
-panel at the top shows your microphone level and what was heard. Talk freely and people answer back, and
+panel at the top shows your microphone level, something you could say and what was heard. Talk freely and people answer back, and
 anything said on the radio goes to dispatch.
 
 ### 🌐 Your language
@@ -181,8 +235,8 @@ suspect*, *Waiting for the tow truck*. It also shows the area, your time on shif
 arrests, stops and calls. Built into the plugin: no extra program to run. Turn it off with
 `discord_presence=0` in `lpdfr.ini`.
 
-LPDFR also tells you when a new version is out: a notification when you load in, and an **Update
-available** row in the police menu that opens the download page.
+LPDFR also tells you when a new version is out: a notification when you load in, and **Update
+available** beside *Settings* in the police menu, with a row that opens the download page.
 
 It also counts how many people are playing right now, for the number at the top of this page. For that it
 sends a random number while you play, and nothing about you or your game. `player_count=0` in `lpdfr.ini`
@@ -192,13 +246,13 @@ One voice at a time: dispatch, your partner and the people you talk to take turn
 they're spoken, and nothing talks over you on push to talk.
 
 Plus: lights and siren in stages, a duty holster animation, traffic control, calm bystanders, a
-police computer, shift reports, career stats and a radio that sounds like the real thing.
+list of everyone and every plate you ran, shift reports, career stats and a radio that sounds like the real thing.
 
 👉 Every feature in detail is in the **[Wiki](docs/wiki/Home.md)**.
 
-**Plugins.** LPDFR comes with **Bodycam**: an Axon-style body camera stamp that starts recording on calls, stops
-and pursuits. Drop more LPDFR plugins (`.dll`) in `mods\lpdfr\plugins\`, and turn each one on or off in
-Settings > Plugins. To make one, use the [LPDFR SDK](docs/SDK.md).
+**Plugins.** Drop LPDFR plugins (`.dll`) in `mods\lpdfr\plugins\`, and turn each one on or off under
+**Plugins** in the police menu. Ours is **[LPDFR Body Camera](https://github.com/LPDFRMOD/LPDFR-Body-Camera)**: a body camera on your
+officer's chest that records your calls, stops and pursuits. To make one, use the [LPDFR SDK](docs/SDK.md).
 Plugins can add callouts that run in their own code, add rows to the police menu, stop, arrest and chase people,
 call backup, and react to every stop, arrest, booking, pursuit and verdict. Lua mods can use LPDFR's events too.
 Examples are in [sdk/lpdfr/examples](sdk/lpdfr/examples).
@@ -254,8 +308,11 @@ It's an **LPDFR plugin**: free, but closed source.
 1. **Get the newest ViceHook first**, even if you already have one: download `ViceHook-<version>-windows-x64.zip` from the
    [ViceHook page](https://github.com/0x000NULL/vicehook/releases/latest) and copy **`bin\ViceHook.dll`** from it into your
    game's mods folder, over the old one. LPDFR needs **0.36.0 or newer**.
+   That folder is wherever your `ViceHook.dll` is now. The first time, with VODKA it's `mods` next to `vodka.exe`, with larp
+   `%LOCALAPPDATA%\larp\mods`, or `mods` next to `larp.exe` if you have one.
 2. Download **`LPDFR-<version>.zip`** from the [releases page](https://github.com/LPDFRMOD/LPDFR/releases) and unpack it anywhere.
-3. Copy **`LPDFR.asi`** from the zip into the mods folder, over the old one if you're updating. Your settings are kept.
+3. Copy **`LPDFR.asi`** from the zip into the mods folder, over the old one if you're updating, and the zip's **`cards`** folder into
+   `mods\lpdfr\` (make that folder if it isn't there yet). Your settings are kept.
 4. Start the game and load story mode. LPDFR starts by itself.
 
 Do it with the game closed. Which ViceHook do you have? The first line of `mods\ViceHook.log` says it.
@@ -280,16 +337,16 @@ More help: [Installing](docs/wiki/Installing.md) · [Troubleshooting](docs/wiki/
 | Commands for the person in front of you | hold **right mouse** | hold **LT** |
 | Speak to dispatch or a person | hold **K** | hold **R3** |
 
-Everything can be rebound in **Menu → Controls**. Full list: [Controls](docs/wiki/Controls.md).
+Everything can be rebound in **Settings > Controls** in the police menu. Full list: [Controls](docs/wiki/Controls.md).
 
 ---
 
 ## Your first shift
 
 1. Open the menu and choose **Go on duty**. Pick your uniform and your car on the screen that opens, and start the shift.
-2. Walk around the station lot: LPDFR learns what the real VCPD cars look like, so your patrol car and
-   every backup unit match them.
-3. Wait for dispatch, or go looking for trouble. Press **T** (LT + D-pad ↓) to answer a call.
+2. You start in the car you picked. Every backup unit comes in your agency's own cars too.
+3. Wait for dispatch (the first call takes a minute or two), and press **T** (LT + D-pad ↓) to answer it.
+4. Or pull somebody over: drive behind a car and press **B** (LT + D-pad ←). Walk up to the driver and press **Y** (LT + D-pad ↑).
 
 A full walkthrough is in [Playing a shift](docs/wiki/Playing-a-Shift.md).
 

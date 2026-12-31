@@ -277,7 +277,7 @@ void tickCorner(double now)
   }
   const Ped a = g_corner.a, b = g_corner.b;
   if (!game::exists(a) || !game::exists(b) || game::dead(a) || game::dead(b) || contacts::known(a) || contacts::known(b))
-    return dropCorner(false); // yours now, or gone
+    return dropCorner(true); // yours now, or gone: the other one walks on (they used to stand there for good)
   if (game::distTo(a) > 250.f || now - g_corner.since > 420.0 || (g_corner.scattered > 0 && now - g_corner.scattered > 20.0))
     return dropCorner(true);
   if (now < g_corner.next || g_corner.scattered > 0)
@@ -532,6 +532,17 @@ void endFlag()
       game::ignoreWorld(p, false);
       if (g_flag.car.valid() && game::exists(g_flag.car) && game::inVehicle(p))
         game::resumeDriving(p, g_flag.car);
+      else if (!game::dead(p) && g_flag.stage >= 2 && game::exists(g_flag.car) && game::enterVehicle(p, g_flag.car, -1, 1.f))
+      {
+        // Back to the car they got out of, and away (it used to be left in the lane).
+        const Vehicle theirs = g_flag.car;
+        for (double t : {5.0, 10.0, 15.0})
+          radio::later(t, [p, theirs] {
+            if (game::exists(p) && game::exists(theirs) && !contacts::known(p) && !pursuit::involves(p) && game::inVehicle(p) &&
+                game::vehicleOf(p) == theirs && game::speed(theirs) < 1.f)
+              game::resumeDriving(p, theirs);
+          });
+      }
       else
         game::wander(p);
     }
@@ -835,6 +846,12 @@ void tickCrash(double now)
   }
 }
 } // namespace
+
+// For evidencescene.cpp, whose prompts come first on the same button: these few seconds it's theirs.
+bool asking()
+{
+  return g_roller.car.valid() && g_roller.stage == 1;
+}
 
 void tick(double now)
 {

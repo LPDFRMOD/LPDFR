@@ -75,7 +75,7 @@ LPDFR_PLUGIN_EXPORT int LpdfrPluginLoad(const LpdfrApi* api, HMODULE self)
   o.code = 2;
   o.weight = 6;
   lpdfr::registerCallout<WantedFugitive>(self, "example_fugitive", "Wanted fugitive spotted|Possible wanted person",
-                                         "A caller recognised a man with a warrant in {district}.", o);
+                                         "A caller recognized a man with a warrant in {district}.", o);
 
   lpdfr::MenuOptions m;
   m.visible = [] { return lpdfr::onDuty(); };

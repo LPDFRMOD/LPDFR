@@ -21,7 +21,7 @@ event=near:10 20% -> flee
 event=stopped -> say:I had the light!|Cars should stop for me!
 ```
 
-Then **Settings → Reload callouts.ini**, or `lpdfr reload` in the ViceHook console. Other mods can register,
+Then **Settings > Calls and patrol > Reload callouts.ini**, or `lpdfr reload` in the ViceHook console. Other mods can register,
 offer and follow calls through ViceHook's event bus. The full format, every twist and the API:
 **[Callouts format and API](../CALLOUTS.md)**, with an example pack and a Lua mod in `docs/examples`.
 
@@ -42,5 +42,5 @@ clothes. Your own character waits hidden and comes back when you go off duty.
 ## The console (ViceHook)
 - `lpdfr`: starts LPDFR (when **Start with the game** is off);
 - `lpdfr off`: stops it and cleans up;
-- `lpdfr reload`: reads the settings and callouts again (a few, such as crimes on patrol and Discord, are only
-  read when the game starts).
+- `lpdfr reload`: reads the settings and callouts again (some are only read when
+  LPDFR starts: [which ones](Settings.md)).

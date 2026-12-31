@@ -40,11 +40,8 @@ car, backup, the K9 unit, roadblocks and transport are that agency's cars. **Sho
 vehicles page parks each of them in front of you in turn. A car you save yourself (below) is used instead.
 
 ## Your own copies of real cars
-You can still **copy a real car**.
-
-## How LPDFR learns your department's cars
-- On duty near your station, LPDFR reads a real police car parked on the lot as you walk by. You can also
-  just get into one.
+There's nothing to learn or collect: every agency's cars are known. But if you find a real police car you like better, get into it
+and pick **Save the car I'm in** (Your car and gear > Department vehicles). Your department's units then come in cars like it.
 - It saves the car's **every part**: the known part slots (paint, both livery layers, trim...) and the full
   list of parts the game has on it (the light bar, sirens and everything else outside those slots).
 - Up to 6 different cars are kept per department. Older copies saved without the full part list are dropped
@@ -53,7 +50,7 @@ You can still **copy a real car**.
 `lpdfr.log` says `fleet: learned a real Police Montagne for Vice_City_PD` when it does.
 
 ## How a car is rebuilt
-Your patrol car, backup, transport and the motor pool's cars are built from a saved copy:
+This is how a car is built from a saved copy:
 1. the car is made on the model's own kit (no police preset: on the police kit the white paint is refused);
 2. the saved parts go on one change at a time (fitting them all in one go froze the game);
 3. the police parts the normal fit refuses go on with the game's own add-part routine (the way a preset puts
@@ -64,20 +61,23 @@ Backup is built about 110 m away, out of sight. Your patrol car is built where i
 it's whole.
 
 ## The Department vehicles page
-**Settings → World → Department vehicles** lists the saved cars. You can:
+**Your car and gear > Department vehicles** lists the saved cars. You can:
 - show each one in front of you;
 - delete one;
 - save the car you're sitting in (anywhere);
 - swap your patrol car for a new one.
 
 ## Your patrol car
-- **Park a patrol car for me** (on the go-on-duty page, `patrol_car`): one is parked for you at the start of
-  each shift, once LPDFR knows your department's cars.
-- **Motor pool:** the desk assigns a real patrol car parked on the lot, or builds one if none is parked.
+- The **Car** row on the start of shift screen is the one you start with. *None* leaves you to take one from the lot
+  (`patrol_car = 0`). On the page in the menu (`start_screen = 0`) the row is **Park a patrol car for me**.
+- **Motor pool:** an officer at the Hamlet station gives you a police car parked on the lot, of a model you put on file, or has
+  one of your department's built. To put one on file, sit in it and pick **Use this vehicle as patrol car** (on the Department vehicles page).
+  **Forget patrol cars** clears the list.
 - The light bar in stages: in any emergency vehicle, the siren button goes lights only, then lights and
   siren, then off. A quick double tap from lights only switches them off; **O** switches everything off.
   (`lightbar`, `lightbar_quick_off`, `lightbar_off_key`, `lightbar_stick_blip`, `lightbar_police_only`.)
 - Your lights stay on when you get out.
+- Lost it or wrecked it? **New patrol car** under Your car and gear parks another one near you.
 
 ## Customize your car
 On the start of shift screen, under **Car**, open **Customize**. Each row is a piece of the car you're looking at: left and
@@ -89,7 +89,7 @@ they run without a sound, so you see what you've put on.
 - **Visor lights:** the ones behind the windscreen, with the ones in the rear window.
 - **Grille, front bumper, rear bumper, side and body lights**, on the models that have them.
 - **Spotlight**, **plate reader cameras** and **aerials.** The plate reader works the same without its cameras.
-- **Undo** puts everything back to how the car comes.
+- **Undo** puts everything back to how the car comes. Pick it again before you leave the page and your parts are back on.
 
 What a model can have is what the game itself puts on it as a police car, so the rows differ from car to car. The Riot, the
 Blast and the Bison 900 come as they are. An unmarked Buffalo with a ram bar: pick the undercover Buffalo, then its ram bar.
@@ -103,9 +103,9 @@ Bison 1800 and Gauntlet. No livery, numbers, roof bar, push bar, searchlight or 
 the windscreen and the rear window, and on most of them in the grille and bumpers too; the siren and the
 [MDT](On-Screen-UI.md#the-mdt) work as in a marked car.
 
-- **Police menu > Undercover cars** (on duty) parks the one you pick beside you. **Undercover car** on the go-on-duty page
-  starts your shift in it. **A marked car** goes back to your department's own. Your pick is remembered.
-- **Colour:** black, graphite, grey, silver, white, slate blue, navy or dark red, the paints the game gives its own
+- **Police menu > Undercover cars** (on duty) parks the one you pick beside you. On the start of shift screen they're in the
+  **Car** row, after the marked ones. **A marked car** goes back to your department's own. Your pick is remembered.
+- **Color:** black, graphite, grey, silver, white, slate blue, navy or dark red, the paints the game gives its own
   unmarked police cars. Pick the colour, then the car.
 - In career mode [each one opens with your rank](Career-and-BOLOs.md#career), as the marked cars do. With career mode off, or
   `career_unlocks=0`, they're all there from the start.

@@ -5,6 +5,7 @@
 //   - Roadblock: two patrol cars across the road ahead, lights on, officers behind them.
 //   - Radio updates: Air One (or dispatch) calls out where the suspect is heading and how fast.
 #include "arrestscene.h"
+#include "chaseroute.h"
 #include "police.h"
 #include "radio.h"
 #include "fleet.h"
@@ -24,8 +25,25 @@ struct Strip
   Vector3 a{}, b{};
   double until = 0;
   int blip = 0;
+  // Laid by a unit ahead of this car: how near it has come (they may get round it, or turn off).
+  Vehicle suspect;
+  float nearest = 1e9f;
 };
 std::vector<Strip> g_strips;
+
+// A strip or a roadblock you asked for that no unit could get ahead for: tried again for a while before the answer is no.
+struct Order
+{
+  double until = 0, next = 0; // until 0: none
+};
+Order g_stripOrder, g_blockOrder;
+constexpr double kTrying = 20.0;
+enum class Try
+{
+  Done,
+  NoRoad, // no place on the road ahead of them, or only one in your view
+  NoCar
+};
 
 // Cars and officers made for spikes and roadblocks: taken away once the chase has moved on.
 struct Made
@@ -43,6 +61,7 @@ std::vector<int> g_blockBlips;
 
 bool g_pit = false; // PIT authorised for this pursuit
 double g_nextPit = 0, g_nextUpdate = 0;
+double g_airSaidAt = -1000; // Air One last said where they're going
 bool g_wasActive = false;
 
 // The suspect's car: the nearest runner still in a vehicle.
@@ -72,6 +91,15 @@ const char* compass(float heading)
   return names[i];
 }
 
+// Too close to you, or in your view: cars and officers put there would appear in front of you. (A suspect who drives
+// your way has the road ahead of them right where you are.)
+bool inFrontOfYou(Vector3 at)
+{
+  const float d = game::dist(at, game::pos(game::me()));
+  float x = 0, y = 0;
+  return d < 40.f || (d < 120.f && game::screenPos(game::vec(at.x, at.y, at.z + 1.f), &x, &y));
+}
+
 // A road point about `ahead` metres in front of the car, with the road's heading.
 bool roadAhead(const Vehicle& v, float ahead, Vector3* at, float* roadHeading)
 {
@@ -79,7 +107,7 @@ bool roadAhead(const Vehicle& v, float ahead, Vector3* at, float* roadHeading)
   {
     const Vector3 probe = game::offset(v, 0.f, d, 0.f);
     if (fleet::roadAt(probe, at, roadHeading) && game::dist2d(*at, probe) < 40.f &&
-        game::dist2d(*at, game::pos(v)) > ahead * 0.4f)
+        game::dist2d(*at, game::pos(v)) > ahead * 0.4f && !inFrontOfYou(*at))
       return true;
   }
   return false;
@@ -140,7 +168,10 @@ void takeAway(Made& m, bool evenInView)
     elights::keep(Vehicle(m.e), false);
   if (!game::exists(m.e))
     return;
-  const bool yours = !m.ped && (Vehicle(m.e) == game::myVehicle() || Vehicle(m.e) == contacts::lastVehicle());
+  bool yours = !m.ped && (Vehicle(m.e) == game::myVehicle() || Vehicle(m.e) == contacts::lastVehicle());
+  if (!m.ped) // (or one of your prisoners sits in it: the car isn't taken from under them)
+    for (const Ped& p : contacts::custody())
+      yours = yours || (game::exists(p) && game::inVehicle(p) && game::vehicleOf(p) == Vehicle(m.e));
   if (yours || (!evenInView && game::inSight(m.e)))
   {
     if (m.ped)
@@ -266,7 +297,7 @@ void officerTick(Made& m, double now, const std::vector<Ped>& threats, const std
   }
 }
 
-void addStrip(Vector3 mid, float roadHeading, double seconds)
+void addStrip(Vector3 mid, float roadHeading, double seconds, const Vehicle& suspect = Vehicle{})
 {
   float rx = 0, ry = 0;
   across(roadHeading, &rx, &ry);
@@ -276,6 +307,7 @@ void addStrip(Vector3 mid, float roadHeading, double seconds)
   s.until = core::now() + seconds;
   s.blip = game::blipAdd(mid, "blip_style_objective_minor", "blip_npc_target");
   game::blipColour(s.blip, {"color_yellow"});
+  s.suspect = suspect;
   g_strips.push_back(s);
 }
 
@@ -298,7 +330,7 @@ void burst(const Vehicle& v)
 
 void drawStrip(const Strip& s)
 {
-  if (game::dist2d(game::pos(game::me()), s.a) > 160.f)
+  if (input::screenTaken() || game::dist2d(game::pos(game::me()), s.a) > 160.f)
     return;
   // Drawn on the road: a dark band with yellow spikes along it.
   const int n = 8;
@@ -322,19 +354,14 @@ void drawStrip(const Strip& s)
     px = x, py = y, have = true;
   }
 }
-} // namespace
-
-void spikesAhead()
+// (What comes of these goes out over the radio only, which has its own card.)
+Try stripAhead(const Vehicle& v)
 {
-  Ped driver;
-  const Vehicle v = suspectCar(&driver);
-  if (!game::exists(v))
-    return core::notify("Spikes are for a suspect in a vehicle.");
   const float kmh = game::speed(v) * 3.6f; // for how far ahead only
   Vector3 at;
   float h = 0.f;
   if (!roadAhead(v, std::max(140.f, std::min(280.f, kmh * 2.2f)), &at, &h))
-    return core::notify("Dispatch: no unit can get ahead of the suspect right now. Try again in a moment.");
+    return Try::NoRoad;
   // The unit that laid them, on the shoulder beside the strip, lights on, an officer standing back.
   float rx = 0, ry = 0;
   across(h, &rx, &ry);
@@ -343,65 +370,25 @@ void spikesAhead()
   if (!game::exists(car))
   {
     core::log("tactics: no car could be made for the spikes");
-    return core::notify("Dispatch: no unit can get ahead of the suspect right now. Try again in a moment.");
+    return Try::NoCar;
   }
   makeOfficer(game::offset(car, 2.5f, -1.f, 0.f), h + 90.f, false);
-  addStrip(at, h, 150.0);
+  addStrip(at, h, 150.0, v);
   radio::chirp();
-  core::notify("Spike strip going down %s ahead of the suspect (yellow on the map).",
-               core::distance(game::dist2d(at, game::pos(v))).c_str());
-  radio::say(core::fmt("%s, unit is deploying spikes ahead of the suspect in %s.", radio::callsignSpoken().c_str(),
-                       radio::district(at).c_str()));
-  core::log("tactics: spikes ahead at %.0f, %.0f", at.x, at.y);
+  const float away = game::dist2d(at, game::pos(v));
+  radio::say(core::fmt("%s, unit is deploying spikes %s ahead of the suspect in %s.", radio::callsignSpoken().c_str(),
+                       core::spokenDistance(away).c_str(), radio::district(at).c_str()),
+             true);
+  core::log("tactics: spikes ahead at %.0f, %.0f, %.0f m from the suspect", at.x, at.y, away);
+  return Try::Done;
 }
 
-void spikesHere()
+Try blockAhead(const Vehicle& v)
 {
-  if (game::inVehicle(game::me()))
-    return core::notify("Get out to lay a spike strip.");
-  Vector3 at;
-  float h = 0.f;
-  const Vector3 me = game::pos(game::me());
-  if (!fleet::roadAt(me, &at, &h) || game::dist2d(at, me) > 10.f)
-    return core::notify("Stand at the road to lay a spike strip across it.");
-  addStrip(at, h, 120.0);
-  core::notify("Spike strip laid across the road. Step back.");
-  radio::call("spikes are down at my location.");
-}
-
-void requestPit()
-{
-  Ped driver;
-  const Vehicle v = suspectCar(&driver);
-  if (!game::exists(v))
-    return core::notify("PIT is for a suspect in a vehicle.");
-  radio::chirp();
-  const float kmh = game::speed(v) * 3.6f;
-  if (kmh > 140.f)
-  {
-    core::notify("Dispatch: PIT denied, speeds too high (%s). Ask again when they slow down.",
-                 core::speed(game::speed(v)).c_str());
-    radio::say(core::fmt("%s, negative on the PIT, speeds are too high.", radio::callsignSpoken().c_str()));
-    return;
-  }
-  g_pit = true;
-  // A bump from before doesn't count as the PIT.
-  if (game::has(kClearDamage))
-    ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(v);
-  core::notify("Dispatch: PIT authorized. Match their speed and nudge a rear corner of their car.");
-  radio::say(core::fmt("%s, PIT is authorized, use caution.", radio::callsignSpoken().c_str()));
-}
-
-void roadblock()
-{
-  Ped driver;
-  const Vehicle v = suspectCar(&driver);
-  if (!game::exists(v))
-    return core::notify("A roadblock is for a suspect in a vehicle.");
   Vector3 at;
   float h = 0.f;
   if (!roadAhead(v, std::max(220.f, std::min(380.f, game::speed(v) * 3.6f * 3.f)), &at, &h))
-    return core::notify("Dispatch: no unit can get ahead of the suspect right now.");
+    return Try::NoRoad;
   float rx = 0, ry = 0;
   across(h, &rx, &ry);
   // Two cars nose to nose across the road, an officer behind each.
@@ -418,16 +405,125 @@ void roadblock()
   if (!cars)
   {
     core::log("tactics: no car could be made for the roadblock");
-    return core::notify("Dispatch: no unit can get ahead of the suspect right now.");
+    return Try::NoCar;
   }
   const int blip = game::blipAdd(at, "blip_style_objective_minor", "blip_car");
   game::blipColour(blip, {"color_blue"});
   g_blockBlips.push_back(blip);
   radio::chirp();
-  core::notify("Roadblock set up %s ahead of the suspect.", core::distance(game::dist2d(at, game::pos(v))).c_str());
-  radio::say(core::fmt("%s, units have a roadblock up ahead of the suspect in %s.", radio::callsignSpoken().c_str(),
-                       radio::district(at).c_str()));
-  core::log("tactics: roadblock at %.0f, %.0f", at.x, at.y);
+  const float away = game::dist2d(at, game::pos(v));
+  radio::say(core::fmt("%s, units have a roadblock up %s ahead of the suspect in %s.", radio::callsignSpoken().c_str(),
+                       core::spokenDistance(away).c_str(), radio::district(at).c_str()),
+             true);
+  core::log("tactics: roadblock at %.0f, %.0f, %.0f m from the suspect", at.x, at.y, away);
+  return Try::Done;
+}
+
+void wait(Order& o, Try t, double now)
+{
+  o.next = now + (t == Try::NoCar ? 4.0 : 1.0);
+}
+
+// Asked for: now, or as soon as a unit can get ahead of them.
+void ask(Order& o, Try (*how)(const Vehicle&), const Vehicle& v, const char* what)
+{
+  o = Order{};
+  const Try t = how(v);
+  if (t == Try::Done)
+    return;
+  const double now = core::now();
+  o.until = now + kTrying;
+  wait(o, t, now);
+  radio::say(core::fmt("Copy %s, a unit is trying to get ahead of them.", radio::callsignSpoken().c_str()), true);
+  core::log("tactics: %s: not yet (%s), tried again for %.0f s", what,
+            t == Try::NoCar ? "no car" : "no place ahead of them", kTrying);
+}
+
+void tryAgain(Order& o, Try (*how)(const Vehicle&), double now, const char* what)
+{
+  if (o.until <= 0 || now < o.next)
+    return;
+  const Vehicle v = suspectCar();
+  if (!game::exists(v)) // (on foot by now, or caught)
+  {
+    core::log("tactics: %s: no longer needed", what);
+    o = Order{};
+    return;
+  }
+  const Try t = how(v);
+  if (t == Try::Done)
+  {
+    core::log("tactics: %s: done %.0f s after it was asked for", what, now - (o.until - kTrying));
+    o = Order{};
+  }
+  else if (now >= o.until)
+  {
+    core::log("tactics: %s: given up", what);
+    o = Order{};
+    core::notify("Dispatch: no unit can get ahead of the suspect right now.");
+  }
+  else
+    wait(o, t, now);
+}
+
+// The police menu goes once you've picked something. (On the MDT the page stays.)
+void shutMenu()
+{
+  if (ui::menuUp())
+    ui::close();
+}
+} // namespace
+
+void spikesAhead()
+{
+  const Vehicle v = suspectCar();
+  if (!game::exists(v))
+    return core::notify("Spikes are for a suspect in a vehicle.");
+  ask(g_stripOrder, stripAhead, v, "spikes");
+}
+
+void spikesHere()
+{
+  if (game::inVehicle(game::me()))
+    return core::notify("Get out to lay a spike strip.");
+  Vector3 at;
+  float h = 0.f;
+  const Vector3 me = game::pos(game::me());
+  if (!fleet::roadAt(me, &at, &h) || game::dist2d(at, me) > 10.f)
+    return core::notify("Stand at the road to lay a spike strip across it.");
+  addStrip(at, h, 120.0);
+  radio::call("spikes are down at my location.");
+}
+
+void requestPit()
+{
+  Ped driver;
+  const Vehicle v = suspectCar(&driver);
+  if (!game::exists(v))
+    return core::notify("PIT is for a suspect in a vehicle.");
+  radio::chirp();
+  const float kmh = game::speed(v) * 3.6f;
+  if (kmh > 140.f)
+  {
+    radio::say(core::fmt("%s, negative on the PIT, speeds are too high. Ask again when they slow down.",
+                         radio::callsignSpoken().c_str()),
+               true);
+    return;
+  }
+  g_pit = true;
+  // A bump from before doesn't count as the PIT.
+  if (game::has(kClearDamage))
+    ENTITY::CLEAR_ENTITY_LAST_DAMAGE_ENTITY(v);
+  core::notify("Dispatch: PIT authorized. Match their speed and nudge a rear corner of their car.");
+  radio::say(core::fmt("%s, PIT is authorized, use caution.", radio::callsignSpoken().c_str()));
+}
+
+void roadblock()
+{
+  const Vehicle v = suspectCar();
+  if (!game::exists(v))
+    return core::notify("A roadblock is for a suspect in a vehicle.");
+  ask(g_blockOrder, blockAhead, v, "roadblock");
 }
 
 void addRows(ui::Items& items)
@@ -441,34 +537,43 @@ void addRows(ui::Items& items)
       items.push_back(ui::action("Lay a spike strip here", "Stand at the road: a strip across it, for a car coming "
                                                            "your way.",
                                  [] {
-                                   ui::close();
+                                   shutMenu();
                                    spikesHere();
                                  }));
     return;
   }
   if (spikes)
+  {
     items.push_back(ui::action("Spike strip ahead", "A unit lays spikes across the road ahead of the suspect.", [] {
-      ui::close();
+      shutMenu();
       radio::call("I need spikes ahead of this vehicle!", [] { spikesAhead(); }, true);
     }));
+    items.back().now = ui::worth::kSpikes;
+  }
   if (career::unlocked(Kit::Roadblock))
+  {
     items.push_back(ui::action("Roadblock ahead", "Two units block the road ahead of the suspect.", [] {
-      ui::close();
+      shutMenu();
       radio::call("I need a roadblock up ahead!", [] { roadblock(); }, true);
     }));
+    items.back().now = ui::worth::kRoadblock;
+  }
   if (g_pit)
     items.push_back(ui::colored(ui::info("PIT authorized", [] { return std::string(); },
                                          "Nudge a rear corner of their car to spin it out."),
                                 ui::kGreen));
   else if (career::unlocked(Kit::Pit))
+  {
     items.push_back(ui::action("Request PIT authorization", "Dispatch decides; at lower speeds they usually say yes.",
                                [] {
-                                 ui::close();
+                                 shutMenu();
                                  radio::call("requesting PIT authorization.", [] { requestPit(); });
                                }));
+    items.back().now = ui::worth::kPit;
+  }
   if (spikes && !game::inVehicle(game::me()))
     items.push_back(ui::action("Lay a spike strip here", "A strip across the road where you stand.", [] {
-      ui::close();
+      shutMenu();
       spikesHere();
     }));
 }
@@ -479,6 +584,13 @@ void tick(double now)
   if (g_wasActive && !active)
     g_pit = false;
   g_wasActive = active;
+  if (active)
+  {
+    tryAgain(g_stripOrder, stripAhead, now, "spikes");
+    tryAgain(g_blockOrder, blockAhead, now, "roadblock");
+  }
+  else
+    g_stripOrder = g_blockOrder = Order{};
 
   // Strips: drawn, and any fleeing car crossing one loses its tyres.
   for (size_t i = 0; i < g_strips.size();)
@@ -495,14 +607,23 @@ void tick(double now)
       if (game::exists(p) && game::inVehicle(p))
       {
         const Vehicle v = game::vehicleOf(p);
+        const float off = segDist(game::pos(v), s.a, s.b);
         // (At its height: not a car on the bridge over it.)
-        if (segDist(game::pos(v), s.a, s.b) < 2.2f && std::fabs(game::pos(v).z - s.a.z) < 4.f)
+        if (off < 2.2f && std::fabs(game::pos(v).z - s.a.z) < 4.f)
         {
           burst(v);
           s.until = now; // used up
-          core::notify("Spikes hit! The suspect's tyres are shredded.");
           radio::call("good hit on the spikes, suspect's on the rims!", nullptr, true);
           core::log("tactics: spikes hit %s", game::ref(v).c_str());
+          break;
+        }
+        // Round it, or off another way: said, and off the map (it lay there for two more minutes without a word).
+        if (v == s.suspect && chaseroute::gotRound(s.nearest, off))
+        {
+          core::log("tactics: %s got round the spikes: %.0f m from them at its nearest, %.0f m now", game::ref(v).c_str(),
+                    s.nearest, off);
+          s.until = now;
+          radio::unit("Backup unit", "They got around the spikes.");
           break;
         }
       }
@@ -534,32 +655,56 @@ void tick(double now)
         ENTITY::SET_ENTITY_ANGULAR_VELOCITY(v, game::vec(0.f, 0.f, spin));
         if (game::has(kEngineHealth))
           VEHICLE::SET_VEHICLE_ENGINE_HEALTH(v, 0.15f); // 0..1 in this build (200 meant "like new")
-        core::notify("PIT! The suspect's car spins out.");
         radio::call("PIT successful!", nullptr, true);
         core::log("tactics: PIT on %s: you were %.1f m to its %s, %.1f m behind its middle; spin %.1f (below 0: "
                   "clockwise)",
                   game::ref(v).c_str(), std::fabs(side), side > 0.f ? "right" : "left", -along, spin);
       }
     }
-    // Where they're going, every half minute or so.
-    if (game::exists(v) && now >= g_nextUpdate && !pursuit::hidden(v))
+    // Right behind them you see for yourself where they go: Air One says it far less often.
+    static double s_look = 0, s_tailAt = -1000, s_markAt = 0;
+    static bool s_quiet = false;
+    if (now >= s_look)
     {
-      Vector3 air;
-      const bool heli = backup::airPosition(&air);
+      s_look = now + 0.5;
+      if (game::exists(v) && game::distTo(v) < chaseroute::kOnTheirTail && game::clearLos(game::me(), v))
+        s_tailAt = now;
+    }
+    // Where they're going, every half minute or so.
+    Vector3 air;
+    const bool update = game::exists(v) && now >= g_nextUpdate && !pursuit::hidden(v), heli = update && backup::airPosition(&air);
+    const bool quiet = heli && chaseroute::leaveItToYou(now - s_tailAt, now - g_airSaidAt);
+    if (update && quiet != s_quiet)
+      core::log("tactics: %s", quiet ? "you're right behind them: Air One leaves it to you" : "Air One calls out where they go");
+    if (update)
+      s_quiet = quiet;
+    if (quiet)
+    {
+      g_nextUpdate = now + 1.0;
+      if (now >= s_markAt) // (the mark on the map goes on as ever)
+      {
+        s_markAt = now + 15.0;
+        pursuit::airCalledOut(game::pos(v));
+      }
+    }
+    else if (update)
+    {
       g_nextUpdate = now + (heli ? core::randFloat(13.f, 19.f) : core::randFloat(22.f, 34.f)); // (overhead: more often)
       if (heli)
         pursuit::airCalledOut(game::pos(v));
       const float sp = game::speed(v);
+      if (heli && (sp > 4.2f || game::distTo(v) > 60.f))
+        g_airSaidAt = now, s_markAt = now + 15.0;
       if (sp > 4.2f)
         radio::say(core::fmt("%s, suspect vehicle %sbound in %s, speed %d.", heli ? "Air One to all units" : "All units",
                              compass(game::heading(v)), radio::district(game::pos(v)).c_str(), int(core::speedValue(sp) / 5.f) * 5));
-      else
+      else if (game::distTo(v) > 60.f) // (nearer you see that yourself)
         radio::say(core::fmt("%s, suspect vehicle has slowed in %s.", heli ? "Air One to all units" : "All units",
                              radio::district(game::pos(v)).c_str()));
     }
   }
   else
-    g_nextUpdate = now + 15.0;
+    g_nextUpdate = now + 15.0, g_airSaidAt = -1000;
 
   // Their officers act on what happens near them.
   static double s_nextOfficers = 0;
@@ -624,5 +769,6 @@ void clear()
     takeAway(m, false);
   g_made.clear();
   g_pit = false;
+  g_stripOrder = g_blockOrder = Order{};
 }
 } // namespace tactics

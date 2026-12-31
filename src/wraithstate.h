@@ -60,6 +60,8 @@ inline Radar allLit()
 }
 
 // ---- The plate reader ----
+constexpr float kReaderW = 500.f, kReaderH = 200.f;
+constexpr float kPlateW = 207.f, kPlateH = 103.5f, kPlateX[2] = {31.5f, 261.5f}, kPlateY = 48.25f; // its two plates
 struct Camera
 {
   std::string plate; // "AH3 76Y"; empty: none read yet
@@ -68,6 +70,7 @@ struct Camera
   int shown = 10; // tenths of the plate that's to be seen (it flashes on a hit)
   std::string month, year; // its stickers: "MAY", "27"
   bool expired = false;
+  bool art = false; // it's drawn over this from its own picture (platereader.cpp): the window stays empty here
 };
 struct Reader
 {
@@ -76,7 +79,7 @@ struct Reader
 inline bool operator==(const Camera& a, const Camera& b)
 {
   return a.plate == b.plate && a.word == b.word && a.lit == b.lit && a.shown == b.shown && a.month == b.month && a.year == b.year &&
-         a.expired == b.expired;
+         a.expired == b.expired && a.art == b.art;
 }
 inline bool operator==(const Reader& a, const Reader& b)
 {

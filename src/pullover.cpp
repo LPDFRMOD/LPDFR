@@ -232,14 +232,14 @@ void begin(Job& j, const Ped&, const Vehicle& car, bool safer, bool ask, float f
   j = Job{};
   const pathdrive::Car c = carOf(car);
   const pullrules::Stand s = safer ? stand(car) : pullrules::Stand{};
-  // Calmly: slower than they were going, but not at a crawl.
-  const float pace = std::max(5.f, std::min(16.f, c.speed * 0.65f));
-  pullride::begin(j.ride, c, sizeOf(car), safer, ask, ask ? 9.f : pace, first, limit, safer ? &s : nullptr, now);
+  const float pace = pullride::paceFor(c.speed);
+  pullride::begin(j.ride, c, sizeOf(car), safer, ask, pace, first, limit, safer ? &s : nullptr, now);
 }
 
 void go(Job& j, double now)
 {
   pullride::go(j.ride, now);
+  j.stepAt = now;
   j.told = Do::Nothing;
 }
 
@@ -251,6 +251,10 @@ bool busy(const Job& j)
 Do step(Job& j, const Ped& driver, const Vehicle& car, double now)
 {
   pullride::Ride& r = j.ride;
+  j.away = j.stepAt > 0 && now - j.stepAt > 1.5 ? now - j.stepAt : 0.0;
+  j.stepAt = now;
+  if (j.away > 0)
+    pullride::skip(r, j.away);
   const bool looking = r.phase == pullride::Ride::Looking;
   if (!looking && now - j.planAt < 0.1)
     return Do::Nothing;
@@ -294,9 +298,13 @@ Do step(Job& j, const Ped& driver, const Vehicle& car, double now)
                 r.search.looked, j.frames, passed.c_str());
       j.frames = 0;
     }
-    else if (news == "nowhere to go")
-      core::log("pull over %s: no place found within %.0f m; %d looked at, passed over: %s", ref.c_str(), r.limit, r.search.looked,
-                passed.c_str());
+    else if (news == "nowhere to go" || news == "nowhere good" || news == "nothing nearer")
+      core::log("pull over %s: %s within %.0f m; %d looked at, passed over: %s", ref.c_str(),
+                news == "nowhere good" ? "no good place, so the nearest that will do" : news == "nothing nearer" ? "nothing nearer: on to the one they had, past the light"
+                                                                                                                : "no place found",
+                news == "nowhere good" ? r.search.ask.limit : r.limit, r.search.looked, passed.c_str());
+    else if (r.nearer && news.rfind("held up on the road", 0) == 0)
+      core::log("pull over %s: held up on the road for %.0f s, %.0f m from the place: looks for one nearer", ref.c_str(), pullride::kHeldUp, r.left);
     else if (news == "parked")
       core::log("pull over %s: stands %s; %.1f m from the place, after %.0f s, %d more tr%s", ref.c_str(), describe(r.stand).c_str(),
                 game::dist2d(game::pos(car), game::vec(r.slot.at.x, r.slot.at.y, r.slot.at.z)), now - r.began, r.tries,
@@ -314,7 +322,7 @@ Do step(Job& j, const Ped& driver, const Vehicle& car, double now)
       game::cruiseSpeed(driver, o.speed);
     break;
   case Do::Route:
-    if (!game::driveTo(driver, car, game::vec(o.x, o.y, o.z), o.speed, game::drive::kNormal | 0x3C, 2.f)) // (0x3C: steer round what's in the way)
+    if (!game::driveTo(driver, car, game::vec(o.x, o.y, o.z), o.speed, (o.through ? game::drive::kNormal & ~0x80 : game::drive::kNormal) | 0x3C, 2.f)) // (0x3C: steer round what's in the way; 0x80: lights)
       return Do::NoPlace;
     break;
   case Do::Steer:

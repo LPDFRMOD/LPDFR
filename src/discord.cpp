@@ -442,7 +442,7 @@ void tick(double now)
     else if (!towing.empty())
     {
       a.details = "Clearing the scene";
-      a.state = towing.find("en route") != std::string::npos ? "Waiting for the tow truck" : "Tow truck on scene";
+      a.state = towing == "Tow truck hooking up" || towing == "Tow truck loading" ? "Tow truck on scene" : "Waiting for the tow truck";
       a.small = art("stop"), a.smallText = "Tow requested";
     }
     else if (callouts::busy())

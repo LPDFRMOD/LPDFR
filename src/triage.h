@@ -76,4 +76,28 @@ inline int calledAway(const std::vector<Medic>& crew)
   }
   return best;
 }
+
+constexpr int kTakes = 2;            // as many as the two medics of one ambulance see to at once
+constexpr double kAskAgain = 20 + 9; // seconds to ask for a second one: 20, and what your own words on the radio can take
+
+// You ask for an ambulance with one on its way: TRUE when another is sent. NEED: how many need a medic. TOLD: seconds since
+// you were last told that one is coming (below 0: you weren't).
+inline bool another(int need, double told)
+{
+  return need > kTakes || (told >= 0 && told <= kAskAgain);
+}
+
+// You let the medics go: TRUE when they finish with their patient first. ASKED: seconds since you first let them go (below 0:
+// this is the first time). The same words heard twice in a moment are one time.
+inline bool finishFirst(bool patient, double asked)
+{
+  return patient && asked < 2.0;
+}
+
+// Nobody left to see to: how long they wait before they go. NOBODY: there was nobody at all. HURT: you are, near them and not
+// seen to; SEATED: in a car.
+inline double lingers(bool nobody, bool hurt, bool seated)
+{
+  return hurt && seated ? 20.0 : nobody || hurt ? 12.0 : 3.5;
+}
 } // namespace triage

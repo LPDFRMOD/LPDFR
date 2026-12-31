@@ -16,6 +16,8 @@
 #include "mdt.h"
 
 #include "affairs.h"
+#include "bare.h"
+#include "barerules.h"
 #include "fleet.h"
 #include "hud.h"
 #include "lang.h"
@@ -23,6 +25,8 @@
 #include "menurows.h"
 #include "police.h"
 #include "radio.h"
+#include "evidencewords.h"
+#include "rowart.h"
 
 #include <unordered_map>
 
@@ -48,6 +52,7 @@ constexpr double kBoot = 0.9;       // the first time in a shift
 constexpr float kStopped = 1.5f;    // m/s: you can open it
 constexpr float kDriving = 3.f;     // m/s: it closes
 constexpr float kTitleH = 0.044f, kTrailH = 0.034f, kFootH = 0.030f, kRowH = 0.0315f, kLineH = 0.0225f; // of a 0.70 high screen
+constexpr float kUnder = 0.0150f, kUnderH = 0.0186f; // the smaller line under a label
 constexpr float kText = 0.0190f, kSide = 0.150f, kList = 0.62f; // the tabs' share of the width; the rows' of the rest
 constexpr size_t kLongest = 24;     // typed
 constexpr double kAfterGun = 0.8;   // seconds after you let go of it that the MDT comes back
@@ -137,7 +142,8 @@ struct Cmd
     kRect,
     kText,
     kPoly,
-    kLine
+    kLine,
+    kImage // align: its place in g_shots; only the middle of it, where you were looking
   } kind;
   float a = 0, b = 0, c = 0, d = 0, e = 0;
   uint32_t color = 0;
@@ -146,6 +152,12 @@ struct Cmd
   std::vector<float> points;
 };
 std::vector<Cmd> g_cmds;
+struct Shot // a picture of the game from a file
+{
+  std::string file;
+  int texture = -1, w = 0, h = 0;
+};
+std::vector<Shot> g_shots;
 float g_alpha = 1.f, g_k = 1.f; // the fade; the screen's height over 0.70
 
 void run(const Cmd& c)
@@ -161,6 +173,21 @@ void run(const Cmd& c)
     break;
   case Cmd::kPoly: drawPoly(c.points.data(), int(c.points.size() / 2), c.color); break;
   case Cmd::kLine: drawLine(c.a, c.b, c.c, c.d, c.e, c.color); break;
+  case Cmd::kImage:
+  {
+    // (Newer than the ViceHook this is built against: looked up.)
+    using Part = void (*)(int, float, float, float, float, float, float, float, float, float);
+    static const auto s_part = reinterpret_cast<Part>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "drawImagePart")));
+    if (c.align < 0 || c.align >= int(g_shots.size()) || g_shots[size_t(c.align)].texture < 0)
+      break;
+    const Shot& s = g_shots[size_t(c.align)];
+    const float opacity = float(c.color & 0xFF) / 255.f, h = float(s.h) * 0.6f, w = std::min(float(s.w), h * 16.f / 9.f);
+    if (s_part && s.h > 0)
+      s_part(s.texture, std::min(float(s.w) - w, float(s.w) * 0.57f - w * 0.5f), float(s.h) * 0.2f, w, h, c.a, c.b, c.c, c.d, opacity);
+    else
+      drawImage(s.texture, c.a, c.b, c.c, c.d, opacity);
+    break;
+  }
   }
 }
 
@@ -186,7 +213,7 @@ void text(const std::string& s, float x, float y, float size, uint32_t color, in
   if (s.empty())
     return;
   Cmd c{Cmd::kText};
-  c.a = x, c.b = y, c.c = size, c.color = color, c.align = align, c.font = font, c.text = s;
+  c.a = x, c.b = y, c.c = size, c.color = color, c.align = align, c.font = bare::on() ? 3 : font, c.text = s;
   put(std::move(c));
 }
 
@@ -238,6 +265,51 @@ void rounded(float x, float y, float w, float h, float r, uint32_t color)
   poly(std::move(p), color);
 }
 
+// What a row's picture and bar are drawn with.
+const rowart::Pen& pen()
+{
+  static const rowart::Pen k{[](const std::vector<float>& xy, uint32_t c) { poly(xy, c); },
+                             [](float x1, float y1, float x2, float y2, float w, uint32_t c) { line(x1, y1, x2, y2, w, c); }};
+  return k;
+}
+
+// ---- Pictures from files (your body camera's) ----
+// Its place in g_shots.
+int picture(const std::string& file)
+{
+  for (size_t i = 0; i < g_shots.size(); ++i)
+    if (g_shots[i].file == file)
+      return int(i);
+  Shot s;
+  s.file = file;
+  // Its size is in the first bytes of a PNG.
+  wchar_t path[MAX_PATH] = {};
+  MultiByteToWideChar(CP_UTF8, 0, file.c_str(), -1, path, MAX_PATH);
+  if (FILE* in = _wfopen(path, L"rb"))
+  {
+    unsigned char b[24] = {};
+    if (std::fread(b, 1, sizeof(b), in) == sizeof(b) && b[1] == 'P' && b[2] == 'N' && b[3] == 'G')
+      s.w = b[16] << 24 | b[17] << 16 | b[18] << 8 | b[19], s.h = b[20] << 24 | b[21] << 16 | b[22] << 8 | b[23];
+    std::fclose(in);
+  }
+  if (s.w > 0 && s.h > 0)
+    s.texture = createTexture(file.c_str());
+  if (s.texture < 0)
+    core::log("mdt: no picture %s", file.c_str());
+  else
+    preloadTextures(&s.texture, 1); // (big ones: read beside the game, not in a frame of it)
+  g_shots.push_back(s);
+  return int(g_shots.size()) - 1;
+}
+
+void dropPictures()
+{
+  for (const Shot& s : g_shots)
+    if (s.texture >= 0)
+      releaseTexture(s.texture);
+  g_shots.clear();
+}
+
 // ---- Text, measured once ----
 struct Measured
 {
@@ -254,7 +326,7 @@ float measure(const std::string& s, float size)
   const auto it = g_text.words.find(key);
   if (it != g_text.words.end())
     return it->second;
-  const float w = getTextWidth(s.c_str(), size);
+  const float w = bare::on() ? bare::width(s, size) : getTextWidth(s.c_str(), size);
   return g_text.words[key] = w > 0.f ? w : langrules::width(s) * size * 0.31f;
 }
 
@@ -265,7 +337,7 @@ menurows::Measure measureAt(float size)
 
 void measuredTick()
 {
-  const float now = getTextWidth("Leonida 0123", kText);
+  const float now = getTextWidth("Leonida 0123", kText) + (bare::on() ? 1.f : 0.f); // (the Bare look's letters are others)
   if (std::fabs(now - g_text.check) > 1e-6f || g_text.words.size() > 5000 || g_text.rows.size() > 600 || g_text.texts.size() > 300)
     g_text = Measured{};
   g_text.check = now;
@@ -439,7 +511,9 @@ void endCamera()
 {
   if (g_cam < 0)
     return;
-  CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
+  // (A plugin that has the screen may show it through a camera of its own by now: that one stays on.)
+  if (!input::screenTaken() || CAM::IS_CAM_RENDERING(g_cam))
+    CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
   CAM::SET_CAM_ACTIVE(g_cam, FALSE);
   CAM::DESTROY_CAM(g_cam, FALSE);
   g_cam = -1;
@@ -1011,6 +1085,11 @@ bool overIt(What what, int index)
 void background(const Rect& r)
 {
   const float edge = 0.006f, ew = edge / windowAspect();
+  if (bare::on())
+  {
+    rect(r.x - ew * 0.5f, r.y - edge * 0.5f, r.w + ew, r.h + edge, g_flat ? 0x070B16F0 : 0x070B16FF);
+    return;
+  }
   if (g_flat)
   {
     rounded(r.x - ew * 2.f + 0.004f, r.y - edge * 2.f + 0.008f, r.w + ew * 4.f, r.h + edge * 5.f, 0.014f, 0x00000080);
@@ -1031,6 +1110,8 @@ void background(const Rect& r)
 // Light on the glass, over everything.
 void glass(const Rect& r)
 {
+  if (bare::on())
+    return;
   poly({r.x + r.w * 0.56f, r.y, r.x + r.w * 0.80f, r.y, r.x + r.w * 0.52f, r.y + r.h, r.x + r.w * 0.28f, r.y + r.h}, 0xFFFFFF05);
   poly({r.x + r.w * 0.84f, r.y, r.x + r.w * 0.90f, r.y, r.x + r.w * 0.62f, r.y + r.h, r.x + r.w * 0.56f, r.y + r.h}, 0xFFFFFF04);
 }
@@ -1052,16 +1133,22 @@ void bootScreen(const Rect& r, double now)
 void titleBar(const Rect& r)
 {
   const float k = g_k, h = kTitleH * k, y = r.y;
-  rect(r.x, y, r.w, h, 0x16305EFF);
-  rect(r.x, y + h - 0.0016f, r.w, 0.0016f, 0xE8C25AB0);
-  shield(r.x + 0.007f, y + 0.007f * k, 0.030f * k);
-  float x = r.x + 0.007f + 0.030f * k * 0.8f / windowAspect() + 0.007f;
-  text("LPDFR MDT", x, y + 0.0095f * k, 0.0230f * k, kWhite, 0, 2);
-  x += measure("LPDFR MDT", 0.0230f * k) + 0.008f;
+  const bool words = bare::on();
+  float x = r.x + 0.011f;
+  if (!words)
+  {
+    rect(r.x, y, r.w, h, 0x16305EFF);
+    rect(r.x, y + h - 0.0016f, r.w, 0.0016f, 0xE8C25AB0);
+    shield(r.x + 0.007f, y + 0.007f * k, 0.030f * k);
+    x = r.x + 0.007f + 0.030f * k * 0.8f / windowAspect() + 0.007f;
+    text("LPDFR MDT", x, y + 0.0095f * k, 0.0230f * k, kWhite, 0, 2);
+    x += measure("LPDFR MDT", 0.0230f * k) + 0.008f;
+  }
   // From the right: close, the shift's clock, your status, your callsign.
   const float bw = 0.030f * k / windowAspect() * 1.2f, bx = r.x + r.w - bw - 0.004f;
   const bool on = overIt(What::Close, 0);
-  rounded(bx, y + 0.007f * k, bw, 0.029f * k, 0.006f * k, on ? 0xD8262BFF : 0xFFFFFF14);
+  if (on || !words)
+    rounded(bx, y + 0.007f * k, bw, 0.029f * k, 0.006f * k, on ? 0xD8262BFF : 0xFFFFFF14);
   {
     const float cx = bx + bw * 0.5f, cy = y + 0.0215f * k, d = 0.0062f * k, dx = d / windowAspect();
     line(cx - dx, cy - d, cx + dx, cy + d, 0.0022f * k, kWhite);
@@ -1072,6 +1159,16 @@ void titleBar(const Rect& r)
   const float size = 0.0165f * k, ty = y + (h - size) * 0.5f - 0.001f;
   text(g_header.shift, right, ty, size, 0xE8EEF8FF, 2);
   right -= measure(g_header.shift, size) + 0.010f;
+  if (words)
+  {
+    const std::string state = barerules::quiet(lang::tr(g_header.state));
+    text(state, right, ty, size, bare::lifted(g_header.color), 2);
+    right -= measure(state, size) + 0.012f;
+    text(g_header.callsign, right, ty, size, 0xE8EEF8FF, 2);
+    right -= measure(g_header.callsign, size) + 0.012f;
+    text(fit(lang::tr(g_header.department), 0.0190f * k, std::max(0.f, right - x)), x, y + (h - 0.0190f * k) * 0.5f - 0.001f, 0.0190f * k, kWhite);
+    return;
+  }
   const std::string state = lang::tr(g_header.state);
   const float cs = 0.0140f * k, cw = measure(state, cs) + 0.014f, ch = 0.024f * k;
   rounded(right - cw, y + (h - ch) * 0.5f, cw, ch, 0.006f * k, g_header.color);
@@ -1085,16 +1182,20 @@ void titleBar(const Rect& r)
 void tabs(const Rect& r)
 {
   const float k = g_k, w = r.w * kSide, top = r.y + kTitleH * k, h = 0.0445f * k;
-  rect(r.x, top, w, r.h - kTitleH * k, 0x070C18FF);
-  rect(r.x + w - 0.0008f, top, 0.0008f, r.h - kTitleH * k, 0xFFFFFF14);
+  const bool words = bare::on();
+  if (!words)
+  {
+    rect(r.x, top, w, r.h - kTitleH * k, 0x070C18FF);
+    rect(r.x + w - 0.0008f, top, 0.0008f, r.h - kTitleH * k, 0xFFFFFF14);
+  }
   float y = top + 0.006f * k;
   for (int i = 0; i < int(g_tabs.size()); ++i)
   {
     const bool on = i == g_tab;
-    if (on || overIt(What::Tab, i))
-      rounded(r.x + 0.004f, y + 0.002f * k, w - 0.008f, h - 0.004f * k, 0.007f * k, on ? 0x2D63D8FF : 0xFFFFFF12);
+    if ((on && !words) || overIt(What::Tab, i))
+      rounded(r.x + 0.004f, y + 0.002f * k, w - 0.008f, h - 0.004f * k, 0.007f * k, on && !words ? 0x2D63D8FF : 0xFFFFFF12);
     if (on)
-      rect(r.x, y + 0.007f * k, 0.0022f, h - 0.014f * k, kGold);
+      rect(r.x, y + 0.007f * k, 0.0022f, h - 0.014f * k, words ? bare::kLight : kGold);
     const float size = 0.0182f * k;
     text(lang::tr(g_tabs[size_t(i)].name), r.x + 0.011f, y + (h - size) * 0.5f - 0.001f, size, on ? kWhite : 0xC4CEDDFF);
     const int n = g_tabs[size_t(i)].count ? g_tabs[size_t(i)].count() : 0;
@@ -1102,8 +1203,13 @@ void tabs(const Rect& r)
     {
       const std::string c = std::to_string(n);
       const float cs = 0.0135f * k, cw = std::max(0.022f * k / windowAspect(), measure(c, cs) + 0.008f), ch = 0.021f * k;
-      rounded(r.x + w - 0.010f - cw, y + (h - ch) * 0.5f, cw, ch, ch * 0.5f, 0xFFB020FF);
-      text(c, r.x + w - 0.010f - cw * 0.5f, y + (h - cs) * 0.5f - 0.001f, cs, 0x08101FFF, 1);
+      if (words)
+        text(c, r.x + w - 0.012f, y + (h - size) * 0.5f - 0.001f, size, 0xFFC04DFF, 2);
+      else
+      {
+        rounded(r.x + w - 0.010f - cw, y + (h - ch) * 0.5f, cw, ch, ch * 0.5f, 0xFFB020FF);
+        text(c, r.x + w - 0.010f - cw * 0.5f, y + (h - cs) * 0.5f - 0.001f, cs, 0x08101FFF, 1);
+      }
     }
     hit(r.x, y, w, h, What::Tab, i);
     y += h;
@@ -1114,12 +1220,15 @@ void tabs(const Rect& r)
 void trail(const Rect& r, const ui::View& v, float x, float w, float y)
 {
   const float k = g_k, h = kTrailH * k, size = 0.0180f * k, ty = y + (h - size) * 0.5f - 0.001f;
-  rect(x, y, w, h, 0x0B1530FF);
+  const bool words = bare::on();
+  if (!words)
+    rect(x, y, w, h, 0x0B1530FF);
   float at = x + 0.010f;
   if (v.path.size() > 1)
   {
     const float bw = 0.034f * k / windowAspect() * 1.2f;
-    rounded(x + 0.005f, y + 0.0045f * k, bw, h - 0.009f * k, 0.006f * k, overIt(What::Back, 0) ? 0x2D63D8FF : 0xFFFFFF14);
+    if (!words || overIt(What::Back, 0))
+      rounded(x + 0.005f, y + 0.0045f * k, bw, h - 0.009f * k, 0.006f * k, overIt(What::Back, 0) ? 0x2D63D8FF : 0xFFFFFF14);
     const float cx = x + 0.005f + bw * 0.46f, cy = y + h * 0.5f, d = 0.0055f * k, dx = d / windowAspect();
     line(cx + dx * 0.6f, cy - d, cx - dx * 0.6f, cy, 0.0024f * k, kWhite);
     line(cx - dx * 0.6f, cy, cx + dx * 0.6f, cy + d, 0.0024f * k, kWhite);
@@ -1143,11 +1252,14 @@ void rows(const ui::View& v, float x, float w, float top, float room, double now
   const ui::Items& items = *v.items;
   const int n = int(items.size());
   const float k = g_k, rowH = kRowH * k, lineH = kLineH * k, size = kText * k;
+  const bool words = bare::on();
   struct Shown
   {
     std::string value;
     bool toggle = false, link = false, both = false; // both: ‹ value ›
     const menurows::Row* row = nullptr;
+    const std::vector<std::string>* under = nullptr;
+    float art = 0.f; // its picture's room
   };
   std::vector<Shown> shown(items.size());
   std::vector<float> heights(items.size(), rowH);
@@ -1173,9 +1285,16 @@ void rows(const ui::View& v, float x, float w, float top, float room, double now
       for (const char* dots : {"...", "\xE2\x80\xA6"}) // ("…": a translation's)
         while (it.select && label.size() > 3 && label.compare(label.size() - 3, 3, dots) == 0)
           label.resize(label.size() - 3);
+      s.art = words ? 0.f : rowart::before(it.icon, 1.f / windowAspect(), k);
       s.row = &rowOf(label, s.toggle || s.link ? std::string() : s.value, s.toggle ? 0.040f : s.link ? 0.012f : 0.f,
-                     w - 0.030f - (s.both ? 0.024f : 0.f), size);
-      heights[size_t(i)] = std::min(room, rowH + lineH * float(s.row->lines - 1));
+                     w - 0.030f - (s.both ? 0.024f : 0.f) - s.art - rowart::after(it.meter) - (it.opens && !s.link ? 0.012f : 0.f), size);
+      heights[size_t(i)] = rowH + lineH * float(s.row->lines - 1);
+      if (!it.under.empty())
+      {
+        s.under = &wrapped(lang::tr(it.under), kUnder * k, w - 0.030f - s.art - (s.link || it.opens ? 0.012f : 0.f));
+        heights[size_t(i)] += kUnderH * k * float(s.under->size()) + 0.002f * k;
+      }
+      heights[size_t(i)] = std::min(room, heights[size_t(i)]);
     }
     all += heights[size_t(i)];
   }
@@ -1187,6 +1306,13 @@ void rows(const ui::View& v, float x, float w, float top, float room, double now
     const Shown& s = shown[size_t(i)];
     const float h = heights[size_t(i)], ty = y + (rowH - size) * 0.5f - 0.001f;
     const bool sel = i == v.sel;
+    if (it.header && words)
+    {
+      const float hs = 0.0160f * k;
+      text(lang::tr(it.label), x + 0.010f, y + rowH - hs * 1.45f, hs, 0x8FB4FFFF);
+      y += h;
+      continue;
+    }
     if (it.header)
     {
       const std::string caps = lang::upper(lang::tr(it.label));
@@ -1222,29 +1348,47 @@ void rows(const ui::View& v, float x, float w, float top, float room, double now
       y += h;
       continue;
     }
-    if (sel)
+    if (sel && words)
+      rect(x, y, w - 0.008f, h, bare::kBlue);
+    else if (sel)
       rounded(x + 0.004f, y + 0.0018f * k, w - 0.008f - 0.004f, h - 0.0036f * k, 0.007f * k, 0x2D63D8F4);
-    else if (it.color)
+    else if (it.color && !words)
       rect(x + 0.004f, y + 0.006f * k, 0.0018f, h - 0.012f * k, it.color);
     const uint32_t ink = sel ? kWhite : it.color ? it.color : 0xD6DEEAFF;
     for (size_t l = 0; l < s.row->label.size(); ++l)
-      text(s.row->label[l], x + 0.010f, ty + lineH * float(l), size, ink);
+      text(s.row->label[l], x + 0.010f + s.art, ty + lineH * float(l), size, ink);
+    for (size_t l = 0; s.under && l < s.under->size(); ++l)
+      text((*s.under)[l], x + 0.010f + s.art, y + rowH - 0.0052f * k + lineH * float(s.row->lines - 1) + kUnderH * k * float(l), kUnder * k,
+           sel ? 0xDCE6F7FF : 0x8C9AB0FF);
+    if (s.art > 0.f)
+      rowart::icon(pen(), it.icon, x + 0.010f, y + (rowH - rowart::kIconH * k) * 0.5f, rowart::kIconH * k, 1.f / windowAspect(),
+                   sel ? kWhite : 0x8FB0E8FF, sel ? 0x2D63D8FF : 0x0B1730FF);
     float right = x + w - 0.014f;
+    if (s.link || (it.opens && !s.toggle)) // a page of its own
+    {
+      const float cx = right - 0.002f, cy = y + h * 0.5f, d = 0.0055f * k, dx = d / windowAspect();
+      line(cx - dx, cy - d, cx, cy, 0.0022f * k, sel ? kWhite : kDim);
+      line(cx, cy, cx - dx, cy + d, 0.0022f * k, sel ? kWhite : kDim);
+      right -= 0.012f;
+    }
+    if (it.meter >= 0)
+    {
+      const float mh = (words ? 0.0045f : rowart::kMeterH) * k;
+      rowart::meter(pen(), right - rowart::kMeterW, y + (rowH - mh) * 0.5f, rowart::kMeterW, mh, evidencewords::filled(it.meter),
+                    evidencewords::color(it.meter), sel ? 0xFFFFFF48 : 0xFFFFFF22);
+      right -= rowart::after(it.meter);
+    }
     hit(x, y, w, h, What::Row, i);
-    if (s.toggle)
+    if (s.toggle && words)
+      text(lang::tr(s.value == "ON" ? "On" : "Off"), right, ty, size, sel ? kWhite : s.value == "ON" ? 0x7FE3AAFF : 0x9FB0C8FF, 2);
+    else if (s.toggle)
     {
       const bool on = s.value == "ON";
       const float pw = 0.034f, ph = 0.020f * k, py = y + (h - ph) * 0.5f, ps = 0.0125f * k;
       rounded(right - pw, py, pw, ph, ph * 0.5f, on ? 0x2FBF71FF : 0x3A4456FF);
       text(lang::tr(s.value), right - pw * 0.5f, py + (ph - ps) * 0.5f - 0.0005f, ps, on ? 0x06140CFF : 0xB8C4D6FF, 1);
     }
-    else if (s.link)
-    {
-      const float cx = right - 0.002f, cy = y + h * 0.5f, d = 0.0055f * k, dx = d / windowAspect();
-      line(cx - dx, cy - d, cx, cy, 0.0022f * k, sel ? kWhite : kDim);
-      line(cx, cy, cx - dx, cy + d, 0.0022f * k, sel ? kWhite : kDim);
-    }
-    else
+    else if (!s.link)
     {
       float vw = 0.f;
       for (const std::string& l : s.row->value)
@@ -1263,9 +1407,10 @@ void rows(const ui::View& v, float x, float w, float top, float room, double now
         right -= aw * 0.8f;
       }
       for (size_t l = 0; l < s.row->value.size(); ++l)
-        text(s.row->value[l], right, ty + lineH * float(s.row->valueFrom + int(l)), size, sel ? 0xE6ECF5FF : 0x9FB0C8FF, 2);
+        text(s.row->value[l], right, ty + lineH * float(s.row->valueFrom + int(l)), size,
+             sel ? 0xE6ECF5FF : it.meter >= 0 ? evidencewords::color(it.meter) : 0x9FB0C8FF, 2);
     }
-    if (!sel && i + 1 != v.sel && i + 1 < *v.scroll + count && !items[size_t(i + 1)].header)
+    if (!words && !sel && i + 1 != v.sel && i + 1 < *v.scroll + count && !items[size_t(i + 1)].header)
       rect(x + 0.010f, y + h, w - 0.024f, 0.0008f, 0xFFFFFF0E);
     y += h;
   }
@@ -1288,8 +1433,12 @@ void rows(const ui::View& v, float x, float w, float top, float room, double now
 void detail(const ui::View& v, float x, float w, float top, float room)
 {
   const float k = g_k;
-  rect(x, top, w, room, 0x0A1328FF);
-  rect(x, top, 0.0008f, room, 0xFFFFFF14);
+  const bool words = bare::on();
+  if (!words)
+  {
+    rect(x, top, w, room, 0x0A1328FF);
+    rect(x, top, 0.0008f, room, 0xFFFFFF14);
+  }
   if (v.sel < 0 || v.sel >= int(v.items->size()))
     return;
   const ui::Item& it = (*v.items)[size_t(v.sel)];
@@ -1298,6 +1447,18 @@ void detail(const ui::View& v, float x, float w, float top, float room)
   const float in = 0.010f, ts = 0.0205f * k, ds = 0.0168f * k;
   float y = top + 0.012f * k;
   const float end = top + room - 0.006f * k;
+  for (const ui::Item& other : *v.items) // (all of the page's, before you get to them)
+    if (!other.picture.empty())
+      picture(other.picture);
+  if (const int at = it.picture.empty() ? -1 : picture(it.picture); at >= 0 && g_shots[size_t(at)].texture >= 0)
+  {
+    const float pw = w - in * 2.f, ph = pw * windowAspect() * 9.f / 16.f;
+    Cmd c{Cmd::kImage};
+    c.a = x + in, c.b = y, c.c = pw, c.d = ph, c.align = at, c.color = 0xFFFFFFFF;
+    rect(x + in, y, pw, ph, 0x000000FF);
+    put(std::move(c));
+    y += ph + 0.010f * k;
+  }
   for (const std::string& l : wrapped(lang::tr(it.label), ts, w - in * 2.f))
   {
     if (y + ts > end)
@@ -1306,8 +1467,24 @@ void detail(const ui::View& v, float x, float w, float top, float room)
     y += ts * 1.25f;
   }
   const std::string value = it.value ? it.value() : std::string();
+  if (it.meter >= 0)
+  {
+    const float mw = w - in * 2.f, mh = (words ? 0.0060f : 0.0110f) * k;
+    if (y + mh > end)
+      return;
+    rowart::meter(pen(), x + in, y + 0.004f * k, mw, mh, evidencewords::filled(it.meter), evidencewords::color(it.meter), 0xFFFFFF22);
+    y += mh + 0.012f * k;
+  }
   if (value.size() > 1 && value != "ON" && value != "OFF" && value.front() != '<')
     for (const std::string& l : wrapped(lang::tr(value), ds, w - in * 2.f))
+    {
+      if (y + ds > end)
+        return;
+      text(l, x + in, y, ds, it.meter >= 0 ? evidencewords::color(it.meter) : kSoft);
+      y += ds * 1.25f;
+    }
+  if (!it.under.empty())
+    for (const std::string& l : wrapped(lang::tr(it.under), ds, w - in * 2.f))
     {
       if (y + ds > end)
         return;
@@ -1315,7 +1492,8 @@ void detail(const ui::View& v, float x, float w, float top, float room)
       y += ds * 1.25f;
     }
   y += 0.005f * k;
-  rect(x + in, y, w - in * 2.f, 0.0010f, 0xE8C25A60);
+  if (!words)
+    rect(x + in, y, w - in * 2.f, 0.0010f, 0xE8C25A60);
   y += 0.009f * k;
   // A sentence to a line: records read as a list that way.
   std::string part;
@@ -1372,8 +1550,11 @@ void board(float x, float w, float y)
 void foot(const Rect& r, const ui::View& v, float x, float w)
 {
   const float k = g_k, h = kFootH * k, y = r.y + r.h - h, size = 0.0142f * k;
-  rect(x, y, w, h, 0x070C18FF);
-  rect(x, y, w, 0.0008f, 0xFFFFFF14);
+  if (!bare::on())
+  {
+    rect(x, y, w, h, 0x070C18FF);
+    rect(x, y, w, 0.0008f, 0xFFFFFF14);
+  }
   const bool pad = input::device() == input::Device::Pad;
   bool box = false; // there's one to type in
   for (const ui::Item& it : *v.items)
@@ -1466,6 +1647,11 @@ void hostOn(bool on)
   g_board = false;
   input::setTyping(false); // until you go to a box
   hud::underLaptop(on);
+  if (!on)
+  {
+    g_cmds.clear();
+    dropPictures();
+  }
 }
 
 // The camera goes to the laptop, for the pages that are open.
@@ -1538,6 +1724,11 @@ bool usable()
   return !up() && blocked(false).empty();
 }
 
+std::string whyNot()
+{
+  return blocked(false);
+}
+
 void open()
 {
   if (!g_loaded)
@@ -1587,6 +1778,11 @@ void tick(double now)
     loadSettings();
   if (!duty::on())
     g_booted = false;
+  if (g_state != State::Closed && input::screenTaken())
+  {
+    core::log("mdt: closed: a plugin has the screen");
+    drop();
+  }
   // Its button on a pad is only taken from the game where the MDT can be used.
   static double s_nextLook = 0;
   static bool s_usable = false;

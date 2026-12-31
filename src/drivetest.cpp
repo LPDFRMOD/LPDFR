@@ -45,7 +45,9 @@ void drop()
     game::unclaim(g_driver);
     game::removePed(g_driver);
   }
-  if (game::exists(g_car) && g_car != game::myVehicle())
+  if (game::exists(g_car) && g_car == game::myVehicle())
+    game::release(g_car); // you took it: it's a car of the world's now
+  else if (game::exists(g_car))
     game::removeVehicle(g_car);
   g_driver = Ped{};
   g_car = Vehicle{};

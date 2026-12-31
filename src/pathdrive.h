@@ -41,6 +41,7 @@ struct Want
   float grip = 4.5f;    // sideways m/s2 it takes a bend with
   bool pass = false;    // overtakes traffic (Code 3); else only what has stood in front of it for a while
   float lead = 6.f;     // the least it looks ahead (shorter: closer round corners)
+  float swing = 0.f;    // m of room it wants in front to pull out round something that stands; closer, it waits behind it
 };
 struct State
 {
@@ -219,6 +220,9 @@ inline Order plan(State& s, const std::vector<Point>& road, uint64_t base, float
   }
   float shift = 0.f;
   bool stands = false, passing = false;
+  const bool tight = w.swing > 0.f && !s.passing && std::any_of(seen.begin(), seen.end(), [&](const Seen& b) {
+    return !b.person && b.speed < 1.f && std::fabs(b.right) <= kSide && b.along > 2.f && b.along - b.half - 2.6f < w.swing;
+  });
   for (const Seen& b : seen)
   {
     if (b.along > farOff)
@@ -247,7 +251,7 @@ inline Order plan(State& s, const std::vector<Point>& road, uint64_t base, float
     // Behind one of ours it closes up; behind traffic it leaves room to pull out round it.
     const float room = std::max(0.f, b.along - touch - (b.ours ? 3.f : 12.f));
     const float behind = std::sqrt(std::max(0.f, b.speed) * std::max(0.f, b.speed) + 2.f * 2.5f * room);
-    const bool may = !b.ours && b.along < total - w.gap - 4.f && (w.pass || s.waited > 3.f || s.passing) && b.speed < 14.f;
+    const bool may = !b.ours && b.along < total - w.gap - 4.f && (w.pass || s.waited > 3.f || s.passing) && b.speed < 14.f && !tight;
     float to = 0.f;
     if (may)
       for (float cand : {s.shift > 0.5f ? kPass : -kPass, s.shift > 0.5f ? -kPass : kPass})

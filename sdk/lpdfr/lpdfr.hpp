@@ -22,6 +22,7 @@
 #include "lpdfr.h"
 
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
@@ -485,6 +486,52 @@ inline void shareKey(HMODULE plugin, int vk) { const LpdfrApi* a = api(); if (LP
 inline bool menuOpen() { const LpdfrApi* a = api(); return LPDFR_HAS(a, isMenuOpen) && a->isMenuOpen(); }
 inline void closeMenu() { const LpdfrApi* a = api(); if (LPDFR_HAS(a, closeMenu)) a->closeMenu(); }
 inline bool typing() { const LpdfrApi* a = api(); return LPDFR_HAS(a, isTyping) && a->isTyping(); }
+// FALSE: this LPDFR can't (added after 0.9.11); its screen stays up.
+inline bool takeScreen(HMODULE plugin, bool take = true)
+{
+  const LpdfrApi* a = api();
+  if (!LPDFR_HAS(a, takeScreen))
+    return false;
+  a->takeScreen(plugin, take);
+  return true;
+}
+// The police officers working with the player, their partner first (added after 0.9.11: before that, only the partner).
+template <class E> std::vector<E> officers()
+{
+  static_assert(sizeof(E) == sizeof(LpdfrEntity), "a ViceHook Ped, or an LpdfrEntity");
+  std::vector<E> out;
+  const LpdfrApi* a = api();
+  if (LPDFR_HAS(a, getOfficers))
+  {
+    LpdfrEntity all[64];
+    const int n = a->getOfficers(all, 64);
+    out.resize(size_t(n < 0 ? 0 : n > 64 ? 64 : n));
+    if (!out.empty())
+      memcpy(static_cast<void*>(out.data()), all, out.size() * sizeof(E));
+  }
+  else if (a)
+  {
+    const LpdfrEntity p = a->getPartner();
+    if (p.a || p.b)
+    {
+      out.resize(1);
+      memcpy(static_cast<void*>(out.data()), &p, sizeof(E));
+    }
+  }
+  return out;
+}
+// Your plugin is the player's body camera, and this is how it is now: what it records is evidence in career mode. FALSE:
+// this LPDFR doesn't know body cameras (added after 0.9.11).
+inline bool bodyCamera(HMODULE plugin, bool on, bool recording, float buffered = 30.f, int officers = 0)
+{
+  const LpdfrApi* a = api();
+  if (!LPDFR_HAS(a, bodyCamera))
+    return false;
+  LpdfrBodyCamera c;
+  c.size = sizeof(c), c.on = on, c.recording = recording, c.buffered = buffered, c.officers = officers;
+  a->bodyCamera(plugin, &c);
+  return true;
+}
 
 // ---- Events ----
 // LPDFR's events ("lpdfr.ped.arrested", or "lpdfr.*" for every one that begins that way): fn gets the event's JSON at the start of the next frame.

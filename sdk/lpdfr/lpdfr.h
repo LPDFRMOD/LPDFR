@@ -22,7 +22,7 @@
  * Plugins. An LPDFR plugin is a DLL in mods\lpdfr\plugins\. LPDFR loads every one once it's ready and calls its
  * LpdfrPluginLoad (below): register your callouts and menu rows there. For code of your own every frame, call
  * ViceHook's scriptRegister(self, main) in it: ViceHook runs that script and stops it (not the game) if it faults.
- * On a reload (Insert), or when the player turns your plugin off in Settings > Plugins, LPDFR cleans up after you:
+ * On a reload (Insert), or when the player turns your plugin off under Plugins in its menu, LPDFR cleans up after you:
  * your callout in progress ends, LpdfrPluginUnload is called, your scripts end, your events, menu rows and callouts
  * go, and the people and vehicles you made with spawnPed / spawnVehicle (or track()ed) are removed. A reload then
  * loads a fresh copy of your DLL (the file is never locked: you can replace it while the game runs).
@@ -32,10 +32,10 @@
  * time it's called, so it's never stale: an old LPDFR still in memory after a reload answers with the new one's table,
  * or NULL until that is there.
  *
- * Versions. LPDFR_API_VERSION goes up when functions are added at the end of the table; nothing is ever removed or
- * changed. Ask for the version you were built with: LPDFR gives a table at least that new, or NULL if it's older
- * (then check api->version and api->size before using newer fields). Structs you pass in start with a size field:
- * set it to sizeof the struct.
+ * Versions. New functions are added at the end of the table and nothing is ever removed or changed, so
+ * LPDFR_API_VERSION stays 1: whether the player's LPDFR has a newer function is told by the table's size, with
+ * LPDFR_HAS(api, member) below. Ask for the version you were built with: NULL means this LPDFR can't give it. Structs
+ * you pass in start with a size field: set it to sizeof the struct.
  *
  * This file is part of LPDFR (GPL-3.0). As an interface definition it may also be used under the MIT licence, so
  * plugins of any licence can include it.
@@ -190,13 +190,23 @@ typedef struct LpdfrMenuItem
   int (*visible)(void* ctx);
 } LpdfrMenuItem;
 
+/* A body camera, as it is now (bodyCamera). */
+typedef struct LpdfrBodyCamera
+{
+  uint32_t size;    /* sizeof(LpdfrBodyCamera) */
+  int on;           /* it's worn and switched on: 0, and nothing is expected of it */
+  int recording;    /* right now */
+  float buffered;   /* seconds it keeps from before it starts recording (30 on most real ones) */
+  int officers;     /* the officers with the player wear one: 0 none, 1 they do, 2 and theirs are recording */
+} LpdfrBodyCamera;
+
 typedef struct LpdfrApi
 {
   uint32_t size;    /* sizeof the table LPDFR has */
   uint32_t version; /* LPDFR_API_VERSION it implements */
 
   /* ---- LPDFR and the player ---- */
-  const char* (*modVersion)(void); /* "0.9.11" */
+  const char* (*modVersion)(void); /* "0.9.12" */
   int (*isOnDuty)(void);
   int (*getStatus)(void);          /* LpdfrStatus */
   /* Strings: written to buf (cut to cap - 1 bytes, always ended); the return is the full length, 0 for none. */
@@ -222,12 +232,15 @@ typedef struct LpdfrApi
   int (*isInCustody)(LpdfrEntity ped); /* cuffed, the player's prisoner */
   int (*isSuspect)(LpdfrEntity ped);   /* someone LPDFR treats as a suspect */
   void (*stopPed)(LpdfrEntity ped);    /* detain someone on foot, or pull a driver over */
-  void (*arrestPed)(LpdfrEntity ped);  /* cuffed and in the player's custody */
+  /* Cuffed and in the player's custody. The player does it: on foot, at arm's length, and the person out of their
+   * vehicle. Otherwise they're told what's missing and nobody is arrested. */
+  void (*arrestPed)(LpdfrEntity ped);
   void (*releasePed)(LpdfrEntity ped, int cited);
   void (*markSuspect)(LpdfrEntity ped, int suspect); /* police backup and the partner treat them as a threat */
   void (*setPersonRecord)(LpdfrEntity ped, const LpdfrPersonRecord* record);
   void (*addCharge)(LpdfrEntity ped, const char* charge); /* added to what they're booked for */
   int (*getPersonName)(LpdfrEntity ped, char* buf, int cap);
+  /* 1: it's so; 0: whatever LPDFR makes of the vehicle itself. */
   void (*setVehicleRecord)(LpdfrEntity vehicle, int stolen, int contraband);
 
   /* ---- Pursuits ---- */
@@ -280,7 +293,7 @@ typedef struct LpdfrApi
   /* ---- People and vehicles you make (LPDFR cleans them up) ---- */
   /* Made where you say, kept by the game, and removed by LPDFR when your plugin is reloaded or turned off. They wait
    * a few frames (the model loads): call them from your script or one of LPDFR's callbacks, not an event handler.
-   * {0,0} when the game couldn't make it. */
+   * The heading is in degrees. {0,0} when the game couldn't make it. */
   LpdfrEntity (*spawnPed)(HMODULE plugin, uint64_t model, LpdfrVec3 at, float heading);
   LpdfrEntity (*spawnVehicle)(HMODULE plugin, uint64_t model, LpdfrVec3 at, float heading);
   /* Something you made another way (ViceHook's spawnPed, a native): removed with the rest. */
@@ -316,6 +329,18 @@ typedef struct LpdfrApi
   /* A name or a plate is being typed on the MDT: keys of your own should do nothing until it's 0. The rest of the time
    * the MDT is open they work as always. */
   int (*isTyping)(void);
+  /* 1: the screen and the buttons are your plugin's (a page or a close-up of its own). LPDFR draws nothing and does nothing
+   * with a key or a pad button until you give it back with 0; its notices wait, an open police menu or MDT is closed and
+   * doesn't come back by itself. Unloading your plugin gives it back too.
+   * The game's own buttons are yours to block (blockGameInput). One plugin at a time. */
+  void (*takeScreen)(HMODULE plugin, int take);
+  /* The police officers working with the player: a partner first, then everybody a backup unit brought. Up to CAP of them
+   * in OUT; returns how many there are. */
+  int (*getOfficers)(LpdfrEntity* out, int cap);
+  /* Your plugin is the player's body camera. Say so whenever something about it changes (every second is fine too), and
+   * NULL when there is none any more; unloading your plugin does that. In career mode what it records is evidence: LPDFR
+   * plays it back when somebody complains about the player, and shows it at the hearing. One plugin at a time. */
+  void (*bodyCamera)(HMODULE plugin, const LpdfrBodyCamera* camera);
 } LpdfrApi;
 
 /* The LPDFR that is running has this function (MEMBER, of those added after 0.9.6). */

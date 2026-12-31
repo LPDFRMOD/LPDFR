@@ -5,7 +5,13 @@
 // is made out of sight on a road near the vehicle; every step has a time limit, so a tow always finishes.
 // How it gets there, pulls up and leaves is under "Getting there" below.
 #include "police.h"
+#include "bare.h"
+#include "barerules.h"
+#include "carlook.h"
 #include "clearway.h"
+#include "anim.h"
+#include "mimicrules.h"
+#include "towload.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +20,7 @@
 #include "radio.h"
 #include "fleet.h"
 #include "offroad.h"
+#include "onfoot.h"
 
 namespace tow
 {
@@ -26,7 +33,8 @@ enum class Stage
   Driving, // the truck is on its way
   Walking, // the driver walks round to the vehicle
   Hooking, // ... hooks it up
-  Loading, // the car is drawn up onto the deck
+  Boarding, // ... gets in behind its wheel
+  Loading, // the car goes up onto the deck, driven or drawn
   Back,    // ... and gets back in
   Leaving  // tows it away
 };
@@ -46,6 +54,12 @@ Vector3 g_leaveFrom{};
 bool g_secured = false; // the car is on the deck (it goes with the truck)
 int g_leaveStalls = 0;
 double g_signalOff = 0; // when the signal it pulls out with goes off (0: it is off)
+double g_walkBack = 0;  // called off with the driver out at the car: until when he has to get back in by himself (0: he's in)
+double g_ticked = 0;    // the last frame this ran
+bool g_climbs = false; // he has yet to climb down from the car on the deck
+double g_outAt = 0;   // ... and got out of it
+bool g_calledOff = false;    // you sent it back: seen to in the next frame
+double g_cancelAsked = -1e9; // ... and when you asked for that
 
 // lpdfr.ini, how it drives and what is done for it (see "Getting there"): tow_style and tow_style_stuck (hex, the
 // game's driving flags), tow_clear_traffic, tow_clear_parked_in_view, tow_clear_held_traffic, tow_reverse,
@@ -113,9 +127,19 @@ void loadSettings()
   loadFlatbedSettings(ini);
 }
 
+void letDown();   // the car comes off the truck
+bool atWheel(const Vehicle& v); // the driver sits at its wheel
 void resetLoad(); // loading stops; the truck's own preset number goes back to the game
+void dropRamps(bool keep); // KEEP: they are left on the truck if you can see them
 bool loadedOn();  // the car was put on the deck
 void driveOff(const Ped& driver);
+
+// You can see any of it: the truck, its driver, the trailer or the car on it.
+bool inView()
+{
+  return game::inSight(g_truck) || game::inSight(g_driver) || game::inSight(g_trailer) ||
+         (game::attached(g_target) && game::inSight(g_target));
+}
 
 void release()
 {
@@ -125,16 +149,18 @@ void release()
   const bool playerInTruck = game::exists(g_truck) && game::myVehicle() == g_truck;
   // Up on the deck, or hung behind the truck and leaving: it belongs with the truck. (Half way up the slope it doesn't.)
   const bool aboard = game::attached(g_target) && (loadedOn() || g_stage == Stage::Back || g_stage == Stage::Leaving);
-  const bool inView = game::inSight(g_truck) || game::inSight(g_driver) || game::inSight(g_trailer) ||
-                      (game::attached(g_target) && game::inSight(g_target));
+  const bool seen = inView();
+  if (aboard && loadedOn() && (seen || playerInTruck)) // (it stays on there for good, with nobody here to see to it)
+    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(g_target, g_truck, FALSE);
   resetLoad();
-  if (!playerInTruck && inView)
+  dropRamps(playerInTruck || seen);
+  if (!playerInTruck && seen)
   {
     // You can see it: nothing is taken away. The truck, its driver and the car on it are the world's from now on, and
     // the driver drives off (or gets back in).
     core::log("tow: let go in your view (nothing taken away); the car %s", aboard ? "stays on the truck" : "stays where it is");
     if (!aboard)
-      game::detach(g_target);
+      letDown();
     if (game::exists(g_driver) && !game::dead(g_driver))
     {
       if (game::inVehicle(g_driver) && game::vehicleOf(g_driver) == g_truck)
@@ -164,10 +190,12 @@ void release()
   else
   {
     if (!aboard)
-      game::detach(g_target);
+      letDown();
     if (game::exists(g_driver))
     {
       game::ignoreWorld(g_driver, false);
+      if (atWheel(g_target)) // (or he'd drive off in it)
+        game::leaveVehicle(g_driver);
       game::release(g_driver);
     }
     game::release(g_truck);
@@ -261,7 +289,23 @@ bool towable(const Vehicle& v)
   return game::exists(v) && game::isVehicle(v) && !keptFromTow(v);
 }
 
-std::vector<Vehicle> g_pick; // the cars on the "Tow which vehicle?" page, numbered on screen while it's open
+// The cars on the "Tow which vehicle?" page, numbered on screen while it's open.
+struct Pick
+{
+  Vehicle car;
+  std::string look;     // "White Buffalo"
+  bool tooLong = false; // for the flatbed: listed, with the reason
+};
+std::vector<Pick> g_pick;
+
+// "Ana Ruiz's White Buffalo", "White Buffalo", or the plain word when the game has no name for it.
+std::string nameOf(const Pick& p, const char* plain)
+{
+  const Ped owner = contacts::ownerOf(p.car);
+  if (!owner.valid())
+    return p.look.empty() ? std::string(plain) : p.look;
+  return p.look.empty() ? persona::name(owner) + "'s car" : core::fmt("%s's %s", persona::name(owner).c_str(), p.look.c_str());
+}
 
 // Where a car is from you, as you face: "ahead", "behind you", "on your left"...
 std::string whereFromMe(const Vehicle& v)
@@ -313,7 +357,7 @@ void drawPicker()
   const float pulse = 0.5f + 0.5f * std::sin(t * 6.2832f);
   for (size_t i = 0; i < g_pick.size(); ++i)
   {
-    const Vehicle v = g_pick[i];
+    const Vehicle v = g_pick[i].car;
     if (!game::exists(v))
       continue;
     if (int(i) != sel)
@@ -324,6 +368,11 @@ void drawPicker()
       float x = 0, y = 0;
       if (game::screenPos(top, &x, &y))
       {
+        if (bare::on())
+        {
+          bare::words(core::fmt("%d", int(i) + 1), x, y - 0.0145f, 0.018f, bare::kDim, 1);
+          continue;
+        }
         drawRect(x - 0.009f, y - 0.016f, 0.018f, 0.026f, 0x0B1220C0);
         drawText(core::fmt("%d", int(i) + 1).c_str(), x, y - 0.0145f, 0.018f, 0xC8D2E0FF, 1);
       }
@@ -342,10 +391,14 @@ void drawPicker()
     drawLine(x1, y0, x1 - lx, y0, th, c), drawLine(x1, y0, x1, y0 + ly, th, c);
     drawLine(x0, y1, x0 + lx, y1, th, c), drawLine(x0, y1, x0, y1 - ly, th, c);
     drawLine(x1, y1, x1 - lx, y1, th, c), drawLine(x1, y1, x1, y1 - ly, th, c);
-    const Ped owner = contacts::ownerOf(v);
-    const std::string label = lang::tr("TOW  \xC2\xB7  " + (owner.valid() ? persona::name(owner) + "'s car" : std::string("This vehicle")) +
-                                       "  \xC2\xB7  " + core::distance(game::distTo(v)));
+    const std::string label = lang::tr("TOW  \xC2\xB7  " + nameOf(g_pick[i], "This vehicle") + "  \xC2\xB7  " +
+                                       (g_pick[i].tooLong ? std::string("too long for the flatbed") : core::distance(game::distTo(v))));
     const float cw = getTextWidth(label.c_str(), 0.016f) + 0.018f, cx = (x0 + x1) * 0.5f, cy = y0 - 0.036f;
+    if (bare::on())
+    {
+      bare::words(barerules::plain(label), cx, cy + 0.004f, bare::kText, 0xFFC04DFF, 1);
+      continue;
+    }
     drawRect(cx - cw * 0.5f + 0.002f, cy + 0.003f, cw, 0.026f, 0x00000070);
     drawRect(cx - cw * 0.5f, cy, cw, 0.026f, 0x0B1220EE);
     drawRect(cx - cw * 0.5f, cy, 0.003f, 0.026f, 0xFFB23DFF);
@@ -499,6 +552,7 @@ constexpr float kDeckZ = 0.28f, kDeckFront = 0.15f, kDeckRear = -5.25f, kGroundZ
 std::string g_body = "flatbed";            // lpdfr.ini tow_body: flatbed, or hook (the wrecker, car hung behind)
 uint32_t g_flatbedPreset = kFlatbedPreset; // lpdfr.ini tow_flatbed_preset (another preset with the car carrier body)
 bool g_loadAnim = true, g_loadTilt = true; // lpdfr.ini tow_load_animation, tow_load_tilt
+bool g_driverDrives = true;                // lpdfr.ini tow_driver_drives
 float g_deckIni = -99.f;                   // lpdfr.ini tow_deck_height (empty: measured, else the game's data)
 bool g_wantFlatbed = false;                // this truck was made as the flatbed
 enum class Bed
@@ -522,6 +576,39 @@ const BedName* bedOn(const std::vector<uint32_t>& parts)
   return nullptr;
 }
 
+// A vehicle's own axes, and places seen from it: right, ahead, up (on a slope the truck's up isn't the world's).
+struct Frame
+{
+  Vector3 o, r, f, u;
+};
+
+float dot(const Vector3& a, const Vector3& b)
+{
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+Frame frameOf(const Entity& e)
+{
+  const Vector3 o = game::offset(e, 0.f, 0.f, 0.f);
+  auto axis = [&](float x, float y, float z) {
+    const Vector3 p = game::offset(e, x, y, z);
+    return game::vec(p.x - o.x, p.y - o.y, p.z - o.z);
+  };
+  return {o, axis(1.f, 0.f, 0.f), axis(0.f, 1.f, 0.f), axis(0.f, 0.f, 1.f)};
+}
+
+Vector3 seenFrom(const Frame& t, const Vector3& at)
+{
+  const Vector3 d = game::vec(at.x - t.o.x, at.y - t.o.y, at.z - t.o.z);
+  return game::vec(dot(d, t.r), dot(d, t.f), dot(d, t.u));
+}
+
+Vector3 placeIn(const Frame& t, float x, float y, float z)
+{
+  return game::vec(t.o.x + t.r.x * x + t.f.x * y + t.u.x * z, t.o.y + t.r.y * x + t.f.y * y + t.u.y * z,
+                   t.o.z + t.r.z * x + t.f.z * y + t.u.z * z);
+}
+
 // One downward ray at (x, y) on the truck: the height of what it hits above the truck's middle, -99 for nothing.
 float rayAt(const Vehicle& truck, float x, float y)
 {
@@ -536,9 +623,9 @@ float rayAt(const Vehicle& truck, float x, float y)
                                          reinterpret_cast<Any>(normal), reinterpret_cast<Any>(ent), FALSE) & 0xFF);
   if (st != 2 || !hit[0])
     return -99.f;
-  float z = 0.f;
-  std::memcpy(&z, end + 8, 4);
-  return z - game::pos(truck).z;
+  float at[3] = {};
+  std::memcpy(at, end, sizeof at);
+  return seenFrom(frameOf(truck), game::vec(at[0], at[1], at[2])).z;
 }
 
 struct Deck
@@ -601,126 +688,411 @@ Deck measureDeck(const Vehicle& truck)
 }
 
 // The car is fixed to the truck at a place in the truck's frame, turned YAW degrees to the truck (0: facing the way
-// the truck does) and pitched PITCH degrees about its own axle line (nose up > 0, as game::attach).
-void fixTo(const Vehicle& car, const Vehicle& truck, Vector3 at, float pitch, float yaw, bool fresh)
+// the truck does), pitched PITCH degrees about its own axle line (nose up > 0, as game::attach), its right side ROLL down.
+// (Not solid to the truck this frame; tick sees to the ones after it while the car is up there: said for good, the two
+// would go through each other ever after, once somebody has taken the car.)
+void fixTo(const Entity& car, const Vehicle& truck, Vector3 at, float pitch, float roll, float yaw, bool fresh)
 {
   if (fresh)
   {
     if (ENTITY::IS_ENTITY_ATTACHED(car))
       ENTITY::DETACH_ENTITY(car, TRUE, TRUE);
-    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(car, truck, FALSE);
+    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(car, truck, TRUE);
   }
-  ENTITY::ATTACH_ENTITY_TO_ENTITY(car, truck, 0, at, game::vec(game::degreesToRot(pitch), 0.f, game::degreesToRot(yaw)),
+  ENTITY::ATTACH_ENTITY_TO_ENTITY(car, truck, 0, at, game::vec(game::degreesToRot(pitch), game::degreesToRot(roll), game::degreesToRot(yaw)),
                                   FALSE, FALSE, FALSE, FALSE, 2);
 }
 
-// Loading: the winch line drags the car along the ground to behind the truck, in line with it (round the truck's
-// side if it's beside or ahead of it), then draws it up a slope onto the deck, the end nearest the cab first, the
-// car level again once both axles are on, in the middle of the deck. The car is fixed to the truck all along and its
-// place moved a little every frame.
+// ---- Loading ----
+// Pulled along the ground to the truck's tail on its own wheels (the end that goes up first on the line, the other
+// rolling after it; from beside the truck it is rolled back first), then up two ramps onto the deck: each axle stands on
+// the ground, a ramp or the deck, and the car's height and lean come from the two. The maths: towload.h. On the ground the
+// car is pushed, so that its wheels turn; from the ramps on it is fixed to the truck and its place moved every frame (so is
+// a car that won't roll, or lies on its roof).
+constexpr uint64_t kForwardSpeed = 0x60ED09180606D50Bull; // SET_VEHICLE_FORWARD_SPEED (Kerosene's Auto Drive uses it)
+constexpr uint64_t kVelocity = 0x91692E90E3664484ull;     // SET_ENTITY_VELOCITY
+constexpr uint64_t kAngular = 0x6C024422F1CAC1EAull;      // SET_ENTITY_ANGULAR_VELOCITY
+constexpr uint64_t kSteer = 0x1611B03C7B2551EEull;        // SET_VEHICLE_STEER_BIAS (-1 right .. 1 left, held a frame)
+constexpr uint64_t kHandbrake = 0x3B1668EF6E41AE51ull;    // SET_VEHICLE_HANDBRAKE
+constexpr uint64_t kWake = 0x0F1DF8CF8EFCEE52ull;         // ACTIVATE_PHYSICS
+constexpr float kRampSide = 0.78f;                        // the ramps' middles to each side: a car's track
+
 struct Load
 {
   bool on = false;
-  int phase = 0; // 1 dragged behind the truck, 2 drawn up, 3 on the deck
-  double start = 0, dur = 0;
-  std::vector<Vector3> path; // the drag, in the truck's frame
-  float pathLen = 0.f;
-  float yaw0 = 0.f, yaw1 = 0.f;         // to the truck, degrees
-  float bottom = 0.6f, mid = 0.f;       // the car's origin above its wheels; its middle ahead of its origin
-  float len = 4.8f, wb = 2.8f;          // its length; between its axles
-  float lead0 = 0.f, lead1 = 0.f;       // the leading axle's y at the start and the end of the climb
-  float ground = kGroundZ, run = 3.2f;  // under the car; the slope's length
-  Deck deck{kDeckZ, kDeckFront, kDeckRear, kGroundZ, false};
-  Vector3 want{}, first{};              // where the car was put last frame, and at the start (world)
+  bool straight = false; // onto the deck in one go
+  towload::Job job;
+  towload::Car car;
+  towload::Truck truck;
+  bool ramps = false;                        // it goes up LPDFR's ramps
+  float lead = 0.f;                          // where the axle that goes up first ends, ahead of the truck's middle
+  float ga = 0.f, gb = 0.f, lean = 0.f;      // the ground under its axles, and how it leans
+  double start = 0, last = 0, wakeAt = 0;
+  bool loose = false;                        // pushed along the ground just now
+  Frame was{};                               // the car a frame ago
+  float asked = 0.f;                         // turn asked for then, radians a second
+  mimicrules::Spin spin;                     // what the game takes that turn for
+  Vector3 want{}, first{};                   // fixed: where it was put last frame, and at the start (world)
   bool wantSet = false, reattach = false, tracked = false;
   float worst = 0.f;
 };
 Load g_load;
+double g_seatedAt = 0; // the driver sits at the wheel of the car since (0: he doesn't)
 
-float smooth(float s)
+struct Ramps
 {
-  s = std::max(0.f, std::min(1.f, s));
-  return s * s * (3.f - 2.f * s);
+  Entity at[2];
+  towload::Ramp box;
+  bool made = false, down = false, over = false; // DOWN: on their way out, or out. OVER: no longer needed
+  float out = 0.f;                               // 0 under the deck .. 1 on the ground
+  double last = 0;
+  int gen = 0;
+};
+Ramps g_ramps;
+
+// The game's own loading ramp, two of them, made under the deck and not drawn until they slide out.
+void makeRamps()
+{
+  dropRamps(false);
+  const int gen = g_ramps.gen;
+  fleet::inBackground([gen] {
+    const uint64_t key = game::modelKey("prop_am_bike_ramp_01a");
+    const bool loaded = game::loadModel(key, 4000);
+    Entity made[2];
+    towload::Ramp box;
+    Vector3 mn{}, mx{};
+    if (loaded && game::modelBox(key, &mn, &mx))
+      box.x0 = mn.x, box.x1 = mx.x, box.y0 = mn.y, box.y1 = mx.y, box.z0 = mn.z, box.z1 = mx.z;
+    bool ok = loaded;
+    for (int i = 0; i < 2 && ok; ++i)
+    {
+      const float x = i ? kRampSide : -kRampSide;
+      ok = gen == g_ramps.gen && game::exists(g_truck) && game::createObject(key, game::offset(g_truck, x, -2.f, 0.05f), &made[i]);
+      if (!ok || gen != g_ramps.gen || !game::exists(g_truck))
+        break;
+      game::unseen(made[i], true);
+      ENTITY::SET_ENTITY_COLLISION(made[i], FALSE, FALSE, FALSE);
+      fixTo(made[i], g_truck, game::vec(x, -2.f, 0.05f), 0.f, 0.f, 0.f, true);
+    }
+    game::releaseModel(key);
+    if (!ok || gen != g_ramps.gen || !game::exists(g_truck))
+    {
+      for (Entity& e : made)
+        if (game::exists(e))
+          game::removeObject(e);
+      if (gen == g_ramps.gen)
+        core::log("tow: loading: the ramps couldn't be made (model loaded %d): the car goes up without them", loaded ? 1 : 0);
+      return;
+    }
+    g_ramps.at[0] = made[0], g_ramps.at[1] = made[1];
+    g_ramps.box = box;
+    g_ramps.made = true;
+  });
 }
 
-// The car's place and pitch with its leading axle at y (truck frame) on the ground, the slope or the deck.
-void climbPose(const Load& l, float y, Vector3* at, float* pitch)
+void dropRamps(bool keep)
 {
-  const float top = l.deck.rear, foot = top - l.run;
-  auto h = [&](float v) {
-    if (v >= top)
-      return l.deck.z;
-    if (v <= foot)
-      return l.ground;
-    return l.ground + (l.deck.z - l.ground) * (v - foot) / l.run;
-  };
-  float p = std::atan2(h(y) - h(y - l.wb), l.wb);
-  const float yt = y - l.wb * std::cos(p);
-  p = std::atan2(h(y) - h(yt), std::max(0.1f, y - yt));
-  // The middle of the car: between its axles, its origin's height above them along its own up.
-  float cy = (y + yt) * 0.5f - std::sin(p) * l.bottom, cz = (h(y) + h(yt)) * 0.5f + std::cos(p) * l.bottom;
-  // Its origin: MID behind its middle along its own forward (which is away from the cab when it goes on backwards).
-  const float sgn = std::fabs(l.yaw1) < 90.f ? 1.f : -1.f;
-  cy -= sgn * l.mid * std::cos(p);
-  cz -= sgn * l.mid * std::sin(p);
-  *at = game::vec(0.f, cy, cz);
-  *pitch = g_loadTilt ? sgn * p * 57.2958f : 0.f;
+  for (Entity& e : g_ramps.at)
+  {
+    if (game::exists(e))
+    {
+      if (keep && g_ramps.out > 0.f)
+        game::release(e);
+      else
+        game::removeObject(e);
+    }
+    e = Entity{};
+  }
+  const int gen = g_ramps.gen + 1;
+  g_ramps = Ramps{};
+  g_ramps.gen = gen;
+}
+
+// Out from under the deck and down in 3 seconds, and back the same way.
+void tickRamps(double now)
+{
+  Ramps& p = g_ramps;
+  const float dt = std::max(0.f, std::min(0.1f, float(now - p.last)));
+  p.last = now;
+  if (!p.made)
+    return;
+  if (!game::exists(g_truck) || !game::exists(p.at[0]) || !game::exists(p.at[1]))
+    return dropRamps(false);
+  const float was = p.out;
+  p.out = std::max(0.f, std::min(1.f, was + (p.down ? dt : -dt) / 3.f));
+  if (p.out != was)
+    for (int i = 0; i < 2; ++i)
+    {
+      const towload::Pose at = towload::rampAt(p.box, g_load.truck, i ? kRampSide : -kRampSide, p.out);
+      fixTo(p.at[i], g_truck, game::vec(at.x, at.y, at.z), at.pitch, at.roll, at.yaw, false);
+      if (was <= 0.f)
+        game::unseen(p.at[i], false);
+    }
+  if (p.out >= 1.f && was < 1.f)
+  {
+    const Vector3 at = seenFrom(frameOf(g_truck), game::pos(p.at[0]));
+    const towload::Pose want = towload::rampAt(p.box, g_load.truck, -kRampSide, 1.f);
+    core::log("tow: loading: the ramps are down (%.2f m from their place)", std::hypot(at.x - want.x, at.y - want.y, at.z - want.z));
+  }
+  if (p.out <= 0.f && p.over)
+    dropRamps(false);
+}
+
+// The ground straight under (or a little over) a place in the truck's frame, in that frame. FALSE: none within REACH of it.
+bool groundIn(const Frame& t, float x, float y, float about, float reach, float* z)
+{
+  Vector3 at = placeIn(t, x, y, about);
+  at.z += 1.f;
+  float ground = 0.f;
+  if (!fleet::groundBelow(at, &ground))
+    return false;
+  at.z = ground;
+  const float found = seenFrom(t, at).z;
+  if (std::fabs(found - about) > reach)
+    return false;
+  *z = found;
+  return true;
+}
+
+towload::Pose poseIn(const Frame& t, const Frame& c)
+{
+  const Vector3 at = seenFrom(t, c.o);
+  towload::Pose p;
+  p.x = at.x, p.y = at.y, p.z = at.z;
+  p.yaw = std::atan2(-dot(c.f, t.r), dot(c.f, t.f)) / towload::kRad;
+  p.pitch = std::asin(towload::clampTo(dot(c.f, t.u), 1.f)) / towload::kRad;
+  p.roll = std::atan2(-dot(c.r, t.u), dot(c.u, t.u)) / towload::kRad;
+  return p;
+}
+
+// The car: its ends and axles, and how high its middle is above the ground it stands on.
+towload::Car carOf(const Frame& t, const Frame& c, const towload::Pose& is, float ground, bool* rolls, bool* wheels)
+{
+  towload::Car k;
+  Vector3 mn{}, mx{};
+  const bool box = game::modelBox(g_target, &mn, &mx);
+  const float half = game::halfLength(g_target, 2.4f);
+  k.front = box ? mx.y : half, k.rear = box ? mn.y : -half;
+  k.half = box ? std::max(0.5f, std::min(1.4f, (mx.x - mn.x) * 0.5f)) : 0.95f;
+  const float len = k.front - k.rear, mid = (k.front + k.rear) * 0.5f, wb = std::max(1.f, len * 0.58f);
+  k.axF = mid + wb * 0.5f, k.axR = mid - wb * 0.5f;
+  Vector3 a{}, b{};
+  *wheels = false;
+  if (anim::bone(g_target, "wheel_lf", &a) && anim::bone(g_target, "wheel_lr", &b))
+  {
+    const float f = seenFrom(c, a).y, r = seenFrom(c, b).y;
+    if (f - r > 1.2f && f - r < 6.f && f < k.front && r > k.rear)
+      k.axF = f, k.axR = r, *wheels = true;
+  }
+  const float up = dot(c.u, t.u);
+  *rolls = up > 0.5f && game::has(kVelocity) && game::has(kForwardSpeed);
+  k.bottom = box && mn.z < -0.1f ? -mn.z : 0.6f;
+  if (up < -0.3f)
+  { // on its roof, and it goes up like that
+    k.flip = 180.f;
+    k.bottom = box && mx.z > 0.3f ? mx.z : 0.9f;
+    return k;
+  }
+  // As it really stands, when that is near what its model says.
+  float za = ground, zb = ground;
+  const towload::P f = towload::axle(is, k.axF), r = towload::axle(is, k.axR);
+  if (up > 0.5f && groundIn(t, f.x, f.y, ground, 1.f, &za) && groundIn(t, r.x, r.y, ground, 1.f, &zb))
+  {
+    const float slope = (za - zb) / k.wb(), stands = (is.z - (zb - slope * k.axR)) / std::sqrt(1.f + slope * slope);
+    if (std::fabs(stands - k.bottom) < 0.35f)
+      k.bottom = stands;
+  }
+  return k;
 }
 
 void startLoad(double now)
 {
   Load l;
-  l.deck = measureDeck(g_truck);
-  Vector3 cMin{}, cMax{};
-  const bool box = game::modelBox(g_target, &cMin, &cMax);
-  l.bottom = box && cMin.z < -0.1f ? -cMin.z : 0.6f;
-  l.len = box && cMax.y - cMin.y > 1.f ? cMax.y - cMin.y : 2.f * game::halfLength(g_target, 2.4f);
-  l.mid = box ? (cMax.y + cMin.y) * 0.5f : 0.f;
-  l.wb = std::max(1.0f, l.len * 0.58f);
-  // Where it is now, in the truck's frame.
-  const Vector3 t = game::pos(g_truck), c = game::pos(g_target);
-  const float th = game::heading(g_truck) * 0.0174533f;
-  const float dx = c.x - t.x, dy = c.y - t.y;
-  const Vector3 p0 = game::vec(dx * std::cos(th) + dy * std::sin(th), -dx * std::sin(th) + dy * std::cos(th), c.z - t.z);
-  l.yaw0 = std::fmod(game::heading(g_target) - game::heading(g_truck) + 540.f, 360.f) - 180.f;
-  l.yaw1 = std::fabs(l.yaw0) <= 90.f ? 0.f : (l.yaw0 > 0.f ? 180.f : -180.f); // nose first, or backwards: the nearer
-  // The ground under it: where it stands now when that agrees with the truck's own wheels (level ground).
-  l.ground = std::fabs((p0.z - l.bottom) - l.deck.ground) < 0.6f ? p0.z - l.bottom : l.deck.ground;
-  // On the deck: in its middle; a car longer than the deck goes up against the headboard and overhangs the tail.
-  const float deckLen = l.deck.front - l.deck.rear;
-  float centre = l.len + 0.3f <= deckLen ? (l.deck.front + l.deck.rear) * 0.5f : l.deck.front - 0.1f - l.len * 0.5f;
-  centre = std::max(centre, l.deck.rear + l.wb * 0.5f + 0.05f); // both axles on the deck
-  l.lead1 = centre + l.wb * 0.5f;
-  l.lead0 = l.deck.rear - l.run - 0.2f;
-  Vector3 first;
-  float pitch = 0.f;
-  climbPose(l, l.lead0, &first, &pitch);
-  // The drag: straight there from behind the truck; from beside or ahead of it, out to its side first and back
-  // along it, never through it.
-  l.path.push_back(p0);
-  if (p0.y > l.deck.rear - 1.f)
-  {
-    const float side = p0.x >= 0.f ? 1.f : -1.f;
-    if (std::fabs(p0.x) < 2.8f)
-      l.path.push_back(game::vec(side * 3.2f, p0.y, p0.z));
-    l.path.push_back(game::vec(l.path.back().x, first.y, first.z));
-  }
-  l.path.push_back(first);
-  for (size_t i = 1; i < l.path.size(); ++i)
-    l.pathLen += game::dist(l.path[i - 1], l.path[i]);
+  l.start = l.last = now;
+  const Deck deck = measureDeck(g_truck);
+  const Frame t = frameOf(g_truck), c = frameOf(g_target);
+  towload::Truck& k = l.truck;
+  k.deck = deck.z, k.front = deck.front, k.rear = deck.rear, k.ground = deck.ground;
+  // The ground where the foot of the ramps goes.
+  float left = 0.f, right = 0.f;
+  if (groundIn(t, -kRampSide, k.rear - 2.8f, deck.ground, 1.5f, &left) && groundIn(t, kRampSide, k.rear - 2.8f, deck.ground, 1.5f, &right))
+    k.ground = (left + right) * 0.5f;
+  l.ramps = g_ramps.made && g_ramps.box.fits(k.deck - k.ground);
+  if (l.ramps)
+    k.run = towload::reach(g_ramps.box, k), k.lip = g_ramps.box.thick();
+
+  const towload::Pose is = poseIn(t, c);
+  bool rolls = false, wheels = false;
+  l.car = carOf(t, c, is, is.z - 0.5f, &rolls, &wheels);
+  // On the deck: in its middle; a car longer than the deck goes up against the headboard and overhangs the tail. Both
+  // axles on the deck.
+  const towload::Car& v = l.car;
+  const float len = v.front - v.rear, mid = (v.front + v.rear) * 0.5f;
+  const float centre = len + 0.3f <= k.front - k.rear ? (k.front + k.rear) * 0.5f : k.front - 0.1f - len * 0.5f;
+  const auto lead = [&](bool nose) {
+    const float first = nose ? v.axF : -v.axR; // the leading axle ahead of the car's origin
+    return std::max(nose ? centre - mid : centre + mid, k.rear + 0.05f + v.wb() - first) + first;
+  };
+  l.job.begin(v, k, is, lead, rolls, atWheel(g_target));
+  l.lead = lead(l.job.way.nose);
+  l.ga = l.gb = is.z - v.bottom;
+  const towload::P* under = l.job.ask();
+  groundIn(t, under[0].x, under[0].y, l.ga, 1.5f, &l.ga);
+  groundIn(t, under[1].x, under[1].y, l.gb, 1.5f, &l.gb);
+  l.was = c;
   l.on = true;
-  l.phase = 1;
-  l.start = now;
-  l.dur = std::max(1.0, std::min(9.0, double(l.pathLen) / 2.2));
-  core::log("tow: loading: car %.2f m long, %.2f above its wheels, %.1f m and %.0f deg from the truck's line (x %.1f "
-            "y %.1f); dragged %.1f m in %.1f s (%d legs) to y %.2f, then up %.1f m of slope onto the deck, %s, its "
-            "middle at y %.2f; animation %s, tilt %s",
-            l.len, l.bottom, std::sqrt(p0.x * p0.x + p0.y * p0.y), l.yaw0, p0.x, p0.y, l.pathLen, l.dur,
-            int(l.path.size()) - 1, first.y, l.run, l.yaw1 == 0.f ? "nose first" : "backwards", centre,
-            g_loadAnim ? "on" : "off (lpdfr.ini tow_load_animation)", g_loadTilt ? "on" : "off");
+  l.straight = !g_loadAnim;
   g_load = l;
-  if (!g_loadAnim)
-    g_load.phase = 3;
+  g_ramps.over = !l.ramps;
+  const towload::Way& w = g_load.job.way;
+  core::log("tow: loading: car %.2f m long, axles %.2f and %.2f (%s), %.2f m high on its wheels, at x %.1f y %.1f, %.0f deg to "
+            "the truck%s; %s, %.1f m to go%s, %s",
+            len, v.axF, v.axR, wheels ? "its wheels" : "guessed", v.bottom, is.x, is.y, is.yaw,
+            v.flip != 0.f ? ", on its roof" : !rolls ? ", can't roll" : l.job.driven ? ", the driver at its wheel" : "", w.nose ? "nose first" : "tail first", w.length,
+            w.back > 0.f ? core::fmt(" (%.1f m rolled back first)", w.back).c_str() : "",
+            l.straight ? "put on the deck in one go (lpdfr.ini tow_load_animation)"
+            : l.ramps  ? core::fmt("up the ramps (%.2f m, %.2f up)", k.run, k.deck - k.ground).c_str()
+            : g_ramps.made ? core::fmt("no ramps: %.2f m is too high or too low for them", k.deck - k.ground).c_str()
+                           : "no ramps");
+}
+
+// It isn't pushed along any more: it stands.
+void letGo()
+{
+  Load& l = g_load;
+  if (!l.loose)
+    return;
+  l.loose = false;
+  if (!game::exists(g_target))
+    return;
+  VEHICLE::SET_VEHICLE_FORWARD_SPEED(g_target, 0.f, FALSE);
+  if (game::has(kSteer))
+    VEHICLE::SET_VEHICLE_STEER_BIAS(g_target, 0.f);
+}
+
+// ---- Taken off again ----
+// A car let go half way up the ramps, or on the deck, comes down where it is: through the truck, onto its own wheels. The
+// two aren't solid to each other until it has got clear, and are from then on.
+Vehicle g_offCar, g_offTruck;
+double g_offAt = 0;
+
+void tickOff(double now)
+{
+  if (!g_offCar.valid())
+    return;
+  bool in = game::exists(g_offCar) && game::exists(g_offTruck) && !game::attached(g_offCar);
+  if (in)
+  {
+    Vector3 mn = game::vec(-1.3f, -5.5f, 0.f), mx = game::vec(1.3f, 4.f, 0.f), cn = game::vec(-1.f, -2.5f, 0.f), cx = game::vec(1.f, 2.5f, 0.f);
+    game::modelBox(g_offTruck, &mn, &mx);
+    game::modelBox(g_offCar, &cn, &cx);
+    towload::Car c;
+    c.front = cx.y, c.rear = cn.y, c.half = std::max(cx.x, -cn.x);
+    in = towload::inside(c, poseIn(frameOf(g_offTruck), frameOf(g_offCar)), std::max(mx.x, -mn.x), mx.y, mn.y, 0.1f);
+  }
+  if (in)
+  {
+    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(g_offCar, g_offTruck, TRUE); // (this frame)
+    return;
+  }
+  if (game::exists(g_offCar) && game::exists(g_offTruck))
+    core::log("tow: the car that was let go is clear of the truck after %.1f s: solid to each other", now - g_offAt);
+  g_offCar = g_offTruck = Vehicle{};
+}
+
+void letDown()
+{
+  if (!game::attached(g_target))
+    return;
+  const float up = game::exists(g_truck) ? poseIn(frameOf(g_truck), frameOf(g_target)).z - g_load.car.bottom - g_load.truck.ground : 0.f;
+  game::detach(g_target);
+  if (game::has(kWake))
+    PHYSICS::ACTIVATE_PHYSICS(g_target);
+  core::log("tow: the car is let off the truck, %.2f m up", up);
+  g_offCar = g_target, g_offTruck = g_truck;
+  g_offAt = core::now();
+  if (game::exists(g_truck)) // (this frame: tickOff sees to it from the next one on)
+    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(g_target, g_truck, TRUE);
+}
+
+// Pushed along the ground (as Copy my car does): the game keeps its wheels on the ground and turns them.
+void pushAlong(const towload::Out& o, const Frame& t, const Frame& c, float dt, double now)
+{
+  Load& l = g_load;
+  if (!l.loose)
+  {
+    l.loose = true;
+    l.was = c;
+    l.asked = 0.f;
+    if (game::attached(g_target))
+      game::detach(g_target);
+    if (game::has(kHandbrake))
+      VEHICLE::SET_VEHICLE_HANDBRAKE(g_target, FALSE);
+  }
+  // (This frame: called off half way, the car and the truck are solid to each other again.)
+  ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(g_target, g_truck, TRUE);
+  if (now >= l.wakeAt && game::has(kWake))
+  {
+    l.wakeAt = now + 0.5; // (a car that has stood a while sleeps)
+    PHYSICS::ACTIVATE_PHYSICS(g_target);
+  }
+  // What it did by itself since the last frame: up and down and over its springs is left to the game, only calmed.
+  auto cross = [](const Vector3& p, const Vector3& q) {
+    return game::vec(p.y * q.z - p.z * q.y, p.z * q.x - p.x * q.z, p.x * q.y - p.y * q.x);
+  };
+  const Vector3 f = cross(l.was.f, c.f), r = cross(l.was.r, c.r), u = cross(l.was.u, c.u);
+  const float k = 0.5f / dt;
+  const Vector3 spun = game::vec((f.x + r.x + u.x) * k, (f.y + r.y + u.y) * k, (f.z + r.z + u.z) * k);
+  const Vector3 moved = game::vec((c.o.x - l.was.o.x) / dt, (c.o.y - l.was.o.y) / dt, (c.o.z - l.was.o.z) / dt);
+  // (After a pause or a long halt of the game it has hardly turned for the time gone by: taken for a car that doesn't take the
+  // turn, it was then whirled round 57 times too fast.)
+  if (dt < 0.3f && l.spin.learn(l.asked, dot(spun, c.u), dt))
+    core::log("tow: loading: turned by hand x%.2f%s", l.spin.mul, l.spin.sure ? "" : " (trying)");
+  auto calm = [](float v, float most) { return std::fabs(v) < 1.f ? v * 0.7f : std::max(-most, std::min(most, v)); };
+  auto sum = [](const Vector3& a, float x, const Vector3& b, float y, const Vector3& d, float z) {
+    return game::vec(a.x * x + b.x * y + d.x * z, a.y * x + b.y * y + d.y * z, a.z * x + b.z * y + d.z * z);
+  };
+  const Vector3 go = sum(t.r, o.vx, t.f, o.vy, t.u, 0.f);
+  const float ahead = dot(go, c.f), side = dot(go, c.r);
+  VEHICLE::SET_VEHICLE_FORWARD_SPEED(g_target, ahead, FALSE); // (the wheels roll with it)
+  ENTITY::SET_ENTITY_VELOCITY(g_target, sum(c.f, ahead, c.r, side, c.u, calm(dot(moved, c.u), 4.f)));
+  l.asked = o.turn * towload::kRad;
+  if (game::has(kAngular))
+    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(g_target, sum(c.u, l.asked * l.spin.mul, c.f, calm(dot(spun, c.f), 1.5f), c.r, calm(dot(spun, c.r), 1.5f)));
+  if (game::has(kSteer))
+    VEHICLE::SET_VEHICLE_STEER_BIAS(g_target, o.steer);
+}
+
+// Somebody on foot just ahead of where it is being pulled.
+bool inItsWay(const Frame& c, const Ped& p)
+{
+  const Load& l = g_load;
+  if (!game::exists(p) || game::inVehicle(p))
+    return false;
+  const Vector3 at = seenFrom(c, game::pos(p));
+  const bool backing = l.job.pace.s < l.job.way.back - 0.001f, nose = l.job.way.nose != backing;
+  const float ahead = nose ? at.y - l.car.front : l.car.rear - at.y;
+  return std::fabs(at.x) < l.car.half + 0.35f && std::fabs(at.z) < 1.8f && ahead > -1.f && ahead < 1.4f;
+}
+
+// On the deck for good: level, exactly in place.
+void onDeck()
+{
+  Load& l = g_load;
+  letGo();
+  const bool nose = l.job.way.nose;
+  const Vector3 at = game::vec(0.f, l.lead - (nose ? l.car.axF : -l.car.axR), l.truck.deck + l.car.bottom + g_bed);
+  fixTo(g_target, g_truck, at, 0.f, l.car.flip, nose ? 0.f : 180.f, true);
+  l.on = false;
+  g_secured = game::attached(g_target);
+  g_ramps.down = false;
+  g_ramps.over = true;
+  core::log("tow: on the flatbed: fixed %d at y %.2f z %.2f%s, %s, in %.1f s; %s; at most %.2f m from its place while pushed, "
+            "%.2f m while fixed%s; its brakes made up for with up to %.2f m/s",
+            g_secured ? 1 : 0, at.y, at.z, g_bed != 0.f ? core::fmt(" (tow_bed_adjust %.2f)", g_bed).c_str() : "",
+            nose ? "facing forward" : "facing backward", core::now() - l.start,
+            l.straight ? "put there in one go" : l.ramps ? "up the ramps" : "without ramps", l.job.worst, l.worst,
+            l.reattach ? " (fixed anew each frame)" : "", l.job.brakes.most);
 }
 
 // TRUE once the car is on the deck and fixed there.
@@ -729,6 +1101,15 @@ bool tickLoad(double now)
   Load& l = g_load;
   if (!l.on)
     return true;
+  if (l.straight)
+  {
+    onDeck();
+    return true;
+  }
+  const float dt = float(now - l.last);
+  if (dt < 0.001f)
+    return false;
+  l.last = now;
   // Did the car go where it was put last frame? (The game moves a fixed thing when it's fixed again somewhere else;
   // should this build not, it is let go and fixed anew every frame from then on.) Settled once its place is 1 m
   // from where it started: with it there, or left behind.
@@ -741,73 +1122,147 @@ bool tickLoad(double now)
     {
       l.tracked = off < 0.4f;
       l.reattach = !l.tracked;
-      if (l.tracked)
-        core::log("tow: loading: the car follows its place on the truck (%.2f m off after the first metre)", off);
-      else
+      if (!l.tracked)
         core::log("tow: loading: the car is %.2f m from where it was put (fixing it again doesn't move it here): let "
                   "go and fixed anew each frame",
                   off);
     }
   }
-  const float s = l.dur > 0.01 ? float((now - l.start) / l.dur) : 1.f;
-  Vector3 at{};
-  float pitch = 0.f, yaw = l.yaw1;
-  const bool first = !l.wantSet;
-  if (l.phase == 1)
-  {
-    const float e = smooth(s);
-    float go = e * l.pathLen;
-    at = l.path.back();
-    for (size_t i = 1; i < l.path.size(); ++i)
-    {
-      const float seg = game::dist(l.path[i - 1], l.path[i]);
-      if (go <= seg || i + 1 == l.path.size())
-      {
-        const float k = seg > 0.001f ? std::min(1.f, go / seg) : 1.f;
-        const Vector3 a = l.path[i - 1], b = l.path[i];
-        at = game::vec(a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k, a.z + (b.z - a.z) * k);
-        break;
-      }
-      go -= seg;
-    }
-    yaw = l.yaw0 + (l.yaw1 - l.yaw0) * e;
-    if (s >= 1.f)
-    {
-      l.phase = 2;
-      l.start = now;
-      l.dur = std::max(5.0, std::min(10.0, double(l.lead1 - l.lead0) / 1.0));
-      core::log("tow: loading: behind the truck (fixed %d), drawn up in %.1f s", game::attached(g_target) ? 1 : 0,
-                l.dur);
-    }
+  const Frame t = frameOf(g_truck), c = frameOf(g_target);
+  towload::In in;
+  in.dt = dt;
+  in.is = poseIn(t, c);
+  // The ground under its axles, and how it leans it (a hole or a wall in the reading: as it was).
+  const towload::P* ask = l.job.ask();
+  if (l.loose)
+  { // (it stands on its own wheels: the ground is where they are)
+    const float lean = std::sin(in.is.pitch * towload::kRad);
+    const bool nose = l.job.way.nose;
+    l.ga = in.is.z - l.car.bottom + lean * (nose ? l.car.axF : l.car.axR);
+    l.gb = in.is.z - l.car.bottom + lean * (nose ? l.car.axR : l.car.axF);
   }
-  else if (l.phase == 2)
+  groundIn(t, ask[0].x, ask[0].y, l.ga, 0.5f, &l.ga);
+  groundIn(t, ask[1].x, ask[1].y, l.gb, 0.5f, &l.gb);
+  const float up = l.job.pace.s - l.job.way.foot;
+  if (up < 2.f)
   {
-    climbPose(l, l.lead0 + (l.lead1 - l.lead0) * smooth(s), &at, &pitch);
-    if (s >= 1.f)
-      l.phase = 3;
+    const float x = (ask[0].x + ask[1].x) * 0.5f, y = (ask[0].y + ask[1].y) * 0.5f, z = (l.ga + l.gb) * 0.5f;
+    const towload::P f = towload::ahead(in.is.yaw);
+    float left = z, right = z;
+    if (groundIn(t, x - f.y * 0.75f, y + f.x * 0.75f, z, 0.5f, &left) && groundIn(t, x + f.y * 0.75f, y - f.x * 0.75f, z, 0.5f, &right))
+      l.lean = towload::clampTo(std::atan2(left - right, 1.5f) / towload::kRad, 12.f);
   }
-  if (l.phase == 3)
+  in.ga = l.ga, in.gb = l.gb;
+  in.roll = l.lean * (1.f - towload::smooth(up / 2.f)); // (the ramps and the deck are the truck's: straight)
+  in.tilt = g_loadTilt;
+  in.ramps = !l.ramps || !g_ramps.made || g_ramps.out >= 1.f;
+  // (It also waits while you are getting in: then it is let go of.)
+  in.wait = inItsWay(c, game::me()) || (onfoot::gettingIn(game::me()) && game::distTo(g_target) < 4.f) || (now - l.start < 8.0 && inItsWay(c, g_driver));
+
+  const bool pushed = l.loose;
+  const towload::Out o = l.job.step(in);
+  if (l.ramps && o.mayRamps && !g_ramps.down)
+    g_ramps.down = true;
+  if (!o.fixed)
   {
-    // On the deck: let go and fixed once more, level, exactly in place (also all there is with the animation off).
-    climbPose(l, l.lead1, &at, &pitch);
-    at.z += g_bed;
-    fixTo(g_target, g_truck, at, 0.f, l.yaw1, true);
-    core::log("tow: on the flatbed: fixed %d at y %.2f z %.2f (deck %.2f + the car's %.2f%s), %s; while loading the "
-              "car was at most %.2f m from its place%s",
-              game::attached(g_target) ? 1 : 0, at.y, at.z, l.deck.z, l.bottom,
-              g_bed != 0.f ? core::fmt(" + tow_bed_adjust %.2f", g_bed).c_str() : "",
-              l.yaw1 == 0.f ? "facing forward" : "facing backward", l.worst,
-              l.reattach ? " (fixed anew each frame)" : "");
-    l.on = false;
-    g_secured = game::attached(g_target);
+    pushAlong(o, t, c, dt, now);
+    l.was = c;
+    return false;
+  }
+  if (o.gaveUp)
+    core::log("tow: loading: the car won't roll %.1f m on (%.2f m off its way, %.2f m/s added for its brakes): moved along by its place on the "
+              "truck instead",
+              l.job.pace.s, l.job.behind, l.job.brakes.lost);
+  else if (pushed)
+    core::log("tow: loading: at the ramps after %.1f s, at most %.2f m off its way", now - l.start, l.job.worst);
+  letGo();
+  if (o.done)
+  {
+    onDeck();
     return true;
   }
-  fixTo(g_target, g_truck, at, pitch, yaw, first || l.reattach);
-  l.want = game::offset(g_truck, at.x, at.y, at.z);
+  const towload::Way& w = l.job.way;
+  const float bed = g_bed * towload::smooth(up / std::max(1.f, w.length - w.foot));
+  const bool first = !l.wantSet;
+  fixTo(g_target, g_truck, game::vec(o.want.x, o.want.y, o.want.z + bed), o.want.pitch, o.want.roll, o.want.yaw, first || l.reattach);
+  l.want = placeIn(t, o.want.x, o.want.y, o.want.z + bed);
   if (first)
     l.first = l.want;
   l.wantSet = true;
   return false;
+}
+
+// ---- At its wheel ----
+// The driver sits in it and drives it up himself, as far as anybody can see: he gets in, the engine starts, and it goes the
+// way it would have been drawn. (The game brakes an empty car by itself, too: one with somebody in it rolls.)
+bool atWheel(const Vehicle& v)
+{
+  return game::exists(g_driver) && game::inVehicle(g_driver) && game::vehicleOf(g_driver) == v && game::driverOf(v) == g_driver;
+}
+
+bool canDriveIt()
+{
+  if (!g_driverDrives || !g_loadAnim || game::dead(g_target) || dot(frameOf(g_target).u, frameOf(g_truck).u) < 0.5f)
+    return false; // (burnt out, or on its side or roof)
+  const Ped at = game::driverOf(g_target);
+  return !game::exists(at) || !game::dead(at); // (somebody dead at the wheel stays there)
+}
+
+// Getting in. TRUE: he sits at the wheel, or isn't going to.
+bool tickBoarding(double now)
+{
+  const Ped driver = g_driver;
+  if (atWheel(g_target))
+  {
+    if (g_seatedAt == 0)
+    {
+      g_seatedAt = now;
+      game::engine(g_target, true);
+    }
+    return now - g_seatedAt > 1.3; // (the belt, the key)
+  }
+  if (now >= g_deadline && !(onfoot::gettingIn(driver) && now < g_deadline + 6.0))
+  {
+    core::log("tow: the driver didn't get in at the wheel (%.1f m from the car): it is drawn up instead", game::dist(game::pos(driver), game::pos(g_target)));
+    if (game::inVehicle(driver))
+      game::leaveVehicle(driver); // (in another seat)
+    else
+      game::clearTasks(driver, false);
+    return true;
+  }
+  if (now >= g_nextTask && !onfoot::gettingIn(driver))
+  {
+    const bool free = game::seatFree(g_target, -1); // (whoever sat there gets out first)
+    if (free)
+    {
+      VEHICLE::SET_VEHICLE_DOORS_LOCKED(g_target, 1);
+      game::enterVehicle(driver, g_target, -1, 1.f);
+    }
+    g_nextTask = now + (free ? 5.0 : 0.5);
+  }
+  return false;
+}
+
+// The driver stands beside the deck while the winch runs, on the side the car doesn't come by, and watches it.
+void tendWinch(const Ped& driver, double now)
+{
+  const Load& l = g_load;
+  if (!l.on || now < g_nextTask || game::inVehicle(driver))
+    return;
+  const float x = l.job.way.at.empty() ? 0.f : l.job.way.at.front().a.x, side = x > 1.2f ? -2.1f : 2.1f;
+  const Vector3 at = fleet::onGround(game::offset(g_truck, side, -3.2f, l.truck.ground)), me = game::pos(driver);
+  if (game::dist2d(me, at) > 1.2f)
+  {
+    game::moveTo(driver, at, 1.f);
+    g_nextTask = now + 5.0;
+    return;
+  }
+  constexpr uint64_t kTurnTo = 0x6780E0C26C46C5C8ull; // TASK_ACHIEVE_HEADING
+  const Vector3 car = game::pos(g_target);
+  const float to = std::atan2(-(car.x - me.x), car.y - me.y) / towload::kRad;
+  if (std::fabs(towload::wrap(to - game::heading(driver))) > 25.f && game::has(kTurnTo))
+    TASK::TASK_ACHIEVE_HEADING(driver, game::headingToGame(to < 0.f ? to + 360.f : to), 1500);
+  g_nextTask = now + 2.5;
 }
 
 // The truck on its way is read once its preset is on: the body in its Truck Bed slot, from its own part list. Not
@@ -930,13 +1385,18 @@ void loadFlatbedSettings(const core::Ini& ini)
   g_flatbedPreset = given && given != kHookPreset ? given : kFlatbedPreset;
   g_loadAnim = ini.geti("tow_load_animation", 1) != 0;
   g_loadTilt = ini.geti("tow_load_tilt", 1) != 0;
+  g_driverDrives = ini.geti("tow_driver_drives", 1) != 0;
   const std::string deck = ini.get("tow_deck_height");
   g_deckIni = deck.empty() ? -99.f : float(std::atof(deck.c_str()));
 }
 
 void resetLoad()
 {
+  letGo();
   g_load.on = false;
+  g_climbs = false;
+  g_ramps.down = false; // (they go back under the deck)
+  g_ramps.over = true;
   if (g_ownPreset)
     game::freePreset(g_ownPreset);
   g_ownPreset = 0;
@@ -1374,8 +1834,6 @@ int styleNow()
   return g_styleStuck;
 }
 
-constexpr uint64_t kForwardSpeed = 0x60ED09180606D50Bull; // SET_VEHICLE_FORWARD_SPEED (Kerosene's Auto Drive uses it)
-
 // Nothing and nobody just behind the truck (you, a car, the car it came for).
 bool clearBehind()
 {
@@ -1552,32 +2010,58 @@ void driveOff(const Ped& driver)
 }
 }
 
+// (Not while an empty one drives away, sent back or without the car: you can call the next.)
 bool busy()
 {
-  return g_stage != Stage::None;
+  return g_stage != Stage::None && !(g_stage == Stage::Leaving && !game::exists(g_target));
 }
 
 Vehicle target()
 {
-  return busy() && game::exists(g_target) ? g_target : Vehicle{};
+  return g_stage != Stage::None && game::exists(g_target) ? g_target : Vehicle{};
 }
+
+namespace
+{
+// What the deck can't carry stays (a bus, a lorry, a trailer): over 7.5 m. (loadSettings first.)
+bool tooLong(const Vehicle& v)
+{
+  return g_body != "hook" && g_trailerModels.empty() && 2.f * game::halfLength(v, 2.4f) > 7.5f;
+}
+
+// Whether a truck can come for this one; you're told when not.
+bool can(const Vehicle& v)
+{
+  const char* why = !duty::on() ? "Go on duty first."
+                    : busy()    ? "A tow truck is already on its way."
+                    : !game::exists(v) || !game::isVehicle(v)
+                        ? "Look at the vehicle to tow (within 30 m), then call the tow truck."
+                        : keptFromTow(v);
+  if (!why)
+  {
+    loadSettings();
+    if (tooLong(v))
+    {
+      core::log("tow: %s is %.1f m long: too long for the flatbed", carlook::describe(v).c_str(), 2.f * game::halfLength(v, 2.4f));
+      why = "That vehicle is too long for the flatbed.";
+    }
+  }
+  if (why)
+    core::notify("%s", why);
+  return !why;
+}
+} // namespace
 
 void request(const Vehicle& v)
 {
-  if (!duty::on())
-    return core::notify("Go on duty first.");
-  if (busy())
-    return core::notify("A tow truck is already on its way.");
-  if (!game::exists(v) || !game::isVehicle(v))
-    return core::notify("Look at the vehicle to tow (within 30 m), then call the tow truck.");
-  if (const char* why = keptFromTow(v))
-    return core::notify("%s", why);
-  loadSettings();
-  // What the deck can't carry stays (a bus, a lorry, a trailer): over 7.5 m.
-  if (g_body != "hook" && g_trailerModels.empty() && 2.f * game::halfLength(v, 2.4f) > 7.5f)
-    return core::notify("Dispatch: that vehicle is too long for the flatbed.");
+  if (!can(v))
+    return;
+  if (g_stage != Stage::None)
+    release(); // (the last one, on its way home with nothing on it)
   g_target = v;
   g_swaps = 0;
+  g_calledOff = false;
+  g_cancelAsked = -1e9;
   // Kept from here on: making the truck waits for its models, and the game could take the car away meanwhile. (Given
   // back when no truck comes, unless it was somebody's already.)
   constexpr uint64_t kIsMission = 0xB24B442EEC7E6F09ull;
@@ -1594,11 +2078,10 @@ void request(const Vehicle& v)
   }
   g_targetBlip = game::blipAdd(game::pos(g_target), "blip_style_objective_minor", "blip_car");
   radio::chirp();
-  const float dist = game::distTo(g_truck);
-  core::notify("Dispatch: a tow truck is on its way, %s out.", core::distance(dist).c_str());
-  const int minutes = std::max(1, int(dist / 600.f));
+  const int minutes = std::max(1, int(game::distTo(g_truck) / 600.f));
   radio::say(core::fmt("Copy %s, tow truck en route to %s, E T A %d minute%s.", radio::callsignSpoken().c_str(),
-                       radio::district(game::pos(g_target)).c_str(), minutes, minutes == 1 ? "" : "s"));
+                       radio::district(game::pos(g_target)).c_str(), minutes, minutes == 1 ? "" : "s"),
+             true);
 }
 
 bool dispatchTruck()
@@ -1617,6 +2100,7 @@ bool dispatchTruck()
   game::blipScale(g_blip, 1.3f);
   g_requestedAt = now;
   g_leaveStalls = 0;
+  g_walkBack = 0;
   setStage(Stage::Driving, now, 600.0);
   g_drive = Drive{};
   g_off = offroad::Ride{};
@@ -1633,7 +2117,32 @@ bool dispatchTruck()
 
 void call(const Vehicle& v)
 {
-  radio::call("I need a tow truck at my location.", [v] { request(v); });
+  if (can(v)) // (before the radio: nobody waits for a no)
+    radio::call("I need a tow truck at my location.", [v] { request(v); });
+}
+
+// Until the car starts up the ramps. (Not in the first two seconds: the row to cancel stands where the one to call was.)
+bool canCancel()
+{
+  const double now = core::now();
+  return (g_stage == Stage::Driving || g_stage == Stage::Walking || g_stage == Stage::Hooking || g_stage == Stage::Boarding) && game::exists(g_target) &&
+         !g_calledOff && now - g_requestedAt > 2.0 && now - g_cancelAsked > 15.0;
+}
+
+void cancel()
+{
+  if (!canCancel())
+    return;
+  g_cancelAsked = core::now();
+  radio::call("cancel that tow.", [] {
+    if (g_stage == Stage::Driving || g_stage == Stage::Walking || g_stage == Stage::Hooking || g_stage == Stage::Boarding)
+    {
+      g_calledOff = true; // (tick sends it back)
+      radio::say(core::fmt("Copy %s, tow is cancelled.", radio::callsignSpoken().c_str()), true);
+    }
+    else if (busy())
+      core::notify("Too late to cancel: the vehicle is on the truck.");
+  });
 }
 
 void requestLooking()
@@ -1649,6 +2158,7 @@ void openPicker()
     return core::notify("Get out of your car first, then call the tow truck.");
   if (busy())
     return core::notify("A tow truck is already on its way.");
+  loadSettings();
   const Vehicle looked = lookedAtVehicle();
   std::vector<std::pair<float, Vehicle>> found;
   for (const Vehicle& v : game::nearbyVehicles(45.f, 32))
@@ -1671,24 +2181,27 @@ void openPicker()
     return core::notify("No vehicle to tow within 45 m (police cars and your own can't be towed).");
   g_pick.clear();
   for (const auto& f : found)
-    g_pick.push_back(f.second);
+    g_pick.push_back({f.second, carlook::describe(f.second), tooLong(f.second)});
   ui::push({kPickTitle, [](ui::Items& items) {
               // One row per car (no headers, so the highlighted row is the car marked on screen), its distance and
               // where it is on the right.
               for (size_t i = 0; i < g_pick.size(); ++i)
               {
-                const Vehicle v = g_pick[i];
-                const Ped owner = contacts::ownerOf(v);
-                const std::string label = core::fmt("%d   ", int(i) + 1) +
-                                          (owner.valid() ? persona::name(owner) + "'s car" : std::string("Vehicle"));
+                const Vehicle v = g_pick[i].car;
+                const bool stays = g_pick[i].tooLong;
+                const std::string label = core::fmt("%d   ", int(i) + 1) + nameOf(g_pick[i], "Vehicle");
                 ui::Item it = ui::action(label, "The highlighted car is marked on screen. Select it and a tow truck "
                                                 "comes and takes it away.",
-                                         [v] {
+                                         [v, stays] {
+                                           if (stays)
+                                             return core::notify("That vehicle is too long for the flatbed.");
                                            g_pick.clear();
                                            ui::close();
                                            call(v);
                                          });
-                it.value = [v] { return core::distance(game::distTo(v)) + "  " + whereFromMe(v); };
+                it.value = [v, stays] {
+                  return stays ? std::string("too long for the flatbed") : core::distance(game::distTo(v)) + "  " + whereFromMe(v);
+                };
                 items.push_back(it);
               }
             }});
@@ -1697,6 +2210,16 @@ void openPicker()
 void tick(double now)
 {
   drawPicker();
+  // (Nothing of LPDFR runs while the game is paused: those minutes don't count, or the car would be put straight on the deck and
+  // the driver in his seat before your eyes when you come back.)
+  if (const double gap = now - g_ticked; gap > 1.0)
+  {
+    g_deadline += gap, g_stageStart += gap, g_load.start += gap;
+    if (g_walkBack > 0)
+      g_walkBack += gap;
+  }
+  g_ticked = now;
+  tickOff(now);
   // You're in the truck: it is yours, and nothing here drives or moves it any more.
   if (g_stage != Stage::None && game::exists(g_truck) && game::myVehicle() == g_truck)
   {
@@ -1708,6 +2231,9 @@ void tick(double now)
   checkTruck(now);
   if (g_stage == Stage::None)
     return;
+  tickRamps(now);
+  if ((g_load.on || g_secured) && game::attached(g_target) && game::exists(g_truck)) // up there: not solid to the truck (this frame)
+    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(g_target, g_truck, TRUE);
   if (!game::exists(g_truck) || !game::exists(g_driver) || game::dead(g_driver))
   {
     if (g_stage != Stage::Leaving)
@@ -1717,28 +2243,50 @@ void tick(double now)
   }
   // (Once it's leaving, the car is its business: the game may well delete it on the way.)
   // Somebody at the wheel again before it's loaded (the driver was let go and got back in): it isn't dragged off with them.
+  // (Whoever sat in it when the loading began is given time to get out.)
   bool driven = false;
-  if ((g_stage == Stage::Driving || g_stage == Stage::Walking || g_stage == Stage::Hooking) && game::exists(g_target))
+  if ((g_stage == Stage::Driving || g_stage == Stage::Walking || g_stage == Stage::Hooking ||
+       (g_stage == Stage::Boarding && now - g_stageStart > 8.0) ||
+       (g_stage == Stage::Loading && now - g_load.start > 8.0)) && game::exists(g_target))
   {
     const Ped at = game::driverOf(g_target);
-    driven = game::exists(at) && !game::dead(at) && !game::isPlayer(at) && !contacts::inCustody(at);
+    driven = game::exists(at) && !(at == g_driver) && !game::dead(at) && !game::isPlayer(at) && !contacts::inCustody(at);
   }
-  if (g_stage != Stage::Leaving && (!game::exists(g_target) || game::myVehicle() == g_target || driven))
+  // (You in it, that is at any time: also on the deck while the truck pulls away.)
+  const bool yours = game::exists(g_target) && game::myVehicle() == g_target;
+  const bool calledOff = g_calledOff && (g_stage == Stage::Driving || g_stage == Stage::Walking || g_stage == Stage::Hooking || g_stage == Stage::Boarding);
+  g_calledOff = false;
+  if (yours || calledOff || (g_stage != Stage::Leaving && (!game::exists(g_target) || driven)))
   {
-    core::notify(!game::exists(g_target)              ? "Tow cancelled: the vehicle is gone."
-                 : game::myVehicle() == g_target ? "Tow cancelled: you took the vehicle."
-                                                 : "Tow cancelled: someone is at the wheel of the vehicle again.");
-    core::log("tow: cancelled (%s)", !game::exists(g_target) ? "the car is gone" : driven ? "a driver is in the car again"
-                                                                                         : "you took the car");
+    if (!calledOff) // (dispatch has said that)
+      core::notify(!game::exists(g_target) ? "Tow cancelled: the vehicle is gone."
+                   : yours                 ? "Tow cancelled: you took the vehicle."
+                                           : "Tow cancelled: someone is at the wheel of the vehicle again.");
+    core::log("tow: cancelled (%s)", calledOff                 ? "you called it off"
+                                     : !game::exists(g_target) ? "the car is gone"
+                                     : driven                  ? "a driver is in the car again"
+                                                               : "you took the car");
     game::blipRemove(g_targetBlip);
     g_drive.reverseUntil = 0;
-    driveOff(g_driver);
-    // Already hooked up (the truck was pulling away): let it go first, or you'd ride off on the truck.
+    // Out at the car: he walks back and gets in first (he was sent off on foot, then put in the cab before your eyes).
+    const bool inCab = atWheel(g_truck);
+    if (inCab && g_ramps.out <= 0.f)
+      driveOff(g_driver);
+    else
+    {
+      if (!inCab)
+      {
+        game::clearTasks(g_driver, false);
+        game::enterVehicle(g_driver, g_truck, -1, 1.f);
+      }
+      g_walkBack = now + 30.0; // (and until the ramps are in)
+    }
+    // Already up there, or hooked up (the truck was pulling away): let it go first, or you'd ride off on the truck.
     if (game::exists(g_target))
     {
-      if (game::attached(g_target))
-        game::detach(g_target);
-      game::release(g_target);
+      letDown();
+      if (!calledOff || !contacts::ownerOf(g_target).valid()) // (still kept for somebody you have there: stays so)
+        game::release(g_target);
     }
     resetLoad();
     g_secured = false;
@@ -1855,6 +2403,8 @@ void tick(double now)
       game::indicators(g_truck, true, true); // hazards while working
       game::leaveVehicle(driver);
       setStage(Stage::Walking, now, 15.0);
+      if (g_wantFlatbed && g_loadAnim && g_bedKind != Bed::Other && !game::exists(g_trailer))
+        makeRamps();
       core::notify("The tow truck has arrived.");
       const Vector3 f = game::offset(g_truck, 0.f, 1.f, 0.f);
       const float facing = std::max(-1.f, std::min(1.f, (f.x - here.x) * g.dirX + (f.y - here.y) * g.dirY));
@@ -1954,7 +2504,7 @@ void tick(double now)
     if ((!game::inVehicle(driver) && game::dist(game::pos(driver), game::pos(g_target)) < 3.5f) || now >= g_deadline)
     {
       game::clearTasks(driver, false);
-      setStage(Stage::Hooking, now, 5.0);
+      setStage(Stage::Hooking, now, canDriveIt() ? 2.5 : 5.0);
     }
     break;
   case Stage::Hooking:
@@ -1967,11 +2517,15 @@ void tick(double now)
           game::leaveVehicle(p);
       if (g_wantFlatbed && g_bedKind != Bed::Other && !game::exists(g_trailer))
       {
-        // The line is on: the driver goes back to the truck's side while the car comes up.
+        g_seatedAt = 0;
+        if (canDriveIt())
+        {
+          setStage(Stage::Boarding, now, 14.0);
+          break;
+        }
+        // The line is on: the driver goes to the truck's side while the car comes up.
         startLoad(now);
-        game::goTo(driver, g_truck, 3.0f, 1.f);
-        setStage(Stage::Loading, now, 40.0);
-        core::notify("The tow truck is loading the vehicle.");
+        setStage(Stage::Loading, now, 100.0);
         break;
       }
       hookUp();
@@ -1979,23 +2533,74 @@ void tick(double now)
       setStage(Stage::Back, now, 12.0);
     }
     break;
+  case Stage::Boarding:
+    if (tickBoarding(now))
+    {
+      startLoad(now);
+      setStage(Stage::Loading, now, 100.0);
+    }
+    break;
   case Stage::Loading:
     if (now >= g_deadline && g_load.on)
     {
       core::log("tow: loading took too long: put straight on the deck");
-      g_load.phase = 3;
+      g_load.straight = true;
     }
+    tendWinch(driver, now);
     if (tickLoad(now))
     {
+      if (game::inVehicle(driver)) // in the car: out of it first
+      {
+        game::engine(g_target, false);
+        setStage(Stage::Back, now, 45.0);
+        g_nextTask = now + 1.0;
+        g_outAt = 0;
+        g_climbs = true;
+        break;
+      }
+      g_climbs = false;
       game::clearTasks(driver, false);
       game::enterVehicle(driver, g_truck, -1, 1.f);
       setStage(Stage::Back, now, 14.0);
     }
     break;
   case Stage::Back:
-    if ((game::inVehicle(driver) && game::vehicleOf(driver) == g_truck) || now >= g_deadline)
+    if (g_climbs)
     {
-      if (!game::inVehicle(driver))
+      const bool inside = game::inVehicle(driver) && game::vehicleOf(driver) == g_target;
+      if (inside && now - g_stageStart < 20.0)
+      {
+        if (now >= g_nextTask)
+          game::leaveVehicle(driver), g_nextTask = now + 5.0;
+        break;
+      }
+      if (inside)
+        core::log("tow: the driver can't get out of the car up there: put in the cab");
+      else
+      {
+        // Down from the deck, and on his feet, before he walks to the cab.
+        if (g_outAt == 0)
+          g_outAt = now;
+        if (now - g_outAt < 0.8 || (game::ragdoll(driver) && now - g_outAt < 5.0))
+          break;
+        core::log("tow: the driver is out of the car %.1f s after it was up, %.1f m from the truck", now - g_stageStart, game::dist2d(game::pos(driver), game::pos(g_truck)));
+        game::clearTasks(driver, false);
+        game::enterVehicle(driver, g_truck, -1, 1.f);
+      }
+      g_climbs = false;
+      g_stageStart = now;
+      g_deadline = inside ? now : now + 14.0;
+    }
+    if ((game::inVehicle(driver) && game::vehicleOf(driver) == g_truck && g_ramps.out <= 0.f) || now >= g_deadline)
+    {
+      if (!game::inVehicle(driver) && game::inSight(driver) && now - g_stageStart < 40.0)
+      {
+        // Not at the wheel yet with you watching: told to get in once more before he is put there.
+        game::enterVehicle(driver, g_truck, -1, 1.f);
+        g_deadline = now + 10.0;
+        break;
+      }
+      if (!atWheel(g_truck))
         game::seatIn(driver, g_truck, -1);
       game::indicators(g_truck, false, false);
       g_leaveStalls = 0;
@@ -2016,7 +2621,6 @@ void tick(double now)
       }
       core::log("tow: leaving with the car %.0f s after the call (on the deck %d), driving style %08X", now - g_requestedAt,
                 g_secured ? 1 : 0, unsigned(g_style));
-      core::notify("The tow truck is taking the vehicle away.");
       radio::unit("Tow truck", "Tow is loaded up and clear of the scene.");
     }
     break;
@@ -2024,13 +2628,30 @@ void tick(double now)
   {
     // Gone once it is well away and you can't see it (or, a minute on, as soon as you can't; 3 minutes on, anyway).
     const float gone = game::dist(game::pos(g_truck), g_leaveFrom);
-    const bool away = gone > 150.f || game::distTo(g_truck) > 170.f, seen = game::inSight(g_truck);
+    const bool away = gone > 150.f || game::distTo(g_truck) > 170.f, seen = inView();
     if ((away && !seen) || (now >= g_deadline && !seen) || now >= g_deadline + 120.0)
     {
       core::log("tow: gone %.0f s after it left, %.0f m down the road and %.0f m from you, %s; the whole job took %.0f s",
                 now - g_stageStart, gone, game::distTo(g_truck), seen ? "in your view (out of time)" : "out of sight",
                 now - g_requestedAt);
       release();
+      break;
+    }
+    if (g_walkBack > 0)
+    {
+      const bool in = game::inVehicle(driver) && game::vehicleOf(driver) == g_truck;
+      if ((!in || g_ramps.out > 0.f) && now < g_walkBack)
+        break;
+      if (!in && game::inSight(driver))
+      {
+        release(); // (never put there before your eyes: he goes on trying, and the truck is the world's)
+        break;
+      }
+      if (!in)
+        game::seatIn(driver, g_truck, -1);
+      g_walkBack = 0;
+      driveOff(driver);
+      setStage(Stage::Leaving, now, 40.0);
       break;
     }
     if (g_signalOff > 0 && now >= g_signalOff)
@@ -2075,9 +2696,12 @@ void tick(double now)
 
 void clear()
 {
-  if (g_stage == Stage::None)
-    return;
-  release();
+  if (g_stage != Stage::None)
+    release();
+  // One that was let go and stands in the truck still: when LPDFR stops here (a reload) nobody sees to the two any more, and
+  // solid all at once it would be flung out. (Off duty tickOff goes on, until it is clear.)
+  if (game::exists(g_offCar) && game::exists(g_offTruck))
+    ENTITY::SET_ENTITY_NO_COLLISION_ENTITY(g_offCar, g_offTruck, FALSE);
 }
 
 std::string hudLine()
@@ -2085,16 +2709,15 @@ std::string hudLine()
   switch (g_stage)
   {
   case Stage::Driving:
-    return "Tow truck en route  " + core::distance(game::exists(g_truck) ? game::distTo(g_truck) : 0.f);
+    return "Tow truck " + core::distance(game::exists(g_truck) ? game::distTo(g_truck) : 0.f);
   case Stage::Walking:
   case Stage::Hooking:
     return "Tow truck hooking up";
+  case Stage::Boarding:
   case Stage::Loading:
-    return "Tow truck loading the vehicle";
   case Stage::Back:
-    return "Tow truck securing the vehicle";
+    return "Tow truck loading";
   case Stage::Leaving:
-    return "Tow truck leaving";
   case Stage::None:
     break;
   }

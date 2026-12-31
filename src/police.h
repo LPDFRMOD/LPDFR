@@ -92,6 +92,7 @@ struct Conduct
   // breathalyzer said otherwise.)
   sobrietyrules::Result fieldTest = sobrietyrules::Result::None;
   bool failedDriving = false, breathUnder = false;
+  bool filmed = false; // a body camera was recording when they were arrested (yours, or the officer's who did it)
   bool drunkDriving() const { return dui || (failedDriving && !breathUnder); }
 };
 Conduct& conduct(const Ped& p);
@@ -118,6 +119,7 @@ struct Question
   std::vector<std::string> alts; // the other stories they could have told (a liar may switch to one)
   int topic = -1;                // a question about the call (see callouts::questioned), -1 not
   int fact = -1;                 // part of the call's story (see cases::heard), -1 not
+  bool asked = false;            // you've had their answer to this one already (the menu shows it greyed)
 };
 // What you can ask this person now: a traffic stop (car given), a stop on foot, someone in custody, plus
 // questions about the call they're part of. Answers follow their record, car, conduct and mood.
@@ -169,6 +171,7 @@ void left(const Ped& p); // they've gone: nobody to talk to any more
 // The suspects are dealt with, but there's someone to question or a scene to look over, and you haven't left (caserules.h).
 bool unfinished(double now);
 bool wayBack(Vector3* at); // there's more to do at the scene: where that is
+std::string nextStep();    // the first thing still open, in a few words for the status bar ("look over the scene"), or ""
 bool worked(); // you've taken a statement
 void debrief();
 void clear();
@@ -194,7 +197,7 @@ void clockOut();
 std::vector<std::string> agencyNames();          // every agency, in full
 std::string codeOf(const std::string& dept);     // its officers' model code
 std::string keyFor(const std::string& dept);     // its key for its cars, and in lpdfr.ini
-std::string startAgency();                       // your own department (career mode), else whoever polices here
+std::string startAgency();                       // who you last worked for, else your own department (career mode); else whoever polices here
 void chooseAgency(const std::string& dept);      // the one you're about to work for ("": none)
 std::string startStation(bool* own);             // where its shifts start, and whether that's its own
 int undercoverPick();                            // the undercover car you drive (-1 none, or it's locked)
@@ -237,6 +240,8 @@ std::string shiftTime();
 void addStationHere();
 // A new patrol car at the curb beside you (the department's car as now chosen).
 void newPatrolCar();
+// The same when you've lost yours: parked as soon as there's room for it, and you're told when.
+void askNewCar();
 // The patrol car parked for you this shift (none: an empty handle).
 Vehicle patrolCar();
 // Which undercover car you drive instead of a marked one, and its colour; one still locked in career mode is grey. On
@@ -286,7 +291,8 @@ bool known(const Ped& p);
 bool inCustody(const Ped& p);
 bool isSuspect(const Ped& p);
 bool isStopped(const Ped& p);
-// Someone giving up with a gun in hand drops it (and says so). TRUE when they had one.
+bool gaveUp(const Ped& p); // stopped on foot, their hands up and nothing in them, or on their knees
+// Someone giving up with a gun, a knife or anything else in hand drops it (and says so). TRUE when they had something.
 bool disarm(const Ped& p);
 // The car you have pulled over (or are pulling over) and who is at the wheel.
 bool trafficStop(Vehicle* car, Ped* driver, bool* pulling);
@@ -312,6 +318,41 @@ int custodyCount();
 std::vector<Ped> gaveUpAway(float from);
 // A suspect who gave up in a car after a chase: a high-risk stop (not a traffic stop).
 bool highRisk(const Ped& p);
+// ---- Code 5 stops (codefive.cpp asks, and has an officer give the orders) ----
+// The nearest car you've stopped with its driver still at the wheel, and what has been heard about them by now: what came
+// back for the plate, and for their name.
+struct CarStop
+{
+  Ped driver;
+  Vehicle car;
+  bool parked = false, plate = false, name = false;
+  bool fled = false, said = false, off = false; // gave up after a chase; you called a Code 5, or called it off
+};
+bool carStop(CarStop* out);
+void codeFive(const Ped& driver, bool on);
+bool shutOff(const Ped& driver); // engine off, an officer said. FALSE: they won't (they may be about to drive off)
+enum class Answer
+{
+  No,    // not somebody to tell that
+  Comes, // out with their hands up, and backwards to the officer
+  Stalls,
+  Plans // they've made up their mind to do something else (runrules.h)
+};
+Answer calledOut(const Ped& p, const Vehicle& car, const Ped& by); // out of that car, an officer told them
+enum class At
+{
+  Gone, // let go, running, dead
+  InCar,
+  Out,    // out of it, not (yet) doing as they're told
+  Coming, // hands up, on the way to the officer
+  Here,   // there, hands up
+  Yours,  // you've taken over
+  Custody
+};
+At calledTo(const Ped& p);
+void nameRun(const Ped& p); // an officer had their name run: it's on file
+bool nameKnown(const Ped& p);
+void standEasy(const Ped& p); // hands down: an ordinary stop from here
 // Somebody you've stopped is about to run or swing, and it shows (to your partner).
 bool aboutToRun(const Ped& p);
 // TRUE once the plate of the car this person was stopped in has been run.
@@ -343,6 +384,7 @@ Ped vehicleToSearch(Vehicle* car);
 void searchVehicleHere();
 // The driver of a car you pulled over, if one is close.
 Ped stoppedDriverNear(float radius);
+Vehicle carOfStop(const Ped& p); // the car this person was pulled over in
 Vehicle lastVehicle();
 void openFor(const Ped& p);
 // Up to three commands for this person right now (hold LT on them): Stop / Hands up / ID, Cuff / Pat down,
@@ -372,6 +414,7 @@ Ped voiceTarget();
 std::vector<std::string> voiceQuestions(const Ped& p);
 bool voiceAsk(const Ped& p, const std::string& text);
 bool voiceAction(const Ped& p, const std::vector<std::string>& labels);
+double lastTalk(); // when you last asked or told somebody something, or they answered (core::now(); -1e9 never)
 // The driver you've stopped who hears you over your police car's loudspeaker (you're in it or beside it, they're within
 // 80 m, still at the wheel); none: an empty handle. moving: on the way to where you sent them.
 Ped loudspeakerTarget(bool* moving = nullptr);
@@ -428,6 +471,9 @@ bool demandSurrender(const Ped& p);
 void addRows(ui::Items& items);
 std::string hudLine(uint32_t* color);
 bool wrappingUp(); // the suspects are dealt with, the case is still open
+double offeredFor(); // how long the call that's waiting has been up (0: none is)
+// You said "code four": the call you're on ends when nobody on it is left to deal with. TRUE when it did.
+bool codeFour();
 // The call for the status bar: 0 none, 1 waiting for you, 2 en route, 3 on scene; its title, how far, where, Code 3.
 int status(std::string* title, float* distance, std::string* where, bool* code3);
 int definitionCount();
@@ -488,6 +534,8 @@ int unitCount();
 std::vector<Ped> runnersOnFoot();
 // Every suspect still running, in a car or on foot.
 std::vector<Ped> runnersAll();
+// Those on foot that you or one of your units can see: they get a marker over their head, as a call's suspects do.
+std::vector<Ped> seenOnFoot();
 std::vector<Ped> fighters();
 void tick(double now);
 void end(const char* how);
@@ -692,6 +740,8 @@ void setFreeSpeech(bool on);
 bool transmitting();
 // You hold push to talk and it's dispatch you're talking to, not someone in front of you.
 bool onRadio();
+// Something you could say at this moment, for the push-to-talk box: Try "license and registration"
+std::string example();
 } // namespace voice
 
 // The scene around you on duty: calm bystanders, the shots-fired 10-99 call, traffic control (scene.cpp).
@@ -782,6 +832,9 @@ void requestLooking();
 // "Call a tow truck": a page of the vehicles around you to pick from (numbered on screen while it's open).
 void openPicker();
 bool busy();
+// The truck can still be sent back (nothing is on it yet), and doing so.
+bool canCancel();
+void cancel();
 void tick(double now);
 // The vehicle a tow truck is coming for (or taking), if any.
 Vehicle target();
@@ -861,6 +914,8 @@ namespace backup
 {
 // An officer of a unit that is with you: that one unit can be sent back.
 bool canDismiss(const Ped& p);
+// What this officer's unit is doing, for the LT panel: "With your prisoner", "Covering your stop", "Clearing soon"...
+std::string doing(const Ped& officer);
 void dismissUnit(const Ped& p);
 // A medic for this person in particular (dead, hurt or not). A prisoner then goes to hospital with a police escort.
 void medic(const Ped& p);
@@ -905,6 +960,7 @@ void dismiss(bool keepEms = false); // keepEms: medics stay until they're done
 int count();
 // Police units you may still call (0: the limit is reached), and the medic units out.
 int freeUnits();
+bool policeOut(); // a police unit is with you, on its way or being sent
 int emsCount();
 // Officers of your units on the ground (for catching runners).
 std::vector<Ped> officers();
@@ -922,7 +978,8 @@ std::vector<Vehicle> policeCars(float within);
 void takeIntoCustody(const Ped& officer, const Ped& suspect);
 // Someone gave up with nobody at them: the nearest officer within RANGE m goes and cuffs them, and brings them to you.
 // FALSE when none can.
-bool cuffFor(const Ped& suspect, float range);
+// RATHERNOT: only if nobody else can.
+bool cuffFor(const Ped& suspect, float range, const Ped& ratherNot = Ped{});
 bool seeingTo(const Ped& p);  // an officer is on the way to them, cuffing them or walking them back to you
 bool escorting(const Ped& p); // the last of those
 // A prisoner you walk away from: one of your units stays with them (backup_guard = 1).
@@ -1018,9 +1075,10 @@ bool status(std::string* what);
 namespace court
 {
 // A case for someone booked (their charges and prior arrests): heard a few minutes later (court.cpp).
-// proof: what backs each charge up, for a judge who looks (career mode); empty, they all stand.
+// proof: what backs each charge up, for a judge who looks (career mode); empty, they all stand. filmed: a body camera has
+// the arrest. folder: their evidence folder, handed in with them (evidence.h; 0 none).
 void file(const std::string& name, const std::vector<std::string>& charges, int priors,
-          std::vector<chargelist::Proof> proof = {});
+          std::vector<chargelist::Proof> proof = {}, bool filmed = false, int folder = 0);
 void tick(double now);
 int convictions();
 // "Court cases": every case this game, pending and decided.

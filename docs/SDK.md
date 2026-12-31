@@ -17,15 +17,16 @@ Examples, ready to build or copy:
 - [sdk/lpdfr/examples/bodycam](../sdk/lpdfr/examples/bodycam): **Bodycam**, a complete plugin. It puts an
   Axon-style body camera stamp on screen: REC, date and time, serial and unit. It records on calls, stops, pursuits
   and custody, and buffers on patrol. It has switches in the police menu, settings saved in the plugins folder, and a
-  script of its own that draws every frame.
+  script of its own that draws every frame. (A small sample. The full
+  [LPDFR Body Camera](https://github.com/LPDFRMOD/LPDFR-Body-Camera) is a plugin of its own.)
 - [sdk/lpdfr/examples/cpp-plugin](../sdk/lpdfr/examples/cpp-plugin): a C++ plugin for `mods\lpdfr\plugins\`,
   with its own callout, a menu row and an event handler. Run `build.sh` with MinGW.
 - [sdk/lpdfr/examples/lua-plugin](../sdk/lpdfr/examples/lua-plugin): a Lua mod that uses only events.
 
 ## Getting started (C++)
 
-An LPDFR plugin is a DLL in **`mods\lpdfr\plugins\`**. LPDFR loads every one once it's ready. **Settings >
-Plugins** lists them, shows whether each one loaded, and turns each one **on or off** at once, with no reload. The
+An LPDFR plugin is a DLL in **`mods\lpdfr\plugins\`**. LPDFR loads every one once it's ready. **Plugins** in
+the police menu lists them, shows whether each one loaded, and turns each one **on or off** at once, with no reload. The
 choice is kept in `lpdfr.ini`. A plugin that's turned off is taken away with everything it added and made, the same
 as on a reload.
 
@@ -88,8 +89,8 @@ time. The old LPDFR can stay in memory for some seconds after a reload: it then 
 - **LPDFR's callbacks may wait.** They run on LPDFR's script, so you may make peds and vehicles there with ViceHook's
   `spawnPed` / `spawnVehicle`, which wait a few frames. Keep it short: LPDFR does nothing else meanwhile. These
   callbacks aren't guarded the way ViceHook guards scripts, so a crash in one takes the game down. Test them.
-- **Reloads and turning off.** Insert reloads LPDFR and its plugins, and the player can turn a plugin off in
-  Settings > Plugins. Either way LPDFR cleans up after you:
+- **Reloads and turning off.** Insert reloads LPDFR and its plugins, and the player can turn a plugin off under
+  Plugins in the police menu. Either way LPDFR cleans up after you:
   - your callout in progress ends, and your `onEnded` runs;
   - LPDFR calls your `LpdfrPluginUnload`;
   - your scripts end;
@@ -100,9 +101,9 @@ time. The old LPDFR can stay in memory for some seconds after a reload: it then 
   `%TEMP%\LPDFR\plugins`, so you can replace the file while the game runs. Undo anything else you set up in
   `LpdfrPluginUnload`, such as keyboard handlers, threads of your own, or events you subscribed to with ViceHook's
   `eventSubscribe` directly.
-- **Versions.** `LPDFR_API_VERSION` is 1. New functions are only ever added to the end of the table. In
-  `LpdfrPluginLoad`, check `api->version` against what you use. Structs you pass in start with `size`: set it to
-  `sizeof(the struct)`.
+- **Versions.** `LPDFR_API_VERSION` is 1 and stays 1: new functions are only ever added to the end of the table. Before
+  you call one that was added later, check that the player's LPDFR has it: `LPDFR_HAS(api, takeScreen)`. Structs you
+  pass in start with `size`: set it to `sizeof(the struct)`.
 
 ## The C API
 
@@ -119,7 +120,7 @@ they return a `std::string`.
 
 | Function | C++ | |
 |---|---|---|
-| `modVersion()` | `lpdfr::modVersion()` | `"0.9.11"` |
+| `modVersion()` | `lpdfr::modVersion()` | `"0.9.12"` |
 | `isOnDuty()` | `lpdfr::onDuty()` | |
 | `getStatus()` | `lpdfr::status()` | an `LpdfrStatus`, below |
 | `isAvailable()` | `lpdfr::available()` | 10-8 with nothing to deal with for a minute: what dispatch waits for before a call or a crime on patrol |
@@ -162,13 +163,13 @@ they return a `std::string`.
 |---|---|
 | `isStopped(ped)`, `isInCustody(ped)`, `isSuspect(ped)` | |
 | `stopPed(ped)` | detain someone on foot, or pull a driver over |
-| `arrestPed(ped)` | cuffed, in the player's custody |
+| `arrestPed(ped)` | cuffed, in the player's custody. The player has to be on foot at arm's length and the person out of their vehicle; if not, the player is told so and nobody is arrested |
 | `releasePed(ped, cited)` | let someone stopped or in custody go, with or without a citation |
 | `markSuspect(ped, 1/0)` | backup and the partner treat them as a threat, or no longer |
 | `setPersonRecord(ped, &record)` | what running their ID shows: name, warrant, blood alcohol, armed, attitude, licence. Fields left unset keep LPDFR's own |
 | `addCharge(ped, "Resisting arrest")` | added to what they're booked for |
 | `getPersonName(ped, buf, cap)` | their full name, known to the player or not |
-| `setVehicleRecord(vehicle, stolen, contraband)` | what running the plate and searching the car find |
+| `setVehicleRecord(vehicle, stolen, contraband)` | what running the plate and searching the car find. `0` leaves what LPDFR makes of the car itself |
 
 `LpdfrPersonRecord` fields, with the value that means "unset":
 
@@ -188,7 +189,7 @@ they return a `std::string`.
 | `startPursuit(ped, reason)` | a pursuit of that person; call it again to add another |
 | `isPursuitActive()`, `isInPursuit(ped)` | |
 | `endPursuit(outcome)` | |
-| `requestBackup(type)` | `LPDFR_BACKUP_PATROL_CODE2`, `_CODE3`, `_SWAT`, `_AIR`, `_EMS`, `_TRANSPORT`, `_K9`, `_TOW` (tows the vehicle the player is looking at) |
+| `requestBackup(type)` | `LPDFR_BACKUP_PATROL_CODE2`, `_CODE3`, `_SWAT`, `_AIR`, `_EMS`, `_TRANSPORT`, `_K9`, `_TOW` (tows the vehicle the player is looking at). With an ambulance already on its way, `_EMS` only tells the player how far off it is; a second one comes when you ask again within about 30 seconds, or when more than two people need a medic |
 | `getBackupCount()` | police units with the player; EMS isn't counted |
 
 ### Callouts
@@ -266,7 +267,7 @@ int id = lpdfr::addMenuItem(g_module, "My plugin: do it", "What it does.", [] { 
 lpdfr::removeMenuItem(id);
 ```
 
-Plugin rows appear under **Plugins** in the police menu, both on duty and off. In C, use `LpdfrMenuItem`. The
+Plugin rows appear on the **Plugins** page of the police menu, both on duty and off, in the order they were added. In C, use `LpdfrMenuItem`. The
 callbacks run on LPDFR's script.
 
 ### The light bar and the siren
@@ -283,9 +284,32 @@ helpers do nothing, or say there is none, in an older LPDFR.
 | `shareKey(plugin, vk)` | `lpdfr::shareKey(self, vk)` | a key the player holds for your plugin (a horn). An LPDFR action on the same key is then done by a tap shorter than `LPDFR_SHARED_TAP` (0.25 s), as the key is let go. `0` ends it |
 | `isMenuOpen()`, `closeMenu()` | `lpdfr::menuOpen()`, `lpdfr::closeMenu()` | the police menu: close it from your row before you open a menu of your own |
 | `isTyping()` | `lpdfr::typing()` | a name or a plate is being typed on the MDT: ignore your own keys until it's `0` (since 0.9.8) |
+| `takeScreen(plugin, 1)` | `lpdfr::takeScreen(self)` | the screen and the buttons are your plugin's, for a page or a close-up of its own: LPDFR draws nothing and does nothing with a key or a pad button until you give it back with `0`. Its notices wait; an open police menu or MDT is closed and doesn't come back by itself. Unloading your plugin gives it back too (added after 0.9.11) |
+| `getOfficers(out, cap)` | `lpdfr::officers<Ped>()` | the officers with the player: their partner first, then everybody a backup unit brought. Returns how many there are, also when `cap` is less (added after 0.9.11; the C++ helper gives only the partner in an older LPDFR) |
+| `bodyCamera(plugin, &camera)` | `lpdfr::bodyCamera(self, on, recording, buffered, officers)` | your plugin is the player's body camera, and this is how it is now: [below](#a-body-camera) (added after 0.9.11) |
 
 Go by `getLightBar` every frame: the siren button and the off key change the stage too. A second tap counts once it
 can't be a quick double tap any more (`lightbar_quick_off`).
+
+### A body camera
+
+In career mode a complaint about the player is weighed on what people saw. With a body camera, it's weighed on what
+happened: LPDFR keeps the last minutes of who came at the player, who gave up, warnings, shots and medics, and puts
+what was on the camera with the complaint. It can clear the player, and it can prove the complaint.
+
+Call `bodyCamera` when something changes and about once a second:
+
+```cpp
+lpdfr::bodyCamera(g_module, on, recording, 30.f, 1);
+```
+
+- `on`: it's worn and switched on. With it off, LPDFR acts as if there were no camera. On but not `recording` when
+  something happened is noted as well: *your body camera wasn't recording*.
+- `buffered`: the seconds before a recording starts that are kept with it (30 on most real ones).
+- `officers`: `0` the others wear none, `1` they wear one, `2` and theirs are recording. When the player's camera missed
+  it, an officer's who stood near enough to see it counts.
+
+`bodyCamera(plugin, NULL)` takes it off. So does unloading your plugin.
 
 ### Helpers
 
@@ -293,7 +317,7 @@ can't be a quick double tap any more (`lightbar_quick_off`).
 |---|---|
 | `modelKey("a_m_y_beach_01")` | a model's 64-bit key, for ViceHook's `spawnPed` / `spawnVehicle` |
 | `localPedModel()` | the model of someone around the player (0 when nobody's near), so the people you make look local |
-| `spawnPed(plugin, model, at, heading)`, `spawnVehicle(...)` | makes a person or vehicle that LPDFR removes when your plugin is reloaded or turned off. These wait a few frames, so call them from your script or LPDFR's callbacks. C++: `lpdfr::spawnPed<Ped>(self, model, x, y, z, heading)` |
+| `spawnPed(plugin, model, at, heading)`, `spawnVehicle(...)` | makes a person or vehicle that LPDFR removes when your plugin is reloaded or turned off. The heading is in degrees. These wait a few frames, so call them from your script or LPDFR's callbacks. C++: `lpdfr::spawnPed<Ped>(self, model, x, y, z, heading)` |
 | `track(plugin, entity)`, `untrack(entity)` | something you made another way is cleaned up with the rest, or no longer is |
 | `localVehicleModel()` | a car model from the traffic around the player |
 | `subscribe(plugin, event, handler, ctx)` | LPDFR's events (below), at the start of the next frame. A `*` at the end takes every event that begins that way: `"lpdfr.ped.*"`, or `"lpdfr.*"` for all of them (requests from other mods included). LPDFR drops them when it unloads your plugin. C++: `lpdfr::subscribe(self, event, [](const std::string& json) {...})`, and `lpdfr::field(json, "name")` reads a field |
@@ -317,9 +341,9 @@ into an `LpdfrEntity`.
 | `lpdfr.ped.stopped` | `{"ped", "name", "traffic"}` |
 | `lpdfr.ped.released` | `{"ped", "name", "cited"}` |
 | `lpdfr.ped.arrested` | `{"ped", "name", "by_officer"}` |
-| `lpdfr.ped.booked` | `{"name", "charges": [...], "how"}`, where `how` is `"station"` or `"transport"` |
+| `lpdfr.ped.booked` | `{"name", "charges": [...], "how"}`, where `how` is `"station"`, `"transport"` (sent as the car pulls away) or `"hospital"` |
 | `lpdfr.pursuit.started` | `{"ped", "reason", "in_vehicle"}` |
-| `lpdfr.pursuit.ended` | `{"outcome"}` |
+| `lpdfr.pursuit.ended` | `{"outcome"}` (`"Cancelled"` when you die or go off duty during it) |
 | `lpdfr.backup.requested` | `{"type"}`: `code2`, `code3`, `swat`, `air` or `ems` |
 | `lpdfr.shots_fired` | `{"district"}`: the player is 10-99 |
 | `lpdfr.patrol_crime` | `{"kind", "suspect"}`: a crime on patrol started (speeder, drunk driver, fight, bag snatch, carjacking) |

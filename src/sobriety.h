@@ -21,6 +21,10 @@ enum class State
 bool start(const Ped& who, const Vehicle& car);
 // The breathalyzer, where they stand.
 bool breath(const Ped& who);
+// Just held out to them: through a car's window, with their hands cuffed, or when breath() can't be played.
+bool holdOut(const Ped& who);
+// A swab of the inside of their cheek, for the lab (evidence.cpp): somebody in your custody, on their feet or in a car.
+bool swab(const Ped& who);
 
 State state(const Ped& who); // (Done and Failed are remembered for a few seconds)
 std::string why(const Ped& who);

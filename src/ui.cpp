@@ -1,9 +1,14 @@
 #include "ui.h"
 
+#include "bare.h"
 #include "hud.h"
 #include "lang.h"
 #include "menurows.h"
+#include "navrules.h"
+#include "panelrules.h"
 #include "radio.h"
+#include "evidencewords.h"
+#include "rowart.h"
 
 #include <unordered_map>
 
@@ -19,6 +24,8 @@ struct Level
   // The highlighted row as it was last shown: its label, and which one of the rows with that label.
   std::string label;
   int nth = 0;
+  bool fresh = true; // it hasn't been shown yet
+  panelrules::Guard guard; // the row under the highlight went: a press just after that was meant for it
 };
 std::vector<Level> g_stack;
 Page g_root;
@@ -26,14 +33,25 @@ bool g_open = false;
 const Host* g_host = nullptr;
 std::vector<Level> g_parked; // put away for a moment (park)
 int g_opened = 0;
+// The row you were on, by the page's title (Page::keep).
+struct Kept
+{
+  std::string label;
+  int nth = 0, opened = 0;
+};
+std::unordered_map<std::string, Kept> g_kept;
 float g_hintLevel = 0.f; // of the button prompts: 0 none, 1 all there
 
 constexpr float kX = 0.015f, kY = 0.20f, kW = 0.25f;
 constexpr float kHeaderH = 0.064f, kSubH = 0.030f, kRowH = 0.031f;
 constexpr int kVisible = 13; // rows of one line; fewer when some take more
+constexpr float kListH = kRowH * float(kVisible);
+constexpr float kRuleH = 0.016f; // a heading without words: a fine line between two groups
+constexpr float kArrow = 0.012f; // what the arrow of a page takes at the right
 constexpr float kLineH = 0.0228f; // each further line of a row
 constexpr float kText = 0.0205f;
-// The visible Segoe UI glyphs sit below the line center returned by the overlay.
+constexpr float kUnder = 0.0148f, kUnderH = 0.0182f; // the smaller line under a label
+// Segoe UI's letters sit lower than the middle of the line they're drawn in: a row's words go this much higher.
 constexpr float kRowTextOffset = kText * 0.229f;
 
 constexpr uint32_t kNavy = 0x0A1A3FF2;
@@ -135,6 +153,47 @@ std::string withoutDots(std::string s)
   return s;
 }
 
+// A row as it's laid out: a text too long for one line goes on over the next ones.
+struct Shown
+{
+  std::string value;
+  bool toggle = false, link = false;
+  const menurows::Row* row = nullptr;
+  float height = kRowH;
+  const std::vector<std::string>* under = nullptr;
+  float art = 0.f; // its picture's room
+};
+float aspect();
+Shown shape(const Item& it)
+{
+  Shown s;
+  if (it.header)
+  {
+    s.height = it.label.empty() ? kRuleH : kRowH;
+    return s;
+  }
+  s.value = it.value ? it.value() : std::string();
+  s.toggle = s.value == "ON" || s.value == "OFF";
+  s.link = s.value == ">" || (it.opens && s.value.empty());
+  if (s.value.size() > 4 && s.value.front() == '<' && s.value.back() == '>')
+    s.value = "\xE2\x80\xB9 " + lang::tr(s.value.substr(2, s.value.size() - 4)) + " \xE2\x80\xBA";
+  else if (!s.toggle && !s.link)
+    s.value = lang::tr(s.value);
+  const std::string label = lang::tr(it.label);
+  s.art = rowart::before(it.icon, aspect());
+  const float room = kW - 0.014f - 0.016f - s.art;
+  s.row = &rowOf(it.select ? withoutDots(label) : label, s.toggle || s.link ? std::string() : s.value,
+                 s.toggle ? 0.040f : s.link ? kArrow : 0.f, room - (it.opens && !s.link ? kArrow : 0.f) - rowart::after(it.meter));
+  s.height = kRowH + kLineH * float(s.row->lines - 1);
+  if (!it.under.empty())
+  {
+    s.under = &wrapped(lang::tr(it.under), kUnder, room - (s.link || it.opens ? kArrow : 0.f));
+    s.height += kUnderH * float(s.under->size()) + 0.002f;
+  }
+  s.height = std::min(kListH, s.height);
+  return s;
+}
+
 // A soft shadow under a card: two dark rectangles a little down and to the right.
 void shadow(float x, float y, float w, float h)
 {
@@ -209,6 +268,8 @@ void remember(Level& lv, const Items& items)
   lv.nth = 0;
   for (int i = 0; i < lv.sel; ++i)
     lv.nth += items[size_t(i)].label == lv.label ? 1 : 0;
+  if (lv.page.keep != Keep::No && !g_host)
+    g_kept[lv.page.title] = {lv.label, lv.nth, g_opened};
 }
 
 // Rows come and go while a page is open (a call comes in, a prisoner is booked): the highlight stays on the row it was
@@ -217,9 +278,12 @@ bool follow(Level& lv, const Items& items)
 {
   if (lv.label.empty())
     return true;
+  // ("10-6" and "10-8" are one row, "10-99" isn't: from 10-6 the highlight went to calling for help.)
   auto same = [&](int i, bool exact) {
     const Item& it = items[size_t(i)];
-    return !it.header && (exact ? it.label == lv.label : !stem(lv.label).empty() && stem(it.label) == stem(lv.label));
+    return !it.header && (exact ? it.label == lv.label
+                                : !stem(lv.label).empty() && stem(it.label) == stem(lv.label) &&
+                                      menurows::costly(it.label) == menurows::costly(lv.label));
   };
   int seen = 0;
   for (int i = 0; i < int(items.size()); ++i)
@@ -239,17 +303,95 @@ bool follow(Level& lv, const Items& items)
   return true;
 }
 
-void move(Level& lv, const Items& items, int dir)
+std::vector<menurows::Kind> kindsOf(const Items& items)
+{
+  using menurows::Kind;
+  std::vector<Kind> kinds;
+  for (const Item& it : items)
+  {
+    Kind k = it.header ? Kind::Heading : it.select || it.adjust || it.text ? Kind::Action : Kind::Text;
+    if (k == Kind::Action && (menurows::costly(it.label) || (it.value && it.value() == "Added"))) // (a charge of yours: it's taken off)
+      k = Kind::Costly;
+    kinds.push_back(k);
+  }
+  return kinds;
+}
+
+// Where a page opens: on the row you were on, if it's a page that keeps it, or else on the first that does something. (Not on
+// another screen: the hearing on the MDT would open on an answer.)
+void start(Level& lv, const Items& items)
+{
+  lv.fresh = false;
+  if (g_host)
+    return;
+  const std::vector<menurows::Kind> kinds = kindsOf(items);
+  lv.sel = menurows::firstRow(kinds);
+  const auto was = g_kept.find(lv.page.title);
+  if (lv.page.keep == Keep::No || was == g_kept.end() || (lv.page.keep == Keep::Open && was->second.opened != g_opened))
+    return;
+  Level back = lv;
+  back.label = was->second.label, back.nth = was->second.nth;
+  if (follow(back, items) && kinds[size_t(back.sel)] == menurows::Kind::Action)
+    lv.sel = back.sel;
+}
+
+// The highlight in its place on the rows as they are now. Its row went: it's on another one, but on none that costs you
+// something, and a press right after that does nothing.
+void settle(Level& lv, const Items& items)
+{
+  const bool there = follow(lv, items);
+  fixSelection(lv, items, 1);
+  if (there)
+    return;
+  lv.sel = menurows::landOn(kindsOf(items), lv.sel);
+  lv.guard.changed(core::now());
+}
+
+// Past the end the highlight comes round to the other one: with a new press. HELD down it stops there.
+void move(Level& lv, const Items& items, int dir, bool held)
 {
   const int n = int(items.size());
   if (n == 0)
     return;
+  if (held)
+  {
+    int to = lv.sel + dir;
+    while (to >= 0 && to < n && items[size_t(to)].header)
+      to += dir;
+    if (to >= 0 && to < n)
+      lv.sel = to;
+    return;
+  }
   for (int tries = 0; tries < n; ++tries)
   {
     lv.sel = (lv.sel + dir + n) % n;
     if (!items[size_t(lv.sel)].header)
       break;
   }
+}
+
+// To the page beside this one. Back still leads to the page over them, onto the row of the one you're on.
+bool flip(int dir)
+{
+  if (!g_stack.back().page.beside)
+    return false;
+  const std::vector<Page> pages = g_stack.back().page.beside();
+  int at = -1;
+  for (int i = 0; i < int(pages.size()); ++i)
+    if (pages[size_t(i)].title == g_stack.back().page.title)
+      at = i;
+  const int to = navrules::beside(at, int(pages.size()), dir);
+  if (to < 0 || to == at)
+    return false;
+  if (at >= 0)
+    g_stack.pop_back();
+  g_stack.push_back({pages[size_t(to)]});
+  if (g_stack.size() > 1)
+  {
+    Level& over = g_stack[g_stack.size() - 2];
+    over.label = pages[size_t(to)].title, over.nth = 0, over.fresh = false;
+  }
+  return true;
 }
 }
 
@@ -343,6 +485,18 @@ Item link(std::string label, std::string desc, std::function<void()> openFn)
   it.value = [] {
     return std::string(">");
   };
+  it.opens = true;
+  return it;
+}
+
+Item link(std::string label, std::string desc, std::function<std::string()> value, std::function<void()> openFn)
+{
+  Item it = link(std::move(label), std::move(desc), std::move(openFn));
+  // ("": only the arrow, on the MDT too.)
+  it.value = [value] {
+    const std::string s = value();
+    return s.empty() ? std::string(">") : s;
+  };
   return it;
 }
 
@@ -389,6 +543,10 @@ void show(const Page& page)
 
 void push(const Page& page)
 {
+  // From the closed menu ("Ask questions" in the list for the one you're looking at): the pages it was closed on aren't
+  // under this one, or going back led to them.
+  if (!g_open)
+    g_stack.clear();
   g_stack.push_back({page});
   g_open = true;
 }
@@ -404,6 +562,29 @@ void pop()
 void close()
 {
   g_open = false;
+}
+
+void forgetRows()
+{
+  g_kept.clear();
+}
+
+int fits(const Items& rows, const Items& more)
+{
+  const bool words = bare::on();
+  if (!words)
+    measuredTick();
+  const auto tall = [&](const Item& it) { return words ? bare::rowHeight(it) : shape(it).height; };
+  float left = (words ? bare::listRoom() : kListH) + 0.0001f;
+  for (const Item& it : rows)
+    left -= tall(it);
+  int n = 0;
+  for (const Item& it : more)
+    if ((left -= tall(it)) >= 0.f)
+      ++n;
+    else
+      break;
+  return n;
 }
 
 bool isOpen()
@@ -450,7 +631,7 @@ void keepFromGame()
   else
   {
     blockGameInput(VH_BLOCK_KEYBOARD);
-    input::keepPad();
+    input::keepPad(true);
   }
 }
 
@@ -600,6 +781,14 @@ void rounded(float x, float y, float w, float h, float r, uint32_t c)
     pts[i * 2 + 1] = cy[k] - std::sin(a) * rh;
   }
   drawPoly(pts, n, c);
+}
+
+// What a row's picture and bar are drawn with.
+const rowart::Pen& pen()
+{
+  static const rowart::Pen k{[](const std::vector<float>& xy, uint32_t c) { drawPoly(xy.data(), int(xy.size() / 2), c); },
+                             [](float x1, float y1, float x2, float y2, float w, uint32_t c) { drawLine(x1, y1, x2, y2, w, c); }};
+  return k;
 }
 
 constexpr uint32_t kKeyFace = 0xE9EEF5FF, kKeyEdge = 0x9AA6B8FF, kKeyInk = 0x0E1626FF;
@@ -798,11 +987,14 @@ float buttonIcons(const std::string& label, float x, float y, float h, bool draw
   // "Hold X": the word, then the button
   if (rest.rfind("Hold ", 0) == 0)
   {
-    const float size = h * 0.55f;
+    const bool words = bare::on(); // (on the picture itself: with a dark edge)
+    const float size = h * (words ? 0.72f : 0.55f);
     const std::string hold = lang::tr("Hold");
-    if (draw)
+    if (draw && words)
+      bare::words(hold, cur, y + (h - size) * 0.42f, size, bare::kDim);
+    else if (draw)
       drawText(hold.c_str(), cur, y + (h - size) * 0.45f, size, kWhite, 0);
-    cur += measure(hold, size) + gap;
+    cur += (words ? bare::width(hold, size) : measure(hold, size)) + gap;
     rest = rest.substr(5);
   }
   // "Up/Down", "D-pad up/down": one icon for a D-pad pair, two keys for the arrows
@@ -815,7 +1007,9 @@ float buttonIcons(const std::string& label, float x, float y, float h, bool draw
     if (!first)
     {
       const float size = h * 0.55f;
-      if (draw)
+      if (draw && bare::on())
+        bare::words("+", cur + gap * 0.5f, y + (h - size) * 0.42f, size, kWhite);
+      else if (draw)
         drawText("+", cur + gap * 0.5f, y + (h - size) * 0.45f, size, kGrey, 0);
       cur += gap * 2.f + h * aspect() * 0.3f;
     }
@@ -845,6 +1039,8 @@ float buttonIcons(const std::string& label, float x, float y, float h, bool draw
 
 void drawHints()
 {
+  if (input::screenTaken())
+    return g_hints.clear();
   // One capsule along the bottom of the screen: each prompt is its button (the pad's own, or the key / mouse on
   // keyboard and mouse) and what it does, divided by thin lines. It fades and rises in when the prompts change.
   // They stay for a moment after the last frame that asked for them and then fade: one frame without any (the person in
@@ -870,6 +1066,13 @@ void drawHints()
     return;
   }
   const float in = 1.f - (1.f - s_level) * (1.f - s_level) * (1.f - s_level);
+  if (bare::on())
+  {
+    std::vector<std::pair<std::string, std::string>> list;
+    for (const Hint& hn : s_shown)
+      list.push_back({hn.button, hn.text});
+    return bare::prompts(list, in);
+  }
   auto fadeA = [&](uint32_t c) {
     const uint32_t al = uint32_t(float(c & 0xFF) * in);
     return (c & 0xFFFFFF00u) | al;
@@ -910,6 +1113,8 @@ void commandPanel(const std::string& title, const std::string& status,
   // plate take the right side (x .70-.975, y .30-.85): while one shows, the panel stands just left of them.
   constexpr float w = 0.205f, size = 0.0185f, rowH = 0.036f, headH = 0.062f;
   const bool card = hud::cardShowing();
+  if (bare::on())
+    return bare::commands(title, status, rows, selected, card);
   const float x = card ? 0.70f - w - 0.012f : 0.775f;
   // What doesn't fit on a line goes on over the next one.
   measuredTick();
@@ -998,6 +1203,8 @@ constexpr uint32_t kInk = 0x0A1220FF;
 
 void nameplate(float x, float y, const Plate& p)
 {
+  if (bare::on())
+    return bare::nameplate(x, y, p);
   // Near: full size and colour; far: down to 80% and 55% opacity.
   const float d = std::max(0.f, p.distance);
   const float scale = std::clamp(1.1f - d / 70.f, 0.8f, 1.1f);
@@ -1063,6 +1270,8 @@ void nameplate(float x, float y, const Plate& p)
 
 void edgeMarker(float angle, const Plate& p)
 {
+  if (bare::on())
+    return bare::edgeMarker(angle, p);
   // Round the screen's middle on an oval, kept inside the edges; behind you it sits at the bottom.
   const float sx = std::sin(angle), cy = std::cos(angle);
   const float x = std::clamp(0.5f + sx * 0.44f, 0.06f, 0.94f);
@@ -1110,6 +1319,9 @@ void toast(const std::string& title, const std::vector<std::string>& lines, doub
 
 void tick(double)
 {
+  // A plugin has the screen and didn't close the menu first: it's closed for it, as closeMenu does.
+  if (g_open && input::screenTaken())
+    close();
   if (input::pressed(input::Action::Menu) && !g_stack.empty())
     toggle();
   // The key that closed the menu is still down for a moment: the game must not take it for its own (Esc its pause menu).
@@ -1122,18 +1334,38 @@ void tick(double)
     s_wasOpen = false;
     if (core::now() < s_closingUntil && !input::blockHeldMenuKeys())
       s_closingUntil = 0;
+    for (int vk : {VK_TAB, VK_NEXT, VK_PRIOR}) // pressed before the menu was open: they flip nothing
+      input::keyPressed(vk);
     return;
   }
   s_wasOpen = true;
 
   keepFromGame();
   input::Nav in = input::nav();
+  if (!g_host)
+  {
+    in.turn += int(input::keyPressed(VK_TAB)) + int(input::keyPressed(VK_NEXT)) - int(input::keyPressed(VK_PRIOR));
+    if (in.turn && flip(in.turn))
+    {
+      radio::sfx(radio::Sfx::Select);
+      in = input::Nav{}; // (what was pressed with it was for the page before)
+    }
+  }
 
   Level& lv = g_stack.back();
   Items items = current(lv);
-  if (!follow(lv, items))
-    in.ok = in.left = in.right = false; // the row you were on just went: a press meant for it does nothing
-  fixSelection(lv, items, 1);
+  if (lv.fresh)
+    start(lv, items);
+  settle(lv, items);
+  if (in.up || in.down)
+    lv.guard = panelrules::Guard{}; // (you've seen where it is)
+  if (!lv.guard.ready(core::now()))
+  {
+    if (in.ok)
+      core::log("menu: a press left out, the row under it had just gone (now \"%s\")",
+                lv.sel < int(items.size()) ? items[size_t(lv.sel)].label.c_str() : "");
+    in.ok = in.left = in.right = false;
+  }
   if (g_host && g_host->input)
   {
     g_host->input(items, &lv.sel, &in);
@@ -1141,14 +1373,19 @@ void tick(double)
       return;
     fixSelection(lv, items, 1);
   }
+  const int from = lv.sel;
   for (int i = 0; i < std::min(in.upN, 8); ++i)
-    move(lv, items, -1);
+    move(lv, items, -1, in.held);
   for (int i = 0; i < std::min(in.downN, 8); ++i)
-    move(lv, items, 1);
+    move(lv, items, 1, in.held);
   remember(lv, items);
   bool changed = false; // a value changed or an action ran: the page is built again to show it
-  if (in.up || in.down)
+  static double s_tick = 0; // (held down, the rows go by faster than a sound can follow)
+  if ((in.up || in.down) && (!in.held || (lv.sel != from && core::now() - s_tick >= 0.07)))
+  {
+    s_tick = core::now();
     radio::sfx(radio::Sfx::Move);
+  }
   if (!items.empty())
   {
     Item& it = items[size_t(lv.sel)];
@@ -1169,6 +1406,8 @@ void tick(double)
         return;
     }
   }
+  if (input::screenTaken())
+    return; // (a plugin's row took it just now: not drawn once more over its picture)
   if (in.back)
   {
     radio::sfx(g_stack.size() > 1 ? radio::Sfx::Back : radio::Sfx::Close);
@@ -1180,11 +1419,10 @@ void tick(double)
   if (changed)
   {
     items = current(top);
-    follow(top, items);
-    fixSelection(top, items, 1);
+    settle(top, items);
     remember(top, items);
   }
-  if (g_host)
+  if (g_host || bare::on())
   {
     View view;
     for (const Level& l : g_stack)
@@ -1192,46 +1430,28 @@ void tick(double)
     view.items = &items;
     view.sel = top.sel;
     view.scroll = &top.scroll;
-    if (g_host->draw)
+    view.flips = !g_host && top.page.beside;
+    if (!g_host)
+      bare::menu(view, hud::shiftLine());
+    else if (g_host->draw)
       g_host->draw(view);
     return;
   }
   const int n = int(items.size());
   // The rows as they are laid out: a text too long for one line goes on over the next ones.
   measuredTick();
-  struct Shown
-  {
-    std::string value;
-    bool toggle = false, link = false;
-    const menurows::Row* row = nullptr;
-  };
-  std::vector<Shown> rows(items.size());
-  std::vector<float> heights(items.size(), kRowH);
-  std::vector<bool> headings(items.size(), false);
-  const float listH = kRowH * float(kVisible);
+  std::vector<Shown> rows;
+  std::vector<float> heights;
+  std::vector<bool> headings;
   float allH = 0.f;
-  for (int i = 0; i < n; ++i)
+  for (const Item& it : items)
   {
-    const Item& it = items[size_t(i)];
-    Shown& s = rows[size_t(i)];
-    headings[size_t(i)] = it.header;
-    if (!it.header)
-    {
-      s.value = it.value ? it.value() : std::string();
-      s.toggle = s.value == "ON" || s.value == "OFF";
-      s.link = s.value == ">";
-      if (s.value.size() > 4 && s.value.front() == '<' && s.value.back() == '>')
-        s.value = "\xE2\x80\xB9 " + lang::tr(s.value.substr(2, s.value.size() - 4)) + " \xE2\x80\xBA";
-      else if (!s.toggle && !s.link)
-        s.value = lang::tr(s.value);
-      const std::string label = lang::tr(it.label);
-      s.row = &rowOf(it.select ? withoutDots(label) : label, s.toggle || s.link ? std::string() : s.value,
-                     s.toggle ? 0.040f : s.link ? 0.012f : 0.f, kW - 0.014f - 0.016f);
-      heights[size_t(i)] = std::min(listH, kRowH + kLineH * float(s.row->lines - 1));
-    }
-    allH += heights[size_t(i)];
+    rows.push_back(shape(it));
+    heights.push_back(rows.back().height);
+    headings.push_back(it.header);
+    allH += heights.back();
   }
-  const int visible = menurows::window(heights, headings, top.sel, listH, &top.scroll);
+  const int visible = menurows::window(heights, headings, top.sel, kListH, &top.scroll);
   const bool more = visible < n;
   float shownH = 0.f;
   for (int i = top.scroll; i < top.scroll + visible; ++i)
@@ -1241,7 +1461,7 @@ void tick(double)
   const double now = core::now();
   static double s_lastFrame = 0, s_openAt = 0;
   if (now - s_lastFrame > 0.3)
-    s_openAt = now;
+    s_openAt = now; // just opened: slide in
   s_lastFrame = now;
   const float openT = std::min(1.f, float(now - s_openAt) / 0.2f);
   const float slide = 1.f - (1.f - openT) * (1.f - openT) * (1.f - openT);
@@ -1286,27 +1506,28 @@ void tick(double)
     const float cw = textWidth(count, 0.0135f) + 0.012f;
     rounded(X + kW - cw - 0.010f, y + (kSubH - 0.020f) * 0.5f, cw, 0.020f, 0.010f, 0x1C2A44FF);
     drawText(count.c_str(), X + kW - 0.010f - cw * 0.5f, y + (kSubH - 0.0135f) * 0.5f, 0.0135f, 0xA9B6C8FF, 1);
-    std::string crumbs;
-    for (size_t k = 0; k + 1 < g_stack.size(); ++k)
-      crumbs += lang::tr(g_stack[k].page.title) + "  \xE2\x80\xBA  ";
+    // The pages over this one, as many of the nearest as there's room for: whole names, never half of one.
     const float room = kW - cw - 0.034f;
-    const std::string title = fit(lang::tr(top.page.title), 0.0165f, room);
-    std::string trail = crumbs;
-    while (!trail.empty() && textWidth(trail + title, 0.0165f) > room)
+    const std::string whole = lang::tr(top.page.title);
+    const float size = std::max(0.0105f, std::min(0.0165f, 0.0165f * room / std::max(0.001f, measure(whole, 0.0165f)))); // (a long name is set smaller)
+    const std::string title = fit(whole, size + 0.0001f > 0.0165f ? 0.0165f : size - 0.0001f, room);
+    std::string trail;
+    for (size_t k = g_stack.size() - 1; k-- > 0;)
     {
-      // Cut from the front on a whole character (the "›" between pages is three bytes).
-      size_t cut = std::min(trail.size(), size_t(6));
-      while (cut < trail.size() && (static_cast<unsigned char>(trail[cut]) & 0xC0) == 0x80)
-        ++cut;
-      trail = trail.size() > 8 ? ".." + trail.substr(cut) : std::string();
+      const std::string longer = lang::tr(g_stack[k].page.title) + "  \xE2\x80\xBA  " + trail;
+      if (measure(longer + title, 0.0165f) > room)
+        break;
+      trail = longer;
     }
+    // (This font is a little narrower than the one that's measured; Chinese and the like aren't.)
+    const bool wide = std::any_of(trail.begin(), trail.end(), [](char c) { return static_cast<unsigned char>(c) >= 0xE3; });
     drawTextFont(trail.c_str(), X + 0.012f, y + (kSubH - 0.0165f) * 0.5f, 0.0165f, 0x7F8DA3FF, 0, 3);
-    drawTextFont(title.c_str(), X + 0.012f + (trail.empty() ? 0.f : getTextWidth(trail.c_str(), 0.0165f) * 0.92f),
-                 y + (kSubH - 0.0165f) * 0.5f, 0.0165f, kWhite, 0, 2);
+    drawTextFont(title.c_str(), X + 0.012f + (trail.empty() ? 0.f : getTextWidth(trail.c_str(), 0.0165f) * (wide ? 1.f : 0.92f)),
+                 y + (kSubH - size) * 0.5f, size, kWhite, 0, 2);
   }
   y += kSubH;
 
-  // Follow the selected row immediately, including when the list scrolls or wraps.
+  // The highlight is on the selected row at once, also when the list scrolls or starts over.
   float selTarget = rowsTop;
   for (int i = top.scroll; i < top.sel && i < n; ++i)
     selTarget += heights[size_t(i)];
@@ -1335,7 +1556,7 @@ void tick(double)
         drawRect(lx, y + kRowH * 0.5f + 0.002f, X + kW - 0.014f - lx, 0.0010f, 0x6F9CFF30);
       }
       else
-        drawRect(X + 0.014f, y + kRowH * 0.5f, kW - 0.028f, 0.0010f, 0xFFFFFF14);
+        drawRect(X + 0.014f, y + rowH * 0.5f, kW - 0.028f, 0.0010f, 0xFFFFFF1C);
     }
     else
     {
@@ -1344,7 +1565,17 @@ void tick(double)
       const Shown& s = rows[size_t(i)];
       const float text = y + (kRowH - kText) * 0.5f - kRowTextOffset;
       for (size_t k = 0; k < s.row->label.size(); ++k)
-        drawText(s.row->label[k].c_str(), X + 0.014f, text + kLineH * float(k), kText, col, 0);
+        drawText(s.row->label[k].c_str(), X + 0.014f + s.art, text + kLineH * float(k), kText, col, 0);
+      for (size_t k = 0; s.under && k < s.under->size(); ++k)
+        drawText((*s.under)[k].c_str(), X + 0.014f + s.art, y + kRowH - 0.0045f + kLineH * float(s.row->lines - 1) + kUnderH * float(k), kUnder,
+                 sel ? 0xDCE6F7FF : 0x8C9AB0FF, 0);
+      if (it.icon)
+        rowart::icon(pen(), it.icon, X + 0.014f, y + (kRowH - rowart::kIconH) * 0.5f, rowart::kIconH, aspect(), sel ? kWhite : 0x8FB0E8FF,
+                     sel ? 0x2D63D8FF : 0x0A1122FF);
+      const float end = right - (it.opens && !s.link ? kArrow : 0.f); // where its value ends, or the bar behind that
+      if (it.meter >= 0)
+        rowart::meter(pen(), end - rowart::kMeterW, y + (kRowH - rowart::kMeterH) * 0.5f, rowart::kMeterW, rowart::kMeterH,
+                      evidencewords::filled(it.meter), evidencewords::color(it.meter), sel ? 0xFFFFFF48 : 0xFFFFFF22);
       if (s.toggle)
       {
         const bool onv = s.value == "ON";
@@ -1353,18 +1584,18 @@ void tick(double)
         drawTextFont(lang::tr(s.value).c_str(), px + pw * 0.5f, py + (ph - 0.0118f) * 0.5f - 0.0004f, 0.0118f,
                      onv ? 0x06140CFF : 0xB8C4D6FF, 1, 2);
       }
-      else if (s.link)
+      else if (!s.link)
+        for (size_t k = 0; k < s.row->value.size(); ++k)
+          drawText(s.row->value[k].c_str(), end - rowart::after(it.meter), text + kLineH * float(s.row->valueFrom + int(k)), kText,
+                   sel ? 0xE6ECF5FF : it.meter >= 0 ? evidencewords::color(it.meter) : 0x9FB0C8FF, 2);
+      if (s.link || (it.opens && !s.toggle))
       {
         const float cx = right - 0.004f, cy = y + rowH * 0.5f, k = 0.0055f;
         drawLine(cx - k * aspect() * 1.2f, cy - k, cx, cy, 0.0022f, sel ? kWhite : 0x7F8DA3FF);
         drawLine(cx, cy, cx - k * aspect() * 1.2f, cy + k, 0.0022f, sel ? kWhite : 0x7F8DA3FF);
       }
-      else
-        for (size_t k = 0; k < s.row->value.size(); ++k)
-          drawText(s.row->value[k].c_str(), right, text + kLineH * float(s.row->valueFrom + int(k)), kText,
-                   sel ? 0xE6ECF5FF : 0x9FB0C8FF, 2);
       // A fine line under a row of several lines: where the next one begins.
-      if (s.row->lines > 1 && !sel && i + 1 < top.scroll + visible && !items[size_t(i + 1)].header && i + 1 != top.sel)
+      if ((s.row->lines > 1 || s.under) && !sel && i + 1 < top.scroll + visible && !items[size_t(i + 1)].header && i + 1 != top.sel)
         drawRect(X + 0.014f, y + rowH, kW - 0.030f, 0.0010f, 0xFFFFFF14);
     }
     y += rowH;
@@ -1388,19 +1619,27 @@ void tick(double)
   std::vector<std::pair<std::string, std::string>> help = {{input::promptOk(), lang::tr("select")}, {input::promptBack(), lang::tr("back")}};
   if (canAdjust)
     help.push_back({input::promptAdjust(), lang::tr("change")});
+  if (const std::string flips = top.page.beside ? input::promptPages() : std::string(); !flips.empty())
+    help.push_back({flips, lang::tr("pages")});
   {
-    constexpr float icon = 0.020f, size = 0.0145f;
+    // (Four of them on a keyboard: smaller and closer together, so they stay on the card.)
+    float icon = 0.020f, size = 0.0145f, gap = 0.014f, total = 0.f;
     drawRect(X + 0.010f, y, kW - 0.020f, 0.0010f, 0xFFFFFF14);
-    float total = 0.f;
-    for (const auto& hp : help)
-      total += buttonIcons(hp.first, 0.f, 0.f, icon, false) + 0.004f + measure(hp.second, size) + 0.014f;
-    total -= 0.014f;
+    for (int k = 0; k < 6; ++k)
+    {
+      total = -gap;
+      for (const auto& hp : help)
+        total += buttonIcons(hp.first, 0.f, 0.f, icon, false) + 0.004f + measure(hp.second, size) + gap;
+      if (total <= kW - 0.016f)
+        break;
+      icon *= 0.94f, size *= 0.94f, gap *= 0.80f;
+    }
     float hx = X + (kW - total) * 0.5f;
     for (const auto& hp : help)
     {
       hx += buttonIcons(hp.first, hx, y + (footH - icon) * 0.5f, icon, true) + 0.004f;
       drawTextFont(hp.second.c_str(), hx, y + (footH - size) * 0.5f, size, 0x9FB0C8FF, 0, 3);
-      hx += measure(hp.second, size) + 0.014f;
+      hx += measure(hp.second, size) + gap;
     }
     y += footH;
   }

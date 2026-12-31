@@ -196,6 +196,7 @@ inline unsigned facts(const std::string& text)
       {"hit and run", Crash | Driver}, {"causing injury", Hurt}, {"without a license", NoLicense | Driver},
       {"expired license", NoLicense | Driver}, {"suspended license", NoLicense | Driver},
       // things found
+      {"in their hand", Weapon},
       {"pistol", Gun | Weapon}, {"revolver", Gun | Weapon}, {"shotgun", Gun | Weapon}, {"rifle", Gun | Weapon},
       {"9mm", Gun | Weapon}, {"ghost gun", Gun | Weapon}, {"switchblade", Weapon}, {"butterfly knife", Weapon},
       {"hunting knife", Weapon}, {"machete", Weapon}, {"box cutter", Weapon}, {"extendable baton", Weapon},

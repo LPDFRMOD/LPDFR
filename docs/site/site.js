@@ -43,7 +43,7 @@
       var r = lookUp(text), line = "1 Robert 27, vehicle comes back registered to " + r.owner;
       if (r.registration !== "Valid") line += r.registration === "Expired" ? ", registration expired" : ", no current registration";
       if (r.insurance !== "Insured") line += ", no insurance on file";
-      line += r.stolen ? ". Be advised, the vehicle is reported stolen. Felony stop." : ", no stolen report.";
+      line += r.stolen ? ". Be advised, the vehicle is reported stolen. Code 5 stop." : ", no stolen report.";
       if (r.wanted) line += " Be advised, the registered owner is wanted: " + r.wanted + ".";
       var minor = r.registration !== "Valid" ? r.registration : r.insurance !== "Insured" ? "Uninsured" : "", hit = r.stolen || r.wanted, pill = $("[data-status]");
       pill.textContent = r.stolen ? "Stolen" : r.wanted ? "Wanted owner" : minor || "Clear";

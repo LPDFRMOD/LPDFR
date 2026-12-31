@@ -7,9 +7,11 @@
 // you've been back 10-8 with nothing going on for three minutes (patrol_event_quiet_minutes), so one never lands on top
 // of a call, a stop or a chase, or straight after one.
 #include "api.h"
+#include "booking.h"
 #include "hud.h"
 #include "police.h"
 #include "radio.h"
+#include "waitrules.h"
 
 #include <algorithm>
 #include <random>
@@ -36,6 +38,8 @@ struct Event
   Kind kind = Kind::None;
   Ped suspect, victim;
   Vehicle car;
+  bool theirs = false; // the suspect is at the wheel of it, or was
+  std::vector<Entity> kept; // of these, whom only this keeps in the world
   int blip = 0;
   double startedAt = 0, nextTask = 0, phaseUntil = 0;
   int phase = 0;
@@ -44,6 +48,7 @@ Event g_ev;
 double g_next = 0;
 double g_busyAt = 0;    // the last moment anything was going on (a call, a stop, a chase, a prisoner, a 10-6)
 double g_quiet = 180.0; // how long it has to be quiet before one starts
+std::vector<Ped> g_patients; // a medic had them when it ended: kept until the medics are through with them
 
 bool candidate(const Ped& p)
 {
@@ -89,45 +94,125 @@ void say(const char* title, const std::string& line)
   core::log("patrol event: %s", line.c_str());
 }
 
+// Booked: in the transport car, or with an officer of the station.
+bool booked(const Ped& p)
+{
+  return !contacts::known(p) && (transport::carrying(p) || booking::has(p));
+}
+
+// A stop, an arrest, a chase or the coroner has them now, and lets them go in its own time.
+bool taken(const Ped& p)
+{
+  return contacts::isStopped(p) || contacts::inCustody(p) || pursuit::involves(p) || booked(p) ||
+         (coroner::enabled() && backup::pronounced(p));
+}
+
+// A medic is with them, or on the way to them.
+bool withMedic(const Ped& p)
+{
+  return backup::medicWaiting(p) || backup::medicsWith(p) || backup::medicHas(p);
+}
+
+// The medics let go of whom they've treated, but not of somebody whose medic never came, nor of a body nobody collects.
+void patientsTick(double now)
+{
+  static double s_next = 0;
+  if (g_patients.empty() || now < s_next)
+    return;
+  s_next = now + 1.0;
+  for (size_t i = 0; i < g_patients.size();)
+  {
+    const Ped p = g_patients[i];
+    if (game::exists(p) && withMedic(p))
+    {
+      ++i;
+      continue;
+    }
+    if (game::exists(p) && game::kept(p) && !game::claimed(p) && !contacts::known(p) && !taken(p) && callouts::reasonFor(p).empty())
+    {
+      if (!game::dead(p) && !game::inVehicle(p) && !game::ragdoll(p))
+      {
+        game::clearTasks(p, false);
+        game::wander(p);
+      }
+      game::release(p);
+    }
+    g_patients.erase(g_patients.begin() + long(i));
+  }
+}
+
 void end(const char* why)
 {
   if (g_ev.kind == Kind::None)
     return;
   core::log("patrol event over: %s", why);
   game::blipRemove(g_ev.blip);
+  // The car goes with the stop that has it, or with the chase (also once they've left it).
+  const bool carHeld = contacts::ownerOf(g_ev.car).valid() ||
+                       (g_ev.theirs && taken(g_ev.suspect) &&
+                        (pursuit::involves(g_ev.suspect) || game::inVehicle(g_ev.suspect) || persona::conduct(g_ev.suspect).fledVehicle));
   for (const Ped& p : {g_ev.suspect, g_ev.victim})
-    if (p.valid())
+    if (p.valid() && !booked(p))
       game::unclaim(p); // even if the game deleted them: no stale claim left behind
   // A fighter you never dealt with goes back to being anyone (not a suspect, not deaf to the world).
   const Ped s = g_ev.suspect;
-  if (game::exists(s) && !contacts::isStopped(s) && !contacts::inCustody(s) && !pursuit::involves(s))
+  if (game::exists(s) && !taken(s))
   {
     if (contacts::isSuspect(s))
       contacts::dropSuspect(s);
     game::ignoreWorld(s, false);
-    // Calmed down: out of the fight, or the speeder back to normal driving.
-    game::clearTasks(s, false);
-    if (game::inVehicle(s))
-      game::driveWander(s, game::vehicleOf(s), 14.f, game::drive::kNormal);
-    else
-      game::wander(s);
+    // Calmed down: out of the fight, or the speeder back to normal driving. (Not up and away from a medic.)
+    if (!withMedic(s))
+    {
+      game::clearTasks(s, false);
+      if (game::inVehicle(s))
+        game::driveWander(s, game::vehicleOf(s), 14.f, game::drive::kNormal);
+      else
+        game::wander(s);
+    }
   }
   // The other one of a fight stops swinging too.
   const Ped v = g_ev.victim;
-  if (g_ev.kind == Kind::Fight && game::exists(v) && !game::dead(v) && !contacts::known(v) && !pursuit::involves(v))
+  if (g_ev.kind == Kind::Fight && game::exists(v) && !game::dead(v) && !contacts::known(v) && !taken(v) && !withMedic(v))
   {
     game::clearTasks(v, false);
     game::wander(v);
   }
+  // What was kept while it went on goes back to the game.
+  for (const Entity& e : g_ev.kept)
+  {
+    if (!game::exists(e) || (e == g_ev.car ? carHeld || e == game::myVehicle() || e == tow::target() : taken(e)))
+      continue;
+    if (e != g_ev.car && withMedic(e))
+      g_patients.push_back(e);
+    else
+      game::release(e);
+  }
   g_ev = Event{};
   g_next = core::now() + double(minutes) * 60.0 * core::randFloat(0.7f, 1.4f);
+}
+
+// Only claimed, they were still the game's to take away: a car you were told to pull over was gone two seconds later.
+// (Whom something else keeps already, a plugin's or somebody with a BOLO, stays that one's to let go.)
+void keep(const Entity& e)
+{
+  if (!game::exists(e) || game::kept(e))
+    return;
+  game::keep(e);
+  g_ev.kept.push_back(e);
+}
+
+void hold(const Ped& p)
+{
+  game::claim(p);
+  keep(p);
 }
 
 void markSuspect(const Ped& p, const char* charge)
 {
   if (charge && *charge)
     persona::conduct(p).extra.push_back(charge);
-  game::claim(p);
+  hold(p);
   g_ev.blip = game::blipAdd(game::pos(p), "blip_style_heat_vehicle", game::inVehicle(p) ? "blip_car" : "blip_npc_target");
 }
 
@@ -141,6 +226,8 @@ bool startSpeeder(bool drunk)
     g_ev.kind = drunk ? Kind::Drunk : Kind::Speeder;
     g_ev.suspect = d;
     g_ev.car = v;
+    g_ev.theirs = true;
+    keep(v);
     persona::Override o;
     if (drunk || core::chance(0.25f))
       o.bac = core::randFloat(0.09f, 0.19f);
@@ -174,7 +261,7 @@ bool startFight()
         g_ev.kind = Kind::Fight;
         g_ev.suspect = pool[i];
         g_ev.victim = pool[j];
-        game::claim(pool[j]);
+        hold(pool[j]);
         persona::conduct(pool[i]).attacked = true;
         markSuspect(pool[i], nullptr);
         contacts::addSuspect(pool[i]);
@@ -198,7 +285,7 @@ bool startSnatch()
         g_ev.kind = Kind::Snatch;
         g_ev.suspect = pool[i];
         g_ev.victim = pool[j];
-        game::claim(pool[j]);
+        hold(pool[j]);
         markSuspect(pool[i], "Theft (snatched a bag)");
         game::handsUp(pool[j], pool[i], 3000);
         pursuit::start(pool[i], "Bag snatcher");
@@ -223,7 +310,8 @@ bool startCarjack()
         g_ev.suspect = t;
         g_ev.victim = d;
         g_ev.car = v;
-        game::claim(d);
+        keep(v);
+        hold(d);
         // Not a stolen car, nor a carjacking, until they have it (see the tick).
         markSuspect(t, nullptr);
         game::leaveVehicle(d);
@@ -278,13 +366,23 @@ void tick(double now)
     g_next = now + 60.0 * minutes;
     g_busyAt = now;
   }
+  // The time between them was changed in Settings: the wait that's running is made to fit.
+  static int s_minutes = minutes;
+  if (minutes != s_minutes)
+  {
+    g_next = now + waitrules::refit(g_next - now, s_minutes, minutes);
+    s_minutes = minutes;
+  }
+  patientsTick(now);
   if (g_ev.kind != Kind::None && !duty::on())
     return end("off duty");
   if (g_ev.kind != Kind::None)
   {
     const Ped s = g_ev.suspect;
-    if (!game::exists(s) || game::dead(s))
+    if (!game::exists(s))
       return end("suspect gone");
+    if (game::dead(s))
+      return end("suspect dead");
     if (g_ev.kind == Kind::Carjack && g_ev.phase == 0 && (contacts::inCustody(s) || contacts::isStopped(s)))
     {
       g_ev.phase = 1;
@@ -324,6 +422,7 @@ void tick(double now)
         if (game::inVehicle(s) && game::vehicleOf(s) == g_ev.car)
         {
           g_ev.phase = 1;
+          g_ev.theirs = true;
           game::blipRemove(g_ev.blip);
           persona::VehicleOverride vo;
           vo.stolen = true;
@@ -439,6 +538,10 @@ bool status(std::string* what)
 void clear()
 {
   end("cleared");
+  for (const Ped& p : g_patients)
+    if (game::exists(p) && !taken(p))
+      game::release(p);
+  g_patients.clear();
 }
 
 void saveSettings()

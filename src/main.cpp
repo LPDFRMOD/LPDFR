@@ -1,8 +1,15 @@
 #include "affairs.h"
 #include "airlight.h"
+#include "bare.h"
+#include "codefive.h"
 #include "codefour.h"
 #include "drivetest.h"
 #include "escort.h"
+#include "evidence.h"
+#include "evidencepages.h"
+#include "evidencescene.h"
+#include "footage.h"
+#include "handsup.h"
 #include "onfoot.h"
 #include "arrestscene.h"
 #include "mdt.h"
@@ -15,15 +22,16 @@
 #include "repair.h"
 #include "shiftscreen.h"
 #include "sobriety.h"
+#include "threats.h"
 #include "booking.h"
 #include "fleet.h"
-#include "clearway.h"
+#include "curtain.h"
 #include "lang.h"
+#include "mainmenu.h"
 #include "offroad.h"
 #include "api.h"
-#include "outside.h"
 #include "witness.h"
-#include "wraith.h"
+#include "xpbar.h"
 
 HMODULE g_module = nullptr;
 
@@ -61,6 +69,11 @@ bool owner()
 void shutdownWorld()
 {
   shiftscreen::clear(); // first: you're yourself again, where you stood
+  threats::clear();
+  footage::clear();
+  evidencescene::clear();
+  evidencepages::clear();
+  evidence::clear();
   repair::clear();
   mdt::clear();
   ambient::clear();
@@ -76,9 +89,11 @@ void shutdownWorld()
   pursuit::clear();
   transport::clear();
   escort::clear();
+  handsup::clear();
   onfoot::clear();
   sobriety::clear();
   codefour::clear();
+  codefive::clear();
   arrestscene::clear();
   coroner::clear();
   fire::clear();
@@ -97,104 +112,8 @@ void shutdownWorld()
     duty::set(false);
   duty::shutdown();
   motorpool::shutdown();
-  fleet::clearPreview();
+  fleet::clear(); // after everyone who asked for a car: what is still being built is nobody's by now
   lightbar::clear();
-}
-
-std::string yesNo(bool b)
-{
-  return b ? "ON" : "OFF";
-}
-
-void openCustodyList()
-{
-  ui::push({"In custody", [](ui::Items& items) {
-              const std::vector<Ped> list = contacts::custody();
-              if (list.empty())
-                items.push_back(ui::info("Nobody is in custody", [] {
-                  return std::string();
-                }));
-              for (const Ped& p : list)
-                items.push_back(ui::link(persona::name(p), "Open this suspect's actions.", [p] {
-                  contacts::openFor(p);
-                }));
-            }});
-}
-
-void openReport()
-{
-  ui::push({"Shift report", [](ui::Items& items) {
-              const duty::Stats s = duty::shift();
-              const duty::Stats c = duty::career();
-              auto row = [&](const char* label, int v) {
-                items.push_back(ui::info(label, [v] {
-                  return std::to_string(v);
-                }));
-              };
-              items.push_back(ui::section("This shift"));
-              items.push_back(ui::info("Time on duty", [] {
-                return duty::shiftTime();
-              }));
-              row("Arrests", s.arrests);
-              row("Convictions (this game)", court::convictions());
-              row("Citations", s.citations);
-              row("Warnings", s.warnings);
-              row("Calls handled", s.callouts);
-              row("Pursuits", s.pursuits);
-              row("People stopped", s.stops);
-              items.push_back(ui::section("Career"));
-              row("Shifts", c.shifts);
-              row("Arrests", c.arrests);
-              row("Citations", c.citations);
-              row("Warnings", c.warnings);
-              row("Calls handled", c.callouts);
-              row("Pursuits", c.pursuits);
-              row("People stopped", c.stops);
-            }});
-}
-
-void openControls()
-{
-  ui::push({"Controls", [](ui::Items& items) {
-              using input::Action;
-              // The page keeps its rows while it waits for a key, so you stay on the row you're changing.
-              items.push_back(ui::section(input::capturing() ? "Press the new one now  (Esc cancels)"
-                                                             : "Keyboard  (select to change)"));
-              for (int i = 0; i < int(Action::Count); ++i)
-              {
-                const Action a = Action(i);
-                items.push_back(ui::action(input::actionName(a), "Select, then press the key you want. Esc cancels.", [a] {
-                  input::beginCapture(a, false);
-                }));
-                items.back().value = [a] {
-                  return input::capturing(a, false) ? std::string("press a key...") : input::keyName(input::key(a));
-                };
-              }
-              items.push_back(ui::section("Controller  (select to change)"));
-              for (int i = 0; i < int(Action::Count); ++i)
-              {
-                const Action a = Action(i);
-                items.push_back(ui::action(input::actionName(a),
-                                           "Select, then press the button you want (held together with the modifier, "
-                                           "pad_modifier in lpdfr.ini).",
-                                           [a] {
-                                             input::beginCapture(a, true);
-                                           }));
-                items.back().value = [a] {
-                  return input::capturing(a, true) ? std::string("press a button...") : input::padName(a);
-                };
-              }
-              items.push_back(ui::section("In menus"));
-              items.push_back(ui::info("Move", [] {
-                return std::string("Up/Down, D-pad, left stick");
-              }));
-              items.push_back(ui::info("Select / back", [] {
-                return std::string("Enter, A  /  Backspace, B");
-              }));
-              items.push_back(ui::info("Change a value", [] {
-                return std::string("Left/Right, D-pad");
-              }));
-            }});
 }
 
 // Where LPDFR's time goes each frame: every 30 s the average and worst frame, and the parts that cost the most,
@@ -324,693 +243,10 @@ struct Scope
     expr;                                                                                                              \
   } while (0)
 
-// Department vehicles: the real cars LPDFR copied (each police car of the game you drive near your station is
-// saved, exactly as it looks). Your patrol car, backup and transport are built like one of them.
-void openVehicles()
-{
-  static int s_saved = 0;
-  ui::push({"Department vehicles", [](ui::Items& items) {
-              // The agency you're on duty for, else the one whose area you're in.
-              const std::string dept = duty::departmentKey();
-              const std::string name = duty::shortName(duty::department());
-              const int count = fleet::savedCount(dept);
-              s_saved = count ? std::max(0, std::min(count - 1, s_saved)) : 0;
-              items.push_back(ui::info("Agency", [name] { return name; },
-                                       duty::on() ? "The agency you're on duty for." : "The agency whose area you're in."));
-              items.push_back(ui::info("How it works", [] { return std::string(); },
-                                       fleet::agencyKnown(dept)
-                                           ? "Your patrol car, backup and transport are built as the game builds this "
-                                             "agency's cars: their livery, light bar, lights and siren. A car you save "
-                                             "here (copied from one you drive) is used instead."
-                                           : "Take one of their police cars: LPDFR copies its exact look, and your "
-                                             "patrol car, backup and transport are built like it."));
-              if (fleet::agencyKnown(dept))
-                items.push_back(ui::action("Show their car", "One of this agency's cars, parked in front of you.",
-                                           [] {
-                                             if (game::inVehicle(game::me()))
-                                               return core::notify("Get out of your vehicle first.");
-                                             fleet::preview(duty::departmentKey(), duty::departmentCode(),
-                                                            duty::department().find("Sheriff") != std::string::npos);
-                                           }));
-              items.push_back(ui::section(core::fmt("Saved cars: %d of %d", count, fleet::kMaxLearned)));
-              if (count > 0)
-              {
-                std::vector<std::string> names;
-                for (int k = 0; k < count; ++k)
-                  names.push_back(core::fmt("%d. %s", k + 1, fleet::savedName(dept, k).c_str()));
-                items.push_back(ui::choice("Car", names, &s_saved, "Left/right parks each one in front of you."));
-                items.back().adjust = [dept, count](int dir) {
-                  s_saved = (s_saved + dir + count) % count;
-                  if (!game::inVehicle(game::me()))
-                    fleet::labShowSaved(dept, s_saved);
-                };
-                items.push_back(ui::action("Show it", "Park this car in front of you (on foot).", [dept] {
-                  if (game::inVehicle(game::me()))
-                    return core::notify("Get out of your vehicle first.");
-                  fleet::labShowSaved(dept, s_saved);
-                }));
-                items.push_back(ui::colored(ui::action("Delete it", "Units stop using this look.", [dept] {
-                                              fleet::clearPreview();
-                                              fleet::labDeleteSaved(dept, s_saved);
-                                              duty::save();
-                                              core::notify("Deleted.");
-                                            }),
-                                            ui::kRed));
-              }
-              else
-                items.push_back(ui::info("None yet", [] { return std::string(); },
-                                         "Drive a police car from the station lot and it's saved here."));
-              items.push_back(ui::section(""));
-              items.push_back(ui::action("Save the car I'm in", "Copy the police car you're sitting in now, wherever "
-                                         "you are.",
-                                         [dept] {
-                                           const Vehicle v = game::myVehicle();
-                                           if (!game::exists(v))
-                                             return core::notify("Get in the police car first.");
-                                           if (fleet::savedCount(dept) >= fleet::kMaxLearned)
-                                             return core::notify("%d cars saved already: delete one first.",
-                                                                 fleet::kMaxLearned);
-                                           if (!fleet::learnRealCar(v, dept))
-                                             return core::notify("Not saved: it's already saved, it was made by LPDFR, "
-                                                                 "or it isn't a police car LPDFR knows.");
-                                           duty::save();
-                                           core::notify("Saved (%d saved).", fleet::savedCount(dept));
-                                         }));
-              items.push_back(ui::action("Swap my patrol car", "A new one beside you: built like a saved car, or the undercover car you picked.",
-                                         [] {
-                                           fleet::clearPreview();
-                                           duty::newPatrolCar();
-                                         }));
-            }});
-}
-
-void changeUnits()
-{
-  core::setMetric(!core::metric());
-  radar::reload(); // its limits and tolerance are in these units
-}
-
-void openSettings()
-{
-  ui::push({"Settings", [](ui::Items& items) {
-              items.push_back(ui::link("Language", "What LPDFR shows in your language, and how to make a translation yourself.",
-                                       lang::openPage));
-              items.back().value = [] { return lang::current(); };
-              items.push_back(ui::link(core::fmt("Plugins (%d)", api::pluginCount()),
-                                       "The plugins in mods\\lpdfr\\plugins and whether each one loaded.", [] {
-                                         ui::push({"Plugins", [](ui::Items& rows) { api::addPluginRows(rows); }});
-                                       }));
-              items.push_back(ui::section("Gameplay"));
-              items.push_back(ui::toggle("Automatic callouts", &duty::autoCallouts,
-                                         "Dispatch sends you calls on its own while you are on duty.", [] {
-                                           duty::save();
-                                         }));
-              items.push_back(ui::number("Time between callouts", &duty::calloutMinutes, 1, 30, 1, " min",
-                                         "Roughly how long dispatch waits between calls.", [] {
-                                           duty::save();
-                                         }));
-              items.push_back(ui::toggle("Partner", &partner::enabled,
-                                         "An officer of your department rides with you every shift: covers the "
-                                         "passenger side on stops, takes on anyone who fights, runs suspects down.",
-                                         [] {
-                                           partner::saveSettings();
-                                           if (partner::enabled && duty::on() && !partner::present())
-                                             partner::bring();
-                                           else if (!partner::enabled && partner::present())
-                                             partner::sendHome();
-                                         }));
-              k9partner::settingsRows(items);
-              items.push_back(ui::toggle("Crimes on patrol", &ambient::enabled,
-                                         "Between calls, things happen near you that nobody called in: a speeder, a "
-                                         "drunk driver, a fight, a bag snatch, a carjacking. You decide what to do.",
-                                         [] { ambient::saveSettings(); }));
-              items.push_back(ui::number("Time between patrol crimes", &ambient::minutes, 1, 30, 1, " min",
-                                         "Roughly how often something happens near you on patrol.",
-                                         [] { ambient::saveSettings(); }));
-              items.push_back(ui::choice("Callout distance", {"Near", "Medium", "Far"}, &callouts::distance,
-                                         core::fmt("How far away calls happen: near %s to %s, medium %s to %s, far %s to %s.",
-                                                   core::distance(300.f).c_str(), core::distance(550.f).c_str(),
-                                                   core::distance(550.f).c_str(), core::distance(1100.f).c_str(),
-                                                   core::distance(1000.f).c_str(), core::distance(1800.f).c_str())));
-              items.back().adjust = [](int dir) {
-                callouts::distance = (callouts::distance + dir + 3) % 3;
-                duty::save();
-              };
-              items.push_back(ui::toggle("No wanted level on duty", &duty::neverWantedOnDuty,
-                                         "Other police leave you alone while you are on duty.", [] {
-                                           duty::save();
-                                         }));
-              items.push_back(ui::action("Officer", "Who you play when you go on duty.", [] {
-                duty::setGender(duty::gender() + 1);
-              }));
-              items.back().value = [] {
-                const char* k[] = {"Male", "Female", "Random"};
-                return "< " + std::string(k[duty::gender()]) + " >";
-              };
-              items.back().adjust = [](int dir) {
-                duty::setGender(duty::gender() + dir);
-              };
-              items.push_back(ui::toggle("Start with the game", &duty::autoStart,
-                                         "OFF: LPDFR waits until you type lpdfr in the ViceHook console.", [] {
-                                           duty::save();
-                                         }));
-              items.push_back(ui::section("Radio & sound"));
-              items.push_back(ui::toggle("Dispatcher voice", &radio::voice,
-                                         "Dispatch speaks over the radio, radio filtered: your ElevenLabs voice when "
-                                         "elevenlabs_key is set in lpdfr.ini, the Windows voice otherwise.", [] {
-                                           radio::resetVoice();
-                                           duty::save();
-                                         }));
-              items.push_back(ui::toggle("Your voice", &radio::myVoice,
-                                         "Your officer says your questions and your radio calls out loud, and the answer "
-                                         "comes when you've finished. What you say into the microphone isn't said twice.", [] {
-                                           duty::save();
-                                         }));
-              items.push_back(ui::toggle("Radio chatter", &radio::chatter,
-                                         "Other calls in the county every few minutes while you're free.", [] {
-                                           duty::save();
-                                         }));
-              // Voices on or off (it used to cycle three states, two of them shown as "On"). Off is ped_voices=off;
-              // switching on goes back to the default, game (ped_voices=windows from lpdfr.ini also shows as on).
-              items.push_back(ui::action("People talk", "Drivers, suspects and officers say their lines out loud, each in a "
-                                                         "voice of their own (ElevenLabs or Windows). OFF: subtitles only.",
-                                         [] {
-                                           radio::pedVoices = radio::pedVoices == 2 ? 0 : 2;
-                                           duty::save();
-                                         }));
-              items.back().value = [] {
-                return std::string(radio::pedVoices == 2 ? "OFF" : "ON");
-              };
-              items.back().adjust = [](int) {
-                radio::pedVoices = radio::pedVoices == 2 ? 0 : 2;
-                duty::save();
-              };
-              items.push_back(ui::toggle("Voices from where they stand", &outside::enabled,
-                                         "You hear people from their side, fainter farther off, with the street around "
-                                         "them. OFF: the plain recording in both ears.",
-                                         [] { duty::save(); }));
-              items.push_back(ui::section("Voice commands"));
-              items.push_back(ui::action("Microphone", "The microphone your voice commands are heard on.", [] {
-                const auto mics = voice::micNames();
-                voice::setMic((voice::micIndex() + 1) % int(mics.size()));
-              }));
-              items.back().value = [] {
-                const auto mics = voice::micNames();
-                const int i = voice::micIndex();
-                return "< " + (i < int(mics.size()) ? mics[size_t(i)] : mics[0]) + " >";
-              };
-              items.back().adjust = [](int dir) {
-                const int n = int(voice::micNames().size());
-                voice::setMic((voice::micIndex() + dir + n) % n);
-              };
-              items.push_back(ui::action("Free speech", "ON: say commands in your own words; what you say is matched to "
-                                                        "the nearest command. OFF: only the listed wordings.",
-                                         [] { voice::setFreeSpeech(!voice::freeSpeech()); }));
-              items.back().value = [] { return std::string(voice::freeSpeech() ? "< On >" : "< Off >"); };
-              items.back().adjust = [](int) { voice::setFreeSpeech(!voice::freeSpeech()); };
-              items.push_back(ui::section("Sounds"));
-              items.push_back(ui::toggle("Sounds", &radio::sounds, "Radio chirps, dispatch tones and menu sounds.", [] {
-                duty::save();
-              }));
-              items.push_back(ui::number("Radio volume", &radio::volume, 0, 100, 10, "%",
-                                         "Volume of the dispatcher and all LPDFR sounds.", [] {
-                                           duty::save();
-                                           radio::chirp();
-                                         }));
-              items.push_back(ui::action("Radio check", "Hear the dispatcher.", [] {
-                radio::call("radio check.");
-                radio::say(core::fmt("%s, loud and clear.", radio::callsignSpoken().c_str()), true);
-              }));
-              items.push_back(ui::section("Screen"));
-              items.push_back(ui::toggle("Button prompts", &duty::showPrompts,
-                                         "Show what to press along the bottom of the screen.", [] {
-                                           duty::save();
-                                         }));
-              items.push_back(ui::action("Prompts show", "Which buttons the prompts show. Automatic follows what you "
-                                                         "used last.",
-                                         [] {
-                                           input::cyclePromptMode();
-                                           duty::save();
-                                         }));
-              items.back().value = [] {
-                return "< " + input::promptModeName() + " >";
-              };
-              items.back().adjust = [](int) {
-                input::cyclePromptMode();
-                duty::save();
-              };
-              items.push_back(ui::action("Units", "Speeds and distances everywhere LPDFR shows or says them: miles "
-                                                  "per hour, feet and miles, or kilometres per hour, metres and "
-                                                  "kilometres. The radar follows it too.",
-                                         changeUnits));
-              items.back().value = [] { return std::string(core::metric() ? "< KM/H >" : "< MPH >"); };
-              items.back().adjust = [](int) { changeUnits(); };
-              items.push_back(ui::action("Radar look", "How the traffic radar and the plate reader look and sound: LPDFR's own "
-                                       "panels, or a Wraith ARS 2X, the radar known from FiveM.",
-                                       [] { wraith::change(); }));
-              items.back().value = [] { return "< " + wraith::name() + " >"; };
-              items.back().adjust = [](int) { wraith::change(); };
-              items.push_back(ui::number("Radar size", &wraith::size, wraith::kSmallest, wraith::kBiggest, 5, "%",
-                                         "How big the traffic radar and the plate reader are, in either look. They show while "
-                                         "you change it.",
-                                         [] { radar::sizeChanged(); }));
-              items.push_back(ui::link("Controls", "See and change every key and button.", openControls));
-              items.push_back(ui::section("World"));
-              items.push_back(ui::toggle("Light wash", &wash::enabled,
-                                         "Red and blue light thrown onto the street around your car when its lights "
-                                         "are on (adapted from VIbrant).",
-                                         [] { wash::saveSettings(); }));
-              items.push_back(ui::toggle("Light wash on nearby units", &wash::nearby,
-                                         "The same around up to four police cars near you with their lights on.",
-                                         [] { wash::saveSettings(); }));
-              items.push_back(ui::link("Department vehicles", "The real police cars LPDFR copied: your patrol car and "
-                                       "units are built like them.", openVehicles));
-              items.push_back(ui::action(core::fmt("Use this vehicle as patrol car (%d on file)", motorpool::modelCount()),
-                                         "The motor pool hands out cars of this model.", [] {
-                                           motorpool::useCurrentVehicle();
-                                         }));
-              if (motorpool::modelCount() > 0)
-                items.push_back(ui::action("Forget patrol cars", "Clear the motor pool's list of car models.", [] {
-                  motorpool::forgetModels();
-                }));
-              items.push_back(ui::toggle("Clear traffic for units", &clearway::enabled,
-                                         "Traffic in the way of a unit coming to you is taken off the road where you "
-                                         "aren't looking, so backup can get through. Never the car you stopped or "
-                                         "anyone involved.",
-                                         [] { clearway::saveSettings(); }));
-              items.push_back(ui::action(core::fmt("Add a police station here (%d)", duty::stationCount()),
-                                         "Stand where the duty sergeant should be. You can go on duty and book "
-                                         "suspects there.",
-                                         [] {
-                                           duty::addStationHere();
-                                         }));
-              items.push_back(ui::action(core::fmt("Reload callouts.ini (%d calls)", callouts::definitionCount()),
-                                         "Read mods\\lpdfr\\callouts.ini again after editing it.", [] {
-                                           callouts::load();
-                                           core::notify("%d callouts loaded.", callouts::definitionCount());
-                                         }));
-              items.push_back(ui::action("Blip style test", "Debug: shows every known blip style on the map around you.",
-                                         [] {
-                                           duty::blipTest();
-                                         }));
-              items.push_back(ui::action(drivetest::on() ? "Stop the drive test" : "Drive test",
-                                         "Debug: three patrol cars are driven past you, each dressed another way, and "
-                                         "LPDFR counts how often each one loses its speed. Start it on foot beside a "
-                                         "road; it takes about two minutes.",
-                                         [] {
-                                           ui::close();
-                                           drivetest::toggle();
-                                         }));
-              items.push_back(ui::info("Version", [] {
-                return std::string(MOD_VERSION);
-              }));
-              if (playing::count() > 0)
-                items.push_back(ui::info(
-                    "Playing LPDFR right now",
-                    [] {
-                      const int n = playing::count();
-                      return n < 1 ? std::string("Not known") : n == 1 ? std::string("Just you") : core::fmt("%d people", n);
-                    },
-                    "Everyone in the game with LPDFR at this moment, you included. To leave yourself out, set "
-                    "player_count=0 in lpdfr.ini."));
-            }});
-}
-
-// Units to send for, on the radio page and the MDT.
-void addUnitRows(ui::Items& items)
-{
-  items.push_back(ui::section("Request backup"));
-  const char* const desc[] = {
-      "A patrol car with two officers, urgent but no siren.",
-      "A patrol car with two officers, lights and siren.",
-      "A van of four armed tactical officers, lights and siren.",
-      "A police helicopter over you, or over the suspect in a pursuit.",
-      "An ambulance: treats you, your prisoners and whoever is down, and takes the badly hurt to hospital."};
-  using careerrules::Kit;
-  for (int t = 0; t < int(backup::Type::Count); ++t)
-  {
-    if ((t == int(backup::Type::Swat) && !career::unlocked(Kit::Swat)) || (t == int(backup::Type::Air) && !career::unlocked(Kit::Air)))
-      continue; // listed at the end, with what opens them
-    items.push_back(ui::action(backup::typeName(backup::Type(t)), desc[t], [t] {
-      static const char* const kAsk[] = {"can I get another unit out here, code two?", "I need backup, code three!",
-                                         "I need SWAT at my location.", "can I get air support over here?",
-                                         "I need a medic at my location."};
-      radio::call(kAsk[t], [t] { backup::request(backup::Type(t)); }, t == int(backup::Type::Patrol3));
-    }));
-  }
-  if (!partner::present())
-    items.push_back(ui::action("Partner", "An officer rides with you for the rest of the shift (or turn "
-                                          "on Partner in Settings for every shift).",
-                               [] {
-                                 radio::call("can you send a partner to ride with me?",
-                                             [] { partner::bring(); });
-                               }));
-  else
-    items.push_back(ui::action("Send your partner home", "They head back to the station.",
-                               [] { partner::sendHome(); }));
-  if (k9partner::present())
-    items.push_back(ui::action(core::fmt("Send %s home", k9partner::name().c_str()), "Your K9 partner is done for today.",
-                               [] { k9partner::sendHome(); }));
-  else if (career::unlocked(Kit::K9Partner))
-    items.push_back(ui::action("K9 partner", "Your own police dog comes along for the rest of the shift (or turn on K9 partner in "
-                                             "Settings for every shift).",
-                               [] {
-                                 radio::call("can someone bring my dog out to me?", [] { k9partner::bring(); });
-                               }));
-  if (!k9::busy() && career::unlocked(Kit::K9))
-    items.push_back(ui::action("K9 unit", "A handler and a police dog: sniffs cars you stopped for drugs, "
-                                          "runs down suspects on foot.",
-                               [] {
-                                 radio::call("I need a K9 unit at my location.", [] { k9::request(); });
-                               }));
-  if (const int units = backup::count() + backup::emsCount(); units > 0)
-    items.push_back(ui::action(core::fmt("Release units (%d)", units),
-                               "Send every unit with you back to patrol.", [] {
-                                 radio::call("my units can clear. Thanks, guys.", [] {
-                                   codefour::sign(); // (with Air One up there: your hand says it too)
-                                   backup::dismiss();
-                                 });
-                               }));
-  career::lockedRows(items, {Kit::K9, Kit::K9Partner, Kit::Air, Kit::Swat});
-}
-
-void openRadio()
-{
-  static std::string s_radarKey, s_lockKey;
-  {
-    core::Ini ini;
-    ini.load(core::iniPath());
-    s_radarKey = ini.get("radar_key", "J");
-    s_lockKey = ini.get("radar_lock_key", "L");
-  }
-  ui::push({"Radio", [](ui::Items& items) {
-              if (!duty::on())
-              {
-                items.push_back(ui::info("Go on duty to use the radio", [] {
-                  return std::string();
-                }));
-                return;
-              }
-              if (!callouts::in1099())
-                items.push_back(ui::action("10-99: officer needs assistance",
-                                           "Shots fired: dispatch sends two units Code 3.", [] {
-                                             ui::close();
-                                             scene::shotsFired();
-                                           }));
-              callouts::addRows(items);
-              pursuit::addRows(items);
-              dispatch::addRows(items);
-              fire::addRows(items);
-              k9::addRows(items);
-              k9partner::addRows(items);
-              addUnitRows(items);
-              items.push_back(ui::section("Radar"));
-              items.push_back(ui::action("Traffic radar",
-                                         "Front and rear antennas while you drive: target, fastest and patrol "
-                                         "speeds, and a tone over your alert speed. Keyboard: " + s_radarKey + ".",
-                                         [] { radar::toggle(); }));
-              items.back().value = [] { return std::string(radar::on() ? "ON" : "OFF"); };
-              if (radar::on())
-                items.push_back(ui::action(game::exists(radar::locked()) ? "Unlock the radar" : "Lock the front target",
-                                           "Freezes the speed of the car ahead in the beam (keyboard: " + s_lockKey + ").",
-                                           [] { radar::lock(); }));
-              if (career::unlocked(careerrules::Kit::PlateReader))
-                items.push_back(ui::toggle("Plate reader", &platereader::enabled,
-                                           "Comes on with the radar. Cameras front and back read the plates around you, and a tone "
-                                           "tells you about a stolen car or a wanted owner.",
-                                           [] { platereader::saveSettings(); }));
-              if (career::unlocked(careerrules::Kit::PlateReader) && platereader::enabled)
-                items.push_back(ui::toggle("Show the car it read", &platereader::tags,
-                                           "The plate and what came back for it, over the car: in the radar's marker, or for a "
-                                           "moment by itself. A stolen car or a wanted owner is always marked.",
-                                           [] { platereader::saveSettings(); }));
-              if (!career::unlocked(careerrules::Kit::PlateReader))
-                career::lockedRows(items, {careerrules::Kit::PlateReader});
-              items.push_back(ui::action("Radar look", "How the traffic radar and the plate reader look and sound: LPDFR's own "
-                                       "panels, or a Wraith ARS 2X, the radar known from FiveM.",
-                                       [] { wraith::change(); }));
-              items.back().value = [] { return "< " + wraith::name() + " >"; };
-              items.back().adjust = [](int) { wraith::change(); };
-              items.push_back(ui::number("Radar size", &wraith::size, wraith::kSmallest, wraith::kBiggest, 5, "%",
-                                         "How big the traffic radar and the plate reader are, in either look. They show while "
-                                         "you change it.",
-                                         [] { radar::sizeChanged(); }));
-              items.push_back(ui::section("Traffic control"));
-              if (scene::trafficStopped())
-                items.push_back(ui::colored(ui::action(core::fmt("Open the road (%s held)", core::distance(scene::trafficRadius()).c_str()),
-                                                       "Let the stopped traffic drive on.",
-                                                       [] {
-                                                         radio::call("traffic's moving again.");
-                                                         scene::stopTraffic(false);
-                                                       }),
-                                            ui::kGreen));
-              else
-              {
-                static int s_radius = 1;
-                static const float kRadii[] = {25.f, 50.f, 100.f, 150.f};
-                items.push_back(ui::choice("Radius", {core::distance(kRadii[0]), core::distance(kRadii[1]),
-                                                      core::distance(kRadii[2]), core::distance(kRadii[3])}, &s_radius,
-                                           "How far around you traffic is stopped."));
-                items.push_back(ui::action("Stop all traffic",
-                                           "Every car within the radius stops and waits, shown on the map. Your "
-                                           "units, pursuits and you are left alone.",
-                                           [] { scene::stopTraffic(true, kRadii[std::max(0, std::min(3, s_radius))]); }));
-              }
-              items.push_back(ui::section("Services"));
-              if (!tow::busy())
-                items.push_back(ui::action("Call a tow truck...",
-                                           "Pick the vehicle from the ones around you (numbered on screen): a tow "
-                                           "truck comes and takes it away. Police cars can't be towed.",
-                                           [] {
-                                             tow::openPicker();
-                                           }));
-              if (contacts::custodyCount() > 0 && !transport::allTaken())
-                items.push_back(ui::action("Request a transport unit",
-                                           "Another unit takes everyone in custody to jail.", [] {
-                                             transport::request();
-                                           }));
-              items.push_back(ui::link("Police computer", "People and vehicles you ran this shift.", [] {
-                records::open();
-              }));
-              items.push_back(ui::link("Court cases", "What happened to the people you arrested.", [] {
-                court::open();
-              }));
-              items.push_back(ui::link("BOLOs and criminal files", "Who's wanted, and the history of people you've dealt with.",
-                                       [] { criminals::open(); }));
-              items.push_back(ui::link("Priority patrol areas", "Where the trouble keeps happening.", [] { town::open(); }));
-            }});
-}
-
-// The MDT's tabs (mdt.cpp): the menu's own pages, on the laptop in your car.
-void setMdtTabs()
-{
-  std::vector<mdt::Tab> t;
-  t.push_back({"Dispatch",
-               [] {
-                 ui::push({"Dispatch", [](ui::Items& items) {
-                             callouts::addRows(items);
-                             pursuit::addRows(items);
-                             dispatch::addRows(items);
-                             fire::addRows(items);
-                           }});
-               },
-               [] { return callouts::pending() ? 1 : 0; }});
-  t.push_back({"People", mdt::openPeople, [] { return int(contacts::withYou().size()); }});
-  t.push_back({"Plates", mdt::openPlates, nullptr});
-  t.push_back({"BOLOs", [] { criminals::open(); }, [] { return criminals::wanted(); }});
-  t.push_back({"Units",
-               [] {
-                 ui::push({"Units", [](ui::Items& items) {
-                             addUnitRows(items);
-                             k9::addRows(items);
-                             k9partner::addRows(items);
-                             if (contacts::custodyCount() > 0 && !transport::allTaken())
-                               items.push_back(ui::action("Request a transport unit",
-                                                          "Another unit takes everyone in custody to jail.",
-                                                          [] { transport::request(); }));
-                           }});
-               },
-               [] { return backup::count() + backup::emsCount(); }});
-  t.push_back({"Custody",
-               [] {
-                 ui::push({"Custody", [](ui::Items& items) {
-                             const std::vector<Ped> list = contacts::custody();
-                             if (list.empty())
-                               items.push_back(ui::info("Nobody is in custody", [] { return std::string(); },
-                                                        "The people you arrest are listed here until they're booked."));
-                             for (const Ped& p : list)
-                             {
-                               ui::Item it = ui::action(persona::name(p),
-                                                        "Their charges, and everything else you can do with them.",
-                                                        [p] { contacts::openFor(p); });
-                               const std::string status = contacts::status(p);
-                               it.value = [status] { return status; };
-                               items.push_back(it);
-                             }
-                             if (!list.empty() && duty::canBook())
-                               items.push_back(ui::colored(ui::action(core::fmt("Book all suspects (%d)", int(list.size())),
-                                                                      "Hand everyone in custody over at the station.",
-                                                                      [] { contacts::bookAll(); }),
-                                                           ui::kGreen));
-                           }});
-               },
-               [] { return contacts::custodyCount(); }});
-  t.push_back({"Court", [] { court::open(); }, nullptr});
-  t.push_back({"Discipline", [] { affairs::open(); }, [] { return affairs::badge(); }});
-  t.push_back({"My shift",
-               [] {
-                 ui::push({"My shift", [](ui::Items& items) {
-                             items.push_back(ui::link("Shift report", "Arrests, citations, calls and pursuits.", openReport));
-                             items.push_back(ui::link("Career", "Rank, certifications, commendations and transfers.",
-                                                      [] { career::open(); }));
-                             items.push_back(ui::link("Priority patrol areas", "Where the trouble keeps happening.",
-                                                      [] { town::open(); }));
-                           }});
-               },
-               nullptr});
-  mdt::setTabs(std::move(t));
-}
-
-// One press on the wrong row must not end a shift: asked first.
-void openGoOffDuty()
-{
-  ui::push({"Go off duty?", [](ui::Items& items) {
-              items.push_back(ui::action("Stay on duty", "Back to the menu.", [] { ui::pop(); }));
-              items.push_back(ui::colored(ui::action("End my shift",
-                                                     "Your units, calls and prisoners are let go, and you change back "
-                                                     "into your own clothes.",
-                                                     [] {
-                                                       ui::pop();
-                                                       if (duty::on())
-                                                         duty::clockOut();
-                                                     }),
-                                          ui::kRed));
-            }});
-}
-
-void buildRoot(ui::Items& items)
-{
-  const std::string newer = update::latest();
-  if (!newer.empty())
-    items.push_back(ui::colored(ui::action("Update available: LPDFR " + newer,
-                                           core::fmt("You have %s. Select to open the download page in your browser "
-                                                     "(github.com/LPDFRMOD/LPDFR/releases).",
-                                                     MOD_VERSION),
-                                           [] {
-                                             update::openDownload();
-                                             core::notify("Opened the LPDFR download page in your browser.");
-                                           }),
-                                ui::kAmber));
-  if (!duty::on())
-  {
-    items.push_back(ui::section("Off duty"));
-    items.push_back(ui::info(
-        "Jurisdiction",
-        [] {
-          return duty::shortName(duty::jurisdiction());
-        },
-        "The department whose station is closest: " + duty::jurisdiction() + "."));
-    items.push_back(ui::info("Unit", [] {
-      return radio::callsign();
-    }, "Your callsign on the radio."));
-    items.push_back(ui::colored(ui::action("Go on duty...",
-                                           "Pick your agency (" + duty::shortName(duty::jurisdiction()) +
-                                               " here, or any other), your uniform and your car, and start your shift.",
-                                           [] {
-                                             duty::openClockIn();
-                                           }),
-                                ui::kGreen));
-    if (duty::atStation())
-    {
-      items.push_back(ui::action("Choose a uniform and go on duty", "Pick any uniform in the locker room.", [] {
-        duty::clockIn();
-      }));
-      career::modeRow(items, {});
-    }
-    items.push_back(ui::link("Shift report", "Your career statistics.", openReport));
-    items.push_back(ui::link("Career", "Rank, certifications, commendations and transfers.", [] { career::open(); }));
-    items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
-    items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
-    api::addRows(items);
-    return;
-  }
-
-  callouts::addRows(items);
-  pursuit::addRows(items);
-  dispatch::addRows(items);
-  k9partner::addRows(items);
-
-  items.push_back(ui::section("Patrol"));
-  {
-    Vehicle car;
-    const Ped owner = contacts::vehicleToSearch(&car);
-    if (owner.valid())
-      items.push_back(ui::colored(ui::action("Search the vehicle",
-                                             "Look through " + persona::name(owner) + "'s car and the trunk.",
-                                             [] {
-                                               contacts::searchVehicleHere();
-                                             }),
-                                  ui::kAmber));
-  }
-  const Ped target = contacts::interactionTarget();
-  if (target.valid())
-    items.push_back(ui::link(core::fmt("Interact: %s", persona::name(target).c_str()),
-                             game::inVehicle(target) ? "The driver in front of you." : "The person you are aiming at or facing.",
-                             [target] {
-                               contacts::openFor(target);
-                             }));
-  else
-    items.push_back(ui::info(
-        "Interact",
-        [] {
-          return std::string("nobody near");
-        },
-        "Face a person, aim at them, or drive behind a car to interact."));
-  const Ped driver = contacts::stoppedDriverNear(60.f);
-  if (driver.valid() && driver != target)
-    items.push_back(ui::link(core::fmt("Traffic stop: %s", persona::name(driver).c_str()),
-                             "The driver you pulled over.", [driver] {
-                               contacts::openFor(driver);
-                             }));
-  if (contacts::custodyCount() > 0)
-    items.push_back(ui::link(core::fmt("In custody (%d)", contacts::custodyCount()), "Suspects you have arrested.",
-                             openCustodyList));
-  if (contacts::custodyCount() > 0 && duty::canBook())
-    items.push_back(ui::colored(ui::action(core::fmt("Book all suspects (%d)", contacts::custodyCount()),
-                                           "Hand everyone in custody over at the station.", [] {
-                                             contacts::bookAll();
-                                           }),
-                                ui::kGreen));
-  if (mdt::usable())
-    items.push_back(ui::action("MDT", "The computer in your car: names, plates, BOLOs, calls and units on the laptop's screen." +
-                                          (mdt::key() ? " Keyboard: " + input::keyName(mdt::key()) + "." : std::string()) +
-                                          (!mdt::padName().empty() ? " Controller: " + mdt::padName() + "." : std::string()),
-                               [] {
-                                 ui::close();
-                                 mdt::open();
-                               }));
-  items.push_back(ui::link("Radio", "Backup, pursuit units, transport.", openRadio));
-  items.push_back(ui::link("Police computer", "People and vehicles you ran this shift.", [] {
-    records::open();
-  }));
-
-  repair::addRows(items);
-
-  items.push_back(ui::section("Shift"));
-  items.push_back(ui::link("Undercover cars", "Drive an unmarked car: no livery, no roof bar, the lights hidden. It's parked beside you.",
-                           [] { duty::openUndercover(); }));
-  items.back().value = [] { return duty::undercoverChoice(); };
-  items.push_back(ui::link("Shift report", "Arrests, citations, calls and pursuits.", openReport));
-  items.push_back(ui::link("Career", "Rank, certifications, commendations and transfers.", [] { career::open(); }));
-  items.push_back(ui::link("Controls", "Keys and buttons.", openControls));
-  items.push_back(ui::link("Settings", "Callouts, prompts and keys.", openSettings));
-  api::addRows(items); // plugins' rows
-  items.push_back(ui::link("Go off duty", "End your shift and change back into your own clothes.", openGoOffDuty));
-}
-
+// Their commands, over the police menu's first page.
 void openInteraction(const Ped& p)
 {
-  ui::open({"Main", buildRoot});
+  mainmenu::open();
   contacts::openFor(p);
 }
 
@@ -1025,6 +261,8 @@ void handleKeys()
 {
   if (!duty::on())
   {
+    if (ui::isOpen() || shiftscreen::up())
+      return; // (you're choosing it right now)
     if (input::pressed(input::Action::Interact) || input::pressed(input::Action::Traffic) ||
         input::pressed(input::Action::Radio))
       core::notify("Go on duty first: open the menu (%s) and choose Go on duty.",
@@ -1061,12 +299,14 @@ void handleKeys()
   }
   if (input::pressed(input::Action::Radio))
   {
-    if (callouts::pending())
+    // (A call that came up as you were pressing: the press was for backup. Once more takes the call.)
+    if (callouts::pending() && callouts::offeredFor() >= 0.8)
       callouts::accept();
     else
     {
-      ui::open({"Main", buildRoot});
-      openRadio();
+      if (callouts::pending())
+        core::log("radio key: the call had been up for %.1f s, the page for backup opens instead", callouts::offeredFor());
+      mainmenu::openUnits();
     }
   }
 }
@@ -1122,12 +362,15 @@ void handleContext()
   static Ped s_for;
   static int s_selected = 0;
   static std::string s_label; // the command picked, as it was last shown
+  static bool s_none = false; // there was nothing but "More..." for them
   static panelrules::Guard s_guard;
   const Ped self = game::me();
   const double now = core::now();
 
   Ped facing;
-  if (duty::on() && !ui::isOpen() && !game::inVehicle(self) && input::contextHeld() && !scene::fistfight())
+  // (Not in the dark of a repair: nobody can see what the list would do.)
+  if (duty::on() && !ui::isOpen() && !repair::up() && !input::screenTaken() && !game::inVehicle(self) && input::contextHeld() &&
+      !scene::fistfight())
   {
     const Ped t = contacts::interactionTarget();
     if (t.valid() && game::distTo(t) < 20.f)
@@ -1166,6 +409,7 @@ void handleContext()
       s_guard.changed(now); // (someone else stepped into view)
     s_for = facing;
     s_selected = 0;
+    s_none = false;
     s_label.clear();
   }
   if (!facing.valid())
@@ -1174,8 +418,10 @@ void handleContext()
   const bool officer = backup::canDismiss(facing);
   if (officer)
   {
-    acts.push_back({"Dismiss this unit", [p = facing] { backup::dismissUnit(p); }});
-    acts.push_back({"Dismiss all backup", [] { backup::dismiss(true); }});
+    if (contacts::custodyCount() > 0 && !transport::allTaken())
+      acts.push_back({"Take my prisoners in", [] { transport::call(); }});
+    acts.push_back({"Release this unit", [p = facing] { backup::dismissUnit(p); }});
+    acts.push_back({"Release all units", [] { backup::dismiss(true); }});
   }
   else if (game::dead(facing))
     acts.push_back({backup::pronounced(facing) ? "Call the coroner" : "Call medic", [p = facing] { backup::medic(p); }});
@@ -1187,6 +433,11 @@ void handleContext()
   auto labelOf = [&](int i) { return i < int(acts.size()) ? acts[size_t(i)].label : std::string("More..."); };
   // The list changes as you learn more about them: the highlight stays on its command. If that one is gone, a press
   // meant for it does nothing.
+  // (While somebody is being cuffed or searched there's only "More...": the highlight doesn't hold on to that one, it's
+  // back on the first command afterwards.)
+  if (s_none && !acts.empty())
+    s_guard.changed(now);
+  s_none = !body && acts.empty();
   bool gone = !s_label.empty();
   for (int i = 0; i < n && gone; ++i)
     if (labelOf(i) == s_label)
@@ -1207,7 +458,7 @@ void handleContext()
   const bool pressed = input::contextPressed(2), doIt = pressed && s_guard.ready(now);
   if (pressed && !doIt)
     core::log("command panel: a press left out, the list had just changed (now \"%s\")", labelOf(s_selected).c_str());
-  s_label = labelOf(s_selected);
+  s_label = s_none ? std::string() : labelOf(s_selected);
   const bool more = !body && input::contextPressed(3);
 
   std::vector<std::pair<std::string, std::string>> rows;
@@ -1215,8 +466,10 @@ void handleContext()
     rows.push_back({"", a.label});
   if (!body)
     rows.push_back({"", "More..."});
-  ui::commandPanel(officer ? std::string("Backup officer") : persona::name(facing),
-                   officer ? std::string("With you") : contacts::status(facing), rows, s_selected);
+  std::string doing = officer ? backup::doing(facing) : contacts::status(facing);
+  if (officer && doing.empty())
+    doing = "With you";
+  ui::commandPanel(officer ? std::string("Backup officer") : persona::name(facing), doing, rows, s_selected);
   const std::pair<std::string, const char*> hints[] = {
       {input::contextMoveHint(), "Choose"},
       {input::contextHint(2), "Do it"},
@@ -1294,6 +547,15 @@ void findPlates()
   }
   if (!targetIn && t.valid())
     g_plates.push_back({t, plateFor(t, nullptr), false});
+  // Whoever runs from you on foot, while one of you sees them.
+  for (const Ped& p : pursuit::seenOnFoot())
+  {
+    const auto it = std::find_if(g_plates.begin(), g_plates.end(), [&](const Tagged& o) { return o.ped == p; });
+    if (it == g_plates.end())
+      g_plates.push_back({p, plateFor(p, nullptr), true});
+    else
+      it->onCall = true;
+  }
 }
 
 // Drawn every frame, where they are now.
@@ -1390,6 +652,8 @@ void keepLightBar(double now)
     s_car = v;
     if (game::sirenOn(v))
       s_lastOn = now;
+    else if (lightbar::active() && v == lightbar::car() && lightbar::stage() == 0)
+      s_lastOn = -100; // (you switched them off yourself, just before you got out: they stay off)
     return;
   }
   if (s_inside)
@@ -1427,7 +691,7 @@ void findHints()
   // for you here). One hint per key.
   const Ped self = game::me();
   if (pursuit::active() && pursuit::unitCount() < 4 && !callouts::pending())
-    hint(input::Action::Radio, "Pursuit units");
+    hint(input::Action::Radio, "Pursuit options");
   const Ped target = contacts::interactionTarget();
   bool trafficHint = false;
   if (game::inVehicle(self))
@@ -1493,6 +757,26 @@ void addHints(double now)
 hud::Status g_lastStatus;
 double g_lastStatusAt = -100;
 
+// At the station: an officer comes out for your prisoners once you've stopped (booking.cpp; lpdfr.ini booking_escort). FALSE
+// when that's off, and when you've stood there a while and nobody came: then you book them in the menu.
+int g_bookingEscort = -1; // -1: not read yet
+bool officerComesOut()
+{
+  if (g_bookingEscort < 0)
+  {
+    core::Ini ini;
+    ini.load(core::iniPath());
+    g_bookingEscort = ini.geti("booking_escort", 1) != 0 && ini.geti("booking_walk_in", 1) != 0 ? 1 : 0;
+  }
+  static double s_stood = 0, s_asked = 0; // standing there since, and when this was last asked
+  const double now = core::now();
+  const Vehicle car = game::myVehicle();
+  if (now - s_asked > 2.0 || (game::exists(car) && game::speed(car) > 0.5f))
+    s_stood = now;
+  s_asked = now;
+  return g_bookingEscort == 1 && now - s_stood < 9.0;
+}
+
 // The status bar along the top (hud.cpp): who you are, what you're doing, the call or chase, your shift.
 void findStatus()
 {
@@ -1520,10 +804,10 @@ void findStatus()
   }
   else if (callouts::in1099())
   {
-    // 10-99 until you say 10-8 (the radio page).
+    // 10-99 until you say 10-8 (the police menu).
     s.state = hud::State::Emergency;
     s.title = "Shots fired: officer needs assistance";
-    s.where = radio::district(here) + "  \xC2\xB7  go 10-8 from the radio page when it's over";
+    s.where = radio::district(here) + "  \xC2\xB7  go 10-8 from the police menu when it's over";
   }
   else if (call == 1)
   {
@@ -1545,9 +829,13 @@ void findStatus()
       Vector3 scene;
       s.state = hud::State::OnScene;
       s.code3 = false;
-      s.where = "Case still open";
+      const std::string next = cases::nextStep();
+      s.where = next.empty() ? std::string("Case still open") : "Still open: " + next;
       if (cases::wayBack(&scene))
-        s.where += "  \xC2\xB7  scene " + core::distance(game::dist2d(scene, game::pos(game::me())));
+      {
+        s.where += "  \xC2\xB7  ";
+        s.where += core::fmt("scene %s", core::distance(game::dist2d(scene, game::pos(game::me()))).c_str());
+      }
     }
   }
   else if (bool traffic = false; contacts::stoppedCount(&traffic) > 0)
@@ -1555,8 +843,9 @@ void findStatus()
     // 10-11 on a traffic stop; a felony stop or someone detained on foot otherwise. Dispatch holds your calls.
     s.state = hud::State::TrafficStop;
     const Ped driver = contacts::stoppedDriverNear(150.f);
-    if (driver.valid() && contacts::highRisk(driver))
-      s.title = "Felony stop: " + persona::name(driver);
+    const std::string five = codefive::hudLine();
+    if (driver.valid() && (contacts::highRisk(driver) || !five.empty()))
+      s.title = "Code 5 stop: " + persona::name(driver);
     else if (traffic)
       s.title = driver.valid() ? "Traffic stop: " + persona::name(driver) : std::string("Traffic stop");
     else
@@ -1564,7 +853,7 @@ void findStatus()
       const Ped who = contacts::voiceTarget();
       s.title = who.valid() && contacts::isStopped(who) ? "Detained: " + persona::name(who) : std::string("Person detained");
     }
-    s.where = radio::district(here) + "  \xC2\xB7  calls held";
+    s.where = five.empty() ? radio::district(here) + "  \xC2\xB7  calls held" : five;
   }
   else if (contacts::custodyCount() > 0 && !transport::allTaken())
   {
@@ -1584,34 +873,46 @@ void findStatus()
   {
     s.state = hud::State::Patrol;
     s.title = "Patrolling " + radio::district(here);
-    s.where = "Available for calls";
+    s.where = callouts::available() ? "Available for calls" : "Calls held";
   }
   const std::string signing = codefour::hudLine();
   const std::string testing = !signing.empty() ? signing : mimic::active() ? mimic::hudLine() : sobriety::hudLine();
+  // Everybody on their way to you, two at most on the line.
   const std::string trans = transport::hudLine(), towing = tow::hudLine(),
                     coronerLine = coroner::hudLine(), fireLine = fire::hudLine();
+  const auto joined = [](std::initializer_list<std::string> lines) {
+    std::string out;
+    int n = 0;
+    for (const std::string& l : lines)
+      if (!l.empty() && n++ < 2)
+        out += (out.empty() ? "" : "  \xC2\xB7  ") + l;
+    return out;
+  };
   if (!testing.empty())
     s.hint = testing, s.hintColor = ui::kAmber;
   else if (s.custody && !transport::allTaken())
   {
     const std::string coming = booking::hudLine();
-    s.hint = !coming.empty() ? coming
-             : duty::canBook() ? core::fmt("At the station: book your suspects in the menu (%s)",
-                                         input::prompt(input::Action::Menu).c_str())
-                             : core::fmt("Take your suspects to %s (%s) or call a transport",
-                                         duty::stationName().c_str(), duty::stationDistance().c_str());
+    s.hint = !coming.empty()      ? coming
+             : !duty::canBook()   ? core::fmt("Take your suspects to %s (%s) or call a transport",
+                                              duty::stationName().c_str(), duty::stationDistance().c_str())
+             : officerComesOut() ? std::string("At the station: stop here, an officer comes out for them")
+                                  : core::fmt("At the station: book your suspects in the menu (%s)",
+                                              input::prompt(input::Action::Menu).c_str());
+    s.hint = joined({s.hint, !towing.empty() ? towing : coronerLine});
     s.hintColor = duty::canBook() ? ui::kGreen : ui::kAmber;
   }
-  else if (!trans.empty())
-    s.hint = trans, s.hintColor = ui::kGrey;
-  else if (!towing.empty())
-    s.hint = towing, s.hintColor = ui::kGrey;
-  else if (!coronerLine.empty())
-    s.hint = coronerLine, s.hintColor = ui::kGrey;
-  else if (!fireLine.empty())
-    s.hint = fireLine, s.hintColor = ui::kAmber;
+  else if (const std::string job = call >= 2 && chase.empty() && s.where.rfind("Still open", 0) != 0 ? callouts::hudLine(&color)
+                                                                                                     : std::string();
+           !job.empty()) // what to do on the call now: before who's coming (the fire crew waits for some of it)
+    s.hint = job, s.hintColor = ui::kAmber;
+  else if (const std::string coming = joined({trans, towing, coronerLine, fireLine}); !coming.empty())
+    s.hint = coming, s.hintColor = coming == fireLine ? ui::kAmber : ui::kGrey;
   else if (std::string crime; ambient::status(&crime))
     s.hint = crime, s.hintColor = ui::kAmber;
+  else if (const std::string lying = evidencescene::hint(); !lying.empty()) // (nothing more pressing)
+    s.hint = lying, s.hintColor = ui::kGrey;
+  mainmenu::lookCallOff();
   g_lastStatus = s;
   g_lastStatusAt = core::now();
 }
@@ -1640,6 +941,19 @@ void drawHud()
     drawStatusBar();
 }
 
+// The moment for the XP bar: on duty, nothing of LPDFR's open, and nobody to chase or to fight. What you earn meanwhile waits.
+xpbar::Time g_barTime = xpbar::Time::Busy;
+void findBarTime()
+{
+  const Ped self = game::me();
+  g_barTime = curtain::aside() || input::screenTaken() ? xpbar::Time::Unseen
+              : !duty::on() || !game::exists(self) || game::dead(self) || ui::isOpen() || mdt::up() || shiftscreen::up() || repair::up() ||
+                      pursuit::active() || codefive::working() || scene::fistfight() || !scene::attackers().empty()
+                  ? xpbar::Time::Busy
+              : contacts::stoppedCount() > 0 ? xpbar::Time::Stop
+                                             : xpbar::Time::Free;
+}
+
 // While the main script waits for the game (a model loading, people or a car being made, the way to the station): the
 // HUD stays up, as it last was, and an open menu keeps the keys. Nothing of the modules is asked here: one of them is
 // in the middle of its work.
@@ -1648,21 +962,27 @@ int g_keptFrames = 0;    // frames the second fiber drew in its place (the perf 
 
 void drawWaiting()
 {
-  ui::keepFromGame();
+  const bool taken = input::screenTaken(); // by a plugin: the keys are its, and none of this is drawn on it
+  if (!taken)
+    ui::keepFromGame();
   if (shiftscreen::up())
     shiftscreen::redraw();
   else if (repair::up())
     repair::redraw();
-  else if (mdt::up())
+  else if (!taken && mdt::up())
     mdt::redraw();
-  else if (duty::on() && core::now() - g_lastStatusAt < 30.0)
+  else if (!taken && duty::on() && core::now() - g_lastStatusAt < 30.0)
   {
     hud::statusBar(g_lastStatus);
     drawPlates();
   }
   hud::draw(core::now());
+  xpbar::draw(core::now(), taken || curtain::aside() ? xpbar::Time::Unseen : g_barTime);
   if (!ui::isOpen() && !repair::up())
+  {
+    evidencepages::redraw();
     ui::drawHints();
+  }
   g_drawn = true;
 }
 
@@ -1737,6 +1057,7 @@ void stopWorld()
 void reloadSettings()
 {
   core::reloadUnits();
+  bare::load();
   lang::load();
   duty::load();
   partner::load();
@@ -1748,19 +1069,28 @@ void reloadSettings()
   voice::reload();
   lightbar::reload();
   holster::reload();
+  weaponparts::clear(); // (aim_light is read again after it)
   shouldermic::reload();
   mdt::reload();
   shiftscreen::reload();
+  curtain::reload();
+  xpbar::reload();
   booking::reload();
+  g_bookingEscort = -1;
+  mainmenu::reload();
   scene::reload();
   wash::reload();
   fleet::reload();
   coroner::reload();
   arrestscene::reload();
+  handsup::reload();
   sobriety::reload();
   escort::reload();
   airlight::reload();
   codefour::reload();
+  codefive::reload();
+  evidence::reload();
+  evidencescene::reload();
 }
 
 // Before Insert's reload: the game is put back as it was, since the copy that comes next knows nothing of this
@@ -1821,9 +1151,11 @@ void scriptMain()
   {
     if (!owner())
     {
+      curtain::shutdown(); // (the copy that runs has its own)
       if (g_running)
       {
         core::log("another LPDFR copy took over: this copy stops");
+        radio::clearLater();
         shutdownWorld();
         ui::close();
         g_running = false;
@@ -1834,6 +1166,7 @@ void scriptMain()
       WAIT(250);
       continue;
     }
+    curtain::tick();
     const double t = core::now();
     if (t >= g_nextConsole)
     {
@@ -1898,14 +1231,22 @@ void scriptMain()
       k9partner::load();
       motorpool::load();
       callouts::load();
-      ui::open({"Main", buildRoot});
+      mainmenu::open();
       ui::close();
-      setMdtTabs();
+      mainmenu::setMdtTabs();
       core::log("v%s ready (game %u, ViceHook %06X): %s opens the menu", MOD_VERSION, getGameVersion(),
                 getHookVersion(), input::keyName(input::key(input::Action::Menu)).c_str());
-      core::notify("%s %s ready. %s (keyboard) or %s (controller) opens the police menu.", MOD_NAME, MOD_VERSION,
-                   input::keyName(input::key(input::Action::Menu)).c_str(),
-                   input::padName(input::Action::Menu).c_str());
+      const std::string key = input::keyName(input::key(input::Action::Menu)), button = input::padName(input::Action::Menu);
+      if (getHookVersion() < 0x002400) // 0.36.0
+      {
+        const std::string old = core::fmt("Your ViceHook is too old: LPDFR needs 0.36.0 or newer. %s or %s opens the police menu.",
+                                          key.c_str(), button.c_str());
+        hud::notify(old, 12.0);
+        core::log("notify: %s", old.c_str());
+      }
+      else
+        core::notify("%s %s ready. %s (keyboard) or %s (controller) opens the police menu.", MOD_NAME, MOD_VERSION, key.c_str(),
+                     button.c_str());
     }
 
     const double now = core::now();
@@ -1927,6 +1268,7 @@ void scriptMain()
       PERF("on foot", onfoot::tick(now));
       PERF("escort", escort::tick(now)); // (before the arrests: whoever is held is let go of when one begins)
       PERF("arrest", arrestscene::tick(now));
+      PERF("hands up", handsup::tick(now));
       PERF("sobriety", sobriety::tick(now));
       PERF("contacts", contacts::tick(now));
       PERF("api", api::tick(now));
@@ -1947,6 +1289,7 @@ void scriptMain()
       PERF("elights", elights::tick(now));
       PERF("wash", wash::tick(now));
       PERF("vparts", vparts::tick());
+      PERF("code five", codefive::tick(now)); // (before the units: what they do there is up to it)
       PERF("backup", backup::tick(now));
       PERF("discord", discord::tick(now));
       PERF("update", update::tick(now));
@@ -1955,6 +1298,10 @@ void scriptMain()
       PERF("court", court::tick(now));
       PERF("criminals", criminals::tick(now));
       PERF("dispatch", dispatch::tick(now));
+      PERF("footage", footage::tick(now));
+      PERF("evidence", evidence::tick(now));
+      PERF("evidence scene", evidencescene::tick(now));
+      PERF("threats", threats::tick(now)); // (first: who was a danger to you decides what the career makes of it)
       PERF("career", career::tick(now));
       PERF("witness", witness::tick(now));
       PERF("town", town::tick(now));
@@ -1978,7 +1325,7 @@ void scriptMain()
       PERF("keeplights", keepLightBar(now));
     }
     PERF("radio", radio::tick(now));
-    if (game::exists(game::me()) && !ui::isOpen() && !shiftscreen::up() && !repair::up())
+    if (game::exists(game::me()) && !ui::isOpen() && !shiftscreen::up() && !repair::up() && !input::screenTaken())
       PERF("marker", drawTargetMarker(now));
     PERF("start", shiftscreen::tick(now));
     PERF("repair", repair::tick(now));
@@ -1993,6 +1340,10 @@ void scriptMain()
     if (!repair::up())
       PERF("hud", drawHud());
     PERF("hudDraw", hud::draw(now));
+    findBarTime();
+    PERF("xpbar", xpbar::draw(now, g_barTime));
+    if (!repair::up())
+      PERF("evidence page", evidencepages::draw(now));
     if (!repair::up())
       PERF("hintsDraw", ui::drawHints());
     g_drawn = true;
@@ -2009,6 +1360,8 @@ void hudKeeper()
   Perf::g_kept = &g_keptFrames;
   for (;;)
   {
+    if (owner())
+      curtain::tick();
     if (!g_drawn && g_running && g_active && owner() && game::exists(game::me()))
     {
       drawWaiting();
@@ -2080,6 +1433,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
         discord::shutdown(false);
         update::shutdown(false);
         playing::shutdown();
+        curtain::shutdown();
         beforeReload(); // after the radio is stopped: signing off starts no sound or download
       });
     keyboardHandlerRegister(input::onKeyboard);
@@ -2092,6 +1446,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved)
     discord::shutdown(false);
     update::shutdown(false);
     playing::shutdown();
+    curtain::shutdown();
     if (g_shared)
     {
       InterlockedCompareExchange64(&g_shared->owner, 0, g_token);

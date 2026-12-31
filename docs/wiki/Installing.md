@@ -9,15 +9,18 @@
 - **[ViceHook](https://github.com/0x000NULL/vicehook/releases)**, the newest one: **0.36.0 or newer**. With an older
   one the menu and hints blink while a unit's car is being made (before 0.34), and the plate reader can't read the plates that
   are on the cars (before 0.21). It isn't in LPDFR's zip.
-- Windows 10 or 11. Voice commands use Windows' own English (US) speech recognition, which Windows includes.
+- Windows 10 or 11. Voice commands use Windows' own English speech recognition ([if it doesn't hear you](Voice-Commands.md#if-it-doesnt-hear-you)).
 
 ## Install
 1. Close the game. Download `ViceHook-<version>-windows-x64.zip` from the
    [newest ViceHook release](https://github.com/0x000NULL/vicehook/releases/latest), and copy `bin\ViceHook.dll` from it into the
-   port's mods folder, over the old one if there is one. The first line of `mods\ViceHook.log` says which version you have.
+   port's mods folder, over the old one. The first line of `mods\ViceHook.log` says which version you have. That folder is wherever
+   your `ViceHook.dll` is now. The first time, it's:
+   - **VODKA:** the folder `mods` next to `vodka.exe`. Make it if it isn't there.
+   - **larp:** `%LOCALAPPDATA%\larp\mods` (paste that into Explorer's address bar), or `mods` next to `larp.exe` if you have one.
 2. Download `LPDFR-<version>.zip` from the [releases page](https://github.com/LPDFRMOD/LPDFR/releases)
    and unpack it anywhere.
-3. Copy `LPDFR.asi` from the zip into the mods folder.
+3. Copy `LPDFR.asi` from the zip into the mods folder, and the zip's `cards` folder into `mods\lpdfr\` (make that folder if it isn't there yet).
 4. If you have **VCPDFR**, remove `VCPDFR.asi`: two police mods fight over the same world. LPDFR carries
    your VCPDFR career stats over the first time it runs.
 5. Start the game and load story mode. LPDFR starts by itself and shows how to open its menu.
@@ -30,12 +33,16 @@ Everything is in `mods\lpdfr\`:
 | `lpdfr.ini` | Settings, key bindings, the police cars it copied, career stats. See [Settings](Settings.md). |
 | `callouts.ini` | The calls dispatch can send (written on first run; edit freely). |
 | `callouts\` | Extra callout packs (`*.ini`). |
-| `plugins\` | LPDFR plugins (`*.dll`). Settings > Plugins shows which ones loaded and turns each one on or off. To remove one, delete its file. |
+| `plugins\` | LPDFR plugins (`*.dll`). **Plugins** in the police menu shows which ones loaded and turns each one on or off. To remove one, delete its file. |
+| `cards\` | The pictures of the driver license and the license plates. See [On-screen UI](On-Screen-UI.md#the-pictures-and-your-own). |
+| `lang\` | Translations (`*.tsv`). See [Translating](Translating.md). |
 | `voices\` | Saved ElevenLabs lines, if you use ElevenLabs. |
-| `lpdfr.log` | What LPDFR did this session. Send it with bug reports. |
+| `career.ini` | Career mode: your rank, certifications, what you've unlocked, discipline. |
+| `criminals.txt`, `town.txt` | People you've dealt with, and what the neighborhood remembers. |
+| `lpdfr.log` | What LPDFR did. Send it with bug reports. Past 5 MB it goes on in a new one, and the old one is `lpdfr.log.old`. |
 
 ## Updating
-Update ViceHook first (step 1 above), then replace `LPDFR.asi` with the new one. Your `lpdfr.ini` is kept. ViceHook can reload plugins while the game
+Update ViceHook first (step 1 above), then replace `LPDFR.asi` and `lpdfr\cards\` with the new ones. Your `lpdfr.ini` is kept. ViceHook can reload plugins while the game
 runs, and LPDFR picks up where it was.
 
 ## Removing

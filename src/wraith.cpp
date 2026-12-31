@@ -184,12 +184,19 @@ bool radar(const wraithart::Radar& r, Place* at)
   return g_radar.put(r, w, h, int(float(g_winW) * 0.985f) - w, int(float(g_winH) * 0.7597f) - h, at);
 }
 
-void reader(const wraithart::Reader& r, const Place& radarAt)
+float aspect()
+{
+  window();
+  return float(g_winH) / float(g_winW);
+}
+
+Place reader(const wraithart::Reader& r, const Place& radarAt)
 {
   const float s = scale();
   const int w = int(wraithart::kReaderW * s + 0.5f), h = int(std::ceil(wraithart::kReaderH * s));
   Place at;
-  g_reader.put(r, w, h, int((radarAt.x + radarAt.w) * float(g_winW) + 0.5f) - w, int(radarAt.y * float(g_winH) + 0.5f) - h - int(8.f * s + 0.5f), &at);
+  const bool there = g_reader.put(r, w, h, int((radarAt.x + radarAt.w) * float(g_winW) + 0.5f) - w, int(radarAt.y * float(g_winH) + 0.5f) - h - int(8.f * s + 0.5f), &at);
+  return there ? at : Place{};
 }
 
 void soundPower(bool on)

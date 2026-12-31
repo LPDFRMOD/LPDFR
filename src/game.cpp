@@ -1,5 +1,6 @@
 #include "game.h"
 #include "onfoot.h"
+#include "radio.h"
 #include <cstdlib>
 
 namespace game
@@ -61,10 +62,15 @@ template <typename Fill> std::vector<Entity> readEntityArray(Fill fill)
 
 void sortByDistance(std::vector<Entity>& v)
 {
+  // (Each one's distance is asked for once, not again in every comparison: these lists are made many times a second.)
   const Vector3 c = pos(me());
-  std::sort(v.begin(), v.end(), [&](const Entity& a, const Entity& b) {
-    return dist(pos(a), c) < dist(pos(b), c);
-  });
+  std::vector<std::pair<float, Entity>> by;
+  by.reserve(v.size());
+  for (const Entity& e : v)
+    by.push_back({dist(pos(e), c), e});
+  std::sort(by.begin(), by.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  for (size_t i = 0; i < v.size(); ++i)
+    v[i] = by[i].second;
 }
 }
 
@@ -479,6 +485,12 @@ Ped driverOf(const Vehicle& v)
   return exists(v) ? VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, -1) : Ped{};
 }
 
+Entity killerOf(const Ped& p)
+{
+  constexpr uint64_t kSource = 0x147B8D736C3749B2ull; // GET_PED_SOURCE_OF_DEATH
+  return exists(p) && has(kSource) ? PED::GET_PED_SOURCE_OF_DEATH(p) : Entity{};
+}
+
 bool seatFree(const Vehicle& v, int seat)
 {
   return VEHICLE::IS_VEHICLE_SEAT_FREE(v, seat) != FALSE;
@@ -671,7 +683,11 @@ bool inSight(const Entity& e)
   if (!exists(e) || distTo(e) > 120.f)
     return false;
   float x = 0, y = 0;
-  return screenPos(pos(e), &x, &y) && x > -0.05f && x < 1.05f && y > -0.05f && y < 1.05f;
+  if (screenPos(pos(e), &x, &y))
+    return true;
+  // (A car at the edge of the screen: its middle is out of the picture, its front or back isn't.)
+  const float half = halfLength(e, 0.f);
+  return half > 0.f && (screenPos(offset(e, 0.f, half, 0.f), &x, &y) || screenPos(offset(e, 0.f, -half, 0.f), &x, &y));
 }
 
 void sprint(const Ped& p, float pace)
@@ -1455,12 +1471,17 @@ bool driveChase(const Ped& driver, const Vehicle& v, const Ped& target)
   return false;
 }
 
+namespace
+{
+constexpr uint64_t kStopHalting = 0x0225E7D183F9CCF4ull; // STOP_BRINGING_VEHICLE_TO_HALT
+}
+
 void unhalt(const Ped& driver, const Vehicle& v)
 {
   if (!exists(v))
     return;
   noteDrive(v);
-  if (has(0xF043FD1068E2C789ull))
+  if (has(kStopHalting))
     VEHICLE::STOP_BRINGING_VEHICLE_TO_HALT(v);
   engine(v, true);
   if (exists(driver))
@@ -1474,7 +1495,7 @@ void resumeDriving(const Ped& driver, const Vehicle& v)
 {
   if (!exists(driver) || !exists(v))
     return;
-  if (has(0xF043FD1068E2C789ull))
+  if (has(kStopHalting))
     VEHICLE::STOP_BRINGING_VEHICLE_TO_HALT(v);
   TASK::CLEAR_PED_TASKS(driver, FALSE, FALSE); // ends the roadside "brake" action
   indicators(v, true, false);                 // signal out
@@ -1483,6 +1504,12 @@ void resumeDriving(const Ped& driver, const Vehicle& v)
   if (!driveWander(driver, v, 14.f, drive::kNormal))
     driveTo(driver, v, offset(v, 0.f, 200.f, 0.f), 14.f, drive::kNormal, 5.f);
   PED::SET_PED_KEEP_TASK(driver, TRUE); // keeps driving after it's no longer ours
+  // Out in the lane the signal goes off again. (Not on a car that stands: it's been stopped again, or never got away.)
+  for (double t : {6.0, 15.0})
+    radio::later(t, [v] {
+      if (exists(v) && speed(v) > 2.f)
+        indicators(v, false, false);
+    });
 }
 
 bool roadsideSpot(const Vehicle& v, Vector3* out)

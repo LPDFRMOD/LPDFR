@@ -7,11 +7,13 @@
 
 
 # ---- Menus and settings ----
+Screen look	屏幕样式
+Radar look	雷达样式
+Select	确认
 ON	开
 OFF	关
 In custody	羁押中
 Nobody is in custody	当前没有在押人员
-Open this suspect's actions.	查看嫌疑人操作。
 Shift report	班次报告
 This shift	本班次
 Time on duty	执勤时长
@@ -24,6 +26,7 @@ Pursuits	追捕
 People stopped	拦停人数
 Career	生涯
 Shifts	轮班
+Commands for who you face	对面前的人下命令
 Controls	按键设置
 Press the new one now  (Esc cancels)	现在按新键（Esc 取消）
 Keyboard  (select to change)	键盘（选择更改）
@@ -35,6 +38,7 @@ Move	移动
 Up/Down, D-pad, left stick	上/下、方向键、左摇杆
 Select / back	确认 / 返回
 Enter, A  /  Backspace, B	回车，A / 退格，B
+Enter, %s  /  Backspace, %s	回车，%s / 退格，%s
 Change a value	调整数值
 Left/Right, D-pad	左/右，方向键
 Department vehicles	警局车辆
@@ -56,7 +60,7 @@ Delete it	删除
 Units stop using this look.	各单位不再使用这种外观。
 Deleted.	已删除。
 None yet	暂无
-Drive a police car from the station lot and it's saved here.	从警局停车场开走一辆警车，它就会保存在这里。
+Get into a police car and pick Save the car I'm in.	坐进一辆警车，然后选“保存我当前所在的车辆”。
 Save the car I'm in	保存我当前所在的车辆
 Copy the police car you're sitting in now, wherever you are.	复制你此刻坐着的这辆警车，无论你在哪儿。
 Get in the police car first.	先上警车。
@@ -68,18 +72,13 @@ A new one beside you: built like a saved car, or the undercover car you picked.	
 Settings	设置
 Language	语言
 What LPDFR shows in your language, and how to make a translation yourself.	LPDFR 用你的语言显示的文字，以及如何自己制作翻译。
-Plugins (%d)	插件（%d）
-The plugins in mods\\lpdfr\\plugins and whether each one loaded.	mods\\lpdfr\\plugins 里的插件，以及每个是否已加载。
 Plugins	插件
-Gameplay	玩法
 Automatic callouts	自动警情
 Dispatch sends you calls on its own while you are on duty.	执勤时，调度会自动向你派发警情。
 Time between callouts	警情间隔
 Roughly how long dispatch waits between calls.	两次接警之间调度大概等待多久。
 Partner	搭档
-An officer of your department rides with you every shift: covers the passenger side on stops, takes on anyone who fights, runs suspects down.	你部门的一名警员每次班次都与你同车：拦车时负责副驾一侧，对付任何反抗的人，追捕逃跑的嫌疑人。
 Crimes on patrol	巡逻中的犯罪事件
-Between calls, things happen near you that nobody called in: a speeder, a drunk driver, a fight, a bag snatch, a carjacking. You decide what to do.	两次出警之间，你附近会发生一些没人报警的事：超速、酒驾、斗殴、抢包、劫车。怎么处理由你决定。
 Time between patrol crimes	巡逻事件间隔
 Roughly how often something happens near you on patrol.	巡逻时你附近发生某事的大致频率。
 Callout distance	警情距离
@@ -96,15 +95,11 @@ Female	女性
 Random	随机的
 Start with the game	随游戏启动
 OFF: LPDFR waits until you type lpdfr in the ViceHook console.	关闭：LPDFR 会等待，直到你在 ViceHook 控制台中键入 lpdfr。
-Radio & sound	电台与声音
 Dispatcher voice	调度员语音
-Dispatch speaks over the radio, radio filtered: your ElevenLabs voice when elevenlabs_key is set in lpdfr.ini, the Windows voice otherwise.	调度通过电台说话，带电台音效：在 lpdfr.ini 里设置了 elevenlabs_key 时用你的 ElevenLabs 语音，否则用 Windows 语音。
 Your voice	你的语音
-Your officer says your questions and your radio calls out loud, and the answer comes when you've finished. What you say into the microphone isn't said twice.	你的警员会大声说出你的问题和你的无线电呼叫，说完之后才会得到回答。你对麦克风说的话不会重复说两遍。
 Radio chatter	电台通话
-Other calls in the county every few minutes while you're free.	空闲时每隔几分钟会听到县内其他单位的电台通话。
+Made-up calls for other units. Only heard with dispatch_incidents=0 in lpdfr.ini: otherwise the other units on the radio are real.	虚构的其他单位呼叫。只有 lpdfr.ini 中 dispatch_incidents=0 时才会听到：否则电台里的其他单位都是真实存在的。
 People talk	路人交谈
-Drivers, suspects and officers say their lines out loud, each in a voice of their own (ElevenLabs or Windows). OFF: subtitles only.	司机、嫌疑人和警员会大声说出他们的台词，每个人都有各自专属的语音（ElevenLabs 或 Windows）。关：仅字幕。
 Voice commands	语音指令
 Microphone	麦克风
 The microphone your voice commands are heard on.	用来听取你语音指令的麦克风。
@@ -125,33 +120,31 @@ Show what to press along the bottom of the screen.	在屏幕底部显示该按�
 Prompts show	按键提示显示
 Which buttons the prompts show. Automatic follows what you used last.	提示里显示哪套按键。自动：跟随你上一次使用的设备。
 Units	计量单位
-Speeds and distances everywhere LPDFR shows or says them: miles per hour, feet and miles, or kilometres per hour, metres and kilometres. The radar follows it too.	LPDFR 显示或播报速度、距离时统一使用：英里/小时、英尺和英里，或公里/小时、米和公里。雷达也跟随此设置。
 MPH	英里/时
 See and change every key and button.	查看并更改每个按键和按钮。
-World	世界
 Light wash	警灯映照
 Red and blue light thrown onto the street around your car when its lights are on (adapted from VIbrant).	警灯亮起时，红蓝灯光会投射到你车周围的路面上（改编自 VIbrant）。
 Light wash on nearby units	附近车辆映警灯
 The same around up to four police cars near you with their lights on.	附近最多四辆亮着警灯的警车也有同样效果。
-The real police cars LPDFR copied: your patrol car and units are built like them.	LPDFR 复制过的真实警车：你的巡逻车和各单位都会照它们的样子生成。
+Your agency's cars, and copies you saved: your patrol car and units are built like them.	你所在部门的警车，以及你保存的车辆：你的巡逻车和各单位都会照它们的样子生成。
 Use this vehicle as patrol car (%d on file)	将这辆车用作巡逻车（已存档 %d 辆）
 The motor pool hands out cars of this model.	车队会派发该车型的车辆。
 Forget patrol cars	清除巡逻车记录
 Clear the motor pool's list of car models.	清空车队的车型列表。
 Clear traffic for units	为警车疏散车流
-Traffic in the way of a unit coming to you is taken off the road where you aren't looking, so backup can get through. Never the car you stopped or anyone involved.	前来支援的单位的去路会被清理（在你视线之外），好让支援顺利到达；你拦停的车和涉事车辆不受影响。
 Add a police station here (%d)	在此添加警察局（%d）
 Stand where the duty sergeant should be. You can go on duty and book suspects there.	站到值班警佐应该在的位置。你可以在那里上班和登记嫌疑人。
 Reload callouts.ini (%d calls)	重新加载 callouts.ini（%d 个警情）
 Read mods\\lpdfr\\callouts.ini again after editing it.	修改 mods\\lpdfr\\callouts.ini 后重新读取。
 %d callouts loaded.	已加载 %d 个警情。
 Blip style test	地图图标样式测试
-Debug: shows every known blip style on the map around you.	调试：在你周围的地图上显示所有已知的图标样式。
+Shows every known blip style on the map around you.	在你周围的地图上显示所有已知的图标样式。
 Version	版本
 Playing LPDFR right now	现在正在玩 LPDFR
 Not known	未知
 Just you	只有你
 Everyone in the game with LPDFR at this moment, you included. To leave yourself out, set player_count=0 in lpdfr.ini.	此刻游戏里所有装了 LPDFR 的玩家，包括你自己。想把自己排除，请在 lpdfr.ini 里设 player_count=0。
+For testing	测试用
 Request backup	请求支援
 A patrol car with two officers, urgent but no siren.	一辆巡逻车、两名警员，紧急但不鸣警报。
 A patrol car with two officers, lights and siren.	一辆巡逻车、两名警员，鸣警灯警报。
@@ -169,32 +162,29 @@ A handler and a police dog: sniffs cars you stopped for drugs, runs down suspect
 I need a K9 unit at my location.	我的位置需要 K9 警犬队。
 Release units (%d)	解散支援单位（%d）
 Send every unit with you back to patrol.	让跟随你的所有单位回去巡逻。
-Radio	电台
 Go on duty to use the radio	上班后才能使用电台
 10-99: officer needs assistance	10-99：警员需要支援
 Shots fired: dispatch sends two units Code 3.	枪击事件：调度派两组警力三级响应。
 Radar	测速雷达
 Traffic radar	交通测速雷达
-Front and rear antennas while you drive: target, fastest and patrol speeds, and a tone over your alert speed. Keyboard: %s.	驾驶时的前后天线：目标、最快和巡逻速度，以及超过警报速度的提示音。键盘：%s。
+Lock the radar	锁定雷达
+Change it in lpdfr.ini: radar_lock_key.	可在 lpdfr.ini 里修改：radar_lock_key。
+Lights and siren off	关闭警灯和警报
+Change it in lpdfr.ini: lightbar_off_key.	可在 lpdfr.ini 里修改：lightbar_off_key。
+Also	其他
 Unlock the radar	解锁雷达
 Lock the front target	锁定前方目标
 Freezes the speed of the car ahead in the beam (keyboard: %s).	冻结光束中前方车辆的速度（键盘：%s）。
 Plate reader	车牌读取器
-Comes on with the radar. Cameras front and back read the plates around you, and a tone tells you about a stolen car or a wanted owner.	随雷达一起启用。前后摄像头会读取你周围的车牌，遇到赃车或被通缉的车主时发出提示音。
-Traffic control	交通管制
+Records	记录
 Open the road (%s held)	放行道路（已拦停 %s 内的车辆）
 Let the stopped traffic drive on.	让被拦停的车辆继续行驶。
-Radius	半径
-How far around you traffic is stopped.	在你周围多大范围内拦停车辆。
 Stop all traffic	拦停所有车辆
-Every car within the radius stops and waits, shown on the map. Your units, pursuits and you are left alone.	半径内的所有车都会停下等待并显示在地图上。你的单位、追捕中的车辆以及你本人不受影响。
-Services	服务
 Call a tow truck...	叫拖车…
-Pick the vehicle from the ones around you (numbered on screen): a tow truck comes and takes it away. Police cars can't be towed.	从周围的车辆中挑选（屏幕上带编号）：拖车会过来把它拖走。警车不能被拖走。
+Cancel the tow truck	取消拖车
+The vehicle stays where it is.	车辆留在原地。
 Request a transport unit	请求押送车
 Another unit takes everyone in custody to jail.	另一个单位将所有被拘留者送进监狱。
-Police computer	警务电脑
-People and vehicles you ran this shift.	你本班次查询过的人员和车辆。
 Court cases	法院案件
 What happened to the people you arrested.	你逮捕的人后来怎样了。
 BOLOs and criminal files	协查通报与犯罪档案
@@ -222,7 +212,6 @@ Your units, calls and prisoners are let go, and you change back into your own cl
 Update available: LPDFR %s	可用更新：LPDFR %s
 You have %s. Select to open the download page in your browser (github.com/LPDFRMOD/LPDFR/releases).	你有%s。选择此项会在浏览器中打开下载页（github.com/LPDFRMOD/LPDFR/releases）。
 Opened the LPDFR download page in your browser.	已在浏览器中打开 LPDFR 下载页面。
-Off duty	下班状态
 Jurisdiction	辖区
 The department whose station is closest: %s.	警局离你最近的部门：%s。
 Unit	呼号
@@ -232,9 +221,6 @@ Pick your agency (%s here, or any other), your uniform and your car, and start y
 Choose a uniform and go on duty	选一套制服并开始上班
 Pick any uniform in the locker room.	在更衣室挑选任何制服。
 Your career statistics.	你的生涯统计。
-Keys and buttons.	按键和按钮。
-Callouts, prompts and keys.	警情、提示和按键。
-Patrol	巡逻
 Search the vehicle	搜查车辆
 Look through %s's car and the trunk.	检查%s的汽车和后备箱。
 Interact: %s	互动：%s
@@ -247,11 +233,10 @@ The driver you pulled over.	你拦下的那个司机。
 In custody (%d)	在押（%d）
 Suspects you have arrested.	你逮捕的嫌疑人。
 MDT	车载电脑
+In a parked police car. Change it in lpdfr.ini: mdt_key, mdt_pad.	在停好的警车里使用。可在 lpdfr.ini 里修改：mdt_key、mdt_pad。
 Keyboard: %s.	键盘：%s。
 Controller: %s.	手柄：%s。
 The computer in your car: names, plates, BOLOs, calls and units on the laptop's screen.%s%s	车内的电脑：在笔记本电脑屏幕上显示姓名、车牌、协查通报、警情和单位。%s%s
-Backup, pursuit units, transport.	支援、追捕单位、押送。
-Shift	班次
 Undercover cars	便衣车
 Drive an unmarked car: no livery, no roof bar, the lights hidden. It's parked beside you.	驾驶无标记车辆：没有涂装、没有车顶警灯，警灯隐藏。就停在你旁边。
 Go off duty	下班
@@ -261,8 +246,9 @@ Go on duty first: open the menu (%s) and choose Go on duty.	先上班执勤：�
 Nobody to talk to: face a person, aim at them, or drive behind a car.	没有可交谈的人：面对一个人、瞄准他，或开车跟在一辆车后面。
 No car in front of you to pull over.	前面没有可拦停的车。
 No traffic stop near you.	附近没有交通拦停。
-Dismiss this unit	解散该单位
-Dismiss all backup	取消所有支援
+Take my prisoners in	押送我的在押人员
+Release this unit	解散该单位
+Release all units	解散所有单位
 Call the coroner	呼叫法医
 Call medic	呼叫医护
 More...	更多…
@@ -276,7 +262,7 @@ FLEEING	在逃
 Stop them	阻止他们
 Talk	交谈
 Talk  ·  %s	谈话·%s
-Pursuit units	追捕单位
+Pursuit options	追捕选项
 Pull over %s	拦停 %s
 Commands: %s	命令：%s
 Traffic stop: tell them to stop there	交通拦停：让他们就地停车
@@ -284,8 +270,8 @@ Traffic stop: loudspeaker	交通拦停：喊话器
 Traffic stop	交通拦停
 Police menu: search the vehicle	警察菜单：搜查车辆
 Shots fired: officer needs assistance	开枪：警员需要援助
-%s  ·  go 10-8 from the radio page when it's over	%s  ·  结束后在电台页面选 10-8
-Felony stop: %s	重罪拦停：%s
+Still open: %s	待办：%s
+Code 5 stop: %s	重罪拦停：%s
 Detained: %s	已控制：%s
 Person detained	被拘留者
 %s  ·  calls held	%s  ·  暂停派警
@@ -294,13 +280,16 @@ Prisoner in custody	被关押的囚犯
 Busy: dispatch is holding your calls	忙线：调度暂缓派单
 Patrolling %s	巡逻%s
 Available for calls	可接警
+Calls held	暂停派警
 At the station: book your suspects in the menu (%s)	在警局：在菜单中登记嫌疑人（%s）
 Take your suspects to %s (%s) or call a transport	把嫌疑人带到 %s（%s），或呼叫押送车
+At the station: stop here, an officer comes out for them	在警局：就在这里停车，会有警员出来接收
 %s is used in the menus: press another key.	%s 已在菜单中使用：请换一个键。
 Binding saved.	绑定已保存。
 Binding saved, but it's also used for: %s.	按键已保存，但它还用于：%s。
 LPDFR stopped. Type lpdfr in the console to start it again.	LPDFR 已停止。在控制台输入 lpdfr 可重新启动。
 LPDFR settings and %d callouts reloaded.	LPDFR 设置与 %d 个警情已重新加载。
+Your ViceHook is too old: LPDFR needs 0.36.0 or newer. %s or %s opens the police menu.	你的 ViceHook 太旧了：LPDFR 需要 0.36.0 或更新的版本。按 %s 或 %s 打开警务菜单。
 %s %s ready. %s (keyboard) or %s (controller) opens the police menu.	%s %s 就绪。按 %s（键盘）或 %s（手柄）打开警务菜单。
 Leonida 0123	雷奥尼达 0123
 Cross	叉键
@@ -312,6 +301,7 @@ Create	创建键
 Menu	菜单
 Options	选项
 Right mouse	鼠标右键
+Hold it.	按住。
 Left mouse	鼠标左键
 Mouse	鼠标
 Hold	按住
@@ -335,6 +325,7 @@ D-pad	方向键
 Hold right mouse	按住鼠标右键
 Hold %s	按住 %s
 Push to talk	一键通话
+Hold it and speak. Change it in lpdfr.ini: voice_key, voice_pad.	按住说话。可在 lpdfr.ini 里修改：voice_key、voice_pad。
 Radar lock	雷达锁
 Lights off	关灯
 Keyboard	键盘
@@ -431,12 +422,11 @@ Meritorious Service: 10 Assists	战功卓著：10 次支援
 20 Shifts Served	服役满 20 班次
 Commendation	表彰
 Pick it under Undercover cars in the police menu.	在警务菜单的“便衣车”里选择。
-Unlocked: %s.	已解锁：%s。
 Unlocked: %s	已解锁：%s
-Your record unlocked %d things: see Career in the police menu.	你的档案解锁了 %d 项内容：见警务菜单里的“生涯”。
 Unlocked	解锁
 Promotion	晋升
 You've made %s.	你已晋升为 %s。
+Course open on the Career page: %s.	“生涯”页面有新课程可参加：%s。
 %s, congratulations on making %s.	%s，恭喜你晋升为 %s。
 A reprimand has been removed from your file.	你的档案中撤销了一次申诫。
 Internal Affairs: %s.	内务部：%s。
@@ -460,26 +450,25 @@ From your next shift you're with %s.	从你的下一个班次开始，你就和 
 Transfer refused	调职被拒
 Try again later. A clean record helps.	稍后再试。清白的记录有帮助。
 Career mode	生涯模式
-On: ranks, certifications, hearings and transfers, and equipment and units that you unlock; this shift counts toward them. Off: just play, with everything open; nothing this shift counts.	开：警衔、认证、听证与调动，以及你解锁的装备和单位；本次班次会为你累计进度。关：纯游玩，全部开放；本次班次不计入进度。
+On: this shift counts, and cars, equipment and units open with your rank and record. Off: everything is open and nothing counts.	开：本班次计入进度，车辆、装备和单位随你的警衔和档案逐步开放。关：全部开放，什么都不计入。
 Rank: %s	警衔：%s
 Career mode off	生涯模式关闭
 BOLO closed: %s is in custody.	协查通报已结：%s 已被羁押。
 BOLO closed: %s is in custody. Good work.	协查通报已结：%s 已被羁押，干得好。
 Assist logged: you backed up %s.	支援已记录：你支援了 %s。
 The top rank	最高警衔
-%d of %d points to %s	距 %3$s：%1$d/%2$d 分
+%d of %d XP to %s	距 %3$s：%1$d/%2$d XP
 %d of %d shifts to %s	距 %3$s：%1$d/%2$d 个班次
 Locked in career mode until you have %d %s on your record. %s	生涯模式下锁定，需档案累计 %d 次 %s。%s
 %s, negative. You're not cleared to call for that yet.	%s，不行，你还没权限呼叫这项。
 Career mode is off	生涯模式已关闭
 You can turn it on the next time you go on duty.	你可以在下次值班时将其打开。
 You hold the top rank.	你已是最高警衔。
-Next: %s at %d points and %d shifts (you have %d and %d).	下一级：%s，需要 %d 分和 %d 个班次（你有 %d 分和 %d 个班次）。
+Next: %s at %d XP and %d shifts (you have %d and %d).	下一级：%s，需要 %d XP 和 %d 个班次（你有 %d XP 和 %d 个班次）。
 Rank	警衔
 Department	警局
-Where the go-on-duty page starts you.	上班报到页面会从这里派你出发。
+Your own department, until a transfer. You can work a shift for anyone.	这是你所属的部门，直到调职为止。你可以为任何部门执勤一个班次。
 Record	档案
-BOLO arrests %d. Assists %d. Reprimands %d.	协查通报逮捕 %d 次，支援 %d 次，训诫 %d 次。
 On file	已存档
 Own up to it	主动认错
 Rarely cleared, but the worst outcomes are less likely.	很少能完全免责，但最坏结果的可能性更小。
@@ -544,24 +533,22 @@ There's no room to park your patrol car here. It's parked for you as soon as the
 Take a patrol car from the station lot. LPDFR copies its look, and from your next shift a car like it is parked for you.	从警局停车场开一辆巡逻车。LPDFR 会复制它的外观，下一个班次会给你停一辆一样的。
 Got it: %s cars are built like this one now. Your patrol car (from the next shift), backup and transport will match it.	明白了：现在有 %s 辆车按这辆的样子生成。你的巡逻车（下个班次起）、支援车和押送车都会与它一致。
 This look is saved too: %s units now use %d looks.	这个涂装也保存了：%s 的单位现在使用 %d 种涂装。
-Dispatch: %s, %s is 10-8, in service. Stay safe out there.	调度：%s，%s 10-8，恢复执勤。注意安全。
 Copy %s, ten eight, in service in %s.	收到，%s，10-8，%s 恢复执勤。
 No duty weapons could be issued (see lpdfr.log).	无法发放执勤武器（参见 lpdfr.log）。
-%s opens the police menu. %s talks to people, %s pulls cars over, %s is your radio.	%s 打开警务菜单。%s 与人交谈，%s 拦车，%s 是电台。
-Sergeant: Good work today. Get some rest.	警佐：今天干得好。休息一下吧。
+%s: police menu. %s: pull over. %s: talk. %s: radio.	%s：警务菜单。%s：拦车。%s：交谈。%s：电台。
 Copy %s, ten seven. Good work today.	收到，%s，10-7，今天辛苦了。
 End of watch: %s	下班交接：%s
 Time on duty: %d:%02d	执勤时间：%d:%02d
 Arrests %d   Citations %d   Warnings %d	逮捕 %d   罚单 %d   警告 %d
 Calls %d   Pursuits %d   Stops %d	接警 %d   追捕 %d   拦停 %d
+Too short to count toward your probation.	时间太短，不计入你的察看期。
 Back in service.	恢复执勤。
 All units, officer down. %s, ten eight.	全体单位，有警员倒下。%s，10-8。
-You were taken to %s. Back in service.	你被送到了 %s，现已恢复执勤。
 All units, officer down. %s is at %s, ten eight.	全体单位，有警员倒下。%s 在 %s，10-8。
 You're out of uniform and still on duty. What you were dealing with was cleared.	你已脱下制服，但仍在执勤。你正在处理的事情已清空。
 Turn on "Park a patrol car for me" to start your shift with it.	打开“给我停放一辆巡逻车”，就能开着它开始班次。
-Colour	颜色
-The colours the game gives its own unmarked police cars. Pick the colour, then the car.	游戏给自己的便衣警车使用的颜色。先选颜色，再选车。
+Color	颜色
+The colors the game gives its own unmarked police cars. Pick the color, then the car.	游戏给自己的便衣警车使用的颜色。先选颜色，再选车。
 A marked car	有标记的汽车
 Your department's own patrol car, parked beside you.	你部门自己的巡逻车就停在你旁边。
 Your department's own patrol car.	你们部门自己的巡逻车。
@@ -602,7 +589,6 @@ No %s uniform could be loaded: you go on duty in your own clothes (see lpdfr.log
 Who you work for this shift: any police department, sheriff's office or the Highway Patrol. Their uniform, their cars, their backup.	本次班次你效力的单位：任意警察局、治安官办公室或公路巡警。他们的制服、他们的车辆、他们的支援。
 Choose for me	为我选择
 Uniform	制服
-Choose for me: a %s officer (Settings > Officer picks male or female).	帮我选：%s 的警员（在设置 > 警员里选择男或女）。
 Stay here	待在这里
 On: change into uniform and start right where you are. Off: you're taken to the %s station first.	开：换上制服，就在原地开始。关：先把你带到 %s 警局。
 On: start right where you are. Off: you're taken to the nearest station first (%s has no station of its own).	开：就在你所在的位置开始。关：你会先被带到最近的警局（%s 没有自己的警局）。
@@ -630,7 +616,6 @@ Flashlight	手电筒
 Pistol	手枪
 Issued: %s.	已配发：%s。
 Not issued: %s. The game didn't take them beside your own weapons, which were left alone.	未配发：%s。游戏没有把它与你的自带武器一起发放，你的自带武器保持原样。
-Your K17 has its weapon light.	你的 K17 已装上战术灯。
 Police Montagne	警用 Montagne
 Police Lowline	警用 Lowline
 Police Bison 1800	警用 Bison 1800
@@ -663,7 +648,7 @@ Bison 1800	Bison 1800
 Gauntlet	Gauntlet
 Black	黑
 Graphite	石墨色
-Grey	灰
+Gray	灰
 Silver	银
 White	白
 Slate blue	石板蓝
@@ -699,6 +684,8 @@ Start of shift	班次开始
 Your own clothes	你自己的衣服
 None: I'll take one from the lot	不用：我自己从停车场开一辆
 Who you work for this shift. Their uniform, their cars, their backup.	这次轮班你为谁工作。他们的制服，他们的汽车，他们的后援。
+Your first career shift makes this your department.	你的第一个生涯班次选了哪个部门，它就是你的部门。
+Your career department is %s, but you can work a shift for anyone.	你的生涯部门是 %s，但你可以为任何部门执勤一个班次。
 You go on duty as you are, with a badge and a duty weapon.	你照常执勤，带着徽章和执勤武器。
 What you wear on this shift.	你这个班次穿什么。
 Woman	女
@@ -707,10 +694,10 @@ Who's in the uniform.	谁来穿这身制服。
 Face	脸
 Show me another	给我看另一个
 Somebody else in the same uniform. You play the one you see.	换一个人穿同样的制服。你扮演的就是你看到的这个人。
-The car you see is the one you drive, in the colours of %s.	你看到的车就是你要开的车，使用 %s 的涂装。
+The car you see is the one you drive, in the colors of %s.	你看到的车就是你要开的车，使用 %s 的涂装。
 You start on foot. Get into any police car you find: it's yours for the shift.	你徒步开始。坐进找到的任何一辆警车，这个班次它就归你。
 There's no room for it here: it's parked at the nearest free curb when you start. %s	这里停不下：开始时它会停在最近的空路边。%s
-The colours the game gives its own unmarked police cars.	游戏给自己的便衣警车使用的颜色。
+The colors the game gives its own unmarked police cars.	游戏给自己的便衣警车使用的颜色。
 Start	开始
 Right here	就在这里
 At the %s station	在 %s 警局
@@ -721,7 +708,9 @@ Start shift	开始班次
 You start your shift on foot.	你徒步开始班次。
 You start your shift on foot: your car is parked near you.	你徒步开始班次：你的车停在附近。
 You start your shift at the wheel.	你坐在驾驶位上开始班次。
+Locked car	未解锁的车
 Pick a car you've unlocked first.	首先选择一辆你已解锁的汽车。
+Suspended: %d:%02d	停职中：%d:%02d
 Your officer is getting dressed	警员正在换装
 Bringing the car round	把车开过来
 Getting your gear	正在领取装备
@@ -733,8 +722,6 @@ Repairing your vehicle	修理你的车辆
 Getting it back on the road	马上就能重新上路
 Your vehicle is repaired.	你的车辆已修好。
 No vehicle to repair. Get in one, or stand near your patrol car.	没有车辆需要修理。坐进一辆，或者站在巡逻车附近。
-It's a wreck. Settings > Department vehicles > Swap my patrol car gets you a new one.	这辆车已经报废。设置 > 警局车辆 > 更换我的巡逻车，可以换一辆新的。
-It's a wreck: there's nothing left to repair.	这辆车已经报废，没法修了。
 Your car is still being put together. Try again in a moment.	你的车还在组装中。稍后再试一次。
 Stop the vehicle first.	先把车停下来。
 This version of the game can't repair vehicles.	此版本的游戏无法修理车辆。
@@ -746,14 +733,107 @@ You carry no weapon that takes ammo.	你没有携带需要弹药的武器。
 Your ammo is full already.	弹药已经是满的。
 Your ammo is full again.	弹药已补满。
 You and your car	你和你的车
+New patrol car	新的巡逻车
+Parked at the nearest curb with room.	停在最近的有空位的路边。
 Repair vehicle	修理车辆
-The car you're in, or your patrol car when you stand near it: damage, tyres, windows and dirt. Stop first.	修理你坐的车，或你身边的巡逻车：损伤、轮胎、车窗和污垢。先停车。
+The car you're in, or your patrol car when you stand near it: damage, tires, windows and dirt. Stop first.	修理你坐的车，或你身边的巡逻车：损伤、轮胎、车窗和污垢。先停车。
 Refill ammo	补充弹药
 Every weapon you carry, the taser too. Only in a vehicle.	补满你携带的所有武器，包括泰瑟枪。只能在车里使用。
 Refill health	补充生命值
 Brings you back to full health. Only in a vehicle.	将生命值补满。只能在车里使用。
+%s  ·  go 10-8 from the police menu when it's over	%s  ·  结束后在警察菜单选 10-8
+While you drive; also under Your car and gear. Change it in lpdfr.ini: radar_key.	驾驶时使用；“你的车辆与装备”里也有。可在 lpdfr.ini 里修改：radar_key。
+The page before or after	上一页或下一页
+Page Up, Page Down  /  %s, %s	Page Up、Page Down  /  %s、%s
+In the police menu: from one category straight to the next, and the same in Settings. Tab goes on to the next one too.	在警察菜单里：直接切换到相邻的分类，设置里也一样。Tab 键也可切到下一个。
+The motor pool	车队
+Pick a vehicle near you and a tow truck takes it away.	选择你附近的一辆车，拖车会把它拖走。
+Partners	搭档
+Every car that close to you stops and waits. Left and right set how far.	这个距离内的所有车都会停下等待。左右键调整距离。
+Backup and units	支援与单位
+Partner and K9 partner	搭档与警犬搭档
+The officer and the police dog who ride with you.	与你同车的警员和警犬。
+Calls and dispatch	警情与调度
+People and cases	人员与案件
+Nobody in front of you	你面前没有人
+People and plates you ran	你查询过的人员和车牌
+What dispatch had on them, this shift.	本班次调度台查到的信息。
+Takes it out, or puts it away. Shine it over the ground to find evidence.	取出或收起手电筒。照向地面可以找到证据。
+The speed of the cars ahead and behind you, with a tone over your alert speed. Keyboard: %s.	你前后车辆的速度，超过警报速度时会有提示音。键盘：%s。
+Reads the plates around you while the radar is on. A tone means a stolen car or a wanted owner.	雷达开启时读取你周围的车牌。提示音表示赃车或被通缉的车主。
+Shows the plate over the car. A stolen car or a wanted owner is always marked.	在车辆上方显示车牌。赃车或被通缉的车主始终会被标出。
+Your car and gear	你的车辆与装备
+Career and shift	生涯与班次
+On and off	开启与关闭
+Calls and patrol	警情与巡逻
+Things happen near you that nobody called in, like a speeder or a fight.	你附近会发生没人报警的事，比如超速或斗殴。
+You and your partners	你和你的搭档
+An officer of your department rides with you every shift.	你部门的一名警员每个班次都与你同车。
+Sound and voice	声音与语音
+Dispatch speaks out loud over the radio.	调度台会通过无线电出声说话。
+Your officer says your questions and your radio calls out loud.	你的警员会大声说出你的问题和无线电呼叫。
+Drivers, suspects and officers speak out loud. OFF: subtitles only.	司机、嫌疑人和警员会出声说话。关：仅显示字幕。
+Standard has the status bar, cards and panels. Bare shows only words, so you see more of the street.	标准：有状态栏、卡片和面板。极简：只有文字，让你看到更多街景。
+Miles per hour and feet, or kilometers per hour and meters.	英里/小时和英尺，或公里/小时和米。
+LPDFR's own panels, or the Wraith ARS 2X known from FiveM.	LPDFR 自己的面板，或 FiveM 上知名的 Wraith ARS 2X。
+Lights, traffic and stations	警灯、交通与警局
+Takes cars out of the way of units coming to you, where you aren't looking.	在你视线之外，为赶来的单位清开挡路的车辆。
+About and testing	关于与测试
+Drives three patrol cars past you and counts how often they lose speed. Start it on foot beside a road; it takes about two minutes.	让三辆巡逻车从你身边驶过，统计它们掉速的次数。请在路边步行时开始；大约需要两分钟。
+How often calls come and how far away, and what happens between them.	警情的频率和距离，以及两次警情之间会发生什么。
+Every %d min	每 %d 分钟
+On request	手动请求
+Who you play, and who rides with you.	你扮演谁，谁与你同车。
+Dispatch, voices, the microphone and how loud it all is.	调度台、语音、麦克风以及音量。
+Volume %d%%	音量 %d%%
+Sounds off	音效已关闭
+The look, prompts, units and the radar's size.	样式、提示、单位和雷达大小。
+Police lights on the street, traffic out of your units' way, and stations of your own.	街道上的警灯、为单位让路的车辆，以及你自己添加的警局。
+The version, who's playing, and tests to run when something looks wrong.	版本、在线玩家，以及出现问题时可运行的测试。
+Officers, medics, a transport or a tow truck, and the units with you.	警员、急救、押送车或拖车，以及与你在一起的单位。
+%d with you	%d 个在场
+The call you're on, a new one, other units who need a hand, and your status.	你当前的警情、新的警情、需要帮手的其他单位，以及你的状态。
+Call waiting	有警情等待
+On a call	处理警情中
+Available	可接警
+Who's in front of you, your prisoners, evidence, court and wanted people.	你面前的人、你的在押人员、证据、法院和被通缉的人。
+The MDT, radar, plate reader, repairs, ammo, health and other cars.	车载电脑、雷达、车牌读取器、维修、弹药、生命值和其他车辆。
+The cars of your department.	你所在部门的车辆。
+Radar on	雷达已开
+Your rank, your shift report and your file.	你的警衔、班次报告和档案。
+What your plugins add, and turning them on or off.	插件添加的功能，以及插件的开关。
+Calls, partners, sound, the screen, controls and your language.	警情、搭档、声音、画面、按键和语言。
+Update available	有可用更新
+LPDFR's menu	LPDFR 菜单
+Your own police dog: it rides with you, sniffs out drugs and brings runners down. Turn it on in Settings, or ask for it under Backup and units.	属于你的警犬：与你同车，能嗅出毒品，也能扑倒逃犯。在“设置”中开启，或在“支援与单位”里呼叫。
+Choose for me: a %s officer (male or female: Settings > You and your partners).	帮我选：%s 的警员（男或女：设置 > 你和你的搭档）。
+Evidence	证据
+A conviction on evidence you found is worth %d XP.	凭你找到的证据定罪可得 %d XP。
+XP: arrest %d, call %d, pursuit %d, citation %d, warning %d, stop %d, BOLO arrest %d, assist %d, commendation %d. You have %d BOLO arrests and %d assists.%s	XP：逮捕 %d、接警 %d、追捕 %d、罚单 %d、警告 %d、拦停 %d、协查通报逮捕 %d、支援 %d、嘉奖 %d。你有 %d 次协查通报逮捕和 %d 次支援。%s
 
 # ---- On the screen: status bar, cards, radar, plate reader ----
+Standard	标准
+Bare	极简
+On patrol	巡逻中
+New call	新警情
+En route	前往途中
+On scene	已到现场
+Busy	忙碌
+Code 3	三级响应
+1 unit with you	1 个单位与你同行
+%d units with you	%d 个单位与你同行
+%d in custody	%d 人在押
+Respond	出警
+You, on the radio	你（电台）
+You, to %s	你对%s
+Didn't catch that. Hold the button and say it again.	没听清。请按住按键再说一遍。
+One moment	请稍等
+Speak now	请讲
+Change	调整
+Back	返回
+Leave	离开
+Turn	旋转
+Next	下一个
 ON PATROL	巡逻中
 DISPATCH	调度
 EN ROUTE	途中
@@ -817,7 +897,7 @@ The radar is off.	雷达关闭了。
 Radar: no target ahead to lock.	雷达：前方没有可锁定的目标。
 Nobody is in it. Get out and call a tow truck to recover it.	没有人在里面。下车叫拖车来把它拖回来。
 Nobody is in it.	没有人在里面。
-Pull it over, and expect trouble: this is a felony stop.	拦停它，做好应对准备：这是重罪拦停。
+Pull it over, and expect trouble: this is a Code 5 stop.	拦停它，做好应对准备：这是重罪拦停。
 Pull it over and check who is driving.	拦停它，查明是谁在开车。
 Plate reader: Stolen car	车牌读取器：被盗汽车
 Plate reader: Wanted owner	车牌读取器：通缉车主
@@ -853,11 +933,12 @@ TOW  ·  %s  ·  %s	拖车 · %s · %s
 Dispatch: no tow truck available right now.	调度：目前没有拖车。
 A tow truck is already on its way.	一辆拖车已经在路上。
 Look at the vehicle to tow (within 30 m), then call the tow truck.	看向要拖走的车（30 米内），然后呼叫拖车。
-Dispatch: that vehicle is too long for the flatbed.	调度：该车辆对于平板车来说太长。
+That vehicle is too long for the flatbed.	该车辆太长，平板拖车装不下。
 %s, negative, no tow available at this time.	%s，不行，现在没有可用的拖车。
-Dispatch: a tow truck is on its way, %s out.	调度：拖车正在路上，距离 %s。
 Copy %s, tow truck en route to %s, E T A %d minute%s.	收到 %s，拖车正在前往 %s 的途中，预计到达时间 %d 分钟%s。
 I need a tow truck at my location.	我的所在地需要一辆拖车。
+Copy %s, tow is cancelled.	收到，%s，拖车已取消。
+Too late to cancel: the vehicle is on the truck.	来不及取消了：车辆已经在拖车上。
 Get out and look at the vehicle to tow.	下车查看要拖走的车辆。
 Get out of your car first, then call the tow truck.	先下车，然后叫拖车。
 No vehicle to tow within 45 m (police cars and your own can't be towed).	45 米内没有可拖的车辆（警车和你的车不能拖）。
@@ -871,16 +952,13 @@ Tow cancelled: you took the vehicle.	拖车取消：你带走了车辆。
 Tow cancelled: someone is at the wheel of the vehicle again.	拖车被取消：有人再次驾驶车辆。
 The tow truck has arrived.	拖车已经到了。
 %.0f m from its place, speed %.1f, %.0f s without getting nearer, %.0f s of %.0f on the road	距其位置 %.0f m，速度 %.1f，%.0f s 不靠近，%.0f s 在路上 %.0f
-The tow truck is loading the vehicle.	拖车正在装载车辆。
 The tow truck couldn't load the vehicle and is leaving without it.	拖车无法装载车辆，因此空着离开。
-The tow truck is taking the vehicle away.	拖车正在将车辆拖走。
 Tow truck	拖车
 Tow is loaded up and clear of the scene.	拖车已装好并离开现场。
-Tow truck en route  %s	拖车正在途中 %s
+scene %s	现场 %s
+Tow truck %s	拖车 %s
 Tow truck hooking up	拖车挂接
-Tow truck loading the vehicle	拖车正在装载车辆
-Tow truck securing the vehicle	拖车固定车辆
-Tow truck leaving	拖车离开
+Tow truck loading	拖车正在装车
 Two people on the corner broke it up as you showed up.	你赶到时，拐角处那两个人已经散开了。
 2 Adam 7	2 亚当 7
 4 David 12	4 大卫 12
@@ -900,6 +978,9 @@ All units, we're getting 911 calls: two-vehicle collision in %s.	所有单位，
 911: collision in %s.	911：%s 发生碰撞。
 Copy %s, code four on that collision.	收到 %s，关于该碰撞的处置完毕。
 %d car(s) of traffic taken out of the way; %d in the way left alone (%d kept by LPDFR, a mission or you, %d emergency, %d long or towing, %d with nobody driving, %d with somebody's aboard, %d off the road)%s	%d 辆汽车被疏导； %d 在路上（%d 由 LPDFR 保留，任务或你，%d 紧急情况，%d 长途或拖车，%d 无人驾驶，%d 有人在车上，%d 离开道路）%s
+Pages	页面
+Strong case	有力的案件
+%d strong cases	%d 个有力的案件
 
 # ---- The laptop (MDT) ----
 Go on duty first to use the MDT.	先开始执勤才能使用车载电脑。
@@ -1033,6 +1114,390 @@ No cases yet	暂无案件
 Book someone at the station (or have a transport take them) and their case comes up a few minutes later.	在警察局收押某人（或让押送车带走），几分钟后案件就会立案。
 Awaiting the hearing.	等待听证会。
 %sCharges: %s%s	%s罪名：%s%s
+%s (got away)	%s（已逃脱）
+Stopped on foot	步行时被拦停
+It came from a police officer.	来自一名警察。
+Not fired from a gun you have.	不是由你手上的枪击发的。
+No match with the DNA you've taken.	与你采集的DNA不吻合。
+No match on the blood.	血迹没有吻合结果。
+Some casings came from a police gun.	部分弹壳出自警用枪支。
+No match on the casings.	弹壳没有吻合结果。
+No match on the gun.	枪上没有吻合结果。
+No match on the knife.	刀上没有吻合结果。
+No match on the weapon.	凶器上没有吻合结果。
+No match on what they touched.	被碰过的东西没有吻合结果。
+Fired from this gun: %s.	由这把枪击发：%s。
+The casings were fired from %s's gun.	弹壳出自%s的枪。
+The casings were fired from the gun you have.	弹壳出自你手上的那把枪。
+It's their blood.	是此人的血。
+The blood is from %s.	血迹来自%s。
+Their DNA is on it.	上面有此人的DNA。
+The DNA on the gun is from %s.	枪上的DNA来自%s。
+The DNA on the knife is from %s.	刀上的DNA来自%s。
+The DNA on the weapon is from %s.	凶器上的DNA来自%s。
+The DNA from the scene is from %s.	现场的DNA来自%s。
+%s, the lab called.	%s，化验室来电。
+The rest is with your evidence.	其余的在你的证据里。
+Outstanding warrant	未执行的逮捕令
+Stolen vehicle report	车辆被盗报告
+Their driving record	驾驶记录
+No license on file.	没有驾照记录。
+License: %s.	驾照：%s。
+The 911 call	911 报警电话
+The chase on the radio log	无线电记录中的追捕
+The medic's report	急救员的报告
+An officer was hurt.	一名警员受伤。
+Somebody was hurt.	有人受伤。
+The coroner's report	验尸官的报告
+Somebody died.	有人死亡。
+Breath test	酒精检测
+BAC %.3f, over the limit.	血液酒精浓度 %.3f，超过上限。
+They failed it.	测试未通过。
+They refused it.	拒绝接受测试。
+It wasn't clear.	结果不明确。
+Seen running from the police	有人看见其逃离警察
+Seen attacking an officer	有人看见其袭击警员
+Seen attacking somebody	有人看见其袭击他人
+Seen firing a gun	有人看见其开枪
+Seen with a gun in their hand	有人看见其手持枪支
+Seen with a weapon in their hand	有人看见其手持武器
+Seen at the wheel of it	有人看见其驾驶该车
+Seen driving	有人看见其驾车
+Seen by an officer	被警员目击
+Another officer	另一名警员
+They saw it too.	这名警员也看见了。
+Body camera video	执法记录仪录像
+What the lab says	化验室的结论
+A DNA sample	DNA样本
+The gun they dropped	其丢下的枪
+The weapon they dropped	其丢下的武器
+A breath test	酒精检测
+A pat down	搜身
+A search of their car	搜查其车辆
+An admission	本人承认
+What a witness says	证人的证词
+What's at the scene	现场的物证
+What the caller says	报警人的说法
+Only your word	只有你的一面之词
+Their DNA sample	其DNA样本
+The lab can compare it with the blood you found.	化验室可以与你找到的血迹比对。
+The lab can compare it with what you found.	化验室可以与你找到的东西比对。
+The lab can look for it on the gun you bagged.	化验室可以在你收走的枪上查找。
+The lab can look for it on the weapon you bagged.	化验室可以在你收走的武器上查找。
+Casings back in %d:%02d	弹壳结果还需 %d:%02d
+DNA back in %d:%02d	DNA结果还需 %d:%02d
+Bag the pistol	收走手枪
+Revolver	左轮手枪
+Bag the revolver	收走左轮手枪
+Shotgun	霰弹枪
+Bag the shotgun	收走霰弹枪
+Submachine gun	冲锋枪
+Bag the submachine gun	收走冲锋枪
+Rifle	步枪
+Bag the rifle	收走步枪
+Gun	枪
+Bag the gun	收走这把枪
+Taser	泰瑟枪
+Bag the taser	收走泰瑟枪
+Knife	刀
+Bag the knife	收走刀
+Blunt weapon	钝器
+Bag the weapon	收走武器
+Drops of blood	血滴
+Swab the blood	擦取血迹样本
+Shotgun shells	霰弹弹壳
+Bag the shells	收走霰弹弹壳
+Shell casings	弹壳
+Bag the casings	收走弹壳
+Paper cup	纸杯
+Bag the paper cup	收走纸杯
+Cigarette butt	烟头
+Bag the cigarette butt	收走烟头
+Evidence near you: switch on your flashlight	附近有证据：打开手电筒
+Evidence near you: take out your flashlight	附近有证据：取出手电筒
+Evidence near you: look over the scene	附近有证据：查看现场
+Evidence near you: shine your light over the ground	附近有证据：用手电照一照地面
+Evidence within %s of you: shine your light over the ground	%s 内有证据：用手电照一照地面
+Evidence near you: look ahead of you	附近有证据：看你前方
+Evidence near you: look on your right	附近有证据：看你右侧
+Evidence near you: look behind you	附近有证据：看你身后
+Evidence near you: look on your left	附近有证据：看你左侧
+Evidence marked: walk up to it and bag it	证据已标记：走过去收走
+%d pieces of evidence marked: walk up and bag them	已标记 %d 件证据：走过去收走
+What they threw away is marked on your map	其丢弃的东西已标在地图上
+Put your flashlight away	收起手电筒
+Switch on your flashlight	打开手电筒
+Take out your flashlight	取出手电筒
+Your flashlight is away already.	手电筒已经收起了。
+Get out of your car to use your flashlight.	下车后才能使用手电筒。
+Your hands are full.	你腾不出手。
+You don't have a flashlight with you: your station's armory has one.	你没带手电筒：警局的军械库里有。
+You only collect evidence in career mode.	只有在生涯模式中才收集证据。
+Walk up to the evidence first.	先走到证据旁边。
+There's nothing to bag here.	这里没有可收走的东西。
+Not now: it isn't safe yet.	现在不行：还不安全。
+Nothing right here. Look further around with your flashlight.	这里没有。用手电再往周围找找。
+Skid marks	刹车痕
+Photograph the skid marks	拍下刹车痕
+Tire marks	轮胎印
+Photograph the tire marks	拍下轮胎印
+Broken glass	碎玻璃
+Photograph the broken glass	拍下碎玻璃
+Tire iron	撬胎棒
+Bag the tire iron	收走撬胎棒
+Torn page	撕下的纸页
+Bag the torn page	收走撕下的纸页
+Broken bottle	破酒瓶
+Bag the broken bottle	收走破酒瓶
+Pry marks	撬痕
+Photograph the pry marks	拍下撬痕
+Loose round	散落的子弹
+Bag the loose round	收走散落的子弹
+Torn bag	撕破的包
+Photograph the torn bag	拍下撕破的包
+Phone on a tripod	三脚架上的手机
+Bag the phone	收走手机
+Cut security tags	剪断的防盗标签
+Bag the security tags	收走防盗标签
+Sandwich wrapper	三明治包装纸
+Bag the wrapper	收走包装纸
+Crowbar	撬棍
+Bag the crowbar	收走撬棍
+Bag of cash	一袋现金
+Bag the cash	收走现金
+Alarm cable	警报器线缆
+Photograph the alarm cable	拍下警报器线缆
+Funeral program	葬礼流程单
+Bag the program	收走流程单
+Speaker	音箱
+Photograph the speaker	拍下音箱
+Broken phone	摔坏的手机
+Bag the broken phone	收走摔坏的手机
+Cardboard sign	纸板牌
+Bag the cardboard sign	收走纸板牌
+Cup of coins	装硬币的杯子
+Take a look at the cup	看看这个杯子
+Scrap of cloth	碎布片
+Bag the scrap of cloth	收走碎布片
+Handwritten sign	手写的牌子
+Take a look at the sign	看看这块牌子
+Spray can	喷漆罐
+Bag the spray can	收走喷漆罐
+Brick with a note	绑着纸条的砖头
+Bag the brick	收走砖头
+Cigarette ends	几个烟头
+Bag the cigarette ends	收走这些烟头
+Bank card	银行卡
+Bag the bank card	收走银行卡
+Sunflower shells	葵花子壳
+Bag the sunflower shells	收走葵花子壳
+Torn dollar bill	撕破的一美元钞票
+Bag the torn bill	收走撕破的钞票
+Broken beer glass	打碎的啤酒杯
+Bag the broken glass	收走碎玻璃
+Dented microphone	凹陷的麦克风
+Bag the microphone	收走麦克风
+Knocked-over lamp	被撞倒的台灯
+Photograph the lamp	拍下台灯
+Job offer	录用通知
+Take a look at the job offer	看看录用通知
+Backpack	背包
+Look through the backpack	翻看背包
+Orange vest	橙色背心
+Bag the vest	收走背心
+Staff schedule	员工排班表
+Take a look at the schedule	看看排班表
+Little plastic bags	小塑料袋
+Bag the little plastic bags	收走小塑料袋
+Foil wrappers	锡纸包装
+Take a look at the wrappers	看看这些包装
+Pill bottle	药瓶
+Take a look at the pill bottle	看看药瓶
+Glucose meter	血糖仪
+Take a look at the meter	看看血糖仪
+Footprints	脚印
+Photograph the footprints	拍下脚印
+Notebook	笔记本
+Take a look at the notebook	看看笔记本
+Bag of groceries	一袋杂货
+Take a look at the groceries	看看这袋杂货
+Empty wallet	空钱包
+Bag the wallet	收走钱包
+Stolen bag	被盗的包
+Take the stolen bag	拿走被盗的包
+Lost shoe	丢失的鞋
+Bag the shoe	收走鞋子
+Empty gun case	空枪盒
+Bag the gun case	收走枪盒
+Loose boards	松动的木板
+Photograph the boards	拍下木板
+Cut cable	被剪断的线缆
+Photograph the cable	拍下线缆
+Burnt patch	烧焦的痕迹
+Photograph the burnt patch	拍下烧焦的痕迹
+Signs of a disturbance	骚乱的痕迹
+Photograph the mess	拍下现场
+Scuff marks	擦痕
+Photograph the scuff marks	拍下擦痕
+Spilled drinks	打翻的饮料
+Something left behind	遗留的东西
+Take a closer look	凑近看看
+Bag what they threw away	收走其丢弃的东西
+Baggies of drugs	几小袋毒品
+Bag of drugs	一袋毒品
+Drug pipe	吸毒管
+Somebody's wallet	别人的钱包
+Thrown out: %s.%s	被驳回：%s。%s
+1 charge	1项指控
+Hearing in %d:%02d	%d:%02d后开庭
+The hearing is about to start	即将开庭
+There's no case left without a charge that stands.	没有一项指控成立，案件终结。
+The evidence	证据
+Everything that went to court with them.	随案移交法庭的全部证据。
+Prior arrests	前科
+A record makes the sentence worse.	有前科会加重判决。
+You're told how it went as soon as it's over.	庭审一结束你就会收到结果。
+The judge decides on every charge by itself.	法官会逐项裁定每一项指控。
+The case	案件
+Still at the lab	仍在化验
+What the lab finds after the hearing doesn't count any more.	开庭之后才出的化验结果不再算数。
+A match makes the case stronger.	比对吻合会让案件更有力。
+Not back before the hearing	开庭前出不了结果
+Back before the hearing	开庭前能出结果
+What stood	成立的指控
+Thrown out	被驳回
+%s What would have helped: %s.	%s本可以帮上忙的：%s。
+This case isn't there any more	这个案件已不存在
+Go back for the others.	返回查看其他案件。
+Convicted	已定罪
+Not one charge stood	没有一项指控成立
+Decided	已判决
+Waiting for the hearing	等待开庭
+Thin	薄弱
+Fair	一般
+Strong	有力
+Airtight	铁证如山
+The judge took your word for it.	法官相信了你的说法。
+The gun with their DNA on it settled it.	沾有其DNA的枪一锤定音。
+The gun settled it.	那把枪一锤定音。
+The knife with their DNA on it settled it.	沾有其DNA的刀一锤定音。
+The knife settled it.	那把刀一锤定音。
+The weapon with their DNA on it settled it.	沾有其DNA的凶器一锤定音。
+The weapon settled it.	那件凶器一锤定音。
+The casings from their gun settled it.	出自其枪支的弹壳一锤定音。
+The casings settled it.	弹壳一锤定音。
+Their blood at the scene settled it.	现场留下的血迹一锤定音。
+Their DNA at the scene settled it.	现场留下的DNA一锤定音。
+What you found settled it.	你找到的东西一锤定音。
+What you found at the scene settled it.	你在现场找到的东西一锤定音。
+What the witnesses said settled it.	证人的证词一锤定音。
+They had admitted it.	当事人已经承认。
+The body camera video settled it.	执法记录仪录像一锤定音。
+The judge believed what you saw.	法官相信你亲眼所见。
+The breath test settled it.	酒精检测一锤定音。
+The field sobriety test settled it.	现场清醒度测试一锤定音。
+What was on file settled it.	档案记录一锤定音。
+There was enough to back it up.	证据足够支持。
+There was nothing behind it.	没有任何证据支持。
+There was only your word for it.	只有你的一面之词。
+There was too little to back it up.	支持的证据太少。
+What there was didn't convince the judge.	现有证据没能说服法官。
+The defense got it thrown out on a technicality.	辩方以程序问题为由使其被驳回。
+1 item	1件证据
+At the lab	化验中
+The lab found a match	化验结果吻合
+The lab found no match	化验结果不吻合
+There's no hearing without them.	当事人已不在，不会开庭。
+What you have still counts if you catch them.	如果抓到此人，这些证据仍然有效。
+The lab is comparing it. The answer comes over the radio.	化验室正在比对。结果会通过电台告知。
+The lab compares it with the DNA samples and the guns you have. The answer comes over the radio.	化验室会与你手上的DNA样本和枪支比对。结果会通过电台告知。
+The more there is behind a charge, the harder it is for a judge to throw it out.	指控背后的证据越多，法官就越难驳回。
+What you find and what people tell you is kept here.	你找到的东西和人们告诉你的话都保存在这里。
+Where it comes from	证据从哪里来
+On people and in their cars	人身上和车里
+What you find on somebody goes into their case by itself, and so does what the breathalyzer says.	在某人身上找到的东西会自动归入其案件，酒精检测结果也一样。
+Pat them down and search the car.	搜身并搜查车辆。
+On the ground	地面上
+Guns, casings and blood lie where it happened. With your light on them they get a marker: walk up and pick them up.	枪支、弹壳和血迹会留在事发地点。用手电照到时会出现标记：走过去捡起来。
+Shine your flashlight over the scene.	用手电照一照现场。
+What people say	人们的说法
+Ask what happened. Somebody who admits it makes your case.	询问事情经过。有人承认，案子就成了。
+The caller, witnesses, the suspect.	报警人、证人、嫌疑人。
+The lab	化验室
+The lab compares the sample with blood and with things that were touched. It takes a minute or two.	化验室会把样本与血迹和被碰过的东西比对。需要一两分钟。
+Take a DNA sample of somebody in custody.	给在押人员采集DNA样本。
+No charges	无指控
+Evidence counts in career mode, where a judge looks at it.	证据在生涯模式中有效，由法官审查。
+Evidence is off	证据功能已关闭
+It's turned off in lpdfr.ini.	已在lpdfr.ini中关闭。
+Open cases	未结案件
+No charges against them yet.	目前还没有对其提出指控。
+%s. What would help: %s	%s。有帮助的证据：%s
+Nobody's yet	尚无归属
+You don't know whose it is yet.	还不知道是谁的。
+Under way	进行中
+With the court	已移交法庭
+Heard	已开庭
+How it went is under Court cases.	结果见“法院案件”。
+Handed in when they were booked. The hearing is under Court cases.	收押时已移交。庭审见“法院案件”。
+No hearing	不会开庭
+Go back for the ones you have.	返回查看现有的。
+Take a DNA sample	采集DNA样本
+A swab from the inside of their cheek. The lab compares it with the blood and the things that were touched, and calls you in a minute or two.	用棉签擦拭口腔内侧。化验室会与血迹和被碰过的东西比对，一两分钟后呼叫你。
+There's nothing to compare it with yet.	目前还没有可以比对的东西。
+They're booked, and this went to court with them. The hearing is under Court cases.	此人已收押，证据随案移交法庭。庭审见“法院案件”。
+The judge has decided: nothing more goes in.	法官已作出裁决：不再接受新证据。
+What comes in before the hearing still counts.	开庭前补充的证据仍然有效。
+They're dead	此人已死亡
+They got away	此人已逃脱
+A judge looks at every charge by itself and at what backs it up. What nothing backs up is thrown out.	法官会逐项审查指控及其证据。没有证据支持的指控会被驳回。
+No charges yet	尚无指控
+They're charged with what they did in front of you. You can add charges yourself on their page.	当着你的面做的事会自动成为指控。你也可以在其页面自行添加指控。
+A case needs a charge that the evidence belongs to.	案件需要有与证据对应的指控。
+What would help	有帮助的证据
+You can still get this.	你仍然可以取得。
+Search them, ask them, add a charge.	搜身、询问、添加指控。
+What you find on them and what people tell you is listed here.	在其身上找到的东西和人们告诉你的话都列在这里。
+They were booked without any.	收押时没有任何证据。
+Pat them down, search their car and ask what happened.	搜身、搜车，并询问事情经过。
+Just now	刚刚
+1 minute ago	1分钟前
+%d minutes ago	%d分钟前
+It isn't there any more	已不存在
+Where	地点
+Found	发现地点
+When	时间
+The answer comes over the radio, also after they're booked.	结果会通过电台告知，收押之后也一样。
+That's hard to argue with in court.	这在法庭上很难辩驳。
+It's from somebody else.	这是别人留下的。
+In the case against %s	%s的案件
+Everything there is against them.	对其不利的全部证据。
+It isn't theirs after all	其实不是此人的
+Out of their case again.	从其案件中移出。
+The lab can tell whose it is	化验室能查出是谁的
+Take the sample once they're in custody and next to you: it's on their page.	等此人被羁押并在你身边时采样：见其页面。
+It needs a DNA sample to compare it with.	需要DNA样本进行比对。
+Whose is it?	是谁的？
+Put it into their case.	归入其案件。
+There's no open case	没有未结案件
+Then you can say whose it is, right here.	届时你可以在这里指定归属。
+The people you stop or arrest are listed here.	你拦停或逮捕的人会列在这里。
+Lab	化验室
+Case against %s	%s的案件
+Nothing backs this up yet	目前没有证据支持
+What would help: %s	有帮助的证据：%s
+1 open case	1个未结案件
+%d open cases	%d个未结案件
+%s%d at the lab	%s%d件化验中
+A judge will throw this out	法官会驳回
+A judge would most likely throw this out	法官很可能会驳回
+This could go either way in court	在法庭上胜负难料
+This should hold up in court	在法庭上应该站得住脚
+Hard to argue with in court	在法庭上很难辩驳
+In their case	在此人的案件中
+For their case	归入此人的案件
+Nothing right here. Look further around.	这里没有。再往周围找找。
+Blood on the ground	地上的血迹
 
 # ---- People: stops, arrests, searches ----
 Speeding	超速行驶
@@ -1056,8 +1521,8 @@ Fleeing	逃跑
 Not stopped	没有停止
 In custody (in your car)	拘留（在你的车里）
 Suspect	嫌疑人
-Felony stop: in the car	重罪拦停：在车内
-Felony stop: hands up	重罪拦停：举起手来
+Code 5 stop: in the car	重罪拦停：在车内
+Code 5 stop: hands up	重罪拦停：举起手来
 Driving on to a better place to stop	继续行驶到更好的停车地点
 Pulling over	靠边停车
 Pulled over	已靠边停车
@@ -1077,7 +1542,6 @@ Pull %s over first.	先让 %s 靠边停车。
 """Walk towards me, slowly! Keep your hands up!"""	“慢慢朝我走过来！手举起来！”
 """Get down on your knees!"""	“跪下！”
 %s, %s %s comes back	%s，%s %s 回来了
-Dispatch: %s %s has an ACTIVE WARRANT for %s.	调度：%s %s 正因 %s 被有效通缉。
 You found a weapon: grounds for an arrest.	你发现了一件武器：逮捕的理由。
 You found contraband: grounds for an arrest.	你发现违禁品：逮捕的理由。
 Pat down: %s	搜身：%s
@@ -1099,10 +1563,9 @@ OCT	十月
 NOV	十一月
 DEC	十二月
 There is no vehicle to run.	没有可查询的车辆。
-%s, vehicle comes back registered to %s	%s，车辆查询结果：登记在 %s 名下。
-Dispatch: the vehicle is reported stolen. Treat the driver as a felony suspect.	调度：该车被报失窃。把司机当作重罪嫌疑人处理。
+Registered to %s.	登记在 %s 名下。
 Be advised, the registered owner is wanted: %s.	请注意，登记车主已被通缉：%s。
-Dispatch: the registered owner is wanted: %s. Check who is driving.	调度：登记车主已被通缉：%s。请确认谁在开车。
+Check who is driving.	请确认是谁在开车。
 Plate reader: %s. %s	车牌读取器：%s。 %s
 There is no vehicle to search.	没有可搜查的车辆。
 Get out of your car to search the vehicle.	先下车才能搜车。
@@ -1116,18 +1579,15 @@ Over the legal limit (0.08).	超过法定上限（0.08）。
 Under the limit.	未超限。
 No alcohol.	未检出酒精。
 Booked: %s	已收押登记：%s
-%s was booked at %s.	%s 已在 %s 收押登记。
 %s, copy, %s booked at %s.	%s，收到，%s 在 %s 收押。
+Unregistered vehicle	车辆未登记
 Write a citation	开具罚单
-Violation	违法行为
-Pick what the citation is for.	选择罚单事由。
-Hand over the citation	递交罚单
 Write the ticket and let the person go.	开完罚单就放人。
-Citation for %s: %s.	%s 的罚单：%s。
+%s was cited and released: %s.	%s 已被开罚单并释放：%s。
 Questions	问题
 Ask and hear the answer.	询问并聆听答案。
 %d added charges is the most for one person. Take one off first.	%d 条附加罪名已达单人上限，先移除一条。
-They aren't with you any more	他们不再和你在一起了
+They aren't with you anymore	他们不再和你在一起了
 It's only your word: a judge may throw it out.	这只是你的话：法官可能会驳回它。
 You have nothing to back it up: a judge will throw it out, and may report you.	你没有任何证据支持它：法官会驳回它，并可能举报你。
 What you have on them backs it up.	你身上的东西可以证明这一点。
@@ -1142,10 +1602,8 @@ Nothing on file	档案中没有任何内容
 Booked like this, they're released at the station. Add a charge below.	这样收押的话，他们会在警察局被释放。请在下方添加罪名。
 You haven't run their name for warrants yet. You can add a charge below.	你还没查过他们的通缉令。可以先在下方添加罪名。
 You added this. Select it to take it off.%s	你添加了这个。选择它以将其取下。%s
-On file from what happened.	所发生的事情已记录在案。
 Add a charge	添加罪名
 No vehicle with a free back seat next to %s.	%s 旁边没有空着后排座位的车。
-You take %s by the arm.	你抓住 %s 的手臂。
 %s waits here.	%s 在这里等着。
 %s follows you.	%s 跟着你。
 You take the cuffs off %s. They're still detained.	你解开了 %s 的手铐，但他们仍被拘留。
@@ -1178,12 +1636,13 @@ Move to a safer place	移到更安全的地方
 Order out	命令下车
 Run the plate	查询车牌
 Walk back to me	走回我这边
+They're too far off to cuff.	他们离得太远，没法上铐。
 Stay there	待在那
 Get on your knees	跪下
 Cuff	上手铐
 Pat down	搜身
 Take out	带出车外
-Let go	松手
+Let go of the arm	松开手臂
 Drag	拖拽
 Uncuff	解铐
 Put in vehicle	放入车辆
@@ -1193,9 +1652,11 @@ Nothing on file: booked like this, they'd be released.	没有任何记录：像�
 Nothing on file that you know of yet.	档案中尚无任何你所知的信息。
 Book suspect	收押嫌疑人
 You're at the station.	你到警察局了。
+They haven't been searched yet.	还没有搜过他们的身。
+Their name hasn't been run yet.	还没有查过他们的姓名。
 There's a car right here.	这里有一辆车。
 Hand them over and stay on patrol.	把他们交出来并继续巡逻。
-Order out of the vehicle	命令下车
+Their car is still here.	他们的车还在这里。
 High-risk stop: get them out where you can see their hands.	高风险拦停：让他们下车，待在你能看见双手的位置。
 Arrest: evading	逮捕：驾车逃逸
 They fled from you in a vehicle.	他们乘车逃离了你。
@@ -1225,6 +1686,9 @@ Something about the way they hold their jacket.	他们抓夹克的动作不太�
 They seem nervous.	他们看起来很紧张。
 They keep glancing at the car.	他们不断地看汽车。
 They were driving without a valid license.	他们在没有有效驾照的情况下驾驶。
+The registration isn't valid.	车辆登记无效。
+There's no insurance on the car.	这辆车没有保险。
+Or leave it at a warning.	或者警告一下就行。
 Let go with a warning	警告后放行
 They're clean. A warning will do.	他们很干净。一个警告就可以了。
 Release	放行
@@ -1232,9 +1696,8 @@ Nothing on them. Let them go.	他们身上什么也没有。让他们走吧。
 Call medic (hospital)	呼叫急救（送医院）
 Failed to yield	未让行
 Fled from a stop	拦停后逃逸
-You signalled %s to pull over.	你示意 %s 靠边停车。
+You signaled %s to pull over.	你示意 %s 靠边停车。
 Copy %s, show you ten eleven, traffic stop in %s.	收到 %s，10-11，%s 交通拦停。
-You stopped %s.	你拦停了 %s。
 They aren't at the wheel of a car you've stopped.	他们没坐在你拦停车辆的方向盘前。
 They're still pulling over.	他们还在靠边停车。
 Their car won't drive.	他们的车开不了。
@@ -1255,6 +1718,7 @@ They can't drive on.	他们无法继续行驶。
 They can't hear you from here.	他们在这里听不到你的声音。
 Driver, that's good right there. Stop the vehicle.	司机，那里很好。停车。
 That's good right there. Stop the car.	就在那里挺好，停车。
+%s was cited and released, on foot: %s. Their car is being towed.	%s 已被开罚单并步行释放：%s。他们的车正被拖走。
 %s was cited and released, on foot: their car is being towed.	%s 已被开罚单并步行释放：他们的车正被拖走。
 %s was released, on foot: their car is being towed.	%s 已步行释放：他们的车正被拖走。
 %s was cited and released.	%s 已被开罚单并释放。
@@ -1263,7 +1727,6 @@ Copy %s, one in custody.	收到 %s，一份已被拘留。
 Order %s out of the vehicle first.	先命令 %s 下车。
 %s has %s in cuffs and is bringing them to you, %s away.	%s 已给 %s 戴上手铐，正带他们过来，距离 %s。
 %s has %s in cuffs: they're in your custody.	%s 已给 %s 戴上手铐：现在由你看管。
-%s is under arrest.	%s 被捕了。
 That car is gone.	那辆车不见了。
 MDT: %s is reported stolen.	车载电脑：%s 据报告被盗。
 MDT: the owner of %s is wanted: %s.	车载电脑：%s 的车主被通缉：%s。
@@ -1282,7 +1745,7 @@ Pursuit	追捕
 Request pursuit units	请求追捕支援
 Police cars nearby join the chase.	附近的警车也加入追捕。
 I need more units on this pursuit!	我需要更多单位支援追捕！
-Felony stop	重罪拦停
+Code 5 stop	重罪拦停
 They walk towards you and stop a few steps short, hands up.	他们朝你走来，停了几步，举起双手。
 They stop where they are, hands up and facing you.	他们停在原地，举起双手面向你。
 They get down where they are (hands up if they can't).	他们就地蹲下（不行就举手）。
@@ -1301,7 +1764,6 @@ The person gets out and waits beside it.	那人下了车，在旁边等着。
 Look through the car and the trunk.	仔细查看汽车和后备箱。
 Tow the vehicle	拖走车辆
 A tow truck comes and takes their car away.	一辆拖车来了，把他们的车拖走了。
-Ask for identification	索要身份证件
 Check their ID and run their name for warrants.	核对证件并查询其名字是否有通缉令。
 Where they're going, drinking, anything illegal...	他们去哪里，喝酒，做任何非法的事情......
 Their hands, their clothes, their car: anything that fits the call.	他们的手、他们的衣服、他们的汽车：任何符合要求的东西。
@@ -1309,7 +1771,7 @@ Test their blood alcohol.	检测他们的血液酒精浓度。
 Order the person to raise their hands.	命令此人举起双手。
 Search the person for weapons and contraband.	搜查此人是否有武器和违禁品。
 Call a medic for them	为他们叫救护车
-An ambulance takes them to hospital with a police escort; they're booked there.	救护车会在警车护送下把他们送进医院；在那里为他们办理登记。
+An ambulance takes them to the hospital with a police escort; they're booked there.	救护车会在警车护送下把他们送进医院；在那里为他们办理登记。
 An ambulance for this person.	为这个人准备一辆救护车。
 Decide	决定
 Arrest	逮捕
@@ -1317,7 +1779,6 @@ Take the person into custody. They follow you.	将该人拘留。他们跟着你
 What you'd arrest them for. Add your own.	你逮捕他们的罪名。可自行添加。
 Pick a violation and write a ticket.	选择违规行为并开具罚单。
 No ticket this time.	这次不开罚单。
-You gave %s a verbal warning.	你给了 %s 口头警告。
 End the stop and let the person go.	结束拦停并放行。
 What they'll be booked for. Add your own.	他们的收押罪名。可自行添加。
 Hold them by the arm: they walk at your side wherever you go.	握住他们的手臂：无论你走到哪里，他们都会陪伴在你身边。
@@ -1326,7 +1787,6 @@ They wait where they are.	他们在原地等待。
 Put in the nearest vehicle	放进最近的车辆
 Seat them in the back of the car beside them.	让他们坐在旁边车辆的后座。
 Take the cuffs off. They stay detained until you let them go.	把手铐取下来。他们会一直被拘留，直到你释放他们为止。
-Owner, registration, insurance and stolen check of their car.	车辆的车主、登记、保险和失窃情况。
 Place in your vehicle	押进你的车
 Seat the suspect in the back of your vehicle.	让嫌疑人坐在车后座上。
 No free seat in your vehicle.	你的车上没有空闲座位。
@@ -1490,6 +1950,8 @@ Valid	有效的
 Suspended	已吊销
 Expired	已过期
 None	没有任何
+What you had on it before you undid it all.	恢复你全部撤销之前车上的配置。
+Put my picks back	恢复我的选择
 Unknown male	未知男性
 Unknown female	未知女性
 Unregistered	未注册
@@ -1499,6 +1961,20 @@ Resisting arrest (fled on foot)	拒捕（步行逃跑）
 DUI (BAC %.3f)	酒后驾车 (BAC %.3f)
 Possession of contraband	持有违禁品
 No charges on file (released at the station)	没有罪名记录（在警察局释放）
+DNA sample taken. The lab calls in a minute or two.	DNA样本已采集。化验室一两分钟后会呼叫你。
+DNA sample taken. The lab compares it with whatever you find.	DNA样本已采集。化验室会与你找到的东西比对。
+You have their DNA already, or they aren't yours to take it from.	你已经有此人的DNA，或者无权对其采样。
+Put your weapon away first: you need your hands for this.	先收起武器：你需要空出双手。
+Another officer has %s by the arm.	另一名警员正抓着%s的手臂。
+What would help: %s.	有帮助的证据：%s。
+You have nothing to back it up: a judge will throw it out, and may report you.%s	你没有任何证据支持它：法官会驳回它，并可能举报你。%s
+There's too little to back it up: a judge will probably throw it out.%s	支持的证据太少：法官很可能会驳回它。%s
+There's something to back it up, but a judge may still throw it out.%s	有一些证据支持，但法官仍可能驳回它。%s
+On file from what happened.%s	所发生的事情已记录在案。%s
+What you have on them, how strong it is, and what would help.	你掌握的证据、案件有多有力，以及还需要什么。
+A swab of their cheek. The lab compares it with the blood and the weapons you find.	用棉签擦拭其口腔内侧。化验室会与你找到的血迹和武器比对。
+You didn't get the sample. %s	你没有采到样本。%s
+Let %s get in the car first.	先让%s上车。
 
 # ---- Units, pursuits and other services ----
 Patrol unit (Code 2)	巡逻队（二级响应）
@@ -1508,7 +1984,7 @@ EMS	急救
 Backup unit	支援单位
 Suspect's been seen to at the hospital. We're booking them in.	嫌疑人已被送往医院。我们正在为他们收押。
 %s was treated at hospital and booked. Arrest counted.	%s 在医院接受治疗后已被收押登记。逮捕已计入。
-Dispatch: the %s can't come after all.	调度：%s 最终还是来不了。
+Dispatch: %s can't come after all.	调度：%s 最终还是来不了。
 Ambulance (version 2)	救护车（版本2）
 Air one	空中一号
 Medic unit	医疗单位
@@ -1527,16 +2003,21 @@ Stay safe out there.	在那里保持安全。
 All yours. Take care.	都是你的。小心。
 You good? Alright, we're out.	你好吗？好吧，我们出去了。
 Shout if you need us again.	如果你再次需要我们，请大声喊叫。
-Want us to keep an eye on your prisoner?	想让我们监视你的囚犯吗？
+We'll keep an eye on your prisoner.	我们会看住你的在押人员。
 Nice grab. We've got your back while you book them.	抓得不错。当你收押时，我们会为你提供支持。
+Good work. We'll stay close while you finish up.	干得好。你收尾的时候，我们就在旁边。
 I'll watch the passenger side. Take your time.	我会注意乘客一侧。慢慢来。
 We've got your cover. Go ahead.	我们已经找到你的掩护了。前进。
-Jesus. You alright? We'll lock this down.	我的天。你没事吧？这里交给我们。
-We'll secure the scene. You okay?	我们会保护现场。你还好吗？
+Jesus. We'll lock this down.	我的天。这里交给我们封锁。
+We'll secure the scene. Do what you need to.	我们来保护现场，你忙你的。
+We're here. We'll hold the scene.	我们到了，现场由我们守着。
+We've got your back.	我们掩护你。
 What've we got?	我们有什么？
-Where do you want us?	你想要我们去哪里？
-Fill me in.	跟我说说情况。
-We're here. What do you need?	我们到了。你需要什么？
+We're with you. Go ahead.	我们跟着你，你继续。
+We'll keep people back for you.	我们帮你把围观的人拦开。
+%s is down, %s from you.	%s 倒下了，距你 %s。
+One of the medics	一名医护
+Officer down! Officer down! Get us a medic!	有警员倒下！有警员倒下！快叫医护来！
 Officer down!	有警员倒下！
 Officer down! Officer down!	有警员倒下！有警员倒下！
 Suspect in custody.	嫌疑人被拘留。
@@ -1566,13 +2047,14 @@ EMS treated %s. They're back on their feet.	急救人员已处理 %s，他们能
 %d patched up and back in your hands	%d 已包扎并交还给你。
 %d didn't make it and stay for the coroner	%d 没能成功并留下来接受验尸官的检查
 %d we couldn't get to	%d 我们无法到达
-Nobody here needs us, officer. We're clearing.	这里没有人需要我们，警官。我们正在清理。
+Nobody hurt that we can see. Look at them and pick Call medic.	没看到有人受伤。看向伤者，然后选‘呼叫医护’。
 %s. We're clearing.	%s。我们正在清理。
 EMS: come over to the medics when you want that looked at.	急救：想处理伤口就来找我们。
 Medic: "Hold still, officer. Let me look at that."	医护：“别动，警官。让我看看。”
 EMS: %s has no pulse. Starting CPR.	急救：%s 没有脉搏，开始心肺复苏。
 EMS: %s is breathing. Treating them where they lie.	急救：%s 有呼吸，就地处理。
 EMS is treating %s.	急救正在救治 %s。
+EMS: step out and they'll look at you.	急救：下车吧，他们会给你看看。
 EMS: %s	急救：%s
 Medic: "%s"	医护：“%s”
 Medic unit transporting %s to hospital, code three.	医疗队正在将 %s 送往医院，三级响应。
@@ -1586,12 +2068,14 @@ Shots fired, we're turning back!	枪响了，我们要回头了！
 Air One is down!	空中一号坠毁了！
 %s on scene.	%s 在现场。
 A backup officer caught %s.	一名支援警员抓住了 %s。
+Dispatch: an ambulance is already coming. Ask again for a second one.	调度：救护车已经在路上了。想要第二辆就再呼叫一次。
+Dispatch: an ambulance is %s out. Ask again for a second one.	调度：救护车距你 %s。想要第二辆就再呼叫一次。
 Dispatch: %d medic unit%s already on the way to you.	调度：已有 %d 辆救护车%s 在前往你处的路上。
 Dispatch: Air One is already assigned to you.	调度：空中一号已分配给你。
 Dispatch: %d units are already assigned to you. Release some first.	调度：已有 %d 个警力分配给你，先撤掉一些。
-Dispatch: no %s available right now.	调度：目前没有可用的%s。
+The nearest unit is %s away.	最近的单位距你 %s。
+Dispatch: no road near you for a unit. Try from a street.	调度：你附近没有单位能走的路。到街道上再试。
 %s, negative, no units available at this time.	%s，不行，现在没有可用单位。
-Dispatch: %s responding to you.	调度：%s 正前往你处。
 Copy %s, a unit is responding code two to %s.	收到 %s，一个单位正以二级响应前往 %s。
 All available units, %s requesting backup in %s, code three.	所有可用单位，%s 请求在 %s 进行支援，三级响应。
 Copy %s, SWAT is rolling to %s, code three.	收到%s，特警正在前往%s，三级响应。
@@ -1601,53 +2085,53 @@ They're already on their way to hospital.	他们已经在去医院的路上了�
 %s has been pronounced dead. The coroner comes for them.	%s 已被宣告死亡。验尸官会来收殓。
 %s has been pronounced dead.	%s 已被宣告死亡。
 %s goes to hospital once treated, with a police escort, and is booked there.	%s 接受治疗后由警车押送前往医院，并在那里收押登记。
-Medic asked for: %s.	医护要求：%s。
-Unit released back to patrol.	单位已解除任务，返回巡逻。
+Making an arrest	正在逮捕
+Bringing you a suspect	正把嫌疑人带给你
+With your prisoner	正在看守你的在押人员
+Clearing soon	即将撤离
+On the way back to the car	正在返回车上
+Covering your stop	正在掩护你的拦停
+The medics already know about %s.	医护已经知道 %s 的情况了。
 Copy %s, that unit's back in service.	收到 %s，该单位已恢复执勤。
 You have no units with you.	你身边没有单位。
-Units released back to patrol.	单位已解除任务，返回巡逻。
 Copy %s, units back in service.	收到 %s，单位已恢复执勤。
+One unit stays with your prisoner until you're back for them.	一个单位会看住你的在押人员，直到你回来接手。
+The medics finish first. Release them again to send them off.	医护会先完成救治。再解散一次，他们就会离开。
 Transport unit	押送单位
 Transport unit, following the ambulance in.	押送队跟随救护车驶入。
 We'll follow the ambulance to the hospital.	我们跟着救护车去医院。
 A backup officer is taking %s into custody.	一名支援警员正收押 %s。
 Hold that, we're staying with you.	坚持住，我们会和你在一起。
-Things are wrapping up: your units will clear as they finish.	事情正在结束：你的单位将在完成后被清除。
 %s gave up %s from you: marked on your map.	%s 把 %s 移交给你了：已在地图上标记。
 You bring %s down.	你把%s打倒了。
 Your partner brings %s down.	你的伙伴制服了 %s。
 An officer brings %s down.	一名警员将 %s 打倒。
+Copy %s, one stopped. Stay on the others.	收到，%s，已拦下一人，继续盯住其他人。
+Copy %s, one stopped. Stay on the other one.	收到，%s，已拦下一人，继续盯住另一人。
 %s gives up!	%s 投降了！
 Copy %s, suspect stopped. All units, slow it down.	收到，%s，嫌疑人已拦停。全体单位，放慢。
 Suspect surrendered	嫌疑人已投降
 The suspect bailed out of the vehicle and is running on foot!	嫌疑人从车里跳出来，徒步逃跑！
 Pursuit over	追捕结束
 Fleeing suspect	在逃嫌疑人
-Pursuit: %s %s! %s opens pursuit options, %s calls for units.	追捕：%s %s！%s 打开追捕选项，%s 呼叫支援。
+%s %s! %s: pursuit options.	%s %s！%s：追捕选项。
 I've got a runner! In foot pursuit!	有人跑了！徒步追捕！
 All units, %s in pursuit of %s %s, heading %s in %s.	全体单位，%s 正在 %s 追捕 %s %s，朝 %s 方向。
 There is no pursuit to join.	没有可加入的追捕。
-Dispatch: no units available to join. Keep them in sight!	调度：暂无单位可加入，盯住他们！
 %s, no units available in your area. Keep the suspect in sight.	%s，你辖区暂无可用单位，盯住嫌疑人。
-Dispatch: %d unit is joining the pursuit, Code 3.	调度：有 %d 个单位正在加入追捕，三级响应。
-Dispatch: %d units are joining the pursuit, Code 3.	调度：有 %d 个单位正在加入追捕，三级响应。
 Copy %s, %d unit%s joining the pursuit, code three.	收到，%s，%d 个单位加入追捕，三级响应。
 Suspect escaped	嫌疑人逃脱
 Suspect neutralized	嫌疑人被制伏
 Suspect arrested	嫌疑人被捕
 Suspect stopped	嫌疑人已拦停
-%s has eyes on %s, %s away: %s.	%s 已锁定 %s，距离 %s：%s。
 Air One	空中一号
 Backup	支援
 Air one, we have	空中一号，我们有
 We've got	我们有
-%s eyes on the suspect, %s %s.	%s 已锁定嫌疑人，%s %s。
-Air one has eyes on %s. Waypoint set.	空中一号已发现 %s，导航点已设置。
+%s eyes on the suspect, %s from you, %s %s.	%s嫌疑人的目视，距你 %s，%s %s。
 Air one, we have the suspect in %s, %s.	空中一号，我们在 %s 找到了嫌疑人，%s。
 Air one, we've lost visual. Continuing the search.	空中一号，我们失去目视，继续搜索。
-Dispatch: %s is out of sight. Air one is searching %s.	调度：%s 已脱离视线，空中一号正在搜索 %s。
 All units, suspect out of sight, last seen in %s. Air one, begin a search.	全体单位，嫌疑人脱离视线，最后出现在 %s。空中一号，开始搜索。
-Dispatch: all units, we lost %s. Suspect escaped.	调度：全体单位，我们跟丢了 %s，嫌疑人逃脱。
 Air one is clear.	空中一号已撤离。
 All units, suspect lost, last seen in %s.%s Resume normal patrol.	全体单位，嫌疑人跟丢，最后出现在 %s。%s 恢复正常巡逻。
 The suspect is back in a vehicle!	嫌疑人又上车了！
@@ -1655,6 +2139,12 @@ The suspect is getting out to fight!	嫌疑人要下车动手了！
 Tackle them	制伏他们
 The suspect is fighting back!	嫌疑人正在反击！
 Pursuit over (%s) after %d:%02d.	追捕结束（%s），历时 %d:%02d。
+Pursuit over after %d:%02d.	追捕结束，历时 %d:%02d。
+Call off the pursuit?	放弃追捕？
+The pursuit is over	追捕已经结束
+Keep chasing	继续追
+The pursuit goes on.	追捕继续进行。
+Call it off	放弃
 Request pursuit units (%d with you)	请求追捕支援（%d 个与你同行）
 Police cars and officers nearby join the chase.	附近警车和警员会加入追捕。
 Request air support	请求空中支援
@@ -1669,9 +2159,9 @@ Air One is searching	空中一号正在搜索
 Vehicle pursuit  ·  %.0f %s	车辆追捕  ·  %.0f %s
 Vehicle pursuit	车辆追捕
 Foot chase	徒步追逐
-Suspect in sight, %s ahead%s	嫌疑人可见，前方 %s%s
-%s has eyes on them, %s away%s	%s 已锁定他们，距离 %s%s
-Suspect out of sight, last seen %s away%s	嫌疑人脱离视线，最后出现在 %s 外%s
+Suspect in sight, %s away	嫌疑人可见，距离 %s
+%s has eyes on them, %s away	%s 已锁定他们，距离 %s
+Suspect out of sight, last seen %s away	嫌疑人脱离视线，最后出现在 %s 外
 AIR SEARCH  %s  %s  %.0f s left	空中搜索  %s  %s  剩余 %.0f 秒
 AIR ONE HAS VISUAL	空中一号目视中
 IN SIGHT	可见
@@ -1709,7 +2199,7 @@ Bloodshot eyes, slurring. Might be worth a breathalyzer.	眼睛充血、口齿�
 There's an open container smell coming off them.	他们身上有开封酒味。
 They've got a warrant for %s. They're coming with us.	他们有 %s 的逮捕令，跟我们走。
 I can see something stuffed under the passenger seat. Might be worth a search.	副驾座下塞了东西，可能值得搜一下。
-There's a baggie by the gear stick. Just saying.	挡杆旁边有个小袋子，随口一提。
+There's a baggie by the gear shift. Just saying.	挡杆旁边有个小袋子，随口一提。
 Back seat's got a bag they keep looking at.	后座有个他们一直瞄的包。
 This one's got an attitude. Watch yourself.	这人有脾气，留神。
 They're itching for a fight. Stay sharp.	他们想找茬，保持警惕。
@@ -1755,7 +2245,6 @@ Get on the ground!	趴在地上！
 Police! Don't move!	警察！别动！
 I've got this one!	这个交给我！
 Stop resisting!	别再反抗了！
-Your partner caught %s!	你的搭档抓住了 %s！
 Stop! Police!	站住！警察！
 We've got a runner!	有人跑了！
 I'm on them!	我去追他们！
@@ -1766,21 +2255,17 @@ I've got the passenger side.	我负责副驾一侧。
 Nothing in the back seat.	后座没人。
 Keep your hands on the wheel, sir.	先生，手放方向盘上。
 Spikes are for a suspect in a vehicle.	破胎带是对付车内嫌疑人的。
-Dispatch: no unit can get ahead of the suspect right now. Try again in a moment.	调度：目前没有单位能赶到嫌疑人前面，稍后再试。
-Spike strip going down %s ahead of the suspect (yellow on the map).	破胎带铺在嫌疑人前方 %s 处（地图黄色标记）。
-%s, unit is deploying spikes ahead of the suspect in %s.	%s，单位正在 %s 的嫌疑人前方部署破胎带。
+%s, unit is deploying spikes %s ahead of the suspect in %s.	%s，单位正在嫌疑人前方 %s 处部署破胎带，位置在 %s。
 Get out to lay a spike strip.	下车铺设破胎带。
 Stand at the road to lay a spike strip across it.	站到路面上，横铺一条破胎带。
-Spike strip laid across the road. Step back.	破胎带已横铺在路面上，退后。
 PIT is for a suspect in a vehicle.	PIT 别停是针对车内嫌疑人的。
-Dispatch: PIT denied, speeds too high (%s). Ask again when they slow down.	调度：PIT 请求被拒，车速太高（%s），等他们减速再申请。
-%s, negative on the PIT, speeds are too high.	%s，PIT 不行，车速太高。
+%s, negative on the PIT, speeds are too high. Ask again when they slow down.	%s，PIT 不行，车速太高。等他们减速再申请。
 Dispatch: PIT authorized. Match their speed and nudge a rear corner of their car.	调度：PIT 已授权，跟上车速后顶一下他们车尾一角。
 %s, PIT is authorized, use caution.	%s，PIT 已授权，谨慎操作。
 A roadblock is for a suspect in a vehicle.	路障是针对车内嫌疑人的。
 Dispatch: no unit can get ahead of the suspect right now.	调度：目前没有单位能赶到嫌疑人前面。
-Roadblock set up %s ahead of the suspect.	已在嫌疑人前方 %s 处设置路障。
-%s, units have a roadblock up ahead of the suspect in %s.	%s，单位已在 %s 的嫌疑人前方设置路障。
+%s, units have a roadblock up %s ahead of the suspect in %s.	%s，单位已在嫌疑人前方 %s 处设好路障，位置在 %s。
+Copy %s, a unit is trying to get ahead of them.	收到，%s，有单位正设法赶到他们前面。
 Lay a spike strip here	在此铺设破胎带
 Stand at the road: a strip across it, for a car coming your way.	站到路面上：横铺一条，拦迎面来的车。
 Spike strip ahead	前方破胎带
@@ -1793,15 +2278,13 @@ Nudge a rear corner of their car to spin it out.	顶一下他们车尾一角，�
 Request PIT authorization	请求 PIT 授权
 Dispatch decides; at lower speeds they usually say yes.	由调度决定；车速较低时通常会批准。
 A strip across the road where you stand.	你站立处横贯路面的一条破胎带。
-Spikes hit! The suspect's tyres are shredded.	破胎命中！嫌疑人轮胎被扎破。
-PIT! The suspect's car spins out.	PIT 成功！嫌疑人车辆打转。
+They got around the spikes.	他们绕过了破胎带。
 PIT successful!	PIT 成功！
 Air One to all units	空中一号呼叫全体单位
 All units	全体单位
 %s, suspect vehicle %sbound in %s, speed %d.	%s，嫌疑车辆在 %s 向 %s 行驶，时速 %d。
 %s, suspect vehicle has slowed in %s.	%s，嫌疑车辆已在 %s 减速。
 Dispatch: no coroner available right now.	调度：暂无可用法医。
-Dispatch: the coroner is on the way.	调度：法医在路上了。
 Copy medic unit, coroner is en route to %s.	收到，医疗单位，法医正前往 %s。
 Dispatch: the coroner can't go on.	调度：法医来不了了。
 You took the coroner's van.	你开走了法医车。
@@ -1809,12 +2292,11 @@ The coroner has %s.	法医已接手 %s。
 The coroner has arrived.	法医已到达。
 The coroner can't get to the body.	法医无法接近遗体。
 Coroner: "We'll take it from here, officer."	法医：这里交给我们吧，警官。
-Coroner en route	法医在途中
+Coroner	法医
+Coroner %s	法医 %s
 Coroner on scene	法医在现场
-Transport: %d suspect booked into jail. Arrest counted.	押送：%d 名嫌疑人已收押入狱，计入一次逮捕。
-Transport: %d suspects booked into jail. Arrests counted.	押送：%d 名嫌疑人已收押入狱，计入逮捕。
-The transport unit goes back to patrol.	押送单位返回巡逻。
-The transport unit is leaving with %d suspect%s.	押送车正带 %d 名嫌疑人离开。
+%s is on the way to jail. Arrest counted.	%s 正被送往监狱，计入一次逮捕。
+%d suspects are on the way to jail. Arrests counted.	%d 名嫌疑人正被送往监狱，计入逮捕。
 Transport unit, en route to county jail with %d.	押送单位，正押送 %d 人前往县监狱。
 A transport unit is already on its way.	押送车已经在路上了。
 Your prisoner is on the way to hospital with a police car already.	你的在押人员已由警车送往医院。
@@ -1825,11 +2307,14 @@ Dispatch: no transport unit available right now. Book the suspects yourself.	调
 The transport car takes %d; call another for the rest.	押送车带走 %d 人，其余的再叫一辆。
 Backup will transport: the officers put your prisoner%s in their car.	支援负责押送：警员把你的在押人员%s 放进他们的车。
 Copy %s, the unit on scene will transport.	收到，%s，现场单位负责押送。
-Dispatch: a transport unit is responding Code 3, lights and siren, %s away.	调度：押送车正亮灯鸣笛赶来，距离 %s。
 Copy %s, transport unit responding code three to your location in %s, E T A %d minute%s.	收到，%s，押送单位以三级响应前往你的位置，预计 %d 分钟。
 I need a transport unit at my location.	我的位置需要押送单位。
-Transport cancelled: your prisoners stay with you.	押送取消：在押人员仍跟着你。
+Your prisoners stay with you.	在押人员仍跟着你。
 Copy %s, transport is cancelled.	收到，%s，押送已取消。
+Transport loading %d/%d	押送装车中 %d/%d
+Transport	押送
+Transport %s	押送车 %s
+Transport on its way	押送车在路上
 You took the transport car.	你开走了押送车。
 You took the transport car: the prisoners are yours to book.	你开走了押送车：在押人员由你收押。
 The transport officer is down!	押送警员倒下了！
@@ -1837,16 +2322,12 @@ Dispatch: the transport unit is gone.	调度：押送车不见了。
 The transport officer is down! Your prisoners are yours again.	押送警员倒下了！在押人员又归你管了。
 Dispatch: the transport unit can't make it. Book the suspects yourself.	调度：押送车来不了，请自行收押嫌疑人。
 Transport cancelled: nobody left to pick up.	押送取消：没人可接了。
-The transport unit has arrived.	押送单位已到达。
 Transport unit on scene.	押送单位到场。
 You drove off: %s stays in your car.	你开走了：%s 还在你车里。
 Stop your car: the transport officer is here for %s.	停车：押送警员来接 %s 了。
 No room for %s in the transport car: they stay with you.	押送车坐不下 %s：他们跟着你。
-%s is in the transport car.	%s 已在押送车上。
 %s couldn't be put in the transport car: they stay with you.	%s 没能放进押送车：他们跟着你。
-Transport cancelled: %d suspect%s taken back out of the car.	押送取消：%d 名嫌疑人%s 被带下车。
 Transport unit en route  %s	押送单位在途中  %s
-Transport unit leaving	押送单位离开
 Transport officer loading suspects  %d / %d	押送警员装车中  %d / %d
 
 # ---- Dispatch and the radio ----
@@ -1855,10 +2336,8 @@ Copy, en route.	收到，在途中。
 %s, on scene at %s.	%s，已到 %s 现场。
 %s, I need another unit at %s, now!	%s，我立刻需要另一个单位到 %s！
 All units, officer needs assistance at %s, %s.	全体单位，有警员在 %s、%s 需要支援。
-%s needs help at %s. Radio menu > Respond.	%s 在 %s 需要支援，电台菜单 > 响应。
 %s, I'm in pursuit from %s!	%s，我从 %s 开始追捕！
 All units, %s is in pursuit in %s. Any unit able to join?	全体单位，%s 正在 %s 追捕，有单位能加入吗？
-%s is in a pursuit. Radio menu > Respond to join.	%s 正在追捕，电台菜单 > 响应加入。
 %s, code four at %s.	%s，%s 已处置完毕。
 All units, %s has enough hands now. Disregard.	全体单位，%s 人手已够，无需支援。
 Assisting another unit	协助其他单位
@@ -2032,7 +2511,7 @@ Copy %s, show you on scene.	收到，%s，已显示你在现场。
 Ten four.	10-4。
 The radar is already on.	雷达已开启。
 The radar is already off.	雷达已关闭。
-Dispatch: no plate to run. Stop a car or stand by one first.	调度：没有可查的车牌，先拦停或靠近一辆车。
+Dispatch: no plate to run. Get behind a car or stand by one first.	调度：没有可查的车牌，先跟到一辆车后面或站到车旁。
 Dispatch: no one to run. Face the person first.	调度：没有人可查，先面向对方。
 What do you want?	你想干什么？
 Yeah, hi. What is it?	哦，嗨，什么事？
@@ -2099,24 +2578,20 @@ Uh huh.	嗯哼。
 Whatever you say.	你说什么就是什么。
 Can I go now?	我现在可以走了吗？
 Is this going to take long?	这要很久吗？
-O-okay.	好…好吧。
-Alright, officer.	好的，警官。
-Sure, sure.	当然，当然。
-Okay... yeah.	好…嗯。
 Okay.	好的。
+Stop first.	先停车。
 Sure, officer.	当然，警官。
-Alright.	好吧。
-Understood.	明白了。
 Copy, anytime.	收到，随时。
 Anytime.	随时。
 Copy that.	收到。
-Copy.	收到。
-Copy that, standing by.	收到，待命。
-Dispatch copies.	调度收到。
+%s, say again.	%s，请再说一遍。
 That can't be done with them right now.	现在对他们做不了这个。
 You can't ask them that now.	你现在不能问他们这个。
+Voice commands need Windows' English speech: Windows Settings > Time & language > Speech.	语音指令需要 Windows 的英语语音：Windows 设置 > 时间和语言 > 语音。
 Voice commands: no microphone found. Plug one in, or pick another in Settings.	语音指令：未找到麦克风，请插入或在设置中选择其他输入设备。
 Voice commands are off: Windows' speech recognition isn't available (see lpdfr.log).	语音指令已关闭：Windows 语音识别不可用（详见 lpdfr.log）。
+%s needs help at %s. Respond from the police menu.	%s 在 %s 需要支援。在警察菜单中选择出警。
+%s is in a pursuit. Join from the police menu.	%s 正在追捕。在警察菜单中加入。
 
 # ---- Calls ----
 Suspicious person	可疑人员
@@ -2135,7 +2610,7 @@ Confirm their identity and take them into custody.	确认身份并羁押。
 Shots fired	枪击
 Several callers report gunshots. A person with a gun was seen leaving.	多名报警人报告枪声，有人见持枪者离开。
 All units, shots fired in {district}. Use caution.	全体单位，{district} 发生枪击，谨慎处理。
-An intoxicated person is shouting at passers-by.	一名醉酒者对路人叫嚷。
+An intoxicated person is shouting at passersby.	一名醉酒者对路人叫嚷。
 Check how drunk they are: a breathalyzer test is in the Talk menu.	检测其醉酒程度：“交谈”菜单中有酒精检测仪。
 Heeey, officer! Come have a drink!	嘿嘿，警官！来喝一杯！
 Shoplifter	小偷
@@ -2149,7 +2624,7 @@ A car struck another vehicle and drove off.	一辆车撞了另一辆后逃逸。
 Street fight	街头斗殴
 A group of people are fighting in the street.	一群人在街上打架。
 Domestic disturbance	家庭纠纷
-Neighbours report a couple screaming at each other. It may be getting physical.	邻居报告一对夫妇互相叫嚷，可能演变成动手。
+Neighbors report a couple screaming at each other. It may be getting physical.	邻居报告一对夫妇互相叫嚷，可能演变成动手。
 This is a private matter!	这是家事！
 Trespasser	非法侵入者
 A property owner reports someone on their land who refuses to leave.	业主报告有人赖在其土地上不走。
@@ -2161,7 +2636,7 @@ Burglary in progress	入室盗窃正在进行中
 Break-in in progress	非法闯入进行中
 Residential burglary	住宅入室盗窃
 A homeowner hears someone breaking in downstairs.	房主听到楼下有人闯入。
-Neighbours see people climbing through a window in {district}.	邻居见有人从 {district} 的窗户爬入。
+Neighbors see people climbing through a window in {district}.	邻居见有人从 {district} 的窗户爬入。
 An alarm company reports a forced entry, someone is still inside.	报警公司报告有人强行闯入，仍在屋内。
 {callsign}, caller says the suspects are still on the property.	{callsign}，报警人称嫌疑人仍在屋内。
 Robbery in progress	抢劫正在进行中
@@ -2180,13 +2655,13 @@ A person is kicking in shop windows.	有人在踢店面的橱窗。
 It's art, man! It's not a crime!	这是艺术，老哥！不是犯罪！
 Loud party	喧闹派对
 Disturbance	滋扰
-Neighbours complain about loud music and shouting.	邻居投诉吵闹音乐和叫喊。
+Neighbors complain about loud music and shouting.	邻居投诉吵闹音乐和叫喊。
 A caller reports a party that's out of control in {district}.	报警人称 {district} 有派对失控。
 What? I can't hear you over the music!	什么？音乐太大我听不见！
 Aggressive panhandler	纠缠不休的乞讨者
 Person harassing customers	骚扰顾客者
 A person is following shoppers and demanding money.	有人尾随顾客讨钱。
-Store staff report a man blocking the entrance and yelling at customers.	店员报告有男子堵住入口对顾客叫嚷。
+Store staff report a person blocking the entrance and yelling at customers.	店员报告有人堵住入口对顾客叫嚷。
 I just need a couple bucks, that's all!	我只要几块钱，就这些！
 Person in crisis	情绪危机者
 Welfare check	状态核查
@@ -2226,11 +2701,11 @@ A gas station reports a car that left without paying.	加油站报称有车未�
 Fleeing felon	在逃重罪犯
 Escaped prisoner spotted	发现越狱犯
 A person who walked away from a work program was seen in {district}.	有人见一名擅自离开劳动改造者出现在 {district}。
-A wanted felon was recognised by a store clerk.	店员认出一名通缉重罪犯。
+A wanted felon was recognized by a store clerk.	店员认出一名通缉重罪犯。
 All units, the subject is a known flight risk.	全体单位，目标有潜逃风险。
 Person waving a gun	挥舞枪支者
 Brandishing a weapon	挥舞武器
-A man is waving a pistol at passing cars.	有男子朝过往车辆挥舞手枪。
+Someone is waving a pistol at passing cars.	有人朝过往车辆挥舞手枪。
 Callers report someone threatening people with a gun in {district}.	报警人称 {district} 有人持枪威胁他人。
 Back off! Everybody back off!	退后！都退后！
 Robbery getaway car	抢劫逃逸车辆
@@ -2239,7 +2714,7 @@ A bank was robbed, the suspects drove off in a car. They're armed.	银行遭抢�
 Robbery suspects are fleeing in a car through {district}.	抢劫嫌疑人驾车穿过 {district} 逃逸。
 All units, robbery suspects are armed and dangerous.	全体单位，抢劫嫌疑人持有武器，危险。
 Person being followed	被尾随者
-A woman reports a man following her and shouting at her.	有女子报告遭男子尾随并叫骂。
+A caller reports someone following them and shouting at them.	报警人称有人尾随并对其叫骂。
 A caller says someone keeps grabbing people's arms in {district}.	报警人称 {district} 有人不断抓人手臂。
 I didn't touch anybody!	我没碰任何人！
 Hit and run, pedestrian struck	肇事逃逸，行人被撞
@@ -2272,7 +2747,7 @@ It ate my card, officer!	它吞了我的卡，警官！
 Prowler	徘徊者
 Someone looking in windows	有人窥窗
 A resident sees a person creeping around the house.	有居民见人在房子周围鬼祟走动。
-Neighbours report someone looking into windows in {district}.	邻居报告 {district} 有人往窗户里窥视。
+Neighbors report someone looking into windows in {district}.	邻居报告 {district} 有人往窗户里窥视。
 Squatters	擅自占住者
 People in a closed building	封闭建筑内有人
 The owner says people have broken in and are living there.	业主称有人闯入并住下。
@@ -2288,8 +2763,8 @@ Someone is firing rockets between the houses.	有人在楼间放烟花。
 Callers report loud bangs and rockets in {district}.	报警人称 {district} 有巨响和烟花。
 It's just a few rockets, relax!	就几发烟花，别紧张！
 Illegal dumping	非法倾倒
-Someone is unloading rubbish where they shouldn't.	有人在不该倒的地方倒垃圾。
-A caller reports a person dumping bags and tyres in {district}.	报警人称 {district} 有人倾倒袋子和轮胎。
+Someone is unloading trash where they shouldn't.	有人在不该倒的地方倒垃圾。
+A caller reports a person dumping bags and tires in {district}.	报警人称 {district} 有人倾倒袋子和轮胎。
 Everybody dumps here!	大家都往这倒！
 Attempted abduction	绑架未遂
 Person being dragged away	有人被拖走
@@ -2300,28 +2775,28 @@ Customer attacking staff	顾客袭击店员
 Clerk being assaulted	店员遭袭
 A customer is attacking someone behind the counter.	有顾客攻击柜台后的人。
 Staff are being threatened after refusing a sale.	员工拒绝销售后遭威胁。
-He started it! Ask anyone!	他先动的手！问谁都行！
+They started it! Ask anyone!	是他们先动的手！问谁都行！
 Armed group	武装团伙
 Gang gathering	帮派聚集
 A caller sees several people passing a gun around.	报警人见几人传看枪支。
 Residents report a group looking for trouble in {district}.	居民报告 {district} 有一群人寻衅滋事。
 All units, armed group reported in {district}.	全体单位，{district} 报告有武装团伙。
 Parking dispute	停车纠纷
-Neighbours arguing	邻居争执
+Neighbors arguing	邻居争执
 Two people are about to come to blows over a parking space.	两人为一个车位就要动手。
-A caller reports neighbours shoving each other in {district}.	报警人称 {district} 有邻居相互推搡。
+A caller reports neighbors shoving each other in {district}.	报警人称 {district} 有邻居相互推搡。
 That is MY spot! It's always been my spot!	那是我的车位！一直是我的！
 Unruly crowd	失控人群
 A group is blocking the way and shoving people.	一群人堵路并推搡路人。
 A caller says a crowd is getting out of control in {district}.	报警人称 {district} 人群失控。
 Suspended driver	被吊销驾照司机
 Driver with a warrant	身负逮捕令的司机
-A plate camera flagged a driver with a suspended licence.	车牌摄像头标记出一名驾照被吊销的司机。
-A caller recognised a wanted person at the wheel in {district}.	报警人认出 {district} 驾驶者是一名通缉犯。
+A plate camera flagged a driver with a suspended license.	车牌摄像头标记出一名驾照被吊销的司机。
+A caller recognized a wanted person at the wheel in {district}.	报警人认出 {district} 驾驶者是一名通缉犯。
 I was only going to work!	我只是去上班而已！
 Distracted driver	分心司机
 Callers report a driver filming while driving.	报警人称有司机边开车边拍摄。
-A car keeps mounting the kerb, the driver is on their phone.	有车不断压上路沿，司机在看手机。
+A car keeps mounting the curb, the driver is on their phone.	有车不断压上路沿，司机在看手机。
 I was just checking the map!	我只是看下地图！
 Drive-by shooting suspects	驾车枪击嫌疑人
 Shots were fired from a passing car.	有路过的车开枪。
@@ -2340,14 +2815,14 @@ Confused person	迷惘者
 Someone is wandering about and does not seem to know where they are.	有人四处游荡，似乎不知身处何地。
 A family reports a relative who walked off in {district}.	有家人报告 {district} 一亲属走失。
 Have you seen my street? It was right here...	你看到我的街了吗？它就在这…
-Bin fire	垃圾桶起火
+Trash can fire	垃圾桶起火
 Dumpster fire	垃圾箱起火
-A bin is well alight and people are standing around it.	一个垃圾桶烧得正旺，有人围观。
-A caller reports flames coming out of a bin in {district}.	报警人称 {district} 一垃圾桶冒火。
+A trash can is in flames and people are standing around it.	一个垃圾桶烧得正旺，有人围观。
+A caller reports flames coming out of a trash can in {district}.	报警人称 {district} 一垃圾桶冒火。
 Close the road, move people back and get the fire department in.	封路、疏散人群并通知消防。
-Rubbish fire	垃圾起火
-A pile of rubbish has caught fire by the road.	路边一堆垃圾起火。
-Callers report burning rubbish in {district}.	报警人称 {district} 有垃圾焚烧。
+Trash fire	垃圾起火
+A pile of trash has caught fire by the road.	路边一堆垃圾起火。
+Callers report burning trash in {district}.	报警人称 {district} 有垃圾焚烧。
 Fire by the roadside	路边起火
 Debris on fire	杂物起火
 Something is burning at the edge of the road, traffic is still driving past.	路边有东西在烧，车辆仍在驶过。
@@ -2358,7 +2833,7 @@ A parked car is on fire.	一辆停放的车起火。
 Several callers report a car in flames in {district}.	多名报警人称 {district} 有车起火。
 Cancelled	取消
 The resident at {place} hears someone breaking in downstairs.	{place} 的居民听到楼下有人闯入。
-Neighbours at {place} see people climbing through a window.	{place} 的邻居见有人从窗户爬入。
+Neighbors at {place} see people climbing through a window.	{place} 的邻居见有人从窗户爬入。
 An alarm company reports a forced entry at {place}, someone is still inside.	报警公司报告 {place} 有人强行闯入，仍在屋内。
 Commercial burglary	商业入室盗窃
 The alarm at {place} went off after closing, someone is still inside.	{place} 打烊后警报响起，屋内仍有人。
@@ -2371,7 +2846,7 @@ Staff at {place} report a drunk customer shouting at people outside.	{place} 店
 Callers complain about someone yelling in the street outside {place}.	报警人称 {place} 外有人叫喊。
 Callers complain about loud music and shouting outside {place}.	报警人称 {place} 外音乐和叫喊扰民。
 A caller reports a crowd getting out of hand outside {place}.	报警人称 {place} 外人群失控。
-Neighbours at {place} complain about loud music and shouting.	{place} 邻居投诉音乐和叫喊扰民。
+Neighbors at {place} complain about loud music and shouting.	{place} 邻居投诉音乐和叫喊扰民。
 A caller reports a party at {place} that's out of control.	报警人称 {place} 有派对失控。
 Staff at {place} report someone who was told to leave and won't go.	{place} 店员报告有人被要求离开却不肯走。
 The manager of {place} reports a person who keeps coming back after being banned.	{place} 经理报告有人被拉黑后仍反复回来。
@@ -2389,25 +2864,25 @@ The clerk at {place} reports two people trading packages by the pumps.	{place} �
 The clerk at {place} reports a person following customers at the pumps and demanding money.	{place} 店员报告有人在油泵旁尾随顾客讨钱。
 Staff at {place} report a person going from table to table demanding money.	{place} 店员报告有人挨桌讨钱。
 A person is following shoppers outside {place} and demanding money.	有人在 {place} 外尾随顾客讨钱。
-Staff at {place} report a man blocking the entrance and yelling at customers.	{place} 店员报告有男子堵住入口对顾客叫嚷。
+Staff at {place} report a person blocking the entrance and yelling at customers.	{place} 店员报告有人堵住入口对顾客叫嚷。
 Security at {place} reports a shoplifter who just ran out.	{place} 保安报告有刚逃跑的小偷。
 Staff at {place} saw someone leave with goods they didn't pay for.	{place} 店员见有人拿着未付款商品离开。
 Staff at {place} report a drunk customer shouting at diners.	{place} 店员报告有醉酒顾客对食客叫嚷。
 Staff at {place} report a drunk customer shouting at people.	{place} 店员报告有醉酒顾客对人群叫嚷。
-An intoxicated person is shouting at passers-by outside {place}.	有醉酒者在 {place} 外对路人叫嚷。
+An intoxicated person is shouting at passersby outside {place}.	有醉酒者在 {place} 外对路人叫嚷。
 A group of people are fighting at {place}.	一群人在 {place} 打斗。
 Staff at {place} report a group of people fighting outside.	{place} 店员报告一群人在外打斗。
 Security at {place} report a brawl spilling into the street.	{place} 保安报告斗殴蔓延到街上。
 Two people are fighting at {place}. One of them is attacking the other.	两个人在 {place} 打架，一人在攻击另一人。
 A caller reports a person with a gun at {place}. Approach with caution.	报警人称 {place} 有人持枪，谨慎接近。
-A man is waving a pistol outside {place}.	有男子在 {place} 外挥舞手枪。
+Someone is waving a pistol outside {place}.	有人在 {place} 外挥舞手枪。
 Callers report someone threatening people with a gun at {place}.	报警人称 {place} 有人持枪威胁他人。
 Staff at {place} report a person watching the entrance and taking photos.	{place} 店员报告有人在盯入口并拍照。
 A caller reports a person acting suspiciously at {place}.	报警人称 {place} 有人形迹可疑。
-Neighbours at {place} report a couple screaming at each other. It may be getting physical.	{place} 邻居报告一对夫妇互相叫嚷，可能演变成动手。
+Neighbors at {place} report a couple screaming at each other. It may be getting physical.	{place} 邻居报告一对夫妇互相叫嚷，可能演变成动手。
 Several callers report gunshots at {place}. A person with a gun was seen leaving.	多名报警人称 {place} 发生枪击，有人见持枪者离开。
 A person with an outstanding warrant was seen at {place}.	有人见 {place} 出现一名身负逮捕令者。
-Staff at {place} recognised a wanted person.	{place} 店员认出一名通缉犯。
+Staff at {place} recognized a wanted person.	{place} 店员认出一名通缉犯。
 An officer is being attacked at {place}. All available units respond.	有警员在 {place} 遭袭，全体可用单位响应。
 The clerk at {place} reports a robbery at gunpoint. The suspect is still nearby.	{place} 店员报告持枪抢劫，嫌疑人仍在附近。
 A person with a gun just robbed {place}.	有人刚持枪抢劫了 {place}。
@@ -2416,7 +2891,7 @@ Several drunk patrons are fighting outside {place}.	几名醉客在 {place} 外�
 A caller at {place} reports someone following them and shouting at them.	{place} 报警人称有人尾随并叫骂。
 A caller says someone keeps grabbing people's arms outside {place}.	报警人称 {place} 外有人不断抓人手臂。
 A person who walked away from a work program was seen at {place}.	有人见一名擅自离开劳动改造者出现在 {place}。
-A wanted felon was recognised at {place}.	在 {place} 认出一名通缉重罪犯。
+A wanted felon was recognized at {place}.	在 {place} 认出一名通缉重罪犯。
 A caller reports a person shouting and talking to themselves outside {place}.	报警人称 {place} 外有人叫嚷、自言自语。
 Staff at {place} ask for someone to check on a distressed person outside.	{place} 店员请求核查门外一名情绪异常者。
 Dispatch: %s %s, %s %s of you%s. %s to respond.	调度：%s %s，%s 位于你%s 附近 %s，按 %s 响应。
@@ -2458,7 +2933,6 @@ Unlawful use of fireworks	非法燃放烟花
 %s, show you ten eight.	%s，10-8。
 Dispatch: the call was cancelled.	调度：警情已取消。
 Dispatch: another unit took the call.	调度：另一个单位接了该警情。
-Dispatch: another unit has taken that call.	调度：另一个单位已接该警情。
 Handled by another unit	由其他单位处理
 Dispatch: the caller hung up. Nothing found at the location.	调度：报警人挂断，现场未发现异常。
 Nothing found	未发现异常
@@ -2469,14 +2943,13 @@ Copy %s, on scene at %s.	收到，%s，已到 %s 现场。
 They're still driving. Get behind them with your lights on, or signal them to pull over.	他们还在开，亮起警灯跟到他们后面，或示意靠边停车。
 You already have a call.	你已经有一个警情了。
 Dispatch: no calls while %s.	调度：%s 期间不派警情。
-Dispatch: nothing to report close you. Try a busier area.	调度：附近没有可报告的，换个热闹点的地方。
+Dispatch: nothing to report close to you. Try a busier area.	调度：你附近没有可报告的，换个热闹点的地方。
 Close the road	封闭道路
 Move people back (%d left)	让人群后退（还剩 %d）
 Call the fire department	呼叫消防队
 Get a medic to the injured person	派医护人员救治伤者
-Fire crew at work: keep the road closed	消防作业中：保持道路封闭
 Reopen the road	恢复通行
-Finish up	收尾
+Deal with the suspect	处理嫌疑人
 Alright, alright, I'm going.	好，好，我这就走。
 Sorry officer, just looking.	抱歉警官，就看看。
 Is it going to blow up?	会爆炸吗？
@@ -2488,10 +2961,7 @@ Burned out	火已扑灭
 The fire is out. See to anything left, then reopen the road.	火灭了。处理一下剩下的，然后恢复通行。
 Fire out	火已扑灭
 Tell them to move back	让他们后退
-Responding%s: %s. %s	响应%s：%s。%s
-Code 3	三级响应
 Copy %s, show you en route%s.	收到，%s，已显示你在途中%s。
-Dispatch: understood, call reassigned.	调度：明白，警情已重新分配。
 Copy, call reassigned.	收到，警情已重新分配。
 Report taken	已记录报告
 Callout over (%s): %s.	警情结束（%s）：%s。
@@ -2511,9 +2981,7 @@ Call a medic	呼叫医护
 WITNESS	证人
 10-6: you're busy. Dispatch holds your calls until you go 10-8.	10-6：你很忙，调度会保留警情直到你 10-8。
 Copy %s, ten six.	收到，%s，10-6。
-10-8: back in service. Calls resume.	10-8：恢复执勤，警情恢复派发。
 Copy %s, ten eight, back in service.	收到，%s，10-8，恢复执勤。
-10-8: back in service after the 10-99.	10-8：10-99 后恢复执勤。
 10-8: back in service	10-8：恢复执勤
 You're 10-99. Once the scene is safe, tell dispatch you're back in service.	你已发出 10-99。等现场安全后，通知调度你已恢复执勤。
 You're 10-6. Tell dispatch you're available for calls again.	你是 10-6，告诉调度你可以再次接警。
@@ -2538,11 +3006,13 @@ Choose a callout	选择警情
 Dispatch sends you this call.	调度把这个警情派给你。
 You already have a call. End it first (Code 4).	你已有一个警情，先结束它（处置完毕）。
 That call is no longer in the list.	该警情已不在列表中。
+Dispatch is looking for one near you.	调度正在你附近寻找这样的警情。
+Look for: %s	留意：%s
 Dispatch: no place for that call around here. Try again, or somewhere busier.	调度：这一带没有适合该警情的地点，再试或换热闹处。
-DISPATCH: %s  %s  (%s to respond)	调度：%s %s（%s 出警）
-10-6  BUSY: no calls	10-6 忙：暂无警情
 
 # ---- Everything else ----
+Your shift ends as soon as you stop.	车一停下，你的班次就结束。
+Park a police car and open Discipline on the MDT: the board waits %s.	停好警车，在车载电脑上打开“Discipline”（纪律）：听证委员会还会等 %s。
 Pursuit called off	追捕已取消
 %s is on.	%s 已开启。
 %s couldn't be turned on: %s.	%s 无法开启：%s。
@@ -2554,6 +3024,7 @@ By	作者
 Didn't load: %s. %s	未加载：%s。%s
 ERROR	错误
 Unknown %s	未知%s
+BOLO sighting: %s. Look for: %s.	协查通报目击：%s。留意：%s。
 Evading police	逃避警方
 All units, possible sighting of BOLO suspect %s in %s.	全体单位，可能在 %s 目击到协查通报嫌疑人 %s。
 BOLO sighting reported: %s.	协查通报目击：%s。
@@ -2602,16 +3073,12 @@ A fire truck comes to the fire call, or to a fire near you.	消防车会前往�
 Fire department en route	消防队在途中
 Fire crew on scene	消防人员到场
 The K9 unit is already with you.	K9 警犬队已经在你身边。
-Dispatch: no K9 unit can get to you right now.	调度：暂无 K9 警犬队能赶到。
 Dispatch: no K9 unit available.	调度：暂无可用 K9 警犬队。
-Dispatch: a K9 unit is on its way, %s out.	调度：K9 警犬队在路上，距离 %s。
+The K9 unit is %s out.	K9 警犬队距你 %s。
 Copy %s, K9 unit en route to your location.	收到，%s，K9 警犬队正前往你的位置。
-Call a K9 unit first (radio page).	先在电台页面呼叫 K9 警犬队。
 The K9 sniffs the car of someone you stopped: stand by it.	K9 会嗅探你拦停车辆，站在车旁。
-The handler walks the dog round the car.	训导员带狗绕车一圈。
 %s, K9 is running the vehicle.	%s，K9 正在检查车辆。
 No suspect on foot for the dog to track.	没有徒步嫌疑人可供追踪。
-K9 released! The dog is after %s.	K9 已出动！警犬正追向 %s。
 %s, K9 has been deployed on the suspect.	%s，K9 已部署追踪嫌疑人。
 The K9 unit is back in service.	K9 警犬队恢复执勤。
 K9: sniff the car	K9：嗅探车辆
@@ -2621,7 +3088,7 @@ It runs them down and holds them.	它会扑倒并控制住对方。
 Release the K9 unit	撤回 K9 警犬队
 The K9 unit can't continue.	K9 警犬队无法继续。
 The K9 unit arrived without its dog. Releasing it.	K9 警犬队到场但没带狗，已撤回。
-The K9 unit is here. Use the police menu to have the dog sniff a car or chase a suspect.	K9 警犬队已就位，用警务菜单让狗嗅车或追嫌疑人。
+%s: send the dog to sniff a car or after a suspect.	%s：让警犬嗅查车辆或追捕嫌疑人。
 %s, K9 unit on scene.	%s，K9 警犬队到场。
 K9: the dog couldn't get to the car. Try again from closer by.	K9：狗上不了车，靠近点再试。
 K9: positive alert	K9：阳性警报
@@ -2650,7 +3117,7 @@ Released from custody	已释放
 BOLO lapsed	协查通报失效
 You again. Last time you put me in cuffs.	又是你，上次你给我戴的手铐。
 I did my time because of you, officer.	警官，我坐了牢都拜你所赐。
-Oh, great. My favourite cop.	哦，太好了，我最喜欢的警察。
+Oh, great. My favorite cop.	哦，太好了，我最喜欢的警察。
 Thought I'd lost you for good.	我还以为永远甩掉你了。
 You couldn't keep up last time.	上次你没跟上我。
 Look, about the other day... I panicked.	听着，前几天那事…我当时慌了。
@@ -2682,10 +3149,15 @@ Shots fired! Dispatch knows; every unit there is has already been sent to you.	�
 Shots fired, shots fired! Officer needs assistance!	枪响，枪响！警员需要支援！
 All units, shots fired! %s is ten ninety nine, officer needs assistance in %s!	全体单位，枪响！%s 发出 10-99，在 %s 需要支援！
 Traffic control ended: you left the area. The road is open.	交通管制结束：你离开了该区域，道路恢复通行。
-Traffic stopped within %s. Open the road from the radio page.	已在 %s 内拦停车流，可在电台页面恢复通行。
 I'm holding traffic at my location.	我在我的位置管制交通。
 Fled after assaulting an officer	袭击警员后逃跑
 LPDFR %s is out (you have %s). Get it at github.com/LPDFRMOD/LPDFR/releases	LPDFR %s 已发布（你的是 %s），下载：github.com/LPDFRMOD/LPDFR/releases
+Call a K9 unit first: police menu, Backup and units.	先呼叫 K9 警犬队：警察菜单，支援与单位。
+Traffic stopped within %s. Open the road from the police menu.	已在 %s 内拦停车流。可在警察菜单恢复通行。
+Walk up to %s to take the sample.	走到%s旁边采集样本。
+Open your mouth for me. I'm taking a DNA sample.	请张开嘴，我要采集DNA样本。
+You had a weapon in your hand.	你手里拿着武器。
+Taking a DNA sample	正在采集DNA样本
 
 # ---- What people say (subtitles: the voices stay English) ----
 Evening, officer. Is there a problem?	晚上好，警官，有问题吗？
@@ -2902,7 +3374,7 @@ Who started this?	谁先动的手？
 Not me! Ask them!	不是我！问他们！
 They jumped me first.	他们先扑我的。
 It's nothing, we're friends.	没什么，我们是朋友。
-He swung first, everybody saw it.	他先挥的拳，大家都看见了。
+They swung first, everybody saw it.	他们先挥的拳，大家都看见了。
 Does it matter? It's done.	有关系吗？都结束了。
 What are you doing here?	你在这干什么？
 Last I checked it's a free country.	据我所知这是自由国家。
@@ -3016,7 +3488,7 @@ Racing? In this?	飙车？开这个？
 Maybe. You'll never catch him now.	也许吧，你现在追不上他了。
 No, no racing.	不，没飙车。
 It was a friendly thing, nobody got hurt.	就是玩玩，没人受伤。
-He started it at the light.	是他在路口先起的头。
+They started it at the light.	是他们在路口先起的头。
 Did you fire a weapon tonight?	你今晚开枪了吗？
 Lawyer.	律师。
 You see me with a gun?	你看到我拿枪了？
@@ -3029,7 +3501,6 @@ Last year? I lose track.	去年？记不清了。
 I had a date coming up, I think.	我想快开庭了。
 I don't remember.	我不记得了。
 Do you know you just assaulted a police officer?	你知道你刚袭击了警察吗？
-He started it.	他先动的手。
 Good.	好。
 I didn't know he was police, I swear!	我不知道他是警察，我发誓！
 I'm sorry, I lost it.	对不起，我失控了。
@@ -3314,7 +3785,6 @@ You let %s go: they'd done nothing wrong.	你放了 %s：他们没做错任何�
 %sBoth cars have pulled over now, and the drivers are out arguing.	%s 现在两辆车都靠边停了，司机下车吵起来。
 Dispatch: %s	调度：%s
 %s, update on your call. %s	%s，你的警情有更新。%s
-Work the call: ask everyone what happened, look them and the scene over, then put what you found to them. Your case notes are on the radio page.	处理警情：问清每个人的说法，观察他们并查看现场，再把查到的情况摆在他们面前。案件笔记在电台页面。
 Let's try that again.	那我们再来一遍。
 %s admitted it.	%s承认了。
 Walk up to them first.	先走到他们跟前。
@@ -3457,9 +3927,9 @@ A torn page with a name, a sum, and today's date on it.	一张撕下来的纸，
 Split, swollen knuckles, and not a mark on their face.	指节开裂红肿，脸上却一点伤没有。
 Bruised forearms: the kind you get from covering up.	前臂有淤青，是护头护出来的那种。
 Caller says only one of them was throwing punches.	报警人说只有一个人在挥拳。
-Your knuckles are split and they don't have a mark to show for it from you. It was about the money, wasn't it?	你指节都开裂了，他们身上却没你留下的伤。是因为钱吧？
+Your knuckles are split, and there isn't a mark on your face. It was about the money, wasn't it?	你指节都开裂了，脸上却一点伤都没有。是因为钱吧？
 Four months! Four months they've been ducking me! What was I supposed to do?	四个月！他们躲了我四个月！我还能怎么办？
-Self-defence. That's all I'm saying.	自卫，我就说这么多。
+Self-defense. That's all I'm saying.	自卫，我就说这么多。
 {B} swung first and got more than they bargained for. {A} was defending themselves.	{B} 先挥的拳，结果自己吃了亏，{A} 是在自卫。
 Another caller says the one losing the fight is the one who started it.	另一个报警人说，打输的那个才是先动手的。
 Stay down! Just stay down!	趴下！给我趴下！
@@ -3584,8 +4054,8 @@ It's a free country. It's art.	这是自由国家，这是艺术。
 Security has them on camera at the shelf.	保安在货架监控里拍到了他们。
 No. I paid for everything.	不，我全都付了。
 It's... somewhere. They didn't give me one.	在…某处，他们没给我小票。
-I work the till. They walked straight past me with a full bag.	我是收银员，他们拎着满满一袋径直从我面前走过。
-Cut security tags dropped by a bin.	垃圾桶旁被剪掉的安全标签。
+I work the register. They walked straight past me with a full bag.	我是收银员，他们拎着满满一袋径直从我面前走过。
+Cut security tags dropped by a trash can.	垃圾桶旁被剪掉的安全标签。
 A bag lined with foil. That's how you beat the gates.	一个内衬锡箔的包，这就是你过安检门的方法。
 Security says it's the third time this month, same bag.	保安说这是本月第三次，同一个包。
 A foil-lined bag and cut tags. This isn't your first time.	锡箔衬里的包和被剪的标签，你不是第一次了。
@@ -3603,7 +4073,7 @@ The manager says they won't press it if it's just the food.	经理说如果只�
 You knew you weren't going to pay.	你明知不会付钱的。
 Yeah. I knew. I'm sorry.	是，我知道，对不起。
 I'd have come back.	我本来会回来的。
-{A} broke in through the back for cash and jewellery.	{A} 从后门闯进去偷现金和珠宝。
+{A} broke in through the back for cash and jewelry.	{A} 从后门闯进去偷现金和珠宝。
 Alarm company says a rear door was forced.	报警公司说后门被强行撬开。
 I live here. I lost my key.	我住这儿，钥匙丢了。
 What's the address, then?	那地址是什么？
@@ -3630,7 +4100,7 @@ Lights on, music, the cat in the window. They've been here all week.	灯亮着�
 No forced locks, a key in the door, and a bowl of cat food.	锁没被撬，门上有钥匙，还有一碗猫粮。
 Cat hair. A lot of cat hair.	猫毛，很多猫毛。
 The owner picked up: that's their house-sitter, and they forgot to pass on the new code.	屋主接听了：那是他们的看家人，忘了告诉新密码。
-{A} robbed the till with a gun and hid the money before you got there.	{A} 用枪抢了收银台，在你到之前把钱藏了起来。
+{A} robbed the register with a gun and hid the money before you got there.	{A} 用枪抢了收银台，在你到之前把钱藏了起来。
 Clerk is safe. Suspect took cash, no vehicle seen.	店员安全，嫌疑人拿走现金，没看到车。
 Where were you ten minutes ago?	十分钟前你在哪里？
 On a bus. Look, I just got here.	坐公交，我刚到这儿。
@@ -3638,13 +4108,13 @@ Which bus?	哪趟巴士？
 The... blue one.	那辆…蓝色的。
 Is this the person?	是这个人吗？
 That's them. Same shoes. I was staring at the floor the whole time, I know those shoes.	就是他们，一样的鞋。我一直盯着地板，我认得那双鞋。
-A bag of cash and a hood, stuffed in a bin.	一袋现金和一件兜帽衫，塞在垃圾箱里。
-Sweating, out of breath, and a till band in one pocket.	满头大汗、上气不接下气，口袋里还有一根收银捆扎带。
+A bag of cash and a hood, stuffed in a trash can.	一袋现金和一件兜帽衫，塞在垃圾箱里。
+Sweating, out of breath, and a bill strap from the register in one pocket.	满头大汗、上气不接下气，口袋里还有一根收银捆扎带。
 Dispatch checked: no bus has stopped there in forty minutes.	调度核实：四十分钟内没有公交车在那儿停过。
 No bus, the clerk knows your shoes, and I've got the bag.	没有公交，店员认得你的鞋，我还拿到了包。
 I needed rent. The gun wasn't even... I wasn't going to use it.	我需要交房租，那枪甚至…我没想用它。
 Lots of people have these shoes.	这鞋很多人都有。
-{A} planned it with someone who works there: the alarm was off and the till was open.	{A} 和店里的人里应外合：警报关了，收银台开着。
+{A} planned it with someone who works there: the alarm was off and the register was open.	{A} 和店里的人里应外合：警报关了，收银台开着。
 Odd one: the panic alarm at the store never went off.	奇怪的是，店里的紧急警报一直没响。
 Right here, minding my business.	就在这儿，管好我自己的事。
 Do you know anyone who works in there?	你认识在那里工作的人吗？
@@ -3732,7 +4202,7 @@ There was no gang. It was just you.	没有团伙，只有你。
 It sounded scarier with a gang.	带个团伙听起来更唬人。
 There's four of us. And they'll come for me.	我们有四个人，他们会来找我的。
 {A} was thrown out for being drunk and has been shouting at everybody since.	{A} 因喝醉被赶出来，之后一直对每个人大喊大叫。
-Staff say they refused to serve them any more.	店员说他们拒绝再给其服务。
+Staff say they refused to serve them anymore.	店员说他们拒绝再给其服务。
 What's going on tonight?	今晚怎么了？
 They threw me out! Me! I'm their best customer!	他们把我赶了出来！我！我可是他们最好的顾客！
 Did you threaten anybody?	你威胁过任何人吗？
@@ -3750,7 +4220,7 @@ We put Danny in the ground today. You ever bury your best friend?	我们今天�
 Is there anyone who can pick you up?	有人可以接你吗？
 My sister. She's in my phone. I can't read the screen.	我姐，她在我手机里，我看不清屏幕。
 They're loud, but they haven't hurt anyone. They keep toasting somebody called Danny.	他们很吵，但没伤到谁，一直给一个叫丹尼的人敬酒。
-A funeral programme, folded into a glass.	一本叠进杯子的葬礼小册子。
+A funeral program, folded into a glass.	一本叠进杯子的葬礼小册子。
 A black suit and a dead flower in the buttonhole.	黑色西装，扣眼上别着一朵枯花。
 The caller only wants to know they'll get home.	报警人只想知道他们能平安到家。
 {A} was warned twice already and turned it up both times.	{A} 已被警告两次，两次都调得更响。
@@ -3761,7 +4231,7 @@ Has anybody complained tonight?	今晚有人投诉吗？
 Nope. First I've heard of it.	没有，头一回听说。
 What's been going on?	发生了什么事？
 I asked nicely at ten. I asked nicely at eleven. They turned it up both times.	我十点好声好气说过，十一点又说过，他们两次都调大。
-A speaker the size of a fridge, pointing at the neighbours.	一个冰箱那么大的音箱，正对着邻居。
+A speaker the size of a fridge, pointing at the neighbors.	一个冰箱那么大的音箱，正对着邻居。
 They're shouting. They don't know they're shouting.	他们在喊，自己都不知道自己在喊。
 Dispatch has two earlier complaints on file from tonight.	调度有今晚早些时候的两起投诉记录。
 This is the third call. You were asked twice.	这是第三次出警了，你被提醒过两次。
@@ -3776,7 +4246,7 @@ I know everything about that deposit now. The whole block does.	现在那押金�
 A phone in pieces at the foot of a wall.	一部摔碎在墙脚的手机。
 Hoarse, red in the face, and close to tears.	声音沙哑、满脸通红、快要哭了。
 Caller just wants to sleep.	报警人只想睡觉。
-An hour, at the top of your voice. Think of the neighbours.	一个小时，扯着嗓子喊，想想邻居们。
+An hour, at the top of your voice. Think of the neighbors.	一个小时，扯着嗓子喊，想想邻居们。
 You're right. I'll go and say sorry.	你说得对，我去道个歉。
 They'd shout too!	换他们也喊！
 {A} was blocking the way and grabbing people who didn't pay.	{A} 挡住路，还抓那些不给钱的人。
@@ -3811,7 +4281,7 @@ Not that I remember.	我不记得了。
 What's the problem?	有什么问题吗？
 They're banned. They signed it. And they climbed in round the back.	他们被禁入了，签了字，还从后面爬进去。
 A gap in the fence with a scrap of cloth on it.	围栏有个缺口，上面挂着块布条。
-A fresh rip in their clothes, the same colour as the scrap.	他们衣服上有道新裂口，颜色和布条一样。
+A fresh rip in their clothes, the same color as the scrap.	他们衣服上有道新裂口，颜色和布条一样。
 The owner is reading the ban out over the phone. It's dated, and signed.	店主正在电话里念禁令，有日期、有签名。
 You signed the ban, and left part of your shirt on the fence.	你签了禁令，还把衬衫一角留在了围栏上。
 It was one mistake, two years ago! I left something here, that's all.	那是两年前的一次错！我落了东西在这儿，就这。
@@ -3834,10 +4304,10 @@ They're dirty. I'm an artist. I mean, a mechanic.	脏，我是搞艺术的，我
 I was only holding the bag.	我只是提着袋子。
 I watched them do it. They stood back to look at it, too.	我看着他们干的，他们还退后欣赏呢。
 A spray can under a car, still rattling.	车底下一个喷漆罐，还咣当响。
-Paint on the fingers. Same colour.	手指上有漆，一样的颜色。
+Paint on the fingers. Same color.	手指上有漆，一样的颜色。
 A backpack full of cans.	背包里装满了罐子。
 The caller has it on video.	报警人有视频。
-Your hands are the same colour as the wall.	你的手和墙一个颜色。
+Your hands are the same color as the wall.	你的手和墙一个颜色。
 It's good, though. You've got to admit it's good.	不过挺好看的，你得承认挺好看。
 I painted my bike this morning.	今天早上我给自行车喷的漆。
 You're carrying their paint.	你带着他们的漆。
@@ -3965,7 +4435,7 @@ You hit them with a microphone.	你用麦克风打他们。
 It was in my hand! I talk with my hands!	它就在我手里！我说话爱比划！
 It slipped.	它滑出去了。
 {A} hit {B}, and it isn't the first time.	{A} 打了 {B}，而且不是第一次了。
-The neighbour says this happens most weekends.	邻居说这种事大多数周末都会发生。
+The neighbor says this happens most weekends.	邻居说这种事大多数周末都会发生。
 Look what you made me do!	看看你逼我做了什么！
 Please, just stop!	求你了，别打了！
 We had a disagreement. It's private.	我们有分歧，这是私事。
@@ -3985,7 +4455,7 @@ Nobody falls into a fist. Four calls to this address.	没人会摔进拳头里�
 They know how I get! They know not to push me!	他们知道我是什么脾气！他们知道别逼我！
 Ask them. They'll tell you they fell.	问他们，他们会告诉你是他们摔的。
 Nobody was hit. {A} and {B} were fighting over a move across the country.	没人挨打，{A} 和 {B} 是因为搬去外地的事吵架。
-The neighbour says it's gone quiet, and somebody's crying.	邻居说现在安静了，有人在哭。
+The neighbor says it's gone quiet, and somebody's crying.	邻居说现在安静了，有人在哭。
 You never even asked me!	你根本都没问过我！
 I was going to tell you!	我正要告诉你！
 They took a job two thousand miles away and told me tonight.	他们在两千英里外找了份工作，今晚才告诉我。
@@ -4004,7 +4474,7 @@ Where are you living right now?	你现在住在哪里？
 Here and there. Couches, mostly.	到处住，主要是沙发。
 How do you know them?	你怎么认识他们的？
 We went to school together. They're wanted, it was on the news. Don't say I told you.	我们以前是同学，他们被通缉了，新闻上都报了，别说是我的说的。
-Dyed hair with the old colour growing out, and a bus ticket for tonight.	染过的头发长出了原来的颜色，还有张今晚的汽车票。
+Dyed hair with the old color growing out, and a bus ticket for tonight.	染过的头发长出了原来的颜色，还有张今晚的汽车票。
 A backpack with a week's clothes in it.	一个背包，装着一周的换洗衣物。
 The address on the warrant has been empty for two months.	逮捕令上的地址已经空了两个月了。
 New hair, a packed bag, and a bus ticket. You knew.	新染的头发、收拾好的包和一张汽车票，你早就知道了。
@@ -4026,23 +4496,23 @@ Escape from custody	越狱
 {A} walked off a work crew this morning, and was trying to get to the bus station.	{A} 今早离开了劳动队，正想赶往汽车站。
 The work program confirms one missing since this morning.	劳改项目确认今早起少了一个人。
 What's your name?	你叫什么名字？
-John. John... Street.	约翰，约翰…斯特里特。
+Sam. Sam... Street.	山姆。山姆…斯特里特。
 Out of town. Family thing.	出城了。家庭的事情。
 What made you call?	是什么让你打电话来的？
-They bought one shirt and changed in the aisle. Left something orange in the bin.	他们买了一件衬衫并在过道里换了衣服。在垃圾箱里留下了一些橙色的东西。
-An orange vest, stuffed in a bin.	一件橙色背心，塞在垃圾箱里。
+They bought one shirt and changed in the aisle. Left something orange in the trash.	他们买了一件衬衫并在过道里换了衣服。在垃圾箱里留下了一些橙色的东西。
+An orange vest, stuffed in a trash can.	一件橙色背心，塞在垃圾箱里。
 County-issue boots under a brand-new shirt.	全新衬衫下穿着县级靴子。
 The program sent the description over: it's them, down to the boots.	程序发送了描述：就是他们，连靴子都没有。
-Those are county boots, John.	那是乡村靴子，约翰。
+Those are county boots, Sam.	那是县看守所发的靴子，山姆。
 I had eleven days left. Eleven. My mom's in the hospital.	我还剩十一天，就十一天，我妈还在住院。
 I bought them second hand.	我买的是二手的。
-{A} has been out for a year under another name, with a job and a flat.	{A} 已经用另一个名字生活一年了，有工作有公寓。
+{A} has been out for a year under another name, with a job and an apartment.	{A} 已经用另一个名字生活一年了，有工作有公寓。
 The caller thought they looked familiar from an old poster.	打电话的人觉得他们从一张旧海报上看起来很眼熟。
 It's on my badge. I've worked here a year.	我工牌上写着，我在这干了一年。
 Have you ever been arrested?	你曾经被逮捕过吗？
 Everybody's got a past.	每个人都有过去。
 It's that scar. I never forget a face, and that was on every wall back then.	就是那个伤疤。我永远不会忘记一张脸，那时每面墙上都有那张脸。
-A staff rota with a name that isn't theirs.	一张排班表，上面的名字不是他们自己的。
+A staff schedule with a name that isn't theirs.	一张排班表，上面的名字不是他们自己的。
 A tattoo that matches the one on the warrant sheet.	一个纹身，和通缉令上的一致。
 Records matched the tattoo and the scar.	记录与纹身和伤疤相符。
 The tattoo matches. The scar matches.	纹身很匹配。疤痕相符。
@@ -4082,7 +4552,7 @@ Family called back: they haven't been taking their medication.	家人回电话�
 Hey. I'm here to help. What's going on?	嘿。我是来帮忙的。这是怎么回事？
 They're in the walls. They're listening. You hear it too, right?	他们在墙里。他们在听。你也听到了，对吧？
 Have you taken your medication today?	今天你吃药了吗？
-It makes everything grey. I stopped. Last week, maybe.	它让一切都变成灰色。我停了下来。上周，也许吧。
+It makes everything gray. I stopped. Last week, maybe.	它让一切都变成灰色。我停了下来。上周，也许吧。
 Is there someone I can call for you?	有什么人要我帮你联系吗？
 My brother. He doesn't shout.	我的兄弟。他没有喊叫。
 What have you seen?	你看到了什么？
@@ -4138,7 +4608,7 @@ Caller says the hazard lights were on the whole time.	来电者称危险警示�
 My dad's in the hospital. They said to come now.	我爸爸住院了。他们说现在就来。
 Which hospital?	哪个医院？
 The one by the bridge. Please. I know I was speeding. Just write it, quickly.	桥边那一家。请。我知道我超速了。就写吧，快点。
-Six missed calls from a ward, and a coat thrown on over pyjamas.	病房里有六通未接电话，睡衣外面套了一件外套。
+Six missed calls from a ward, and a coat thrown on over pajamas.	病房里有六通未接电话，睡衣外面套了一件外套。
 The hospital confirms a patient with that surname came in an hour ago.	医院证实一小时前有一位姓该的病人进来。
 I believe you. But you could have killed somebody on the way.	我相信你，但你路上差点撞死人。
 I know. I know. I'll slow down. I'm sorry.	我知道。我知道。我会放慢速度。对不起。
@@ -4169,7 +4639,7 @@ The owner of the other car is standing by it now.	另一辆车的车主现在就
 No. I'd have noticed.	不，我会注意到的。
 How did your car get that damage?	你的车是怎么受到这种损坏的？
 It's old. That's from last year.	它很旧了。那是去年的事了。
-Fresh paint in a different colour on the bumper. It comes off on your finger.	保险杠上蹭着别色新漆，一碰就掉。
+Fresh paint in a different color on the bumper. It comes off on your finger.	保险杠上蹭着别色新漆，一碰就掉。
 The owner has a piece of the bumper in their hand. And a photo of the driver, looking at it.	车主手里拿着一块保险杠。还有一张司机的照片，正在看着它。
 There's a photo of you standing there looking at the damage.	有一张你站在那里查看损坏情况的照片。
 My insurance is already through the roof! I panicked!	我的保费已经高到顶了！我慌了！
@@ -4235,7 +4705,7 @@ They were loving it.	他们玩得可开心了。
 You were speeding too.	你也超速了。
 I was. I was frightened.	我是。我很害怕。
 Only to get away.	只是为了逃。
-{A} organised it online, and {B} blocked the road.	{A} 在网上组织的，{B} 负责封路。
+{A} organized it online, and {B} blocked the road.	{A} 在网上组织的，{B} 负责封路。
 Caller says it was advertised online.	来电者称这是网上广告。
 Whose idea was this?	这是谁的主意？
 Nobody's. It just sort of happened.	没有人的。它就这么发生了。
@@ -4270,7 +4740,7 @@ Several callers now. No crash yet.	已经有好几个报警电话，好在还没
 Do you know which way this road goes?	你知道这条路往哪个方向吗？
 Forwards.	往前。
 Home. It keeps moving.	家。它一直在移动。
-A strong smell of drink, and a no-entry sign's paint on the wing.	一股浓烈的酒味，挡泥板上还蹭着禁止驶入牌的漆。
+A strong smell of drink, and a wrong-way sign's paint on the fender.	一股浓烈的酒味，挡泥板上还蹭着禁止驶入牌的漆。
 The caller had to drive onto the sidewalk to get out of the way.	打电话的人不得不把车开到人行道上才能让路。
 You drove past a dozen signs facing the other way.	你开过了十几个朝反方向的路牌。
 I thought everybody else was wrong.	我以为别人都开反了。
@@ -4280,7 +4750,7 @@ Caller says it's a rental car.	打电话的人说是租车。
 The phone said turn left! So I turned left!	电话说左转！于是我就向左转了！
 The hotel. We landed two hours ago.	酒店。我们两小时前着陆。
 A rental agreement, a suitcase, and a map app shouting 'recalculating'.	一份租赁协议、一个手提箱和一个大喊“重新计算”的地图应用程序。
-The rental company says it was picked up this morning.	租赁公司称今天早上已取车。
+The rental company says it was picked up at the airport an hour ago.	租赁公司称一小时前刚在机场取的车。
 The phone doesn't drive the car. You do.	手机不会开车，开车的可是你。
 You're right. I froze. I'm so sorry.	你说得对。我愣住了。我很抱歉。
 But it said left.	可它说左转。
@@ -4353,6 +4823,157 @@ The caller watched it for a mile, and is sure of the plate.	打电话的人看�
 The caller followed you for a mile.	打电话的人跟着你一英里。
 Okay. I was all over the place. Sorry.	行，我开得东倒西歪，对不起。
 They've got the wrong car.	他们认错车了。
+{A} followed {B} from an ATM and took two hundred dollars off them.	{A} 从 ATM 一路尾随 {B}，抢走了他们两百美元。
+Caller says one of them has the other up against a wall.	报警人称其中一人把另一人顶在墙上。
+Just give me the money!	把钱给我就行！
+Take it! Just take it!	拿去！拿去就是了！
+Nothing. I know them. They owed me.	没什么。我认识他们，他们欠我钱。
+What's their name, then?	那他们叫什么名字？
+It's... I'm bad with names.	叫…我记不住人名。
+I'd just been to the ATM. They were right behind me, and then I was up against the wall.	我刚从 ATM 取完钱，他们就跟在我后面，接着我就被顶到墙上了。
+How much did they take?	他们拿走了多少？
+Two hundred. Ten twenties. I'd only just put them away.	两百。十张二十的，我才刚放好。
+They followed that one for a whole block. Then it was 'empty your pockets'.	他们跟了那个人整整一个街区，然后就是一句“把口袋掏空”。
+An ATM receipt for two hundred dollars, and an empty wallet next to it.	一张两百美元的 ATM 凭条，旁边是个空钱包。
+Ten new twenties in a back pocket, folded once.	后裤兜里有十张崭新的二十美元，对折了一次。
+A torn pocket, and brick dust all down their back.	口袋被扯破，后背上全是砖灰。
+Caller heard 'empty your pockets' from across the street.	报警人在街对面听到有人喊“把口袋掏空”。
+Two hundred in new twenties. The receipt's right there on the ground.	两百美元，全是新的二十元钞票。凭条就在那边地上。
+They looked like they could spare it, okay? I'm behind on everything.	他们看着又不缺这点钱，行了吧？我什么账都拖着没还。
+That's my money. I got paid today.	那是我的钱，我今天刚发工资。
+{A} grabbed the bag while the owner was looking the other way, kept the cash and dropped the rest.	{A} 趁失主看向别处时抓起包就跑，留下现金，把其余的扔了。
+The owner is still there. The bag was right next to them.	失主还在现场，包当时就在他们身边。
+Somebody saw you run. Why?	有人看见你在跑。为什么？
+I'm late. People run when they're late.	我要迟到了。快迟到的人都会跑。
+Late for what?	什么事要迟到了？
+A thing. An appointment... thing.	有个事。一个约…约好的事。
+I put my bag down for one second. One! Then that one had it, and was gone.	我就把包放下一秒钟，就一秒！那个人拿了就没影了。
+The bag, dropped behind a trash can. The wallet's still in it. The cash isn't.	那个包，扔在垃圾桶后面。钱包还在里面，现金没了。
+Somebody else's keys in one pocket, with a name tag on them.	一个口袋里有别人的钥匙，上面还挂着名牌。
+Caller watched them go through the bag as they ran.	报警人看到他们一边跑一边翻包。
+Those keys have a name on them, and it isn't yours.	那串钥匙上有名字，可不是你的。
+I only wanted the cash! I left the bag where they'd find it.	我只想要现金！包我留在他们找得到的地方了。
+I found them. I was going to turn them in.	我捡到的，正打算上交。
+{B} had left {A} a month ago. {A} tried to drag them to a car and drive off with them.	{B} 一个月前离开了 {A}。{A} 想把他们拖上车带走。
+Caller says one of them keeps shouting that they don't want to go.	报警人称其中一人一直喊着不想走。
+You're coming home with me!	你跟我回家！
+Let go of me! Somebody help!	放开我！谁来帮帮我！
+What's going on here?	这里怎么回事？
+It's private. We're going home.	这是私事，我们正要回家。
+Do you live together?	你们住在一起吗？
+Yes. Well... we did.	是啊。呃…以前是。
+I left a month ago. They were waiting for me. They grabbed my arm and pulled me to a car!	我一个月前就搬走了。他们在等我，抓住我的胳膊就往车上拽！
+Did you want to go with them?	你愿意跟他们走吗？
+No! I said no. I screamed it.	不愿意！我说了不，我是喊出来的。
+That one had the other by the wrist and wouldn't let go. There was a car waiting with its door open.	那个人抓着另一个人的手腕不放，旁边有辆车开着门等着。
+A lost shoe, and two long scuffs on the ground. Somebody dug their heels in.	一只掉落的鞋，地上还有两道长长的拖痕，有人拼命用脚跟蹬着地。
+Scratches on both hands, the kind you get when someone fights to get loose.	双手都有抓痕，像是有人拼命挣脱时留下的。
+Red finger marks all around one wrist.	一只手腕上有一圈红色指印。
+Caller heard it word for word: 'I'm not going with you.'	报警人听得一字不差：“我不跟你走。”
+People who want to go home with you don't scream for help.	愿意跟你回家的人，是不会尖叫求救的。
+I just wanted to talk! They wouldn't even talk to me!	我只是想谈谈！他们连话都不肯跟我说！
+We had a fight. Couples fight.	我们吵了一架。情侣哪有不吵架的。
+{A} put five shots through a closed shop front, over money the owner owed them.	{A} 朝一家已经关门的店面开了五枪，因为店主欠他们钱。
+The shop was closed. Nobody's been hit.	当时店已关门，没有人中弹。
+Where were you when the shots were fired?	枪响的时候你在哪里？
+What shots? I had the music on.	什么枪声？我开着音乐呢。
+Do you know the owner of that shop?	你认识那家店的店主吗？
+No. Never been in there. Not this week.	不认识，从没进去过。这周没有。
+Two spent casings below the windshield, and the whole car smells of gunpowder.	挡风玻璃下面有两枚弹壳，整辆车都是火药味。
+The shop's owner knows the car. The driver was in twice this week, asking for money.	店主认得那辆车。司机这周来过两次，都是来要钱的。
+There are casings on your dash, and the owner knows your car.	你仪表台上有弹壳，店主也认得你的车。
+It was closed! Nobody was in there! I just wanted them to take me seriously.	店都关门了！里面又没人！我只是想让他们把我当回事。
+Those are from the range. Last week.	那是靶场带回来的，上周的。
+{A} had a stolen pistol for sale. {B} came to buy it, and then nobody could agree on the price.	{A} 要卖一把偷来的手枪。{B} 是来买的，结果价钱谈不拢。
+Caller says one of them took it out of a backpack and let the others hold it.	报警人称其中一人从背包里掏出枪来，让其他人拿着看。
+That's not what we said!	我们当时不是这么说的！
+Then keep it!	那你自己留着吧！
+What are you all doing here?	你们都在这儿干什么？
+Hanging out. Is there a law against that?	随便待着。这也犯法吗？
+Who does the gun belong to?	这把枪是谁的？
+What gun? Did somebody say gun?	什么枪？有人说枪了吗？
+That one said they had something to show us. That's all I know.	那个人说有东西要给我们看，我就知道这些。
+What did they show you?	他们给你看了什么？
+A phone. It was... a phone.	手机。是…一部手机。
+They passed it around like a bag of chips. Then they got loud about money.	他们像传薯片一样传着看，然后就为钱吵了起来。
+An empty gun case behind a trash can, with the serial number scratched off.	垃圾桶后面有个空枪盒，序列号被刮掉了。
+A phone showing a picture of a pistol, and a price under it.	手机上有一张手枪的照片，下面标着价格。
+A roll of cash, counted and ready.	一卷现金，已经点好备好了。
+Caller says every one of them had it in their hands.	报警人称他们每个人都拿过那把枪。
+There's a gun case with no number on it, and the ad is still on your phone.	枪盒上没有编号，广告还在你的手机上。
+I'm only selling it for somebody! I don't even like guns!	我只是替别人卖的！我连枪都不喜欢！
+That case was here when we got here.	我们来的时候那盒子就在那儿了。
+You came here with cash to buy a gun.	你是带着现金来买枪的。
+It was cheap. I should have known it was too cheap.	很便宜。我早该知道便宜得过头了。
+That's my rent.	那是我的房租。
+{B} honked at a green light. {A} pulled up beside them and pointed a pistol through the window.	{B} 在绿灯前按了喇叭。{A} 把车开到旁边，隔着车窗用手枪指着他们。
+Caller says it all started at a green light.	报警人称事情是从一个绿灯开始的。
+Honk at me again! Go on!	你再按一下喇叭试试！按啊！
+They've got a gun! They pointed a gun at me!	他们有枪！他们拿枪指着我！
+They honked. I honked back. That's driving.	他们按喇叭，我也按回去，开车不就这样。
+Did you show them a gun?	你有没有向他们亮枪？
+I held up my phone. Maybe they need glasses.	我举的是手机。他们该配副眼镜了。
+The light was green! I honked once, and they pulled up next to me with a gun!	都绿灯了！我就按了一下喇叭，他们就开到我旁边掏出枪来！
+Are you sure it was a gun?	你确定那是枪吗？
+I was looking right down it.	枪口就正对着我。
+The glove box is hanging open, with an empty holster inside.	手套箱敞开着，里面有个空枪套。
+Hands still shaking, and a photo of the other car's plate.	手还在发抖，手机里拍下了对方的车牌。
+Caller has it on a dash camera: a gun, out of the window, for three long seconds.	报警人的行车记录仪拍到了：一把枪伸出车窗，足足三秒钟。
+It's on camera. That was no phone.	都拍下来了，那可不是手机。
+They wouldn't stop honking! I'd never have fired it!	他们一直按喇叭！我根本不会开枪的！
+It's black, it's small, it's a phone. People see things.	黑色的、小小的，就是手机。人总会看走眼。
+{A} and {B} had been living in there for weeks. They got in through a window that nobody ever fixed.	{A} 和 {B} 已经在里面住了好几周，是从一扇一直没人修的窗户进去的。
+The owner says nobody should be in there at all.	业主说里面根本不该有人。
+How long have you been staying here?	你在这里住了多久？
+A night. Maybe two. It was raining.	一晚，也许两晚。当时在下雨。
+Who let you in?	谁让你进来的？
+A guy. He said he was the manager.	一个男的，他说他是管理员。
+Since last month. Why, what did they say?	从上个月开始。怎么，他们说什么了？
+Lights in there, every night, for weeks. They're quiet, I'll give them that.	里面每晚都亮灯，好几周了。不过他们倒是挺安静的。
+The boards on one window hang on hooks. Somebody made themselves a front door.	一扇窗上的木板是挂在钩子上的，有人给自己做了个大门。
+A padlock key on a string around their neck. The padlock is brand new.	脖子上用绳子挂着一把挂锁钥匙，那把挂锁是全新的。
+House slippers, and a toothbrush in a shirt pocket.	穿着家居拖鞋，衬衫口袋里插着牙刷。
+The owner never had a manager, and never gave anybody a key.	业主从没请过管理员，也没给过任何人钥匙。
+There's no manager, and that's your own lock on the door.	根本没有管理员，门上那把锁是你自己的。
+We fixed the sink. We never broke anything. We had nowhere else to go.	我们修好了水槽，什么都没弄坏。我们没别的地方可去。
+He had a clipboard! He looked like a manager!	他拿着写字板！看着就像管理员！
+You're wearing slippers. You live here.	你穿着拖鞋呢，你就住在这里。
+It's dry in there. Yeah. We live here.	里面不漏雨。对，我们住在这里。
+They're just comfortable.	穿着舒服而已。
+{A} was stripping the copper out of the place to sell it for scrap.	{A} 在拆这里的铜管铜线，想当废品卖掉。
+The owner says nobody was sent to work there.	业主说没有派人来这里干活。
+Repairs. The boss sent me.	维修。老板派我来的。
+Which company?	哪家公司？
+It's a small one. You wouldn't know it.	小公司，说了你也不知道。
+I just carry things.	我只管搬东西。
+Banging for an hour, then a cart full of pipe. No truck, no uniform, nothing.	敲敲打打了一个小时，然后推出一车管子。没有工程车，没有工作服，什么都没有。
+Cable, cut to length, stripped and tied up in neat bundles.	电缆剪成了段，剥了皮，一捆捆扎得整整齐齐。
+Copper dust all over their gloves.	手套上全是铜屑。
+Green stains on both hands, and a scrap yard's price list.	双手都有绿色污渍，还有一张废品站的价目表。
+Caller says they were here last week too. The lights have been out since.	报警人称他们上周也来过，从那以后灯就没亮过。
+No truck, no company, and copper all over your gloves.	没有工程车，没有公司，手套上还全是铜屑。
+It's an empty building! Nobody even uses it!	这是栋空楼！根本没人用！
+The boss has the paperwork. Ask him.	文件在老板那里，你去问他。
+Nobody carries scrap for free.	没有人会白白搬废铜。
+Half. I get half.	一半，我分一半。
+{A} was setting off leftover rockets between the houses. One of them landed on a roof.	{A} 在房子之间放剩下的烟花，其中一发落到了屋顶上。
+Caller says one just landed on a roof.	报警人称刚有一发落在屋顶上。
+What's with the fireworks?	这烟花是怎么回事？
+What fireworks? Oh. Those fireworks.	什么烟花？哦，那些烟花啊。
+Do you have any left?	你还有剩的吗？
+No. That was the last one.	没了，那是最后一发。
+It's somebody's birthday. Probably.	有人过生日。大概吧。
+One went straight up. The next one went straight at my dog. He's under the bed.	第一发直直上了天，第二发直冲我的狗去了。它现在躲在床底下。
+A burnt patch of grass, with a bottle stuck in the middle of it.	一片烧焦的草地，中间插着一个瓶子。
+Black fingertips, and one eyebrow shorter than the other.	指尖发黑，两条眉毛一长一短。
+A lighter in one hand, and a rocket up one sleeve.	一只手拿着打火机，一只袖子里藏着烟花。
+Caller counted eleven. Two of them hit the house across the street.	报警人数了有十一发，其中两发打中了街对面的房子。
+Your fingers are black, and there's a launch pad in the grass.	你的手指是黑的，草地上还有个发射台。
+They were half price! What was I supposed to do, keep them?	当时半价啊！我还能怎么办，留着吗？
+I heard them too. Terrible.	我也听到了，真吓人。
+That's a rocket up your sleeve.	你袖子里那是烟花。
+I was saving the big one.	我是想把最大的留到最后。
+It's a flashlight.	那是手电筒。
 {A} and {B} were egging each other on.	{A}和{B}互相怂恿。
 What's going on between you two?	你们两个之间发生了什么事？
 Ask them. They started it.	问他们，他们先起的头。
@@ -4362,8 +4983,14 @@ The caller says they were both at it.	打电话的人说他们俩都在忙。
 You're both to blame here.	你们俩都有责任。
 Yeah, okay. It takes two.	是，行，一个巴掌拍不响。
 It was them.	是他们。
+Found at the scene	在现场找到
+Seen on them	在其身上看到
+The caller	报警人
+Ask everyone, look around, then put it to them. Case notes are in the police menu.	问问每个人，四处查看，再把查到的情况摆在他们面前。案件笔记在警察菜单里。
+Go Code 4 in the police menu, or drive off, when you're done.	处理完后，在警察菜单按处置完毕结束，或直接开走。
 
 # ---- Pieces of longer texts: optional, do the ones you see on the screen in English ----
+%d prisoners	%d 名被羁押者
 press a key...	按一个键...
 press a button...	按一个按钮...
 %s %.2f (worst %.1f)	%s %.2f（最差 %.1f）
@@ -4374,7 +5001,6 @@ can I get air support over here?	这边能派空中支援吗？
 can you send a partner to ride with me?	能派个搭档跟我同车吗？
 my units can clear. Thanks, guys.	我这边的单位可以撤了，谢了各位。
 traffic's moving again.	交通又恢复了。
-nobody near	附近没有人
 left	左边
 right	右边
 right mouse	鼠标右键
@@ -4395,7 +5021,7 @@ you booked someone with nothing to charge them with	你在没有任何罪名的�
 a judge found nothing behind your charge of %s	法官认为你对 %s 的指控不成立
 unlocks at %d %s, you have %d.	在 %d %s 解锁，你有 %d。
 %d of %d %s	%d，共 %d %s
-%d points	%d 分
+%d XP	%d XP
 undercover %s	便衣 %s
 patrol car	巡逻车
 show me ten eight.	10-8
@@ -4432,6 +5058,8 @@ you left	你离开了
 the police menu was opened	警务菜单被打开
 your character changed	你的角色变了
 engine %.2f, body %.1f, tank %.1f, %d flat tyre(s)	发动机 %.2f、车身 %.1f、油箱 %.1f、%d 条瘪胎
+yours is a wreck	你的车已报废
+yours is %s away	你的车距你 %s
 no car near	附近没有车
 a wreck	报废车
 get in a vehicle	上车
@@ -4452,13 +5080,14 @@ the registered owner is wanted	登记车主被通缉
 %.1f km	%.1f 公里
 %.0f ft	%.0f 英尺
 %.1f mi	%.1f 英里
-about %.0f metres	约 %.0f 米
-about %.1f kilometres	约 %.1f 公里
+about %.0f meters	约 %.0f 米
+about %.1f kilometers	约 %.1f 公里
 about %.0f feet	约 %.0f 英尺
 about a quarter mile	大约四分之一英里
 about half a mile	约半英里
 about %.1f miles	约 %.1f 英里
 ahead	前面
+too long for the flatbed	太长，平板拖车装不下
 %s's car	%s的车
 in your view (none out of it)	在你的视野内（没有视野外的）
 , the car isn't on a road	，汽车不在路上
@@ -4467,6 +5096,7 @@ in your view (none out of it)	在你的视野内（没有视野外的）
 , a highway	，一条高速公路
 a road %.0f m from the car and %.0f m from you, %s%s%s (%d roads weighed)	距离汽车 %.0f m 的道路，距离你 %.0f m 的道路，%s%s%s（考虑了 %d 条路）
 tow truck	拖车
+cancel that tow.	取消那辆拖车。
 in its place off the road	在路边就位
 as near as the road goes: no way in to the car	尽量靠路：到不了车前
 in its place	在其位置
@@ -4575,15 +5205,16 @@ to the main charge, the rest dropped.	主罪名成立，其余撤销。
 hearing in %d:%02d	%d:%02d 后听证
 . %d prior arrest%s.	。%d 次前科%s。
 with no license on file,	档案中无驾照
-with a %s license,	持有 %s 驾照
+with an expired license,	驾照已过期，
+with a suspended license,	驾照已吊销，
 no wants, prior arrests on file.	无协查通报，有前科记录。
 clear, no wants or warrants.	无异常，无协查通报或逮捕令。
 with an active warrant for %s. Use caution.	有 %s 的有效逮捕令，谨慎处置。
 can you run a name for me? %s %s.	帮我查个名字：%s %s。
-, registration %s	，登记 %s
-, no insurance on file	，无保险记录
-. Be advised, the vehicle is reported stolen. Felony stop.	。请注意，该车报失窃，执行重罪拦停。
-, no stolen report.	，无失窃报告。
+Registration: %s.	登记：%s。
+No insurance on file.	无保险记录。
+%s, be advised, that vehicle is reported stolen. Code 5 stop.	%s，请注意，该车报失窃，执行重罪拦停。
+%s, no stolen report on that vehicle.	%s，该车无失窃报告。
 run a plate for me. %s.	帮我查个车牌：%s。
 (That's not what they said before.)	（他们之前可不是这么说的。）
 (Order them out again.)	（再次命令他们下车。）
@@ -4671,15 +5302,12 @@ is fleeing in a vehicle	正在乘车逃跑
 vehicle's failing to yield, I'm in pursuit!	车辆不让行，我在追！
 a suspect on foot,	一名徒步嫌疑人，
 a vehicle,	一辆车辆，
-follow the route on your map	按照地图上的路线行驶
-marked on your map	标记在你的地图上
 running	奔跑中
 heading	朝向
 still mobile	仍在移动
 on foot	徒步
 in vehicle	在车内
-·  %d unit%s with you	· %d 个单位%s 与你同行
-%s  ·  %.0f s left%s	%s  ·  剩余 %.0f 秒%s
+%s  ·  %.0f s left	%s  ·  剩余 %.0f 秒
 searching	搜索中
 vehicle	车辆
 north	北
@@ -4706,7 +5334,6 @@ it can't get any nearer	它无法再靠近
 seven minutes on the road and still not there	路上七分钟了，还没到
 the crew couldn't get out	队员下不去
 the crew couldn't get back in	队员回不去
-transport car	押送车
 %s, %s at %s, %s.	%s，%s，在 %s，%s。
 suspect caught	嫌疑人被捕
 suspect lost	嫌疑人跟丢
@@ -4746,7 +5373,6 @@ no such kind (single is used)	无此类型（使用单个）
 no such place	没有这样的地方
 event not understood	事件无法识别
 no such key	无此键
-a residence at	一处住所，位于
 nobody around to go by	周围没人可供参照
 no cars around to go by	周围没车可供参照
 its plugin doesn't want it now	它的插件现在不需要它
@@ -4801,14 +5427,22 @@ you're in a vehicle	你在车里
 you're on a motorcycle	你骑着摩托车
 your gun is being drawn or put away	你的枪正在拔出或收起
 you're in a fight	你正在打架
+you're talking to somebody	你正在与人交谈
 your hands are on someone	你的手在某人身上
 you're aiming	你在瞄准
 , officer	，警官
 , sir	， 先生
 , officer. Thank you	，警官，谢谢
 the other one	另一个
+the %s	%s
 (You have something to put to %s now: ask them again.)	（你现在有东西要摆给 %s 了：再问他们一次。）
+talk to %s	与 %s 交谈
+put what you found to %s	把你查到的情况摆给 %s
+ask %s what else they know	问问 %s 还知道什么
+look over the scene	查看现场
 and their car	和他们的车
+look over %s	查看 %s
+have dispatch call the caller back	让调度给报警人回电
 the officer	警员
 (They admit it: enough for an arrest.)	（他们承认：足以逮捕。）
 (They admit it.)	（他们承认。）
@@ -4834,7 +5468,7 @@ says they only held a phone	说他们只拿着手机
 says the other driver came at them with a metal bar	说另一名司机拿着一根金属棒向他们走来
 says the bar was thrown away nearby	说那根棍子被扔到附近了
 saw something swung, then thrown away	看到有人抡了什么东西，然后扔掉了
-claims self-defence	声称自卫
+claims self-defense	声称自卫
 says they're strangers	说他们是陌生人
 says it was over money they owe	说是为了他们欠的钱
 says they never hit back	说他们从不反击
@@ -4870,21 +5504,21 @@ admits the gun is real	承认枪是真的
 saw them film several takes	看到他们拍了几个镜头
 says everything was paid for	说一切都已付清
 has no receipt	没有收据
-the cashier: they never stopped at the till	收银员：他们从没在收银台停过
+the cashier: they never stopped at the register	收银员：他们从没在收银台停过
 admits taking a sandwich	承认拿了三明治
 has no money; hasn't eaten in days	没有钱；好几天没吃饭了
 store staff: they were starving	店员：他们都快饿死了
 says they live here	说他们住在这里
 couldn't give the address	无法给出地址
 says they were only the driver	说他们只是司机
-the neighbour: they don't live here	邻居：他们不住在这里
+the neighbor: they don't live here	邻居：他们不住在这里
 says they're house-sitting	说他们正在看家
 has a key and knows the cat's name	有钥匙并且知道猫的名字
 says they're there with the house-sitter	说他们和看家的人在一起
-the neighbour: they've been here all week	邻居：他们这一整周都在
+the neighbor: they've been here all week	邻居：他们这一整周都在
 says they just got off a bus	说他们刚下公交车
 couldn't name the bus	说不出是哪路公交
-the clerk recognises the shoes	店员认出了鞋子
+the clerk recognizes the shoes	店员认出了鞋子
 says they were just standing here	说他们只是站在这里
 denied knowing the staff, very quickly	飞快地否认认识店员
 staff: the alarm had been switched off beforehand	店员：警报事先被关掉了
@@ -4966,11 +5600,11 @@ calls it a private disagreement	说是私人矛盾
 says the other one fell	说对方自己摔的
 says they fell, and looked at the ground	说他们是摔的，眼睛看着地面
 says it has happened before	说以前发生过这样的事
-the neighbour hears it every weekend	每个周末邻居都会听到
+the neighbor hears it every weekend	每个周末邻居都会听到
 is upset about a move	对搬家感到不安
 threw a cushion, at a sofa	向沙发扔了一个垫子
 says they're safe; it was only shouting	说他们没事；只是吵了架
-the neighbour: this isn't normal for them	邻居：这对他们来说不正常
+the neighbor: this isn't normal for them	邻居：这对他们来说不正常
 says it's a mix-up	说是场误会
 is moving from couch to couch	一直到处借宿
 an old classmate identified them	一位老同学认出了他们
@@ -4982,7 +5616,7 @@ is heading out of town	正在出城
 saw them change out of orange clothes	看到他们脱掉橙色衣服
 has been using another name for a year	已经使用另一个名字一年了
 dodged the question	回避了问题
-recognised a scar from an old poster	认出了旧海报上的那道疤
+recognized a scar from an old poster	认出了旧海报上的那道疤
 says it was a handshake	说这是一次握手
 says they know each other from church	说他们是在教堂认识的
 says they're strangers: doesn't fit 'church'	说他们不认识：和“教堂”对不上
@@ -5046,7 +5680,7 @@ says people are nosy	说人们很爱管闲事
 the caller points at them	来电者指着他们
 says they were passing through	说他们正在路过
 thinks it's a mix-up	觉得是场误会
-the caller isn't sure any more	来电者不再确定
+the caller isn't sure anymore	来电者不再确定
 says the other one started it	说是对方先动的手
 says they were attacked	说他们遭到袭击
 saw one side do the hitting	看到只有一方在动手
@@ -5054,5 +5688,165 @@ blames the other side	指责对方
 says they all started it	说他们都动了手
 says they drive fine	说他们开车很好
 says 'mostly'	说“基本吧”
+says the other one owed them money	说对方欠他们钱
+couldn't name the person they say they know	说自己认识对方，却叫不出名字
+says they were followed from an ATM and robbed	说他们从 ATM 被人尾随后遭抢
+says they lost two hundred, in twenties	说他们被抢了两百，都是二十元的
+saw them follow the victim, then heard the demand	看到他们尾随受害者，然后听到勒索
+says they ran because they were late	说他们跑是因为要迟到了
+couldn't say what they were late for	说不出是什么事要迟到
+the owner: that's who took the bag	失主：就是那个人拿走了包
+says the two of them were on their way home	说两人正要一起回家
+admits they don't live together anymore	承认他们已经不住在一起了
+says they were grabbed and pulled to a car	说他们被抓住往车上拽
+says they said no, loudly	说他们大声说了不
+saw one drag the other to an open car	看到一人把另一人拖向一辆开着门的车
+says they heard no shots	说他们没听到枪声
+says they don't know the shop, or not this week	说他们不知道那家店，或者说这周没去过
+says they were just hanging out	说他们只是随便待着
+acted surprised about a gun	听到有枪时装作很惊讶
+says the first one had something to show them	说第一个人有东西要给他们看
+says it was a phone, after thinking about it	想了一下，说那是手机
+saw a gun handed around, then an argument over money	看到有人传看一把枪，然后为钱争吵
+says it was only honking	说只是按了按喇叭
+says it was a phone	说那是手机
+says the other driver pointed a gun at them	说对方司机拿枪指着他们
+is sure that it was a gun	确定那是一把枪
+says it's been a night or two	说只住了一两晚
+says a manager let them in	说是管理员让他们进去的
+says it's been since last month	说从上个月就住进来了
+the neighbor: lights every night for weeks	邻居：好几周每晚都亮着灯
+says they were sent to do repairs	说他们是被派来维修的
+couldn't name the company	说不出公司的名字
+says they only carry things	说他们只管搬东西
+saw a cart full of pipe, and no company truck	看到一车管子，没看到工程车
+took a moment to remember the fireworks	想了一会儿才记起烟花的事
+says that was the last one	说那是最后一发
+says it's for a birthday, probably	说大概是为了生日
+the neighbor: one was fired along the ground	邻居：有一发是贴着地面打出去的
 blames the other driver	把责任推给另一个司机
-
+You'd just been hurt yourself, and that spoke for you.	你自己刚受过伤，这一点对你有利。
+You'd just been hurt yourself	你自己刚受过伤
+It speaks for you: say it was justified.	这对你有利：可以说明你的行为是正当的。
+They look at whether you'd just been hurt, and at what you did afterwards. An ambulance and a word with the witnesses help. Leaving, or aiming at them, doesn't.	他们会看你当时是否刚受过伤，以及你事后做了什么。叫救护车、跟目击者说明情况会有帮助；离开现场或用枪指着他们则没有。
+Complaints withdrawn	投诉已撤销
+Internal Affairs looked again at the complaint against you, and dropped it.	内务部重新审查了针对你的投诉，并已撤销。
+Internal Affairs looked again at %d complaints against you, and dropped them.	内务部重新审查了针对你的 %d 项投诉，并已全部撤销。
+There's no hearing.	不会举行听证会。
+The rest of your case stays open.	你案件的其余部分仍在审理中。
+That car came right at you! You had no choice, officer. I'll tell anybody who asks.	那辆车直冲着你开过来！警官，你别无选择。谁问我都会这么说。
+They tried to run you over! I saw the whole thing!	他们想开车撞死你！我全看见了！
+Oh my God. They were trying to kill you with that car. Are you okay?	天哪，他们想用那辆车撞死你。你没事吧？
+You had good reason: %s. Nobody reports you.	你有正当理由：%s。没有人举报你。
+they were in the car that came at you	他们就在冲向你的那辆车里
+they were fighting you or another officer	他们在跟你或其他警员搏斗
+they hurt you	他们打伤了你
+they had a gun	他们有枪
+they drove straight at you	他们开车直冲向你
+they kept ramming your car	他们不停地撞你的车
+they ran down an officer with their car	他们开车撞倒了一名警员
+they ran you down with their car	他们开车撞倒了你
+%d BOLO arrests	协查通报逮捕 %d 次
+%d XP off your record.	你的记录扣除 %d XP。
+%d arrests	逮捕 %d 次
+%d assists	支援 %d 次
+%d citations	罚单 %d 张
+%d commendations	嘉奖 %d 次
+%d courses	课程 %d 门
+%d hearings	听证会 %d 次
+%d pursuits	追捕 %d 次
+%d stolen cars	失窃车辆 %d 辆
+%d stops	拦停 %d 次
+%d warnings	警告 %d 次
+%s XP	%s XP
+%s XP to %s	还差 %s XP 升至%s
+%s comes back clear, no wants or warrants.	%s 查无问题，没有通缉或逮捕令。
+%s comes back with an active warrant for %s.	%s 有一份有效逮捕令：%s。
+%s is waiting with their hands up.	%s 正举着双手等候。
+%s is yours to cuff: your backup has their hands full.	请你给 %s 上铐：支援警员腾不出手。
+%s more shifts to %s	还需 %s 个班次升至%s
+%s won't do as your backup says: it's up to you.	%s 不听支援警员的命令：由你处理。
+1 more shift to %s	还需 1 个班次升至%s
+Alright, guns down. It's your stop.	好，放下枪。这是你的拦停。
+Assist	支援
+BOLO arrest	协查通报逮捕
+Back seat, you're next! Out, and let me see your hands!	后座的，轮到你了！下车，让我看到你的手！
+Backup has guns on the car	支援警员正持枪指向车辆
+Backup is checking the car	支援警员正在检查车辆
+Backup is dealing with a passenger	支援警员正在处理乘客
+Backup is dealing with the driver	支援警员正在处理司机
+Backup is ordering a passenger out	支援警员正命令乘客下车
+Backup is ordering the driver out	支援警员正命令司机下车
+Backup is taking cover	支援警员正在就位掩护
+Call	接警
+Call backup	呼叫支援
+Call backup to order them out	呼叫支援，由他们命令车上的人下车
+Call off the Code 5	取消重罪拦停
+Car's clear!	车内安全！
+Citation	罚单
+Clear! Nobody else in it.	安全！车里没有别人了。
+Code 5 stop. I need another unit.	重罪拦停，我需要增派一个单位。
+Code 5 stop: %s. Call backup, and they'll order everyone out at gunpoint.	重罪拦停：%s。呼叫支援，他们会持枪命令所有人下车。
+Code 5 stop: get them out where you can see their hands.	重罪拦停：让他们下车，并看清他们的双手。
+Code 5 stop: stay back, and they'll order the driver out.	重罪拦停：保持距离，他们会命令司机下车。
+Code 5, copy. We'll take it from behind the cars.	重罪拦停，收到。我们在车后掩护处理。
+Copy, Code 5's off. Guns down.	收到，取消重罪拦停。放下枪。
+Copy, Code 5. Nobody walks up on that car.	收到，重罪拦停。谁都别靠近那辆车。
+Copy, Code 5. Stay back from the car, we'll call them out.	收到，重罪拦停。离那辆车远点，我们叫他们下车。
+Course	课程
+Cover me, I'm checking the car.	掩护我，我去检查车辆。
+Dispatch, run a name for us: %s.	调度中心，帮我们查一个名字：%s。
+Do it now! Get out of the car!	马上照做！下车！
+Driver! Shut the car off! Hands out the window, both of them!	司机！熄火！双手伸出窗外！
+Driver! Turn off the engine and put your hands out the window!	司机！关掉引擎，把手伸出窗外！
+Driver, open the door from the outside and step out! Slowly!	司机，从外面打开车门，下车！慢一点！
+Driver, out of the car! Slowly! Let me see your hands!	司机，下车！慢一点！让我看到你的手！
+Get back here behind the cars! We'll call them out!	退到车后面来！我们叫他们下车！
+Get out of the car! Don't make this worse!	下车！别把事情弄得更糟！
+Hands up! Turn around, and walk backwards to my voice!	举起手来！转过身，朝我的声音倒着走！
+I've got eyes on them. Go ahead.	我盯着他们，你继续。
+In career mode a bar at the top of the screen fills up when you earn XP: your rank, and what's left to the next one.	生涯模式下，获得 XP 时屏幕顶部会出现进度条：显示你的警衔，以及距离下一级还差多少。
+Make it a Code 5 stop	改为重罪拦停
+Moving up on the car.	正在靠近车辆。
+Nothing on them. Guns down.	没查到问题。放下枪。
+Nothing on this one. They're all yours.	这个人没问题，交给你了。
+On the Code 5 stop	正在执行重罪拦停
+Out of the car, now!	马上下车！
+Passenger, step out of the car! Slowly! Hands first!	乘客，下车！慢一点！先伸出双手！
+Stay back: backup is coming	保持距离：支援正在赶来
+Step back behind the police cars	退到警车后面
+Step back from the car! We've got guns on it!	离开那辆车！我们正举枪指着它！
+Stolen car	失窃车辆
+Stop! Right there. Don't move!	停！就在那儿，别动！
+That's far enough! Stay right there!	够了！就站在那儿！
+That's not who we're looking for. Guns down.	这不是我们要找的人。放下枪。
+The car is empty. %d in custody, all yours.	车里没人了。已拘留 %d 人，交给你了。
+The car is empty. Your prisoner is waiting by the police cars.	车里没人了。你的嫌犯正在警车旁等候。
+This one checks out.	这个人没问题。
+Turn around! Keep those hands up and walk back to me!	转过身去！手举好，倒着走向我！
+Warning	警告
+XP bar	XP 进度条
+You in the back, step out of the car! Slowly!	后面的，下车！慢一点！
+You in the front! Out of the car! Let me see your hands!	前排的！下车！让我看到你的手！
+Your backup covers you	支援警员正在掩护你
+Your backup puts their guns away.	支援警员收起枪。
+Your backup takes cover, guns out, and orders everyone out of the car.	支援警员就位掩护、拔枪，并命令车上所有人下车。
+the car is reported stolen	该车报失窃
+the driver is wanted	司机被通缉
+they ran from you	他们曾逃离你
+you called it	由你下令
+%d wanted	%d 人被通缉
+stop the car	先停车
+at the wheel only	仅限驾驶座
+real units only	仅真实单位
+pages	页面
+%s (died)	%s（已死亡）
+the suspect	嫌疑人
+%s (a match)	%s（吻合）
+, %d new	，%d 件新的
+. Case: %s	。案件：%s
+%d charges	%d项指控
+%d items	%d件证据
+evidence = 1 in lpdfr.ini turns it on.	在lpdfr.ini中设置 evidence = 1 即可开启。
+answer in %s	%s后出结果
+and %d more	以及另外%d件

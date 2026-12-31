@@ -153,7 +153,7 @@ inline const char* memoryLine(const Person& p, float r)
 {
   static const char* const kArrested[] = {"You again. Last time you put me in cuffs.",
                                           "I did my time because of you, officer.",
-                                          "Oh, great. My favourite cop."};
+                                          "Oh, great. My favorite cop."};
   static const char* const kEscaped[] = {"Thought I'd lost you for good.", "You couldn't keep up last time.",
                                          "Look, about the other day... I panicked."};
   static const char* const kMet[] = {"Hey, I remember you.", "We've talked before, haven't we?",

@@ -11,11 +11,17 @@
 #include "fleet.h"
 #include "places.inc"
 #include "api.h"
+#include "booking.h"
 #include "carlook.h"
+#include "evidence.h"
+#include "input.h"
 #include "lookwords.h"
+#include "mdt.h"
+#include "meeting.h"
 #include "pedlook.h"
 #include "plates.h"
 #include "searcharea.h"
+#include "waitrules.h"
 
 #include <cctype>
 #include <cstring>
@@ -209,7 +215,7 @@ event=arrive -> radio:All units, shots fired in {district}. Use caution.
 
 [drunk]
 title=Drunk and disorderly
-details=An intoxicated person is shouting at passers-by.
+details=An intoxicated person is shouting at passersby.
 on_scene=Check how drunk they are: a field sobriety test and a breathalyzer are in the Talk menu.
 kind=single
 comply=60
@@ -274,7 +280,7 @@ event=near:15 30% -> flee:all
 
 [domestic]
 title=Domestic disturbance
-details=Neighbours report a couple screaming at each other. It may be getting physical.
+details=Neighbors report a couple screaming at each other. It may be getting physical.
 kind=assault
 comply=50
 flee=20
@@ -324,7 +330,7 @@ event=after:15 30% -> accomplice:fight
 const char* const kExtra = R"(
 [burglary]
 title=Burglary in progress|Break-in in progress|Residential burglary
-details=A homeowner hears someone breaking in downstairs.|Neighbours see people climbing through a window in {district}.|An alarm company reports a forced entry, someone is still inside.
+details=A homeowner hears someone breaking in downstairs.|Neighbors see people climbing through a window in {district}.|An alarm company reports a forced entry, someone is still inside.
 kind=single
 suspects=1-2
 comply=20
@@ -378,7 +384,7 @@ event=stopped 20% -> say:It's art, man! It's not a crime!
 
 [noise]
 title=Noise complaint|Loud party|Disturbance
-details=Neighbours complain about loud music and shouting.|A caller reports a party that's out of control in {district}.
+details=Neighbors complain about loud music and shouting.|A caller reports a party that's out of control in {district}.
 kind=single
 comply=80
 flee=5
@@ -390,7 +396,7 @@ event=stopped 15% -> fight
 
 [panhandler]
 title=Aggressive panhandler|Person harassing customers
-details=A person is following shoppers and demanding money.|Store staff report a man blocking the entrance and yelling at customers.
+details=A person is following shoppers and demanding money.|Store staff report a person blocking the entrance and yelling at customers.
 kind=single
 comply=60
 flee=15
@@ -484,7 +490,7 @@ weight=6
 
 [felon]
 title=Fleeing felon|Escaped prisoner spotted
-details=A person who walked away from a work program was seen in {district}.|A wanted felon was recognised by a store clerk.
+details=A person who walked away from a work program was seen in {district}.|A wanted felon was recognized by a store clerk.
 kind=single
 comply=15
 flee=70
@@ -498,7 +504,7 @@ event=arrive -> radio:All units, the subject is a known flight risk.
 
 [brandishing]
 title=Person waving a gun|Brandishing a weapon
-details=A man is waving a pistol at passing cars.|Callers report someone threatening people with a gun in {district}.
+details=Someone is waving a pistol at passing cars.|Callers report someone threatening people with a gun in {district}.
 kind=single
 comply=15
 flee=25
@@ -525,7 +531,7 @@ event=stopped 40% -> fight
 
 [harassment]
 title=Harassment|Person being followed
-details=A woman reports a man following her and shouting at her.|A caller says someone keeps grabbing people's arms in {district}.
+details=A caller reports someone following them and shouting at them.|A caller says someone keeps grabbing people's arms in {district}.
 kind=assault
 comply=55
 flee=30
@@ -608,7 +614,7 @@ event=arrive 30% -> say:It ate my card, officer!
 
 [prowler]
 title=Prowler|Someone looking in windows
-details=A resident sees a person creeping around the house.|Neighbours report someone looking into windows in {district}.
+details=A resident sees a person creeping around the house.|Neighbors report someone looking into windows in {district}.
 kind=single
 comply=35
 flee=50
@@ -657,7 +663,7 @@ event=arrive 30% -> say:It's just a few rockets, relax!
 
 [dumping]
 title=Illegal dumping
-details=Someone is unloading rubbish where they shouldn't.|A caller reports a person dumping bags and tyres in {district}.
+details=Someone is unloading trash where they shouldn't.|A caller reports a person dumping bags and tires in {district}.
 kind=single
 comply=70
 flee=25
@@ -689,7 +695,7 @@ fight=45
 weight=5
 code=3
 event=arrive 40% -> victim_flee
-event=arrive 30% -> say:He started it! Ask anyone!
+event=arrive 30% -> say:They started it! Ask anyone!
 
 [gang]
 title=Armed group|Gang gathering
@@ -706,8 +712,8 @@ event=near:20 30% -> flee:all
 event=arrive -> radio:All units, armed group reported in {district}.
 
 [parking]
-title=Parking dispute|Neighbours arguing
-details=Two people are about to come to blows over a parking space.|A caller reports neighbours shoving each other in {district}.
+title=Parking dispute|Neighbors arguing
+details=Two people are about to come to blows over a parking space.|A caller reports neighbors shoving each other in {district}.
 kind=group
 comply=65
 flee=10
@@ -731,7 +737,7 @@ event=near:12 20% -> flee:all
 
 [suspended]
 title=Suspended driver|Driver with a warrant
-details=A plate camera flagged a driver with a suspended licence.|A caller recognised a wanted person at the wheel in {district}.
+details=A plate camera flagged a driver with a suspended license.|A caller recognized a wanted person at the wheel in {district}.
 kind=driver
 comply=60
 flee=35
@@ -743,7 +749,7 @@ event=stopped 10% -> flee
 
 [phonedriver]
 title=Distracted driver
-details=Callers report a driver filming while driving.|A car keeps mounting the kerb, the driver is on their phone.
+details=Callers report a driver filming while driving.|A car keeps mounting the curb, the driver is on their phone.
 kind=driver
 comply=85
 flee=15
@@ -800,8 +806,8 @@ weight=5
 event=arrive 60% -> say:Have you seen my street? It was right here...
 
 [binfire]
-title=Bin fire|Dumpster fire
-details=A bin is well alight and people are standing around it.|A caller reports flames coming out of a bin in {district}.
+title=Trash can fire|Dumpster fire
+details=A trash can is in flames and people are standing around it.|A caller reports flames coming out of a trash can in {district}.
 on_scene=Close the road, move people back and get the fire department in.
 kind=fire
 comply=30
@@ -811,8 +817,8 @@ weight=3
 code=3
 
 [rubbishfire]
-title=Rubbish fire
-details=A pile of rubbish has caught fire by the road.|Callers report burning rubbish in {district}.
+title=Trash fire
+details=A pile of trash has caught fire by the road.|Callers report burning trash in {district}.
 on_scene=Close the road, move people back and get the fire department in.
 kind=fire
 comply=30
@@ -859,8 +865,9 @@ double g_clearAt = 0;       // the last moment anything was going on (a call, a 
 bool g_owe108 = false;      // something happened since the last 10-8: dispatch says it when you're clear
 
 
-// Why dispatch won't send you a call now (nullptr: it will).
-const char* holdReason()
+// Why dispatch won't send you a call now (nullptr: it will). PAUSE: a while to get your breath back counts as well (not
+// when it's you who asks for one).
+const char* holdReason(bool pause = true)
 {
   if (g_busy)
     return "you're 10-6";
@@ -880,8 +887,13 @@ const char* holdReason()
     return "you're in a pursuit";
   if (dispatch::engaged())
     return "you're helping another unit";
+  if (scene::fistfight() || (pause && scene::gunfight()))
+    return "you're in a fight";
+  // (Somebody still on their way to you, whom you may not have seen: no reason to turn down a call you ask for.)
+  if (pause ? meeting::on() : !meeting::people().empty())
+    return "you're talking to somebody";
   // A minute to clear the last scene before anything new (back 10-8).
-  if (core::now() - g_clearAt < 60.0)
+  if (pause && core::now() - g_clearAt < 60.0)
     return "you're clearing the last scene";
   return nullptr;
 }
@@ -925,6 +937,7 @@ struct Call
   Ped witness;   // someone who saw it (cases.cpp)
   bool parked = false; // two drivers who have pulled over and got out before you get there
   double offeredAt = 0, acceptedAt = 0;
+  waitrules::Answer answer; // how long it has waited for yours
   // A call away from you: the people are made at the scene when you get close.
   bool atScene = false, spawned = false;
   Vector3 scene{};
@@ -937,6 +950,7 @@ struct Call
   double nextPrefetch = 0, castWaitSince = 0;
   std::string officerModel; // "officer needs assistance": who the officer will be
   std::string title, details, onScene;        // this call's text (a variant, placeholders filled)
+  std::string report, look;                   // the details without the description; who (or what car) to look for, in short
   std::vector<char> fired;                    // the definition's events that already happened
   std::vector<char> globalFired;              // the twists every call can have
   bool profiled = false;                      // the suspects' backgrounds rolled
@@ -974,14 +988,21 @@ std::vector<Leaving> g_leaving;
 Call g;
 
 // Anything on your hands right now: a call (waiting or active), a chase, someone stopped or in custody, a crime on
-// patrol, a transport, a 10-99.
+// patrol, a transport, another unit you're helping, a 10-99.
 bool engaged()
 {
   std::string crime;
   return g.state != State::None || pursuit::active() || contacts::stoppedCount() > 0 || contacts::custodyCount() > 0 ||
-         ambient::status(&crime) || transport::busy() || g_1099;
+         ambient::status(&crime) || transport::busy() || dispatch::engaged() || g_1099;
 }
 double g_nextOffer = 0;
+// The call you picked from the list, when there was no place for it: dispatch goes on looking for a while.
+struct Wanted
+{
+  std::string id;
+  double since = 0, next = 0;
+};
+Wanted g_want;
 void giveStory(bool moving);
 bool parkBoth();
 bool spawnActors(); // the people of a call away from you, made when you get close
@@ -1304,6 +1325,15 @@ void scheduleNext(double now)
 void emit(const char* name, const std::string& json);
 std::string jsonText(const std::string& s);
 
+// Somebody else has them and lets them go: a body that waits for the coroner or lies on the gurney, whoever the medics
+// take along in the ambulance, and a prisoner in the transport car or with an officer of the station (they're booked as
+// the car pulls away, and no longer in your custody from then on).
+bool handedOver(const Ped& p)
+{
+  return (coroner::enabled() && backup::pronounced(p)) || (game::claimed(p) && backup::medicsWith(p)) || transport::carrying(p) ||
+         booking::has(p);
+}
+
 void releaseAll()
 {
   if (g_ending)
@@ -1337,11 +1367,14 @@ void releaseAll()
   dropWaypoint();
   game::blipRemove(g.sceneBlip);
   game::blipRemove(g.areaBlip);
-  if (game::exists(g.witness) && !contacts::known(g.witness))
+  if (game::exists(g.witness) && !contacts::known(g.witness) && !handedOver(g.witness))
   {
     game::ignoreWorld(g.witness, false);
-    game::clearTasks(g.witness, false);
-    game::wander(g.witness);
+    if (!backup::medicsWith(g.witness)) // (else they walked off in the middle of being treated)
+    {
+      game::clearTasks(g.witness, false);
+      game::wander(g.witness);
+    }
     game::release(g.witness);
   }
   cases::clear();
@@ -1350,13 +1383,20 @@ void releaseAll()
     game::blipRemove(s.blip);
     const bool owned = game::exists(s.ped) && (contacts::inCustody(s.ped) || contacts::isStopped(s.ped) ||
                                                pursuit::involves(s.ped));
-    if (game::exists(s.ped) && !owned)
+    if (game::exists(s.ped) && !owned && handedOver(s.ped))
+      contacts::dropSuspect(s.ped);
+    else if (game::exists(s.ped) && !owned)
     {
       contacts::dropSuspect(s.ped);
       game::ignoreWorld(s.ped, false);
-      // Back to being anyone: out of any fight, driving normally or walking on (not left swinging or speeding).
-      game::clearTasks(s.ped, false);
-      if (game::inVehicle(s.ped))
+      // Back to being anyone: out of any fight, driving normally or walking on (not left swinging or speeding). With a
+      // medic at work on them they stay where they are: the medic lets them go.
+      const bool patient = backup::medicsWith(s.ped);
+      if (!patient)
+        game::clearTasks(s.ped, false);
+      if (patient)
+        core::log("callout suspect %s: left with the medic", game::ref(s.ped).c_str());
+      else if (game::inVehicle(s.ped))
         game::driveWander(s.ped, game::vehicleOf(s.ped), 14.f, game::drive::kNormal);
       else if (g.parked && game::exists(s.car) && game::enterVehicle(s.ped, s.car, -1, 1.f))
       {
@@ -1393,7 +1433,7 @@ void releaseAll()
   if (g.victim.valid() && g.state != State::None && def().kind == Kind::Officer)
     game::unclaim(g.victim); // even if the game deleted them (the claim list would keep a stale handle)
   // Not a victim you stopped or have in cuffs: they're yours until you let them go.
-  if (game::exists(g.victim) && !contacts::known(g.victim))
+  if (game::exists(g.victim) && !contacts::known(g.victim) && !handedOver(g.victim))
   {
     game::ignoreWorld(g.victim, false);
     if (!game::dead(g.victim) && !game::inVehicle(g.victim) && !game::ragdoll(g.victim) && !backup::medicsWith(g.victim))
@@ -1436,6 +1476,8 @@ void prepare(Call& c, const Def& d)
       o.warrant = persona::randomWarrant();
     if (d.drunk)
       o.bac = core::randFloat(0.09f, 0.22f);
+    if (d.id == "suspended")
+      o.license = "Suspended"; // (what the plate camera flagged them for)
     if (d.kind == Kind::Group || d.kind == Kind::Assault || d.kind == Kind::Officer)
       o.attitude = 2;
     persona::setOverride(s.ped, o);
@@ -1616,11 +1658,6 @@ const std::vector<PlaceKind>& placesFor(const Def& d)
   return none;
 }
 
-const char* placeArticle(PlaceKind k)
-{
-  return k == PlaceKind::Home ? "a residence at" : "";
-}
-
 // What the caller reports at a named place: LPDFR's own text was written for a street (a homeowner hearing someone
 // downstairs, neighbours complaining), which reads wrong at a store, a bank or a bar. {place} is the place's name.
 // FALSE: no text for that call there (the definition's own is used).
@@ -1636,7 +1673,7 @@ bool placeText(const std::string& id, PlaceKind k, std::string* title, std::stri
   };
   static const Row rows[] = {
       {"burglary", int(K::Home), nullptr,
-       "The resident at {place} hears someone breaking in downstairs.|Neighbours at {place} see people climbing "
+       "The resident at {place} hears someone breaking in downstairs.|Neighbors at {place} see people climbing "
        "through a window.|An alarm company reports a forced entry at {place}, someone is still inside."},
       {"burglary", int(K::Store), "Burglary in progress|Break-in in progress|Commercial burglary",
        "The alarm at {place} went off after closing, someone is still inside.|The owner of {place} sees people "
@@ -1651,7 +1688,7 @@ bool placeText(const std::string& id, PlaceKind k, std::string* title, std::stri
        "Callers complain about loud music and shouting outside {place}.|A caller reports a crowd getting out of hand "
        "outside {place}."},
       {"noise", int(K::Home), nullptr,
-       "Neighbours at {place} complain about loud music and shouting.|A caller reports a party at {place} that's out "
+       "Neighbors at {place} complain about loud music and shouting.|A caller reports a party at {place} that's out "
        "of control."},
       {"trespass", int(K::Store), nullptr,
        "Staff at {place} report someone who was told to leave and won't go.|The manager of {place} reports a person "
@@ -1674,7 +1711,7 @@ bool placeText(const std::string& id, PlaceKind k, std::string* title, std::stri
       {"panhandler", int(K::Food), nullptr,
        "Staff at {place} report a person going from table to table demanding money."},
       {"panhandler", -1, nullptr,
-       "A person is following shoppers outside {place} and demanding money.|Staff at {place} report a man blocking "
+       "A person is following shoppers outside {place} and demanding money.|Staff at {place} report a person blocking "
        "the entrance and yelling at customers."},
       {"shoplifter", -1, nullptr,
        "Security at {place} reports a shoplifter who just ran out.|Staff at {place} saw someone leave with goods they "
@@ -1682,7 +1719,7 @@ bool placeText(const std::string& id, PlaceKind k, std::string* title, std::stri
       {"drunk", int(K::Food), nullptr, "Staff at {place} report a drunk customer shouting at diners."},
       {"drunk", -1, nullptr,
        "Staff at {place} report a drunk customer shouting at people.|An intoxicated person is shouting at "
-       "passers-by outside {place}."},
+       "passersby outside {place}."},
       {"fight", int(K::Park), nullptr, "A group of people are fighting at {place}."},
       {"fight", -1, nullptr,
        "Staff at {place} report a group of people fighting outside.|Security at {place} report a brawl spilling "
@@ -1690,15 +1727,15 @@ bool placeText(const std::string& id, PlaceKind k, std::string* title, std::stri
       {"assault", -1, nullptr, "Two people are fighting at {place}. One of them is attacking the other."},
       {"armed", -1, nullptr, "A caller reports a person with a gun at {place}. Approach with caution."},
       {"brandishing", -1, nullptr,
-       "A man is waving a pistol outside {place}.|Callers report someone threatening people with a gun at {place}."},
+       "Someone is waving a pistol outside {place}.|Callers report someone threatening people with a gun at {place}."},
       {"suspicious", int(K::Bank), nullptr,
        "Staff at {place} report a person watching the entrance and taking photos."},
       {"suspicious", -1, nullptr, "A caller reports a person acting suspiciously at {place}."},
       {"domestic", int(K::Home), nullptr,
-       "Neighbours at {place} report a couple screaming at each other. It may be getting physical."},
+       "Neighbors at {place} report a couple screaming at each other. It may be getting physical."},
       {"shots", -1, nullptr, "Several callers report gunshots at {place}. A person with a gun was seen leaving."},
       {"warrant", -1, nullptr,
-       "A person with an outstanding warrant was seen at {place}.|Staff at {place} recognised a wanted person."},
+       "A person with an outstanding warrant was seen at {place}.|Staff at {place} recognized a wanted person."},
       {"officer", -1, nullptr, "An officer is being attacked at {place}. All available units respond."},
       {"robbery", -1, nullptr,
        "The clerk at {place} reports a robbery at gunpoint. The suspect is still nearby.|A person with a gun just "
@@ -1710,7 +1747,7 @@ bool placeText(const std::string& id, PlaceKind k, std::string* title, std::stri
        "A caller at {place} reports someone following them and shouting at them.|A caller says someone keeps grabbing "
        "people's arms outside {place}."},
       {"felon", -1, nullptr,
-       "A person who walked away from a work program was seen at {place}.|A wanted felon was recognised at {place}."},
+       "A person who walked away from a work program was seen at {place}.|A wanted felon was recognized at {place}."},
       {"crisis", -1, nullptr,
        "A caller reports a person shouting and talking to themselves outside {place}.|Staff at {place} ask for someone "
        "to check on a distressed person outside."},
@@ -2001,6 +2038,13 @@ std::string lookFor(const Ped& p, bool spoken)
   return car.empty() ? who : core::fmt("%s. Driver: %s", car.c_str(), who.c_str());
 }
 
+// The same in a few words, for the status bar: the car when they're in one.
+std::string lookShort(const Ped& p)
+{
+  const std::string car = carWanted(p, false);
+  return car.empty() ? pedlook::brief(p) : car;
+}
+
 // Calls about someone wanted, or a car that is: you get a circle to search.
 bool toSearch(const Def& d)
 {
@@ -2060,7 +2104,7 @@ void searchTick(double now)
     g.described = true;
     const std::string words = lookFor(p, false);
     g.details += core::fmt(" Look for: %s.", words.c_str());
-    core::notify("Dispatch: look for %s.", lookwords::withArticle(words).c_str());
+    g.look = lookShort(p); // (it stays on the status bar)
     radio::say(core::fmt("%s, the caller describes %s.", radio::callsignSpoken().c_str(),
                          lookwords::withArticle(lookFor(p, true)).c_str()));
   }
@@ -2092,13 +2136,16 @@ bool offerIndex(int index)
   if (!g.place.empty() && d.stockText)
     placeText(d.id, g.placeKind, &title, &details);
   g.title = fill(variant(title));
-  g.details = fill(variant(details));
+  g.report = g.details = fill(variant(details));
   g.onScene = d.onScene.empty() ? std::string() : variant(d.onScene);
   if (toSearch(d))
     reportAt(focus()); // (where they are, or the scene they'll be made at)
   const bool seen = !g.suspects.empty() && (drivers(d.kind) || d.kind == Kind::Single || d.kind == Kind::Assault);
   if (seen)
+  {
     g.details += core::fmt(" Look for: %s.", lookFor(g.suspects[0].ped, false).c_str());
+    g.look = lookShort(g.suspects[0].ped);
+  }
   g.described = seen;
   g.fired.assign(d.events.size(), 0);
   const Vector3 at = focus();
@@ -2133,6 +2180,7 @@ bool offerIndex(int index)
   if (d.armed >= 50)
     spoken += " Suspect may be armed.";
   radio::say(spoken);
+  loadRecent(); // (the first of the session may be one you or a plugin picked: the ones before it stay on the list)
   g_recentCalls.erase(std::remove(g_recentCalls.begin(), g_recentCalls.end(), d.id), g_recentCalls.end());
   g_recentCalls.push_back(d.id);
   while (g_recentCalls.size() > 20)
@@ -2289,11 +2337,13 @@ void surrender(Suspect& s)
 {
   game::clearTasks(s.ped, !game::inVehicle(s.ped) && !game::ragdoll(s.ped)); // (someone tased stays down until they get up)
   contacts::stop(s.ped, false, true); // gave up: a high-risk contact
-  game::handsUp(s.ped, game::me(), 20000);
-  contacts::hold(s.ped, 20.0);
+  const bool dropped = contacts::disarm(s.ped); // (and says so)
+  game::handsUp(s.ped, game::me(), -1); // (contacts sees to it that they stay up)
+  contacts::hold(s.ped, 1.0);
   s.act = Act::Comply;
   core::notify("The suspect gives up.");
-  radio::react(s.ped, radio::Line::Surrender);
+  if (!dropped)
+    radio::react(s.ped, radio::Line::Surrender);
 }
 
 void resolve(Suspect& s, const char* outcome)
@@ -2399,7 +2449,10 @@ void doTo(Suspect& s, Action a)
     if (chased || contacts::isStopped(s.ped))
       break;
     if (s.act == Act::Comply)
+    {
+      contacts::disarm(s.ped);
       game::handsUp(s.ped, game::me(), 20000);
+    }
     else
       surrender(s);
     break;
@@ -2581,7 +2634,8 @@ const std::vector<Event>& globalTwists()
   return k;
 }
 
-// The suspects' backgrounds, rolled when you arrive: a warrant, a drink too many.
+// The suspects' backgrounds, rolled once: a warrant, a drink too many. Before the call's story, which has the last word
+// (someone it says is sober used to blow over the limit).
 void profileSuspects()
 {
   if (g.profiled)
@@ -2983,9 +3037,15 @@ void load()
   // Every source in order; a later [id] replaces an earlier one (so a pack can change or turn off a call).
   std::vector<Def> all;
   auto merge = [&all](std::vector<Def> defs, const std::string& source) {
+    // callouts.ini is a copy of LPDFR's own calls, made the first time it ran: these two were worded differently then. They
+    // are still LPDFR's own, not something you wrote (which would keep the text that fits a named place away).
     for (Def& d : defs)
     {
       d.source = source;
+      if (d.details == "An intoxicated person is shouting at passers-by.")
+        d.details = "An intoxicated person is shouting at passersby.";
+      else if (d.details == "Neighbours report a couple screaming at each other. It may be getting physical.")
+        d.details = "Neighbors report a couple screaming at each other. It may be getting physical.";
       auto same = std::find_if(all.begin(), all.end(), [&d](const Def& o) { return o.id == d.id; });
       d.stockText = source == "built-in" ||
                     (same != all.end() && same->stockText && same->title == d.title && same->details == d.details);
@@ -3098,8 +3158,9 @@ std::string questioned(const Ped& p, int topic)
       const std::string charge = chargeFor(def().id);
       if (!charge.empty() && std::find(c.extra.begin(), c.extra.end(), charge) == c.extra.end())
         c.extra.push_back(charge);
-      return say(core::chance(0.5f) ? "Okay, okay. Yes. It was me. I'm sorry." : "Fine. I did it. Happy now?") +
-             "  (They confess.)";
+      const std::string said = say(core::chance(0.5f) ? "Okay, okay. Yes. It was me. I'm sorry." : "Fine. I did it. Happy now?");
+      evidence::confessed(p, said, charge);
+      return said + "  (They confess.)";
     }
     break;
   case 1: // what they carry
@@ -3229,6 +3290,40 @@ bool parkedScene()
   return g.parked;
 }
 
+namespace
+{
+// The call you picked had no place here: tried again every few seconds. You drive on, and people and cars come by.
+void keepLooking(double now)
+{
+  if (now < g_want.next)
+    return;
+  g_want.next = now + waitrules::kTryAgain;
+  const std::string id = g_want.id;
+  const int at = indexOf(id);
+  if (at < 0 || pursuit::active())
+  {
+    g_want = Wanted{};
+    return;
+  }
+  g_noSpot.clear();
+  if (!holdReason(false) && offerIndex(at)) // (you've got something else on your hands: not now)
+  {
+    core::log("callout: a place for %s after %.0f s", id.c_str(), now - g_want.since);
+    g_want = Wanted{};
+    return;
+  }
+  if (now - g_want.since < waitrules::kLooking)
+    return;
+  const char* why = holdReason(false);
+  core::log("callout: no place for %s in %.0f s (%s)", id.c_str(), now - g_want.since, why ? why : g_noSpot.c_str());
+  if (why)
+    core::notify("Dispatch: no calls while %s.", why);
+  else
+    core::notify("Dispatch: no place for that call around here. Try again, or somewhere busier.");
+  g_want = Wanted{};
+}
+} // namespace
+
 int definitionCount()
 {
   return int(g_defs.size());
@@ -3238,9 +3333,12 @@ void tick(double now)
 {
   const bool onDuty = duty::on();
   if (onDuty && !g_wasOnDuty)
-    g_nextOffer = now + 30.0;
+    g_nextOffer = now + waitrules::kFirstCall;
   if (!onDuty)
+  {
     g_1099 = false, g_owe108 = false, g_busy = false; // the next shift starts 10-8
+    g_want = Wanted{};
+  }
   g_wasOnDuty = onDuty;
   // Back 10-8: anything going on keeps the clock at now; a minute after the last of it, dispatch shows you 10-8
   // (calls and crimes on patrol wait until then). A 10-99 is yours to clear.
@@ -3258,6 +3356,13 @@ void tick(double now)
       g_owe108 = false;
       radio::say(core::fmt("%s, show you ten eight.", radio::callsignSpoken().c_str()));
     }
+  }
+  // The time between calls was changed in Settings: the wait that's running is made to fit.
+  static int s_minutes = duty::calloutMinutes;
+  if (duty::calloutMinutes != s_minutes)
+  {
+    g_nextOffer = now + waitrules::refit(g_nextOffer - now, s_minutes, duty::calloutMinutes);
+    s_minutes = duty::calloutMinutes;
   }
   while (!g_inbox.empty())
   {
@@ -3287,6 +3392,8 @@ void tick(double now)
 
   if (g.state == State::None)
   {
+    if (!g_want.id.empty())
+      return keepLooking(now);
     // No new calls while you are busy with a pursuit.
     // Held (10-6, or someone in custody): the next call comes a minute after the hold ends at the earliest.
     if (holdReason() && g_nextOffer < now + 60.0)
@@ -3310,13 +3417,18 @@ void tick(double now)
     return;
   }
 
+  g_want = Wanted{};
   if (g.state == State::Pending)
   {
     bool gone = false;
     for (const Suspect& s : g.suspects)
       gone = gone || !game::exists(s.ped) || game::dead(s.ped);
-    if (gone || now - g.offeredAt > 40.0)
+    // (A fight on your hands, a menu open or a plugin's picture: you can't answer.)
+    const bool late = g.answer.over(now, scene::fistfight() || scene::gunfight() || ui::isOpen() || input::screenTaken());
+    if (gone || late)
     {
+      core::log("callout: %s, %.0f s after it was offered (%.0f s of them yours)", gone ? "the people are gone" : "not answered",
+                now - g.offeredAt, g.answer.waited);
       core::notify(gone ? "Dispatch: the call was cancelled." : "Dispatch: another unit took the call.");
       releaseAll();
       scheduleNext(now);
@@ -3334,7 +3446,6 @@ void tick(double now)
     // Accepted long ago and never gone to: another unit takes it (or no new call would ever come).
     if (g.state == State::EnRoute && g.acceptedAt > 0 && now - g.acceptedAt > 600.0)
     {
-      core::notify("Dispatch: another unit has taken that call.");
       finish("Handled by another unit");
       return;
     }
@@ -3358,6 +3469,19 @@ void tick(double now)
   }
   for (Suspect& s : g.suspects)
   {
+    if (s.resolved && s.outcome && strcmp(s.outcome, "Suspect neutralized") == 0 && game::exists(s.ped) && !game::dead(s.ped))
+    {
+      // A medic brought them back, and they're yours to take in: they wait for you like any other.
+      core::log("callout suspect %s: brought back, still to be dealt with", game::ref(s.ped).c_str());
+      s.resolved = false;
+      s.outcome = nullptr;
+      s.act = Act::Comply;
+      s.nextWait = now + 25.0; // (the medic has them put their hands up)
+      cases::dealt(s.ped, cases::Deal::None);
+      game::keep(s.ped); // (contacts let the body go)
+      if (!contacts::known(s.ped))
+        contacts::addSuspect(s.ped);
+    }
     if (s.resolved)
       continue;
     if (pursuit::lost(s.ped))
@@ -3490,7 +3614,6 @@ void tick(double now)
       std::none_of(g.suspects.begin(), g.suspects.end(),
                    [](const Suspect& s) { return pursuit::involves(s.ped) || contacts::isStopped(s.ped); }))
   {
-    core::notify("Dispatch: another unit has taken that call.");
     finish("Handled by another unit");
     return;
   }
@@ -3592,6 +3715,11 @@ bool pending()
   return g.state == State::Pending;
 }
 
+double offeredFor()
+{
+  return g.state == State::Pending ? std::max(0.001, core::now() - g.offeredAt) : 0.0;
+}
+
 bool active()
 {
   return g.state == State::EnRoute || g.state == State::OnScene;
@@ -3610,10 +3738,11 @@ void request()
     return core::notify("Go on duty first.");
   if (g.state != State::None)
     return core::notify("You already have a call.");
-  if (const char* why = holdReason())
+  if (const char* why = holdReason(false))
     return core::notify("Dispatch: no calls while %s.", why);
+  g_want = Wanted{};
   if (!offer())
-    core::notify("Dispatch: nothing to report close you. Try a busier area.");
+    core::notify("Dispatch: nothing to report close to you. Try a busier area.");
 }
 
 namespace
@@ -3912,7 +4041,7 @@ bool needsMedic()
   return game::exists(g.injured) && !g.injuredSeen;
 }
 
-// What there is left to do at the fire, for the status line.
+// What there is left to do at the fire, for the status bar ("": wait for the crew, whose own line is there then).
 std::string fireObjective()
 {
   if (fire::burning())
@@ -3926,11 +4055,11 @@ std::string fireObjective()
   }
   if (needsMedic())
     return "Get a medic to the injured person";
-  if (fire::burning())
-    return "Fire crew at work: keep the road closed";
-  if (g.roadShut && scene::trafficStopped())
+  if (!fire::burning() && g.roadShut && scene::trafficStopped())
     return "Reopen the road";
-  return "Finish up";
+  if (std::any_of(g.suspects.begin(), g.suspects.end(), [](const Suspect& s) { return !s.resolved; }))
+    return "Deal with the suspect";
+  return std::string();
 }
 
 int g_closure = 0; // bumped when the road opens: barriers still being made then are taken away
@@ -4044,7 +4173,10 @@ void moveBack(Call::Onlooker& o)
     if (contacts::known(g.arsonist))
       g.suspects.back().act = Act::Comply; // you already have them
     else
+    {
+      contacts::addSuspect(g.arsonist);
       act(g.suspects.back(), roll(def()));
+    }
   }
 }
 
@@ -4122,8 +4254,19 @@ void endFireScene()
     people.push_back(g.arsonist);
   for (const Ped& p : people)
   {
-    if (!game::exists(p) || contacts::known(p) || backup::medicHas(p) || backup::medicWaiting(p))
+    if (!game::exists(p) || contacts::known(p) || handedOver(p))
       continue;
+    if (backup::medicHas(p) || backup::medicWaiting(p) || backup::medicsWith(p) ||
+        (p == g.injured && !game::dead(p) && backup::emsCount() > 0 &&
+         ENTITY::GET_ENTITY_HEALTH(p) * 100 < ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE) * 75))
+    {
+      // A medic is with them, or the ambulance is on its way for them: they wait for it (the medics pass by anyone who's
+      // walking off). No longer kept for the call: should no medic get to them, nobody else would let them go.
+      if (!game::dead(p) && !game::ragdoll(p))
+        game::standStill(p, 120000);
+      game::release(p);
+      continue;
+    }
     game::ignoreWorld(p, false);
     if (!game::dead(p))
       game::wander(p);
@@ -4292,6 +4435,7 @@ bool spawnActors()
       g.witness = Ped{};
   }
   prepare(g, d);
+  profileSuspects();
   giveStory(moving);
   startScene();
   core::log("callout scene: %d people made at the scene", int(g.suspects.size()));
@@ -4312,9 +4456,14 @@ void accept()
     const std::string id = d.caseId.empty() ? d.id : d.caseId;
     // Two drivers who got into it: mostly they've pulled over by the time you get there.
     g.parked = g.atScene && d.kind == Kind::Racers && id == "roadrage" && core::chance(0.75f);
-    cases::open(id, kKinds[int(d.kind)], g.title);
+    // (The stories of a break-in are about somebody's home: at a store or a bank it has one any call can have.)
+    const bool business = id == "burglary" && !g.place.empty() && g.placeKind != PlaceKind::Home;
+    cases::open(business ? "businessburglary" : id, kKinds[int(d.kind)], g.title);
     if (!g.atScene)
+    {
+      profileSuspects();
       giveStory(drivers(d.kind));
+    }
   }
   if (searching())
     showArea();
@@ -4322,7 +4471,8 @@ void accept()
     g.sceneBlip = game::blipAdd(g.scene, "blip_style_heat_vehicle", "blip_npc_target");
   else if (!g.atScene)
     startScene();
-  core::notify("Responding%s: %s. %s", d.code == 3 ? " Code 3" : "", g.title.c_str(), g.details.c_str());
+  if (!g.report.empty()) // (what and where is on the status bar, the code on the radio)
+    core::notify("%s", g.report.c_str());
   g_waypointAt = focus();
   game::setWaypoint(g_waypointAt);
   g_waypoint = true;
@@ -4339,8 +4489,7 @@ void decline()
 {
   if (g.state != State::Pending)
     return;
-  core::notify("Dispatch: understood, call reassigned.");
-  radio::say("Copy, call reassigned.");
+  radio::say("Copy, call reassigned.", true);
   releaseAll();
   scheduleNext(core::now());
 }
@@ -4350,7 +4499,7 @@ void finish(const char* how)
   if (g.state == State::None || g_ending)
     return;
   // Everyone dealt with, or statements taken, when you call it: that's a call you handled.
-  if (strcmp(how, "Code 4") == 0 && g.state == State::OnScene)
+  if (strcmp(how, "Code 4") == 0 && (g.state == State::OnScene || wrappingUp()))
   {
     for (const Suspect& s : g.suspects)
       if (s.outcome)
@@ -4358,13 +4507,18 @@ void finish(const char* how)
     if (strcmp(how, "Code 4") == 0 && cases::worked())
       how = "Report taken";
   }
-  // A call nobody dealt with (another unit took it, nothing was found) isn't one you handled: no code four, not
-  // counted.
+  // A call nobody dealt with (another unit took it, nothing was found, its plugin was turned off) isn't one you handled:
+  // no code four, not counted.
   const bool unhandled = strcmp(how, "Handled by another unit") == 0 || strcmp(how, "Nothing found") == 0 ||
-                         strcmp(how, "Burned out") == 0;
+                         strcmp(how, "Burned out") == 0 || strcmp(how, "Cancelled") == 0;
   const bool counted = (g.state == State::EnRoute || g.state == State::OnScene) && !unhandled;
   g_endHow = how;
-  core::notify("Callout over (%s): %s.", g.title.c_str(), how);
+  // One ending: the radio says that it's over, the debrief's card how it went. A notice only for what neither says.
+  const bool card = counted && (g.state == State::OnScene || cases::worked()) && cases::active();
+  const bool known = strcmp(how, "Code 4") == 0 || strcmp(how, "Fire out") == 0 || strcmp(how, "Nothing found") == 0;
+  core::log("callout over (%s): %s%s", g.title.c_str(), how, card ? ", with a debrief" : "");
+  if (!card && !known)
+    core::notify("Callout over (%s): %s.", g.title.c_str(), how);
   if (counted)
   {
     radio::call("code four, I'm clear.");
@@ -4374,7 +4528,7 @@ void finish(const char* how)
     radio::say(core::fmt("%s, disregard, that call is closed.", radio::callsignSpoken().c_str()));
   if (counted && strcmp(how, "Code 4") != 0)
     duty::countCallout();
-  if (counted && (g.state == State::OnScene || cases::worked()))
+  if (card)
     cases::debrief();
   releaseAll();
   scheduleNext(core::now());
@@ -4392,6 +4546,7 @@ void released(const Ped& p)
 void clear()
 {
   releaseAll();
+  g_want = Wanted{};
   g_busy = g_1099 = g_owe108 = false;
   scheduleNext(core::now());
 }
@@ -4458,6 +4613,17 @@ int suspectsLeft()
   return n;
 }
 
+bool codeFour()
+{
+  // A plugin's call without a suspect of its own ends when the plugin says so, a fire when it's out and nobody lies hurt.
+  if (!(g.state == State::OnScene || wrappingUp()) || suspectsLeft() > 0 || (scripted() && g.suspects.empty()) ||
+      (def().kind == Kind::Fire && (fire::burning() || needsMedic())))
+    return false;
+  core::log("callout: you called code four");
+  finish("Code 4");
+  return true;
+}
+
 std::vector<Ped> hostiles()
 {
   std::vector<Ped> out;
@@ -4483,9 +4649,8 @@ void setBusy(bool busy)
   }
   else
   {
-    core::notify("10-8: back in service. Calls resume.");
     radio::call("show me ten eight.");
-    radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str()));
+    radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str()), true);
     scheduleNext(core::now());
   }
 }
@@ -4523,30 +4688,47 @@ void clear1099()
   g_1099 = false;
   g_clearAt = core::now() - 60.0; // you said you're clear: no minute's wait on top
   g_owe108 = false;
-  core::notify("10-8: back in service after the 10-99.");
   radio::call("ten eight, scene is code four.");
   radio::say(core::fmt("Copy %s, ten eight, back in service.", radio::callsignSpoken().c_str()), true);
 }
 
 void requestCall(const std::string& id);
 
+void callRows(ui::Items& items);
+
+double g_rowsAt = -100; // the call ended on the MDT, which stays open: other rows under your thumb
+
 void addRows(ui::Items& items)
 {
-  // Your status first: 10-99 (shots fired), 10-6 (busy, no calls) or 10-8 (available).
+  // 10-99 or 10-6: back in service is what you'd come for. Otherwise the calls are first and 10-6 is the last row: a
+  // press too many never puts you on it.
+  if (!g_1099 && !g_busy)
+  {
+    callRows(items);
+    items.push_back(ui::section("Status"));
+    items.push_back(ui::action("10-6: busy, hold my calls", "Dispatch sends you no callouts until you go 10-8.", [] {
+      if (core::now() - g_rowsAt > 1.0) // (else it's a second press on "Code 4")
+        setBusy(true);
+    }));
+    return;
+  }
   items.push_back(ui::section("Status"));
   if (g_1099)
     items.push_back(ui::colored(ui::action("10-8: back in service", "You're 10-99. Once the scene is safe, tell dispatch "
                                                                    "you're back in service.",
                                            [] { clear1099(); }),
                                 ui::kGreen));
-  else if (g_busy)
+  else
     items.push_back(ui::colored(ui::action("10-8: back in service", "You're 10-6. Tell dispatch you're available for calls again.",
                                            [] { setBusy(false); }),
                                 ui::kGreen));
-  else
-    items.push_back(ui::action("10-6: busy, hold my calls", "Dispatch sends you no callouts until you go 10-8.",
-                               [] { setBusy(true); }));
+  items.back().now = g_1099 ? ui::worth::kSafeAgain : ui::worth::kFreeAgain;
+  callRows(items);
+}
 
+// The call waiting for you, the one you're on, or how to get one.
+void callRows(ui::Items& items)
+{
   if (g.state == State::Pending)
   {
     items.push_back(ui::section("Dispatch"));
@@ -4554,10 +4736,12 @@ void addRows(ui::Items& items)
                                   accept();
                                 }),
                                 ui::kAmber));
+    items.back().now = ui::worth::kAnswer;
     items.push_back(ui::action("Decline the call", "Let another unit take it.", [] {
       radio::call("I can't take that one, send another unit.");
       decline();
     }));
+    items.back().now = ui::worth::kDecline;
     return;
   }
   if (active())
@@ -4578,23 +4762,36 @@ void addRows(ui::Items& items)
     {
       if (scene::trafficStopped())
         items.push_back(ui::action("Reopen the road", "Let the traffic through again.", [] {
-          ui::close();
+          if (!mdt::up())
+            ui::close();
           openRoad();
         }));
       else
+      {
         items.push_back(ui::action("Close the road here", "Hold the traffic around where you stand.", [] {
-          ui::close();
+          if (!mdt::up())
+            ui::close();
           closeRoad();
         }));
+        items.back().now = ui::worth::kLook;
+      }
     }
     items.push_back(ui::action("Code 4: end the call", "End this callout now.", [] {
+      if (!mdt::up())
+        ui::close(); // (the rows change under your thumb)
+      else
+        g_rowsAt = core::now();
       finish("Code 4");
     }));
+    items.back().now = ui::worth::kEndCall;
     return;
   }
+  // (As many rows as for a call that waits: after "Decline" you're on the list of calls.)
+  items.push_back(ui::section("Dispatch"));
   items.push_back(ui::action("Request a callout", "Ask dispatch for a call close to you.", [] {
     radio::call("I'm available. Got anything for me?", [] { request(); });
   }));
+  items.back().now = ui::worth::kRequest;
   items.push_back(ui::link("Choose a callout...", "Pick the call you want and dispatch sends it to you.", [] {
     ui::push({"Choose a callout", [](ui::Items& list) {
                 // Every call that can be given (callouts.ini, packs and the built-in ones), A to Z.
@@ -4631,10 +4828,16 @@ void requestCall(const std::string& id)
   if (at < 0)
     return core::notify("That call is no longer in the list.");
   g_noSpot.clear();
+  g_want = Wanted{};
   if (!offerIndex(at))
   {
     core::log("callout: %s can't be set up here (%s)", id.c_str(), g_noSpot.c_str());
-    return core::notify("Dispatch: no place for that call around here. Try again, or somewhere busier.");
+    if (holdReason(false))
+      return core::notify("Dispatch: no place for that call around here. Try again, or somewhere busier.");
+    g_want.id = id;
+    g_want.since = core::now();
+    g_want.next = g_want.since + waitrules::kTryAgain;
+    core::notify("Dispatch is looking for one near you.");
   }
   ui::close();
 }
@@ -4650,30 +4853,15 @@ int status(std::string* title, float* distance, std::string* where, bool* code3)
   return g.state == State::Pending ? 1 : g.state == State::OnScene ? 3 : 2;
 }
 
+// What to do now, for the line under the status bar: the next job at a fire, or who you're looking for. "" when there's
+// nothing to say that the bar itself doesn't (it has the title, the code and how far).
 std::string hudLine(uint32_t* color)
 {
-  if (g.state == State::Pending)
-  {
-    *color = ui::kAmber;
-    return core::fmt("DISPATCH: %s  %s  (%s to respond)", g.title.c_str(), core::distance(focusDistance()).c_str(),
-                     input::prompt(input::Action::Radio).c_str());
-  }
-  if (active())
-  {
-    *color = g.state == State::OnScene ? ui::kRed : ui::kWhite;
-    if (g.state == State::OnScene && def().kind == Kind::Fire)
-      return g.title + "  -  " + fireObjective();
-    const Vector3 here = game::pos(game::me());
-    if (searching() && searcharea::inside(g.area, here.x, here.y))
-      return core::fmt("%s  SEARCH THE AREA", g.title.c_str());
-    return core::fmt("%s%s  %s  %s", def().code == 3 ? "CODE 3  " : "", g.title.c_str(),
-                     g.state == State::OnScene ? "ON SCENE" : "EN ROUTE", core::distance(focusDistance()).c_str());
-  }
-  if (g_busy && duty::on())
-  {
-    *color = ui::kGrey;
-    return "10-6  BUSY: no calls";
-  }
+  *color = ui::kAmber;
+  if (g.state == State::OnScene && def().kind == Kind::Fire)
+    return fireObjective();
+  if (active() && searching() && !g.look.empty())
+    return core::fmt("Look for: %s", g.look.c_str());
   return std::string();
 }
 }

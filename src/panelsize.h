@@ -5,7 +5,7 @@
 #include <vector>
 
 // Drawing at another size: everything gets k times as big round one point (fractions of the screen) that stays where it
-// is. The radar and the plate reader are drawn through it (Settings > Radar size).
+// is. The radar and the plate reader are drawn through it (Settings > Screen).
 struct Sized
 {
   float k = 1.f, ax = 0.f, ay = 0.f;

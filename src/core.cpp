@@ -100,6 +100,7 @@ void log(const char* f, ...)
   logLine(("[" MOD_NAME "] " + s).c_str());
   SYSTEMTIME t;
   GetLocalTime(&t);
+  dataDir(); // before the lock: the first time it's asked for it may write settings, and that can log a line itself
   std::lock_guard<std::mutex> lock(g_logMx);
   if (!g_logFile && !g_logClosed)
     openLocked(t);
@@ -205,7 +206,7 @@ std::string distance(float m)
 std::string spokenDistance(float m)
 {
   if (metric())
-    return m < 1000.f ? fmt("about %.0f metres", std::round(m / 50.f) * 50.f) : fmt("about %.1f kilometres", m / 1000.f);
+    return m < 1000.f ? fmt("about %.0f meters", std::round(m / 50.f) * 50.f) : fmt("about %.1f kilometers", m / 1000.f);
   const float mi = m / 1609.344f;
   if (mi < 0.2f)
     return fmt("about %.0f feet", std::round(m * 3.28084f / 50.f) * 50.f);

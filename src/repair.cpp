@@ -205,12 +205,8 @@ void start()
   if (up() || shiftscreen::up())
     return;
   const Vehicle v = carHere();
-  if (!game::exists(v))
+  if (!game::exists(v) || game::dead(v)) // (gone since the row was made)
     return core::notify("No vehicle to repair. Get in one, or stand near your patrol car.");
-  if (game::dead(v))
-    return core::notify(v == duty::patrolCar()
-                            ? "It's a wreck. Settings > Department vehicles > Swap my patrol car gets you a new one."
-                            : "It's a wreck: there's nothing left to repair.");
   if (fleet::held(v) || fleet::building(v))
     return core::notify("Your car is still being put together. Try again in a moment.");
   if (game::speed(v) > kStanding)
@@ -296,13 +292,31 @@ void refillAmmo()
 void addRows(ui::Items& items)
 {
   items.push_back(ui::section("You and your car"));
-  items.push_back(ui::action("Repair vehicle",
-                             "The car you're in, or your patrol car when you stand near it: damage, tyres, windows and dirt. Stop first.",
-                             start));
-  items.back().value = [] {
-    const Vehicle v = carHere();
-    return std::string(!game::exists(v) ? "no car near" : game::dead(v) ? "a wreck" : "");
-  };
+  const Vehicle here = carHere();
+  if (duty::on() && (!game::exists(here) || game::dead(here)))
+  {
+    // Nothing here to repair: another one instead.
+    items.push_back(ui::action("New patrol car", "Parked at the nearest curb with room.", [] {
+      ui::close();
+      duty::askNewCar();
+    }));
+    items.back().value = [] {
+      const Vehicle mine = duty::patrolCar();
+      return !game::exists(mine) ? std::string()
+             : game::dead(mine)  ? std::string("yours is a wreck")
+                                 : core::fmt("yours is %s away", core::distance(game::distTo(mine)).c_str());
+    };
+  }
+  else
+  {
+    items.push_back(ui::action("Repair vehicle",
+                               "The car you're in, or your patrol car when you stand near it: damage, tires, windows and dirt. Stop first.",
+                               start));
+    items.back().value = [] {
+      const Vehicle v = carHere();
+      return std::string(!game::exists(v) ? "no car near" : game::dead(v) ? "a wreck" : "");
+    };
+  }
   items.push_back(ui::action("Refill ammo", "Every weapon you carry, the taser too. Only in a vehicle.", refillAmmo));
   items.back().value = [] { return std::string(inCar() ? "" : "get in a vehicle"); };
   items.push_back(ui::action("Refill health", "Brings you back to full health. Only in a vehicle.", refillHealth));

@@ -11,12 +11,14 @@
 #include "clearway.h"
 #include "crewload.h"
 #include "escort.h"
+#include "evidence.h"
 #include "onfoot.h"
 #include "police.h"
 #include "radio.h"
 #include "approach.h"
 #include "offroad.h"
 #include "fleet.h"
+#include "seatrules.h"
 
 #include <memory>
 
@@ -91,6 +93,7 @@ struct Job
 {
   Ped ped;
   bool aboard = false; // seated in the transport car: only these go to jail
+  bool filed = false;  // the arrest is on file: they're the jail's from then on
 };
 
 double g_saidAt = -1e9; // an officer spoke to a prisoner (not both at once)
@@ -132,6 +135,13 @@ struct Run
     return std::any_of(jobs.begin(), jobs.end(), [&](const Job& j) { return j.ped == p; });
   }
   bool inside(const Ped& p) const { return game::inVehicle(p) && game::vehicleOf(p) == car; }
+  // Still at it for you: not one that only drives off (with them, or sent back with nobody).
+  bool working() const { return stage != Stage::Leaving && stage != Stage::Done && !(stage == Stage::Return && jobs.empty()); }
+  // Prisoners in it, or waiting for it, that are still yours.
+  bool hasYours() const
+  {
+    return std::any_of(jobs.begin(), jobs.end(), [](const Job& j) { return !j.filed; });
+  }
   // Sitting in your car (not in this one).
   bool inYours(const Ped& p) const
   {
@@ -146,9 +156,9 @@ struct Run
     nextTask = now;
   }
 
-  void collect(const char* how);
+  void file(std::vector<std::string>* names);
   void releaseCar();
-  void finish(const char* how);
+  void finish();
   Vector3 loadCentre() const;
   void choosePlace();
   Vector3 parkTarget() const { return hasPark ? parkAt : loadCentre(); }
@@ -190,18 +200,21 @@ struct Order
 };
 std::vector<Order> g_orders;
 
-void Run::collect(const char* how)
+// The arrests of those in the car go on file, and they're no longer yours: as it pulls away, or when your shift ends before
+// that. (They stay in the list, for ridesOn when the car is let go.)
+void Run::file(std::vector<std::string>* names)
 {
-  int n = 0;
-  for (const Job& j : jobs)
+  for (Job& j : jobs)
   {
-    Ped p = j.ped;
-    if (!j.aboard || !game::exists(p) || game::dead(p) || !contacts::inCustody(p))
+    const Ped p = j.ped;
+    if (j.filed || !j.aboard || !game::exists(p) || game::dead(p) || !contacts::inCustody(p))
       continue;
+    j.filed = true;
     persona::identify(p); // fingerprinted at the jail
     const std::string who = persona::name(p);
-    core::log("transport %d: %s collected (%s), %d charge(s)", id, who.c_str(), how, int(persona::charges(p).size()));
-    court::file(who, persona::charges(p), persona::of(p).priorArrests, persona::proof(p));
+    core::log("transport %d: %s (%s) is booked, %d charge(s)", id, game::ref(p).c_str(), who.c_str(), int(persona::charges(p).size()));
+    court::file(who, persona::charges(p), persona::of(p).priorArrests, persona::proof(p), persona::conduct(p).filmed,
+                evidence::handIn(p));
     {
       std::string charges;
       for (const std::string& ch : persona::charges(p))
@@ -212,22 +225,47 @@ void Run::collect(const char* how)
     criminals::booked(p, persona::charges(p));
     career::booked(persona::charges(p), who);
     contacts::handOver(p);
-    if (seen(p))
-      game::release(p); // out of time and still in your view: they ride on in the car, which is only let go too
-    else
-      game::removePed(p);
     duty::countArrest();
-    ++n;
+    game::keep(p); // (ours until the car is gone)
+    game::claim(p);
+    game::ignoreWorld(p, true);
+    names->push_back(who);
   }
-  if (n)
-    core::notify(n == 1 ? "Transport: %d suspect booked into jail. Arrest counted."
-                        : "Transport: %d suspects booked into jail. Arrests counted.",
-                 n);
-  jobs.clear();
+}
+
+void tellBooked(const std::vector<std::string>& names)
+{
+  if (names.size() == 1)
+    core::notify("%s is on the way to jail. Arrest counted.", names.front().c_str());
+  else if (!names.empty())
+    core::notify("%d suspects are on the way to jail. Arrests counted.", int(names.size()));
+}
+
+// Booked, but their car was let go in your view: they stay in it until you look away.
+std::vector<Ped> g_riders;
+
+// Somebody booked, once their car is let go: out of the world where you can't see it. FALSE: not yet, you're looking.
+bool takenAway(Ped p)
+{
+  if (game::exists(p) && !game::dead(p) && seen(p))
+    return false;
+  game::unclaim(p);
+  if (game::exists(p) && game::dead(p))
+    game::release(p);
+  else if (game::exists(p))
+    game::removePed(p);
+  return true;
+}
+
+void ridesOn(const Ped& p)
+{
+  if (!takenAway(p))
+    g_riders.push_back(p);
 }
 
 // An officer of the unit back to the game: taken away where you can't see it, else left to go their own way.
-void letGo(Ped p, bool ours, bool hidden)
+// BACK: their car, with somebody in it for the jail: they get in and drive on.
+void letGo(Ped p, bool ours, bool hidden, const Vehicle& back = Vehicle{}, int seat = -1)
 {
   game::unclaim(p);
   if (!game::exists(p))
@@ -241,7 +279,12 @@ void letGo(Ped p, bool ours, bool hidden)
   else
   {
     game::ignoreWorld(p, false);
-    if (!game::inVehicle(p))
+    if (game::exists(back) && !game::inVehicle(p))
+    {
+      game::enterVehicle(p, back, seat, 1.f);
+      PED::SET_PED_KEEP_TASK(p, TRUE);
+    }
+    else if (!game::inVehicle(p))
       game::wander(p);
     game::release(p);
   }
@@ -255,6 +298,7 @@ void Run::releaseCar()
   const bool yours = game::exists(car) && (game::myVehicle() == car || contacts::lastVehicle() == car);
   const bool hidden = game::exists(car) && fleet::held(car); // still being built: nobody can see it or its crew
   const bool remove = spawned && !yours && (hidden || !seen(car));
+  const bool drivesOn = !remove && !yours && aboard() > 0 && !hasYours(); // with somebody for the jail
   if (game::exists(car))
   {
     game::siren(car, false);
@@ -271,7 +315,7 @@ void Run::releaseCar()
   {
     if (escort::busy(crew[i].ped) && crew[i].who.valid())
       escort::letGo(crew[i].who, "the transport is off");
-    letGo(crew[i].ped, spawned, hidden);
+    letGo(crew[i].ped, spawned, hidden, drivesOn ? car : Vehicle{}, crew[i].own);
   }
   crew.clear();
   if (remove)
@@ -282,10 +326,13 @@ void Run::releaseCar()
   spawned = fromBackup = false;
 }
 
-void Run::finish(const char* how)
+// Gone: out of the world with those in it.
+void Run::finish()
 {
-  collect(how);
+  for (const Job& j : jobs)
+    ridesOn(j.ped);
   releaseCar();
+  jobs.clear();
   stage = Stage::Done;
 }
 
@@ -442,16 +489,23 @@ Vector3 Run::doorSpot(int seat) const
   return game::offset(car, seat == 1 ? mn.x - 1.f : mx.x + 1.f, -1.5f, 0.f);
 }
 
+// A back seat this car really has (the game calls one that isn't there free: a prisoner sat in a two-seater's trunk), and
+// nobody in it.
+bool backSeatFree(const Vehicle& car, int seat)
+{
+  return seatrules::realSeat(game::passengerSeats(car), seat) && game::seatFree(car, seat);
+}
+
 // Nobody sits there, and nobody is on their way to it.
 bool Run::seatOpen(int seat) const
 {
-  return game::seatFree(car, seat) &&
+  return backSeatFree(car, seat) &&
          std::none_of(crew.begin(), crew.end(), [&](const Hand& h) { return h.who.valid() && h.seat == seat; });
 }
 
 int Run::room() const
 {
-  return (game::seatFree(car, 1) ? 1 : 0) + (game::seatFree(car, 2) ? 1 : 0);
+  return (backSeatFree(car, 1) ? 1 : 0) + (backSeatFree(car, 2) ? 1 : 0);
 }
 
 // With the traffic, steering round what stands in its lane; the overtaking style once it has stood still.
@@ -509,6 +563,14 @@ void Run::toSeats(double now)
 void Run::depart(double now)
 {
   rearDoors(false);
+  for (const Job& j : std::vector<Job>(jobs))
+    if (!inside(j.ped))
+    {
+      core::log("transport %d: %s got out of it again: they stay yours", id, game::ref(j.ped).c_str());
+      if (game::exists(j.ped) && !game::dead(j.ped))
+        core::notify("%s couldn't be put in the transport car: they stay with you.", persona::name(j.ped).c_str());
+      drop(j.ped);
+    }
   leaveStalls = 0;
   reverseUntil = 0;
   slowSince = 0;
@@ -531,11 +593,12 @@ void Run::depart(double now)
   const int n = aboard();
   core::log("transport %d: leaving with %d, driving style %08X", id, n, unsigned(kLeaveStyle));
   if (n == 0)
-  {
-    core::notify("The transport unit goes back to patrol.");
-    return;
-  }
-  core::notify("The transport unit is leaving with %d suspect%s.", n, n == 1 ? "" : "s");
+    return; // (you know: called off, or they stayed with you)
+  // As at a station: on file as they take them, and you're free. (It used to be once the car was out of sight, up to two
+  // minutes on, and lost when the shift ended before that.)
+  std::vector<std::string> names;
+  file(&names);
+  tellBooked(names);
   radio::unit("Transport unit", core::fmt("Transport unit, en route to county jail with %d.", n));
 }
 
@@ -580,7 +643,13 @@ void Run::drop(const Ped& who)
 void Run::handBack()
 {
   while (!jobs.empty())
-    drop(jobs.back().ped);
+    if (jobs.back().filed)
+    {
+      ridesOn(jobs.back().ped);
+      jobs.pop_back();
+    }
+    else
+      drop(jobs.back().ped);
 }
 
 // Nobody to take after all: the officers get back in and drive off (the car used to vanish where it stood).
@@ -938,7 +1007,6 @@ void Run::handStep(Hand& h, double now)
       if (j.ped == s)
         j.aboard = true;
     core::log("transport %d: %s is in, %.0f s after the officer had them", id, game::ref(s).c_str(), now - h.since);
-    core::notify("%s is in the transport car.", persona::name(s).c_str());
     free(h);
     return;
   }
@@ -1041,10 +1109,7 @@ void Run::driveTick(double now)
     exitTries = 0;
     setStage(Stage::Exiting, now, 8.0);
     if (!fetched)
-    {
-      core::notify("The transport unit has arrived.");
       radio::unit("Transport unit", "Transport unit on scene.");
-    }
   }
   else if (!fetched && now - requestedAt > kDriveLimit + (offWay ? 60.0 : 0.0))
   {
@@ -1241,7 +1306,7 @@ void Run::leaveTick(double now)
   {
     core::log("transport %d: gone %.0f s after it left, %.0f m from you%s", id, now - stageStart, game::distTo(car),
               seen(car) ? ", in your view (out of time: only let go)" : "");
-    finish("transport car");
+    finish();
     return;
   }
   if (reverseUntil != 0)
@@ -1301,8 +1366,20 @@ void Run::tick(double now)
   for (size_t i = jobs.size(); i-- > 0;)
   {
     const Ped p = jobs[i].ped;
-    if (game::exists(p) && !game::dead(p) && contacts::inCustody(p))
+    if (game::exists(p) && !game::dead(p) && (jobs[i].filed || contacts::inCustody(p)))
+    {
+      // (Booked, they're nobody's: the call or the chase they were part of lets go of them when it ends.)
+      if (jobs[i].filed && !game::kept(p))
+      {
+        core::log("transport %d: %s was let go of by a call that ended: kept until the car has gone", id, game::ref(p).c_str());
+        game::keep(p);
+        game::ignoreWorld(p, true);
+        game::clearTasks(p, false);
+      }
       continue;
+    }
+    if (jobs[i].filed)
+      ridesOn(p);
     for (Hand& h : crew) // the one who had them is free for the next
       if (h.who == p)
         free(h);
@@ -1319,7 +1396,7 @@ void Run::tick(double now)
   // You took the car: whoever is in it is in your car now, and yours to book.
   if (game::exists(car) && game::myVehicle() == car)
   {
-    core::notify(jobs.empty() ? "You took the transport car." : "You took the transport car: the prisoners are yours to book.");
+    core::notify(!hasYours() ? "You took the transport car." : "You took the transport car: the prisoners are yours to book.");
     core::log("transport %d: you took its car, called off", id);
     handBack();
     releaseCar();
@@ -1332,10 +1409,10 @@ void Run::tick(double now)
     const bool down = game::exists(officer) && game::dead(officer);
     // (Gone from the world on its way to jail, not killed: that is as good as there.)
     if (stage == Stage::Leaving && !down)
-      finish("transport car");
+      finish();
     else
     {
-      if (jobs.empty())
+      if (!hasYours())
         core::notify(down ? "The transport officer is down!" : "Dispatch: the transport unit is gone.");
       else if (down)
         core::notify("The transport officer is down! Your prisoners are yours again.");
@@ -1438,25 +1515,17 @@ void sendFor(std::vector<Ped> who, const Ped& with)
   const int rest = int(who.size());
   if (units > 0)
   {
+    // (Said whenever you ask: the radio card is all there is about it.)
     if (with.valid())
-    {
-      core::notify("You've left: your backup takes %s to jail for you.", persona::name(with).c_str());
       radio::unit("Backup unit", "We'll take your prisoner in for you.");
-    }
     else if (rest > 0)
-    {
-      core::notify("Backup takes %d of them in now. Another transport unit comes for the other%s.", taken, rest == 1 ? "" : "s");
       radio::say(core::fmt("Copy %s, the unit on scene takes %d. Another transport unit is on the way for the rest.",
-                           radio::callsignSpoken().c_str(), taken));
-    }
+                           radio::callsignSpoken().c_str(), taken),
+                 true);
     else
-    {
-      core::notify(total == 1 ? "Backup will transport: the officers put your prisoner in their car."
-                              : "Backup will transport: the officers put your prisoners in their car%s.",
-                   units == 1 ? "" : "s");
       radio::say(units == 1 ? core::fmt("Copy %s, the unit on scene will transport.", radio::callsignSpoken().c_str())
-                            : core::fmt("Copy %s, the units on scene will transport.", radio::callsignSpoken().c_str()));
-    }
+                            : core::fmt("Copy %s, the units on scene will transport.", radio::callsignSpoken().c_str()),
+                 true);
   }
   else
   {
@@ -1468,13 +1537,13 @@ void sendFor(std::vector<Ped> who, const Ped& with)
       return;
     }
     const float d = game::distTo(g_runs.back()->car);
-    core::notify("Dispatch: a transport unit is responding Code 3, lights and siren, %s away.", core::distance(d).c_str());
     if (!who.empty())
       core::notify("A car takes %d: another one comes for the other%s.", crewload::kPerCar, who.size() == 1 ? "" : "s");
     const int minutes = std::max(1, int(d / 750.f));
     radio::say(core::fmt("Copy %s, transport unit responding code three to your location in %s, E T A %d minute%s.",
                          radio::callsignSpoken().c_str(), radio::district(game::pos(first.front())).c_str(), minutes,
-                         minutes == 1 ? "" : "s"));
+                         minutes == 1 ? "" : "s"),
+               true);
   }
   for (int i = 0; !who.empty(); ++i)
   {
@@ -1509,9 +1578,7 @@ void ordersTick(double now)
     g_orders.erase(g_orders.begin() + long(i));
     if (now_.empty())
       continue;
-    if (bring(now_, now))
-      core::notify("Another transport unit is on its way, %s away.", core::distance(game::distTo(g_runs.back()->car)).c_str());
-    else
+    if (!bring(now_, now)) // (that it comes was said when you asked; the status bar has how far off it is)
     {
       core::log("transport: no other car for %d", int(now_.size()));
       if (now_.size() == 1)
@@ -1561,9 +1628,11 @@ void takeIn(const Ped& prisoner)
     sendFor(who, prisoner);
 }
 
+// (Not while one only drives away: your prisoners are booked and off your hands by then.)
 bool busy()
 {
-  return !g_runs.empty() || !g_orders.empty();
+  return !g_orders.empty() ||
+         std::any_of(g_runs.begin(), g_runs.end(), [](const std::unique_ptr<Run>& r) { return r->working(); });
 }
 
 bool allTaken()
@@ -1595,8 +1664,8 @@ void cancel()
 {
   if (!canCancel())
     return;
-  core::notify("Transport cancelled: your prisoners stay with you.");
-  radio::say(core::fmt("Copy %s, transport is cancelled.", radio::callsignSpoken().c_str()));
+  core::notify("Your prisoners stay with you.");
+  radio::say(core::fmt("Copy %s, transport is cancelled.", radio::callsignSpoken().c_str()), true);
   for (const Order& o : g_orders)
     for (const Ped& p : o.who)
       toYou(p, Vehicle{});
@@ -1613,7 +1682,8 @@ void book(const Ped& p, const char* how)
   const std::string who = persona::name(p);
   const std::vector<std::string> list = persona::charges(p);
   core::log("booked: %s (%s), %d charge(s)", who.c_str(), how, int(list.size()));
-  court::file(who, list, persona::of(p).priorArrests, persona::proof(p));
+  court::file(who, list, persona::of(p).priorArrests, persona::proof(p), persona::conduct(p).filmed,
+                evidence::handIn(p));
   std::string text;
   for (const std::string& ch : list)
     text += (text.empty() ? "" : ",") + api::json(ch);
@@ -1672,29 +1742,30 @@ void tick(double now)
     g_runs[i]->tick(now);
   g_runs.erase(std::remove_if(g_runs.begin(), g_runs.end(), [](const std::unique_ptr<Run>& r) { return r->stage == Stage::Done; }),
                g_runs.end());
+  g_riders.erase(std::remove_if(g_riders.begin(), g_riders.end(), takenAway), g_riders.end());
 }
 
 void clear()
 {
-  // Anyone already sitting in a transport car stays in your custody: put them beside it before the car
-  // is released or removed.
-  int moved = 0;
+  // Anyone already sitting in a transport car is on their way to jail: booked now, if they aren't yet.
+  std::vector<std::string> names;
   for (const std::unique_ptr<Run>& r : g_runs)
   {
-    for (const Job& j : r->jobs)
-      if (game::exists(j.ped) && game::exists(r->car) && r->inside(j.ped))
-      {
-        // (In your view they get out by themselves.)
-        if (seen(r->car))
-          game::leaveVehicle(j.ped);
-        else
-          game::teleport(j.ped, game::offset(r->car, -2.5f, -1.f - float(moved), 0.f));
-        ++moved;
-      }
-    r->releaseCar();
+    for (Job& j : r->jobs)
+      j.aboard = game::exists(r->car) && r->inside(j.ped);
+    r->file(&names);
+    // The others are nobody's here any more (contacts lets them go).
+    r->jobs.erase(std::remove_if(r->jobs.begin(), r->jobs.end(), [](const Job& j) { return !j.filed; }), r->jobs.end());
+    r->finish();
   }
-  if (moved)
-    core::notify("Transport cancelled: %d suspect%s taken back out of the car.", moved, moved == 1 ? "" : "s");
+  tellBooked(names);
+  for (const Ped& p : g_riders) // (nobody looks after them any more: the game's, in a car that drives on)
+  {
+    game::unclaim(p);
+    game::ignoreWorld(p, false);
+    game::release(p);
+  }
+  g_riders.clear();
   g_runs.clear();
   g_orders.clear();
 }
@@ -1706,20 +1777,21 @@ std::string hudLine()
   const Run* coming = nullptr;
   for (const std::unique_ptr<Run>& r : g_runs)
   {
+    if (!r->working())
+      continue;
     if (r->stage == Stage::Driving && !r->fetched && !r->jobs.empty())
     {
       if (!coming || game::distTo(r->car) < game::distTo(coming->car))
         coming = r.get();
     }
-    else if (r->stage != Stage::Leaving && r->stage != Stage::Done)
+    else
       in += r->aboard(), all += int(r->jobs.size());
   }
+  // (Short: it stands beside the tow truck's and the coroner's.)
   if (all > 0)
-    return core::fmt("Transport officers loading suspects  %d / %d", in, all);
+    return core::fmt("Transport loading %d/%d", in, all);
   if (coming)
-    return "Transport unit en route  " + core::distance(game::exists(coming->car) ? game::distTo(coming->car) : 0.f);
-  if (!g_orders.empty())
-    return "Another transport unit is on its way";
-  return g_runs.empty() ? std::string() : std::string("Transport unit leaving");
+    return core::fmt("Transport %s", core::distance(game::exists(coming->car) ? game::distTo(coming->car) : 0.f).c_str());
+  return g_orders.empty() ? std::string() : std::string("Transport on its way");
 }
 }

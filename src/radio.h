@@ -33,6 +33,13 @@ struct SaidIt
   SaidIt();
   ~SaidIt();
 };
+// While one of these lives (and `when` is TRUE), dispatch has answered you already: what else say() is asked for isn't said.
+struct Answered
+{
+  explicit Answered(bool when);
+  ~Answered();
+  bool when;
+};
 // Another unit on the radio ("Medic unit", "Air one"): their own voice, from where they are.
 void unit(const std::string& who, const std::string& spoken);
 // "ABC 123" as it's read out: "Adam Boy Charles 1 2 3".

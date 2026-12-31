@@ -1,6 +1,7 @@
 // Duty weapons. The player's ped only takes weapons through the game's inventory system, which is
 // reached through VI_GIVE_ITEM_TO_PED_ASYNC and a few engine internals of build 1794606036.
 // The item-give path below is taken from MenyooVI (src/features/spawn.cpp, weapons.cpp).
+#include "armory.h"
 #include "police.h"
 
 #include <intrin.h>
@@ -317,12 +318,15 @@ uint32_t giveTaser(const Ped& p)
   return 0;
 }
 
-int equip(const Ped& p, bool force)
+namespace
+{
+int handOut(const Ped& p, bool force, bool tell)
 {
   int given = 0;
   std::string names, missing;
   // In your own clothes the weapons go to your own character: theirs are never swapped out for duty ones.
   const bool own = p == game::me() && !uniform::wearing();
+  const bool bare = p == game::me() && !game::armed(p);
   for (const std::vector<uint32_t>& slot : dutyLoadout())
   {
     // Hashes the game calls weapons first; the others only if none of those could be given (a failed
@@ -350,14 +354,31 @@ int equip(const Ped& p, bool force)
       missing += (missing.empty() ? "" : ", ") + (n ? std::string(n) : core::fmt("%08X", slot.front()));
     }
   }
-  if (!names.empty())
+  if (!names.empty() && tell)
     core::notify("Issued: %s.", names.c_str());
   if (own && !missing.empty())
     core::notify("Not issued: %s. The game didn't take them beside your own weapons, which were left alone.", missing.c_str());
   // The K17's weapon light (Tactical frame + Brighthour Compact), fitted the way the game fits parts.
-  if (given && weaponparts::dutyLight(p))
-    core::notify("Your K17 has its weapon light.");
+  if (given)
+    weaponparts::dutyLight(p);
+  // Being given a gun puts it in the hand; and seated in a car with it, you'd get out with it drawn.
+  if (bare && given && !game::inVehicle(p) && game::armed(p))
+  {
+    core::log("duty weapons: one was in your hand after that: put away");
+    holster::emptyHands(p);
+  }
   return given;
+}
+} // namespace
+
+int equip(const Ped& p, bool force)
+{
+  return handOut(p, force, true);
+}
+
+int issue(const Ped& p, bool tell)
+{
+  return handOut(p, false, tell);
 }
 
 int refill(const Ped& p, int* filled)

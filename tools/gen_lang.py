@@ -19,16 +19,17 @@ SRC = os.path.join(ROOT, "src")
 
 # What a translator sees as the sections of the file, in this order: the ones on screen the most come first.
 SECTIONS = [
-    ("Menus and settings", ["main.cpp", "ui.cpp", "input.cpp", "lang.cpp", "langrules.h", "careerrules.h", "career.cpp", "duty.cpp", "armory.cpp",
+    ("Menus and settings", ["main.cpp", "mainmenu.cpp", "ui.cpp", "input.cpp", "lang.cpp", "langrules.h", "careerrules.h", "career.cpp", "duty.cpp", "armory.cpp",
                             "fleet.cpp", "undercover_cars.inc", "agencies.inc", "agencies.cpp", "uniform.cpp", "uniforms.cpp",
                             "shiftscreen.cpp", "shiftpanel.cpp", "repair.cpp"]),
-    ("On the screen: status bar, cards, radar, plate reader", ["hud.cpp", "radar.cpp", "platereader.cpp", "core.cpp", "tow.cpp",
-                                                              "street.cpp", "clearway.cpp", "carlooks.inc"]),
+    ("On the screen: status bar, cards, radar, plate reader", ["hud.cpp", "bare.cpp", "bare.h", "barerules.h", "radar.cpp", "platereader.cpp", "core.cpp", "tow.cpp",
+                                                              "street.cpp", "clearway.cpp", "carlooks.inc", "xprules.h", "xpbar.cpp"]),
     ("The laptop (MDT)", ["mdt.cpp", "mdtpages.cpp", "mdtcam.h"]),
-    ("Charges and court", ["chargelist.h", "charges.cpp", "charges.h", "court.cpp", "judge.cpp", "chargerules.h"]),
+    ("Charges and court", ["chargelist.h", "charges.cpp", "charges.h", "court.cpp", "judge.cpp", "chargerules.h",
+                           "evidence.cpp", "evidencerules.h", "evidencescene.cpp", "scenerules.h", "evidencepages.cpp", "evidencewords.h"]),
     ("People: stops, arrests, searches", ["contacts.cpp", "persona.cpp", "arrestscene.cpp", "cuffing.h"]),
     ("Units, pursuits and other services", ["backup.cpp", "pursuit.cpp", "partner.cpp", "tactics.cpp", "coroner.cpp", "ems.cpp",
-                                            "air.cpp", "chaseroute.h", "transport.cpp"]),
+                                            "air.cpp", "chaseroute.h", "transport.cpp", "codefive.cpp", "codefiverules.h"]),
     ("Dispatch and the radio", ["dispatch.cpp", "radio.cpp", "ambient.cpp", "town.cpp", "voice.cpp"]),
     ("Calls", ["callouts.cpp"]),
     ("Everything else", None),
@@ -44,14 +45,20 @@ SKIP_FILES = {"lang_texts.inc", "places.inc", "agency_recipes.inc", "eleven.cpp"
               "discord.cpp", "counter.cpp", "elights.cpp", "vparts.cpp", "weaponparts.cpp", "wash.cpp", "anim.cpp", "game.cpp",
               "offroad.cpp", "offroad.h", "approach.cpp", "approach.h", "pathdrive.h", "slot_locks.inc", "slots.inc",
               "paint_candidates.inc", "paints.inc", "radiofx.h", "wayin.h", "safespot.h", "gurney.h", "lightbar.cpp",
-              "airlight.cpp", "wraith_art.inc", "wraithart.h", "wraithstate.h"}
+              "airlight.cpp", "wraith_art.inc", "wraithart.h", "wraithstate.h", "threats.cpp", "cards.cpp", "cards.h", "platestyles.inc"}
 # Of this file, only what's given to these is shown: the rest is what the microphone listens for.
 ONLY = {"voice.cpp": {"notify", "say", "pick"}}
 # Lowercase words on their own are nearly always ids ("dui", "roadrage"): only these are on the screen.
 KEEP = set("""ahead behind left right front rear north south east west northwest northeast southwest southeast select close done pointer
-tabs search type back male female heavy light mph vehicle patients running heading searching""".split())
+pages tabs search type back male female heavy light mph vehicle patients running heading searching""".split())
+# Only in the log, put together before it gets there.
+LOG_ONLY = {"still in a lane there", "nothing nearer", "nowhere good", "held up on the road", "AH3 76Y", "K42 9TB",
+            "it wasn't your driving", "it was %s who killed them", "they died of what you did when they were a danger",
+            "LPDFR stops", "everybody is out, and no backup here", "nobody free to look into the car", "nothing on the driver",
+            "somebody is running", "the car is clear", "the driver isn't the wanted owner", "you called it off", "code five",
+            "nothing on them", "your backup's guns are on them"}
 # Tables of people's names, streets and the like: names stay as they are.
-SKIP_TABLES = re.compile(r"^(kLog\w*|kFirst\w*|kLast\w*|kStreets?|kCities|kPhonetic|kUnits|kChatterUnits|kBoard|kCarNames|letters)$")
+SKIP_TABLES = re.compile(r"^(kLog\w*|kFirst\w*|kLast\w*|kStreets?|kCities|kPhonetic|kUnits|kChatterUnits|kBoard|kCarNames|kKeep|kPatrolling|kWidest|letters)$")
 # The radio's alphabet, in callsigns (3 Adam 12): names, the same in every language.
 PHONETIC = set("""Adam Boy Charles David Edward Frank George Henry Ida John King Lincoln Mary Nora Ocean Paul Queen Robert Sam Tom Union
 Victor William X-ray Young Zebra""".split())
@@ -301,7 +308,7 @@ UNITS = {"ft", "mi", "km", "mph", "min", "mg", "lb", "sec", "am", "pm"}
 
 def shown(text, callee):
     """Whether that looks like something on the screen."""
-    if callee in SKIP_CALLS:
+    if callee in SKIP_CALLS or text in LOG_ONLY:
         return False
     t = text.strip().lstrip("\ufeff")
     if t.startswith(("#", "@")):  # the notes at the top of a translation file (lang.cpp)

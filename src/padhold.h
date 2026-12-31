@@ -13,6 +13,7 @@ namespace padhold
 {
 constexpr uint32_t kUp = 0x0001, kDown = 0x0002, kLeft = 0x0004, kRight = 0x0008, kDpad = 0x000F, kA = 0x1000, kB = 0x2000;
 constexpr uint32_t kAll = kDpad | kA | kB;
+constexpr uint32_t kShoulders = 0x0100 | 0x0200; // LB and RB (L1 and R1): they flip the menu's pages
 
 enum class When
 {
@@ -45,11 +46,11 @@ constexpr GameAction kActions[] = {
     {kDpad, "INPUT_SCRIPT_PAD_LEFT", When::Always},
     {kDpad, "INPUT_SCRIPT_PAD_RIGHT", When::Always},
     {kDpad, "INPUT_DETONATE", When::Menu},
-    {kDpad, "INPUT_OPEN_WHEEL_MENU", When::Menu},
-    {kDpad, "INPUT_SELECT_NEXT_WHEEL", When::Menu},
+    {kDpad | kShoulders, "INPUT_OPEN_WHEEL_MENU", When::Menu},
+    {kDpad | kShoulders, "INPUT_SELECT_NEXT_WHEEL", When::Menu},
     {kDpad, "INPUT_HUD_QUICK_SELECT_NEXT_ITEM", When::Menu},
     {kDpad, "INPUT_HUD_QUICK_SELECT_PREV_ITEM", When::Menu},
-    {kDpad, "INPUT_HUD_QUICK_SELECT_NEXT_WHEEL", When::Menu},
+    {kDpad | kShoulders, "INPUT_HUD_QUICK_SELECT_NEXT_WHEEL", When::Menu},
     {kDpad, "INPUT_FRONTEND_UP", When::Menu},
     {kDpad, "INPUT_FRONTEND_DOWN", When::Menu},
     {kDpad, "INPUT_FRONTEND_LEFT", When::Menu},
@@ -83,6 +84,10 @@ constexpr GameAction kActions[] = {
     {kB, "INPUT_FRONTEND_CANCEL", When::Menu},
     {kB, "INPUT_FRONTEND_RRIGHT", When::Menu},
     {kB, "INPUT_GAME_MENU_CANCEL", When::Menu},
+    // L1 and R1, while they flip the menu's pages: cover and the holster on foot, the handbrake in a car
+    {kShoulders, "INPUT_COVER", When::Menu},
+    {kShoulders, "INPUT_TOGGLE_HOLSTER", When::Menu},
+    {kShoulders, "INPUT_VEH_HANDBRAKE", When::Menu},
     // Which button these are on isn't known for sure
     {0, "INPUT_ATTACK", When::Watch},
     {0, "INPUT_MELEE_BLOCK", When::Watch},

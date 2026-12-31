@@ -2,6 +2,7 @@
 #include "dryvoice.h"
 #include "outside.h"
 #include "radiofx.h"
+#include "radioturns.h"
 #include "eleven.h"
 #include "hud.h"
 #include "police.h"
@@ -62,6 +63,7 @@ using ThenPtr = std::shared_ptr<Then>;
 std::vector<ThenPtr> g_thens;
 ThenPtr g_radioThen, g_pedThen; // of the lines being said now
 int g_saidIt = 0;               // SaidIt: you said it yourself
+int g_answered = 0;             // Answered: dispatch has answered already
 bool g_noChirp = false;         // in a then(): you keyed up already
 
 enum class Who
@@ -564,8 +566,22 @@ void dropRadio(size_t i = 0)
   over(l.then);
 }
 
+// Left out without a word: it's out of date, or it was other people's business. Never one with something to do after it.
+void forgetRadio(size_t i, const char* why)
+{
+  core::log("radio: not said, %s: %s", why, g_queue[i].text.c_str());
+  dropFetch(g_queue[i].fetch);
+  g_queue.erase(g_queue.begin() + long(i));
+}
+
 void queueRadio(RadioLine l)
 {
+  for (size_t i = 0; l.who != Who::You && i < g_queue.size();)
+    if (g_queue[i].who != Who::You && !g_queue[i].then &&
+        radioturns::replaces(l.text, l.name, g_queue[i].text, g_queue[i].name))
+      forgetRadio(i, "there's a newer position");
+    else
+      ++i;
   if (g_queue.size() >= 6) // the oldest of the others' goes, before one of yours
   {
     size_t i = 0;
@@ -845,6 +861,11 @@ void pedSay(const Ped& p, const std::string& line, bool fallback)
 
 void say(const std::string& spoken, bool force)
 {
+  if (g_answered > 0)
+  {
+    core::log("radio: answered already, not said: %s", spoken.c_str());
+    return;
+  }
   // Not twice: a line already waiting, or said in the last 30 s, isn't said (or shown) again (unless it's an answer
   // to something you just did: force).
   const double now = core::now();
@@ -874,6 +895,16 @@ void say(const std::string& spoken, bool force)
 
 void unit(const std::string& who, const std::string& spoken)
 {
+  // Two backup units that pull up together, or two runners seen at once: the same words by the same name are said once.
+  const double now = core::now();
+  for (const RadioLine& q : g_queue)
+    if (q.who == Who::Unit && q.name == who && q.text == spoken)
+      return;
+  const std::string key = who + ": " + spoken;
+  for (const auto& r : g_recentSaid)
+    if (r.first == key && now - r.second < 5.0)
+      return;
+  g_recentSaid.push_back({key, now});
   core::log("radio (%s): %s", who.c_str(), spoken.c_str());
   if (!voice && !sounds)
   {
@@ -885,7 +916,7 @@ void unit(const std::string& who, const std::string& spoken)
     seed = core::mix64(seed ^ uint64_t(static_cast<unsigned char>(c)));
   RadioLine l;
   l.text = spoken;
-  l.at = core::now();
+  l.at = now;
   l.who = Who::Unit;
   l.name = who;
   // (A unit with a callsign of its own: one in four is a woman. The ones that came to you are who you see.)
@@ -893,6 +924,16 @@ void unit(const std::string& who, const std::string& spoken)
   const eleven::Mood how = heated(spoken) ? eleven::Mood::Hurried : eleven::Mood::Officer;
   l.fetch = voice ? prefetch(level(spoken), false, seed, l.male, 40, how) : nullptr;
   queueRadio(l);
+}
+
+Answered::Answered(bool w) : when(w)
+{
+  g_answered += when ? 1 : 0;
+}
+
+Answered::~Answered()
+{
+  g_answered -= when ? 1 : 0;
 }
 
 SaidIt::SaidIt()
@@ -1126,9 +1167,14 @@ void tick(double now)
   if (voice::transmitting())
     g_gapUntil = std::max(g_gapUntil, now + 0.8);
   // Lines that waited too long are stale: dispatch after 20 s, a person after 12 s. Shown without the voice then.
+  // In a chase the other units' own calls don't wait as long: they'd keep the channel from yours.
+  const bool chase = !g_queue.empty() && pursuit::active();
   for (size_t i = 0; i < g_queue.size();)
     if (now - g_queue[i].at > 20.0)
       dropRadio(i);
+    else if (chase && now - g_queue[i].at > radioturns::kOthersInChase && g_queue[i].who != Who::You && !g_queue[i].then &&
+             radioturns::others(g_queue[i].name, g_queue[i].text, callsignSpoken()))
+      forgetRadio(i, "you're in a chase");
     else
       ++i;
   while (!g_pedQueue.empty() && now - g_pedQueue.front().at > 12.0)
@@ -1146,7 +1192,10 @@ void tick(double now)
   const bool pedReady = !g_pedQueue.empty();
   if (!radioReady && !pedReady)
     return;
-  const bool radioFirst = radioReady && (!pedReady || g_queue.front().at <= g_pedQueue.front().at);
+  // What you have to say in a hurry goes before other people's talk (not before something you said to them first).
+  const bool hurry = radioReady && pedReady && !g_pedQueue.front().you &&
+                     std::any_of(g_queue.begin(), g_queue.end(), [](const RadioLine& l) { return l.who == Who::You && l.hot; });
+  const bool radioFirst = radioReady && (!pedReady || hurry || g_queue.front().at <= g_pedQueue.front().at);
   if (radioFirst)
   {
     if (g_queue.front().who == Who::You && !shouldermic::ready(now))
@@ -1287,7 +1336,7 @@ std::string describe(const Ped& p, int age)
   constexpr uint64_t kIsPedMale = 0x8B7745B99260A055ull;
   const bool knowSex = game::has(kIsPedMale);
   const bool male = knowSex && PED::IS_PED_MALE(p) != FALSE;
-  const int decade = std::max(2, std::min(6, age / 10));
+  const int decade = std::max(2, std::min(9, age / 10));
   const char* teen = age < 20 ? "late teens" : nullptr;
   if (!knowSex)
     return teen ? core::fmt("a person in their %s", teen) : core::fmt("a person in their %d0s", decade);

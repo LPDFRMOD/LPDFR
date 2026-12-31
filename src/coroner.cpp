@@ -626,13 +626,17 @@ void putAway()
   g_stage = Stage::None;
 }
 
-// It can't go on: the one being seen to is left to the game.
+// It can't go on: the one being seen to is left to the game. (With theirs in the van already, the first in line is
+// somebody still waiting: they keep their place, for the next van.)
 void callOff(const char* why)
 {
   core::log("coroner: called off (%s), %d left", why, int(g_queue.size()));
-  if (!g_queue.empty())
-    letBodyGo(g_queue.front());
-  nextBody();
+  if (g_stage < Stage::ToVan || g_onGurney)
+  {
+    if (!g_queue.empty())
+      letBodyGo(g_queue.front());
+    nextBody();
+  }
   putAway();
   g_callAt = core::now() + 20.0; // another van for anyone else waiting
 }
@@ -724,8 +728,7 @@ void make(int gen, Vector3 at, float heading)
   core::log("coroner: van made in %.0f ms, %.0f m away, %s; gurney %s", (now - t0) * 1000.0, game::distTo(v),
             plain ? "the plain white one" : "NOT made plain (the game has no presets here)",
             game::exists(gurney) ? "aboard" : "MISSING");
-  core::notify("Dispatch: the coroner is on the way.");
-  radio::say(core::fmt("Copy medic unit, coroner is en route to %s.", radio::district(g_goal).c_str()));
+  radio::say(core::fmt("Copy medic unit, coroner is en route to %s.", radio::district(g_goal).c_str()), true);
 }
 
 void leave(double now)
@@ -1321,16 +1324,16 @@ void tick(double now)
     }
     else if (g_step == 4 && now >= g_nextTask)
     {
+      std::string who; // just taken
       if (g_onGurney && body.valid())
       {
         // Behind shut doors now: out of the world.
         Ped gone = body;
-        const std::string who = persona::name(body);
+        who = persona::name(body);
         game::detach(gone);
         game::unclaim(gone);
         game::removePed(gone);
         ++g_taken;
-        core::notify("The coroner has %s.", who.c_str());
         nextBody();
       }
       // Someone else close by: the gurney comes out again.
@@ -1348,10 +1351,13 @@ void tick(double now)
         {
           game::turnToFace(b, game::me());
           core::notify("Coroner: \"We'll take it from here, officer.\"");
+          who.clear(); // (that says it)
         }
         setStage(Stage::Board, now);
         g_nextTask = now + 2.5;
       }
+      if (!who.empty())
+        core::notify("The coroner has %s.", who.c_str());
     }
     break;
   case Stage::Board:
@@ -1417,7 +1423,7 @@ void reload()
 std::string hudLine()
 {
   if (g_stage == Stage::Driving && game::exists(g_van))
-    return "Coroner en route  " + core::distance(game::distTo(g_van));
+    return core::fmt("Coroner %s", core::distance(game::distTo(g_van)).c_str());
   if (g_stage >= Stage::Unload && g_stage <= Stage::Stow)
     return "Coroner on scene";
   return std::string();

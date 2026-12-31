@@ -6,12 +6,14 @@
 // going more than radar_tolerance over the limit of the road it's on is speeding: its window flashes red, a tone
 // sounds, and a blinking SPEEDING marker sits over it.
 //
-// On while you're on duty and driving. Turn it on and off from the radio page, with J (radar_key) or by voice
+// On while you're on duty and driving. Turn it on and off from the police menu, with J (radar_key) or by voice
 // ("radar on"); L (radar_lock_key) or "lock it" locks the front target. The plate reader (platereader.cpp) comes on and
-// goes off with it, and its panel stands on this one. lpdfr.ini: units (imperial or metric, Settings > Units),
-// radar_alert (the alert speed, in those units; 0: no alert), radar_range (m). It has two looks: LPDFR's own, drawn here,
+// goes off with it, and its panel stands on this one. lpdfr.ini: units (imperial or metric, Settings > Screen),
+// radar_alert (the alert speed, in those units; 0: no alert), radar_range (m), radar_on (how you left it: it's on again
+// the first time you drive a police car next shift). It has two looks: LPDFR's own, drawn here,
 // and a Wraith ARS 2X (radar_look, wraith.cpp).
 #include "carlook.h"
+#include "fleet.h"
 #include "lang.h"
 #include "mdt.h"
 #include "police.h"
@@ -21,6 +23,11 @@
 #include "wraith.h"
 
 #include <cstring>
+
+namespace platereader
+{
+void startQuietly(); // (platereader.cpp)
+}
 
 namespace radar
 {
@@ -51,6 +58,8 @@ Vehicle g_locked;
 float g_lockedSpeed = 0.f;
 bool g_lockedClosing = false;
 double g_onAt = -100; // when it was switched on
+bool g_keep = false;     // radar_on: how you left it, kept across shifts
+bool g_restored = false; // ...and seen to this shift
 
 std::vector<Vehicle> g_alerted; // cars the alert already sounded for
 double g_nextAlert = 0;
@@ -82,6 +91,7 @@ void load()
   g_tolerance = std::max(0.f, ini.getf("radar_tolerance", core::metric() ? 8.f : 5.f));
   g_defaultLimit = std::max(0.f, ini.getf("radar_default_limit", core::metric() ? 70.f : 45.f));
   g_range = std::min(300.f, std::max(40.f, ini.getf("radar_range", 160.f)));
+  g_keep = ini.geti("radar_on", 0) != 0;
   g_loaded = true;
 }
 
@@ -344,11 +354,11 @@ void drawWraith()
   bool any = platereader::windows(&plates);
   if (!any && g_sizing && readerToo())
   {
-    plates = wraithart::sample();
+    plates = platereader::sample();
     any = true;
   }
   if (any)
-    wraith::reader(plates, at);
+    platereader::designs(plates, wraith::reader(plates, at));
 }
 
 // The radar's display, bottom right: a header like the menu's, then front, patrol and rear windows.
@@ -485,6 +495,43 @@ void markTargets()
 }
 } // namespace
 
+namespace
+{
+// A police car: the light bar's own rule takes ambulances and fire trucks too, and the game's flag boats and helicopters.
+bool patrolCar(const Vehicle& v)
+{
+  constexpr uint64_t kLawVehicle = 0x1A222320871FDED3ull; // _IS_LAW_ENFORCEMENT_VEHICLE
+  return carlook::road(v) && (v == duty::patrolCar() || fleet::madeHere(v) ||
+                              (game::has(kLawVehicle) && (vh::invoke<uint64_t>(kLawVehicle, v) & 0xFF)));
+}
+
+// As you left it last time: on again the first time you drive a police car on duty, without a word.
+void restore(const Ped& self, const Vehicle& mine)
+{
+  if (g_restored || !g_keep || game::driverOf(mine) != self || !patrolCar(mine))
+    return;
+  g_restored = true;
+  if (g_on)
+    return;
+  g_on = true;
+  g_onAt = core::now();
+  platereader::startQuietly();
+  core::log("radar: on again, as you left it (radar_on)");
+}
+
+void remember()
+{
+  g_restored = true;
+  if (g_keep == g_on)
+    return;
+  g_keep = g_on;
+  core::Ini ini;
+  ini.load(core::iniPath());
+  ini.seti("radar_on", g_keep ? 1 : 0);
+  ini.save(core::iniPath());
+}
+} // namespace
+
 bool on()
 {
   return g_on;
@@ -507,6 +554,7 @@ void toggle()
     wraith::soundPower(g_on);
   else
     radio::sfx(g_on ? radio::Sfx::Open : radio::Sfx::Close);
+  remember();
   core::notify(!g_on ? "Radar off." : platereader::on() ? "Radar and plate reader on." : "Radar on.");
 }
 
@@ -547,14 +595,19 @@ void tick(double now)
   const Ped self = game::me();
   const Vehicle mine = game::myVehicle();
   const bool driving = duty::on() && game::exists(mine) && game::exists(self) && !ui::menuUp();
-  // Keys (keyboard only: on a controller, the radio page or your voice).
+  // Keys (keyboard only: on a controller, the police menu or your voice).
   const bool k = g_key && game::keyDown(g_key), l = g_lockKey && game::keyDown(g_lockKey);
-  if (duty::on() && game::exists(mine) && k && !g_keyWas && !input::typing())
+  const bool mineToPress = !input::typing() && !input::screenTaken();
+  if (duty::on() && game::exists(mine) && k && !g_keyWas && mineToPress)
     toggle();
-  if (driving && l && !g_lockWas && !input::typing())
+  if (driving && l && !g_lockWas && mineToPress)
     lock();
   g_keyWas = k;
   g_lockWas = l;
+  if (!duty::on())
+    g_restored = false;
+  else if (driving && !input::screenTaken())
+    restore(self, mine);
   g_sizing = now < g_sizingUntil && ui::menuUp();
   if (g_sizing)
     draw();
@@ -581,7 +634,7 @@ void tick(double now)
     alertCheck(now, g_front, 0);
     alertCheck(now, g_rear, 1);
   }
-  if (mdt::up())
+  if (mdt::up() || input::screenTaken())
     return; // its screen is where the panel would be: the radar goes on measuring, and beeps for a speeder
   draw();
   markTargets();

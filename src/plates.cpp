@@ -63,7 +63,7 @@ int ask(const Vehicle& v, std::string* text)
   }
   g_answered = true;
   *text = platetext::tidy(raw);
-  return 1;
+  return platetext::unmade(*text) ? 0 : 1;
 }
 
 Known* find(const Vehicle& v)
@@ -102,22 +102,33 @@ hud::PlateCard madeUp(const Vehicle& v)
 }
 } // namespace
 
-// Which of the game's plate designs is on this car: a plate style is one of its parts.
-std::string designOf(const Vehicle& v)
+// Which of the game's plate designs is on this car: a plate style is one of its parts, in one of two slots.
+std::string designOf(const Vehicle& v, bool often)
 {
   uint32_t style = 0;
   int number = 0;
-  if (!vparts::slotItem(v, 0x5F2AC772u, &style) || !cards::isStyle(style, &number))
+  auto isOne = [&](uint32_t part) { return cards::isStyle(part, &number) && number != 86; }; // (86: on every car, whatever its plate)
+  bool found = false;
+  for (const uint32_t slot : {0xA239AC32u, 0xA622A940u})
+    if (!found && vparts::slotItem(v, slot, &style))
+      found = isOne(style);
+  if (!found)
     for (const uint32_t part : vparts::list(v))
-      if (cards::isStyle(part, &number))
+      if (isOne(part))
       {
-        style = part;
+        style = part, found = true;
         break;
       }
-  const std::string name = cards::design(style);
-  if (name == "Unknown" && number > 0)
-    return core::fmt("plate-%d", number);
-  return name;
+  std::string name = found ? cards::design(style) : cards::kUnknown;
+  if (name == cards::kUnknown && found)
+    // (On every city's police cars, on the sheriffs', and on the Highway Patrol's.)
+    name = number == 83 ? "CityYellow" : number == 84 ? "CountyYellow" : number == 85 ? "StateYellow" : core::fmt("plate-%d", number);
+  const std::string shown = cards::shown(name);
+  static int s_said = 0;
+  if (!often || ++s_said <= 15)
+    core::log("plates: %s wears %s (%08X)%s", game::ref(v).c_str(), name.c_str(), found ? style : 0u,
+            shown.empty() ? ", no pictures of plates here" : shown != name ? ", no picture of that one: the usual plate" : "");
+  return shown;
 }
 
 std::string of(const Vehicle& v)
@@ -144,7 +155,10 @@ std::string of(const Vehicle& v)
     return text;
   }
   // (Far off, the game may have put its plate away: it's still the one it had.)
-  return k ? k->text : madeUp(v).text;
+  if (k)
+    return k->text;
+  // Only just made: nothing on it yet. (A made-up one, given out on a call, would never be the one on the car.)
+  return platetext::unmade(text) ? std::string() : madeUp(v).text;
 }
 
 bool waiting(const Vehicle& v)

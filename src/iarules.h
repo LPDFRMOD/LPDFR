@@ -58,6 +58,10 @@ inline const Misconduct& about(Kind k)
   const int i = int(k);
   return kList[i < 0 || i >= int(Kind::Count) ? int(Kind::Other) : i];
 }
+inline bool overForce(Kind k)
+{
+  return k == Kind::Killed || k == Kind::Hurt || k == Kind::RunOver || k == Kind::Struck;
+}
 inline bool death(Kind k)
 {
   return k == Kind::Killed || k == Kind::RunOver || k == Kind::Prisoner;
@@ -82,6 +86,17 @@ enum class Evidence
 
 // What you did afterwards, for or against you.
 constexpr unsigned kMedics = 1, kLeft = 2, kAimed = 4, kExplained = 8, kBadge = 16;
+constexpr unsigned kHurtYou = 32; // and before it: something had just hurt you
+// What a body camera shows of it (footagerules.h). Without one nobody knows any of these.
+constexpr unsigned kOnCamera = 64;
+constexpr unsigned kProvoked = 128;  // they came at you, or at another officer, before it
+constexpr unsigned kWarned = 256;    // you'd told them to drop it and put their hands up
+constexpr unsigned kGaveUp = 512;    // their hands were up already
+constexpr unsigned kGunfight = 1024; // somebody else was shooting, or fighting you: it wasn't meant for them
+constexpr unsigned kResponding = 2048; // you were driving with your lights on
+constexpr unsigned kCameraOff = 4096;  // you wear one, and it wasn't recording
+constexpr unsigned kOtherCamera = 8192; // it's another officer's
+constexpr unsigned kAllFacts = 16383;
 
 // What can be seen on a video, second by second.
 enum class Shot : char
@@ -108,6 +123,8 @@ struct Allegation
   unsigned facts = 0;
   std::string footage; // "0b12m31l": seconds in, and what's seen then
   std::string by, where, what;
+  std::string camera; // your body camera's, "-42c0d12m": seconds before (-) and after it
+  std::string stills; // and the pictures from it, their files' names with a comma between
 };
 
 inline void film(Allegation* a, int second, Shot s)
@@ -136,6 +153,10 @@ inline void merge(Allegation* into, const Allegation& more)
 {
   into->people += std::max(1, more.people);
   into->facts |= more.facts;
+  if (into->camera.empty())
+    into->camera = more.camera;
+  if (into->stills.empty())
+    into->stills = more.stills;
   const bool better = more.evidence == Evidence::Video && (into->evidence != Evidence::Video || more.seconds > into->seconds);
   if (better)
   {
@@ -160,7 +181,8 @@ inline std::string write(const Allegation& a)
   for (long long n : {a.id, a.when, (long long)a.kind, (long long)a.points, (long long)a.evidence, (long long)a.seconds,
                       (long long)a.people, (long long)a.facts})
     s += std::to_string(n) + "~";
-  return s + plain(a.footage) + "~" + plain(a.by) + "~" + plain(a.where) + "~" + plain(a.what);
+  s += plain(a.footage) + "~" + plain(a.by) + "~" + plain(a.where) + "~" + plain(a.what);
+  return a.camera.empty() && a.stills.empty() ? s : s + "~" + plain(a.camera) + "~" + plain(a.stills);
 }
 inline std::vector<std::string> cut(const std::string& s, char at)
 {
@@ -174,7 +196,7 @@ inline std::vector<std::string> cut(const std::string& s, char at)
 inline bool read(const std::string& s, Allegation* a)
 {
   const std::vector<std::string> f = cut(s, '~');
-  if (f.size() != 12)
+  if (f.size() != 12 && f.size() != 14)
     return false;
   const auto n = [&](int i) { return std::atoll(f[size_t(i)].c_str()); };
   const auto within = [](long long v, int lo, int hi) { return int(std::max((long long)lo, std::min((long long)hi, v))); };
@@ -184,8 +206,10 @@ inline bool read(const std::string& s, Allegation* a)
   a->evidence = Evidence(within(n(4), 0, int(Evidence::Count) - 1));
   a->seconds = within(n(5), 0, 3600);
   a->people = within(n(6), 1, 50);
-  a->facts = unsigned(within(n(7), 0, 255));
+  a->facts = unsigned(within(n(7), 0, int(kAllFacts)));
   a->footage = f[8], a->by = f[9], a->where = f[10], a->what = f[11];
+  if (f.size() == 14)
+    a->camera = f[12], a->stills = f[13];
   return a->id != 0;
 }
 
@@ -221,21 +245,38 @@ struct Finding
   Why why = Why::Thin;
 };
 
+// What force was held against you before LPDFR could see a car as a weapon, or who drove into whom: it can't be told any more
+// whether it was right, so it's dropped.
+inline bool judgedTooSoon(const Allegation& a)
+{
+  return overForce(a.kind);
+}
+
+// Your camera shows a reason for it: they came at you, or it happened in the middle of a fight. (Not once they'd given up.)
+inline bool cameraClears(const Allegation& a)
+{
+  return (a.facts & kOnCamera) && (a.facts & (kProvoked | kGunfight)) && !(a.facts & kGaveUp);
+}
 // How well it stands by itself, 0..100.
 inline int strength(const Allegation& a)
 {
+  const int less = !cameraClears(a) ? 0 : a.facts & kProvoked ? 30 : 10;
   switch (a.evidence)
   {
-  case Evidence::Video: return 75 + std::min(20, a.seconds / 2);
+  case Evidence::Video: return 75 + std::min(20, a.seconds / 2) - less;
   case Evidence::Judge: return 95;
-  case Evidence::Traced: return 60;
-  default: return std::min(88, 42 + (death(a.kind) ? 14 : 0) + 12 * (a.people - 1)); // (somebody did die)
+  case Evidence::Traced: return 60 - less;
+  default: return std::min(88, 42 + (death(a.kind) ? 14 : 0) + 12 * (a.people - 1)) - less; // (somebody did die)
   }
 }
 // What speaks for you, or against you.
 inline int conduct(const Allegation& a)
 {
   int c = 0;
+  c += a.facts & kProvoked ? 60 : a.facts & (kHurtYou | kGunfight) ? 45 : 0;
+  c += a.facts & kWarned ? 10 : 0;
+  c += (a.facts & kResponding) && about(a.kind).area == Area::Driving ? 25 : 0;
+  c -= a.facts & kGaveUp ? 45 : 0;
   c += a.facts & kMedics ? 20 : 0;
   c += a.facts & kExplained ? 10 : 0;
   c += a.facts & kBadge ? 5 : 0;
@@ -243,12 +284,20 @@ inline int conduct(const Allegation& a)
   c -= a.facts & kLeft ? 20 : 0;
   return c;
 }
+// Internal Affairs plays your footage before anything else: a complaint it answers never gets to the board. For a death you
+// have to have done right by them as well: warned them, or got them an ambulance.
+inline bool closedByCamera(const Allegation& a)
+{
+  if (!cameraClears(a) || (a.facts & (kLeft | kAimed)) || !overForce(a.kind))
+    return false;
+  return !death(a.kind) || ((a.facts & kProvoked) && (a.facts & (kMedics | kWarned)));
+}
 // r in 0..1: how the board is that day. It only matters when it's close.
 inline Finding weigh(const Allegation& a, Answer answer, float r)
 {
   const float swing = (r - 0.5f) * 30.f, held = float(strength(a)) + swing;
   const float good = float(conduct(a)), points = float(a.points);
-  const bool onRecord = a.evidence == Evidence::Video || a.evidence == Evidence::Judge;
+  const bool onRecord = a.evidence == Evidence::Video || a.evidence == Evidence::Judge || (a.facts & kOnCamera);
   switch (answer)
   {
   case Answer::Admit: return {true, points * 0.75f, Why::Owned};

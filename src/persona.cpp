@@ -4,6 +4,7 @@
 // (fled, fought, contraband found) that becomes the list of charges at booking.
 #include "chargelist.h"
 #include "pedlook.h"
+#include "pockets.h"
 #include "police.h"
 
 #include <deque>
@@ -122,6 +123,17 @@ bool isMale(const Ped& p)
 }
 Registry<Conduct> g_conduct;
 Registry<VehicleOverride> g_vehicleOverrides;
+Registry<std::vector<std::string>> g_lost; // no longer on them (pockets.h)
+
+template <size_t N> bool oneOf(const char* const (&a)[N], const std::string& item)
+{
+  return std::any_of(a, a + N, [&](const char* s) { return item == s; });
+}
+}
+
+void lost(const Ped& p, const std::string& item)
+{
+  g_lost.get(p).push_back(item);
 }
 
 Record of(const Ped& p)
@@ -210,7 +222,26 @@ Record of(const Ped& p)
     if (o->nerve >= 0)
       r.nerve = o->nerve;
   }
+  if (const std::vector<std::string>* gone = g_lost.find(p))
+  {
+    for (const std::string& item : *gone)
+      r.pockets.erase(std::remove(r.pockets.begin(), r.pockets.end(), item), r.pockets.end());
+    r.armed = std::any_of(r.pockets.begin(), r.pockets.end(), [](const std::string& s) { return oneOf(kWeapons, s) || oneOf(kGuns, s); });
+    r.contraband = r.armed || std::any_of(r.pockets.begin(), r.pockets.end(), [](const std::string& s) { return oneOf(kContraband, s); });
+  }
   return r;
+}
+
+// Nothing wrong with having it on you, or in your car (evidence.cpp: the rest of what's found is kept).
+bool harmless(const std::string& thing)
+{
+  for (const char* t : kHarmless)
+    if (thing == t)
+      return true;
+  for (const char* t : kTrunk)
+    if (thing == t)
+      return true;
+  return false;
 }
 
 std::string realName(const Ped& p)
@@ -458,6 +489,7 @@ void forget(const Ped& p)
   g_identified.erase(p);
   g_overrides.erase(p);
   g_conduct.erase(p);
+  g_lost.erase(p);
 }
 
 void clearAll()
@@ -465,6 +497,7 @@ void clearAll()
   g_overrides.items.clear();
   g_identified.items.clear();
   g_conduct.items.clear();
+  g_lost.items.clear();
   g_vehicleOverrides.items.clear();
   g_read.items.clear();
 }

@@ -1,5 +1,6 @@
 #include "fleet.h"
 #include "carsetup.h"
+#include "mimic.h"
 #include "parking.h"
 #include "slots.inc"
 #include "paints.inc"
@@ -16,8 +17,18 @@ namespace fleet
 {
 namespace
 {
-// lpdfr.ini whole_car_presets and backup_builder: -1 not read yet (or to be read again, reload()).
-int g_wholePresets = -1, g_useBuilder = -1;
+// lpdfr.ini whole_car_presets, backup_builder and units_keep_rolling: -1 not read yet (or to be read again, reload()).
+int g_wholePresets = -1, g_useBuilder = -1, g_keepRolling = -1;
+
+// The cars and people made by the job the builder is in now: only that job knows of them until it's done (clear()).
+void* g_builderFiber = nullptr;
+std::vector<Vehicle> g_jobCars;
+std::vector<Ped> g_jobPeople;
+
+bool onBuilder()
+{
+  return g_builderFiber && GetCurrentFiber() == g_builderFiber;
+}
 
 constexpr uint64_t kClosestNodeWithHeading = 0x34DBCCABDC3002B3ull;
 
@@ -284,20 +295,6 @@ void noteLivery(uint32_t part, bool saved = false)
       core::log("fleet: new police livery %08X", part);
   }
 }
-
-// Puts one livery on (taking off whatever livery it has).
-void setLivery(const Vehicle& v, uint32_t part)
-{
-  if (!game::has(kAddModItem))
-    return;
-  const uint32_t have = liveryOf(v);
-  if (have == part)
-    return;
-  if (have && game::has(kRemoveModItem))
-    vh::invoke<void>(kRemoveModItem, v, have);
-  fitItem(v, part);
-}
-
 
 // Fits a department's look exactly: in each look slot, whatever doesn't match is taken off and the
 // learned part put on (so liveries never stack).
@@ -1462,14 +1459,19 @@ struct HiddenBuild
 };
 std::vector<HiddenBuild> g_hidden;
 
+void showCrew(const HiddenBuild& h)
+{
+  for (const Ped& p : h.crew)
+    if (game::exists(p))
+      ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
+}
+
 void reveal(HiddenBuild& h)
 {
   ENTITY::SET_ENTITY_VISIBLE(h.v, TRUE);
   ENTITY::SET_ENTITY_COLLISION(h.v, TRUE, TRUE, FALSE);
   ENTITY::FREEZE_ENTITY_POSITION(h.v, FALSE);
-  for (const Ped& p : h.crew)
-    if (game::exists(p))
-      ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
+  showCrew(h);
 }
 
 // Whoever is in the car's seats now (driver and three passengers) is hidden with it.
@@ -2278,6 +2280,7 @@ void upkeep(double now)
     HiddenBuild& h = g_hidden[i];
     if (!game::exists(h.v))
     {
+      showCrew(h); // the car is gone: whoever sat in it is on foot now
       g_hidden.erase(g_hidden.begin() + long(i));
       continue;
     }
@@ -2794,8 +2797,44 @@ void clearPreview()
 
 void reload()
 {
-  g_wholePresets = g_useBuilder = -1;
+  g_wholePresets = g_useBuilder = g_keepRolling = -1;
   elights::reload();
+  mimic::reload();
+}
+
+void clear()
+{
+  auto drop = [](Ped p) {
+    if (!game::exists(p))
+      return;
+    game::unclaim(p);
+    game::removePed(p);
+  };
+  for (HiddenBuild& h : g_hidden)
+  {
+    if (game::exists(h.v) && game::myVehicle() == h.v)
+    {
+      reveal(h); // you're in it
+      continue;
+    }
+    for (const Ped& p : h.crew)
+      if (p == game::me())
+        ENTITY::SET_ENTITY_VISIBLE(p, TRUE);
+      else
+        drop(p);
+    game::removeVehicle(h.v);
+  }
+  g_hidden.clear();
+  for (const Ped& p : g_jobPeople)
+    drop(p);
+  for (Vehicle& v : g_jobCars)
+    if (game::exists(v) && game::myVehicle() == v)
+      game::release(v); // you're in it
+    else
+      game::removeVehicle(v);
+  g_jobPeople.clear();
+  g_jobCars.clear();
+  clearPreview();
 }
 
 void preview(const std::string& code, const std::string& uniform, bool sheriff)
@@ -3380,6 +3419,8 @@ Vehicle spawnUndercover(int i, int paint, Vector3 at, float heading)
     return Vehicle{};
   keyless(car);
   g_ours.push_back(car);
+  if (onBuilder())
+    g_jobCars.push_back(car);
   keepRolling(car);
   g_undercover.erase(std::remove_if(g_undercover.begin(), g_undercover.end(), [](const Vehicle& v) { return !game::exists(v); }),
                      g_undercover.end());
@@ -3412,6 +3453,8 @@ Vehicle spawnVehicle(const std::vector<Model>& models, Vector3 at, float heading
     if (!made)
       continue;
     g_ours.push_back(car);
+    if (onBuilder())
+      g_jobCars.push_back(car);
     keepRolling(car);
     // A car you saved (or LPDFR learned from a real one) for this department: rebuilt exactly, with no random
     // preset first (the game puts a preset's parts on over several frames, after ours, and they'd mix).
@@ -3499,8 +3542,11 @@ Ped spawnPed(const std::vector<std::string>& models, Vector3 at, float heading)
     Ped p;
     const bool made = game::createPed(key, at, heading, &p);
     game::releaseModel(key);
-    if (made)
-      return p;
+    if (!made)
+      continue;
+    if (onBuilder())
+      g_jobPeople.push_back(p);
+    return p;
   }
   return Ped{};
 }
@@ -3551,7 +3597,6 @@ struct Roller
   double saidAt = -100;
 };
 std::vector<Roller> g_rollers;
-int g_keepRolling = -1;    // lpdfr.ini units_keep_rolling
 
 Roller* rollerOf(const Vehicle& v)
 {
@@ -3827,6 +3872,7 @@ bool g_builderUp = false;
 
 void builderMain()
 {
+  g_builderFiber = GetCurrentFiber();
   for (;;)
   {
     if (!g_builderUp)
@@ -3843,6 +3889,8 @@ void builderMain()
     const std::function<void()> job = std::move(g_background.front());
     g_background.erase(g_background.begin());
     job();
+    g_jobCars.clear(); // whoever asked for them has them now
+    g_jobPeople.clear();
     WAIT(0);
   }
 }

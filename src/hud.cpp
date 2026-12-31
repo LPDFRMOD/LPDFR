@@ -4,6 +4,8 @@
 #include "hud.h"
 #include "cards.h"
 
+#include "bare.h"
+#include "barerules.h"
 #include "lang.h"
 #include "menurows.h"
 #include "police.h"
@@ -177,6 +179,8 @@ struct BarState
   double changedAt = -10.0;
   std::string lastHint;
   double hintAt = -10.0;
+  float end = 0.f; // its bottom edge, or its hint's, as it was drawn last
+  double drawnAt = -10.0;
 };
 BarState g_bar;
 
@@ -224,6 +228,7 @@ struct Transmission
 {
   std::string from, text;
   double at;
+  float y = -1.f; // the Bare look: where it stands now (-1: it hasn't been drawn)
 };
 std::deque<Transmission> g_radio;
 constexpr float kRadioCps = 55.f;
@@ -246,6 +251,7 @@ struct Ptt
   int level = 0;
   double seen = -100.0, since = -100.0; // last frame it was held, when it started
   std::string heard;
+  std::string example; // something you could say to them
   bool understood = false;
   double heardAt = -100.0;
   float levels[16] = {};
@@ -256,7 +262,9 @@ Ptt g_ptt;
 struct Note
 {
   std::string text;
-  double at;
+  double at, life;         // when it came, and when it goes (from AT)
+  double again = -100.0;   // the same one came once more: it lights up
+  float y = -1.f;          // as a transmission's
 };
 std::deque<Note> g_notes;
 
@@ -273,18 +281,36 @@ bool g_under = false;      // the MDT is up: everything under it, right of the m
 constexpr float kUnder = 0.752f;
 float g_reportEnd = 0.f;   // the report card's bottom edge this frame (0: none showing)
 
+// What's said stays until the voice has said it (the voices speak the English, whatever language is on the screen).
+double radioLife(const std::string& s)
+{
+  return std::max(double(s.size()) / kRadioCps + 5.5, langrules::speakingTime(s));
+}
+
+// What has been up for long enough goes.
+void pruneRadio(double now)
+{
+  // (A long one outlives the short ones after it: those don't leave a gap above it.)
+  for (auto it = g_radio.begin(); it != g_radio.end();)
+    it = now - it->at > radioLife(it->text) ? g_radio.erase(it) : it + 1;
+}
+void pruneNotes(double now)
+{
+  for (auto it = g_notes.begin(); it != g_notes.end();)
+    it = now - it->at > it->life ? g_notes.erase(it) : it + 1;
+  while (g_notes.size() > 4) // (the one with the least time left goes, but not the newest: nobody has seen it yet)
+    g_notes.erase(std::min_element(g_notes.begin(), g_notes.end() - 1,
+                                   [](const Note& a, const Note& b) { return a.at + a.life < b.at + b.life; }));
+}
+float talkLife()
+{
+  return std::max(float(g_line.line.size()) / kTalkCps + 4.5f, float(langrules::speakingTime(g_line.line))) + 0.8f * float(g_line.notes.size());
+}
+
 // ===================================================================================================================
 void drawRadio(double now)
 {
-  while (!g_radio.empty())
-  {
-    const Transmission& t = g_radio.front();
-    const double life = double(t.text.size()) / kRadioCps + 5.5;
-    if (now - t.at > life)
-      g_radio.pop_front();
-    else
-      break;
-  }
+  pruneRadio(now);
   // The police menu covers the left edge (x .015-.265): the cards slide over beside it while it's open.
   const float wantX = g_under ? 0.186f : ui::isOpen() ? 0.28f : 0.012f;
   g_radioX += (wantX - g_radioX) * (g_under ? 1.f : 0.2f);
@@ -300,7 +326,7 @@ void drawRadio(double now)
     const Transmission& t = *it;
     const float age = float(now - t.at);
     const float typeTime = float(t.text.size()) / kRadioCps;
-    const float life = typeTime + 5.5f;
+    const float life = float(radioLife(t.text));
     const float in = ease(age / 0.25f), out = std::min(1.f, (life - age) / 0.5f);
     const float a = std::min(in, out);
     const float x = x0 - (1.f - in) * 0.08f;
@@ -360,7 +386,7 @@ void drawDialogue(double now)
     return;
   const float age = float(now - g_line.at);
   const float typeTime = float(g_line.line.size()) / kTalkCps;
-  const float life = typeTime + 4.5f + 0.8f * float(g_line.notes.size());
+  const float life = talkLife();
   if (age > life)
     return;
   const float a = std::min(ease(age / 0.2f), std::min(1.f, (life - age) / 0.45f));
@@ -476,7 +502,9 @@ void drawPtt(double now)
     for (char& c : top)
       c = char(std::toupper(static_cast<unsigned char>(c)));
     topColor = radioMode ? 0xFF8A80FF : 0xA9C8FFFF;
-    bottom = radioMode ? "CH 1  \xC2\xB7  DISPATCH  \xC2\xB7  speak now" : "Speak now: ask, order or just talk";
+    bottom = !g_ptt.example.empty() ? g_ptt.example
+             : radioMode ? std::string("CH 1  \xC2\xB7  DISPATCH  \xC2\xB7  speak now")
+                         : std::string("Speak now: ask, order or just talk");
   }
   const float barsW = 0.050f;
   top = lang::tr(top);
@@ -511,11 +539,7 @@ void drawPtt(double now)
 
 void drawNotes(double now)
 {
-  constexpr double kLife = 5.5;
-  while (!g_notes.empty() && now - g_notes.front().at > kLife)
-    g_notes.pop_front();
-  while (g_notes.size() > 4)
-    g_notes.pop_front();
+  pruneNotes(now);
   const float w = 0.235f, size = 0.0148f, lineH = 0.0195f;
   float y = g_under ? std::max(kUnder, g_reportEnd + 0.008f) : 0.085f;
   for (auto it = g_notes.rbegin(); it != g_notes.rend(); ++it)
@@ -523,13 +547,15 @@ void drawNotes(double now)
     if (g_under && y > (ui::hintsUp() ? 0.86f : 0.93f))
       break;
     const float age = float(now - it->at);
-    const float in = ease(age / 0.25f), a = std::min(in, std::min(1.f, float(kLife - age) / 0.5f));
+    const float in = ease(age / 0.25f), a = std::min(in, std::min(1.f, (float(it->life) - age) / 0.5f));
     const std::vector<std::string> lines = wrap(lang::tr(it->text), size, w - 0.03f);
     const float h = lineH * float(lines.size()) + 0.014f;
     const float x = (g_under ? 0.690f : 0.988f) - w + (1.f - in) * 0.06f;
     drawRect(x + 0.003f, y + 0.004f, w, h, fade(0x00000060, a));
     drawRect(x, y, w, h, fade(0x0B1220EA, a));
     drawRect(x, y, 0.0028f, h, fade(0x3D7BFFFF, a));
+    if (const float lit = 1.f - float(now - it->again) / 0.5f; lit > 0.f)
+      drawRect(x, y, w, h, fade(0x3D7BFF50, a * lit));
     circle(x + 0.011f, y + 0.007f + lineH * 0.5f, 0.0028f, fade(0x3D7BFFFF, a));
     float ly = y + 0.007f;
     for (const std::string& l : lines)
@@ -550,10 +576,17 @@ void drawPlate(double now)
   // 12 x 6 inches on this screen; below the ID card when both show.
   const float w = 0.235f, H = w / (2.f * aspect());
   const bool idShowing = now - g_cardAt < g_cardFor;
-  const float x = 0.725f + (1.f - in) * 0.30f, y = idShowing ? 0.66f : 0.36f;
+  const float x = 0.725f + (1.f - in) * 0.30f, y = !idShowing ? 0.36f : cards::have(g_card) ? 0.66f : 0.64f;
   rounded(x + 0.004f, y + 0.007f, w, H, 0.010f, fade(0x00000070, a));
+  // The registration sticker, top right: red and out of date when it has lapsed.
+  auto sticker = [&](float sw, float sh, float sx, float sy) {
+    const uint32_t col = g_plate.expired ? 0xC8342BFF : (g_plate.year % 2 ? 0x2F6FD6FF : 0x2FA05AFF);
+    rounded(sx, sy, sw, sh, 0.003f, fade(col, a));
+    text(g_plate.month, sx + sw * 0.5f, sy + sh * 0.08f, sh * 0.40f, fade(0xFFFFFFFF, a), 1, 2);
+    text(core::fmt("%02d", g_plate.year % 100), sx + sw * 0.5f, sy + sh * 0.48f, sh * 0.44f, fade(0xFFFFFFFF, a), 1, 2);
+  };
   if (cards::plate(g_plate, x, y, w, H, aspect(), a))
-    return;
+    return sticker(w * 0.115f, H * 0.19f, x + w * 0.855f, y + H * 0.055f);
   // Without the pictures: a plain Leonida plate.
   rounded(x, y, w, H, 0.010f, fade(0x9AA3ADFF, a)); // the stamped rim
   rounded(x + 0.003f, y + 0.004f, w - 0.006f, H - 0.008f, 0.008f, fade(0xF7F8F4FF, a));
@@ -573,7 +606,6 @@ void drawPlate(double now)
   text("THE VICE STATE", x + 0.016f, y + H * 0.205f, H * 0.068f, fade(0xD9692AFF, a), 0, 3);
   // the characters, split by the orange sun
   const std::string t = g_plate.text;
-  const uint32_t ink = fade(cards::plateInk(g_plate.design), a);
   const size_t space = t.find(' ');
   const std::string left = space == std::string::npos ? t : t.substr(0, space);
   const std::string right = space == std::string::npos ? std::string() : t.substr(space + 1);
@@ -581,23 +613,18 @@ void drawPlate(double now)
   if (space == std::string::npos) // a plate of its owner's own words, without the gap: no sun, in the middle
   {
     const float fits = std::min(1.f, (w - 0.030f) / std::max(0.001f, tw(t, cs, 1)));
-    text(t, x + w * 0.5f, cy + cs * (1.f - fits) * 0.5f, cs * fits, ink, 1, 1);
+    text(t, x + w * 0.5f, cy + cs * (1.f - fits) * 0.5f, cs * fits, fade(0x0B4F33FF, a), 1, 1);
   }
   else
   {
-    text(left, x + w * 0.5f - 0.016f, cy, cs, ink, 2, 1);
+    text(left, x + w * 0.5f - 0.016f, cy, cs, fade(0x0B4F33FF, a), 2, 1);
     circle(x + w * 0.5f, cy + cs * 0.52f, H * 0.075f, fade(0xF08A24FF, a));
     poly({x + w * 0.5f - 0.0015f, cy + cs * 0.52f - H * 0.075f, x + w * 0.5f + 0.004f, cy + cs * 0.52f - H * 0.13f,
           x + w * 0.5f + 0.0045f, cy + cs * 0.52f - H * 0.075f},
          fade(0x2E8B3CFF, a)); // a leaf on the sun
-    text(right, x + w * 0.5f + 0.016f, cy, cs, ink, 0, 1);
+    text(right, x + w * 0.5f + 0.016f, cy, cs, fade(0x0B4F33FF, a), 0, 1);
   }
-  // the registration sticker, top right
-  const float sw = 0.034f, sh = H * 0.22f, sx = x + w - sw - 0.012f, sy = y + H * 0.05f;
-  const uint32_t sticker = g_plate.expired ? 0xC8342BFF : (g_plate.year % 2 ? 0x2F6FD6FF : 0x2FA05AFF);
-  rounded(sx, sy, sw, sh, 0.003f, fade(sticker, a));
-  text(g_plate.month, sx + sw * 0.5f, sy + sh * 0.08f, sh * 0.40f, fade(0xFFFFFFFF, a), 1, 2);
-  text(core::fmt("%02d", g_plate.year % 100), sx + sw * 0.5f, sy + sh * 0.48f, sh * 0.44f, fade(0xFFFFFFFF, a), 1, 2);
+  sticker(0.034f, H * 0.22f, x + w - 0.034f - 0.012f, y + H * 0.05f);
   // a sheen across the plate
   const float sweep = float(std::fmod(now, 3.2) / 3.2);
   const float shx = x - 0.05f + sweep * (w + 0.10f);
@@ -616,16 +643,22 @@ void drawCard(double now)
   if (age < 0.f || age > float(g_cardFor))
     return;
   const float in = ease(age / 0.35f), a = std::min(in * 1.2f, std::min(1.f, (float(g_cardFor) - age) / 0.5f));
-  // A card's shape (85.6 x 54 mm) on this screen.
-  const float w = 0.300f;
+  // A card's shape (85.6 x 54 mm) on this screen, with the pictures (on a very wide one it is narrower, not squeezed).
+  if (cards::have(g_card))
+  {
+    const float w = std::min(0.300f, 0.345f * 1.586f * aspect()), H = w / (1.586f * aspect());
+    const float x = 0.980f - w + (1.f - in) * (w + 0.02f), y = 0.30f;
+    rounded(x + 0.004f, y + 0.007f, w, H, 0.018f, fade(0x00000070, a));
+    cards::license(g_card, x, y, w, H, aspect(), a);
+    return;
+  }
+  // Without them: a simpler one.
+  const float w = 0.275f;
   const float H = std::min(0.36f, w / (1.586f * aspect()));
-  const float x = 0.680f + (1.f - in) * 0.32f, y = 0.30f;
+  const float x = 0.70f + (1.f - in) * 0.30f, y = 0.30f;
   const bool idOnly = g_card.cls == "ID";
   // shadow and card
-  rounded(x + 0.004f, y + 0.007f, w, H, 0.018f, fade(0x00000070, a));
-  if (cards::license(g_card, x, y, w, H, aspect(), a))
-    return;
-  // Without the pictures: a simpler one.
+  rounded(x + 0.004f, y + 0.007f, w, H, 0.012f, fade(0x00000070, a));
   rounded(x, y, w, H, 0.012f, fade(0xE3EFF4FF, a));
   // a faint wave pattern across the card
   for (int i = 0; i < 9; ++i)
@@ -720,15 +753,33 @@ void underLaptop(bool on)
   g_under = on;
 }
 
+namespace
+{
+Status g_status;           // as it was last given
+double g_statusAt = -100.0;
+bool g_statusNew = false;  // for the frame being drawn (the Bare look draws it with the rest)
+}
+
 void statusBar(const Status& s)
 {
+  if (input::screenTaken())
+    return;
   const double now = core::now();
   if (s.state != g_bar.last)
   {
     g_bar.last = s.state;
     g_bar.changedAt = now;
   }
+  if (bare::on())
+  {
+    g_status = s;
+    g_statusAt = now;
+    g_statusNew = true;
+    return;
+  }
   const float w = 0.50f, h = 0.050f, x = 0.5f - w * 0.5f, y = 0.010f;
+  g_bar.end = y + h + (s.hint.empty() ? 0.f : 0.028f);
+  g_bar.drawnAt = now;
   const float pulse = float(now - g_bar.changedAt);
   // body
   drawRect(x + 0.003f, y + 0.005f, w, h, 0x00000060);
@@ -843,8 +894,11 @@ void statusBar(const Status& s)
 void listening(const std::string& to, int level)
 {
   const double now = core::now();
-  if (now - g_ptt.seen > 0.3)
+  const bool begins = now - g_ptt.seen > 0.3;
+  if (begins)
     g_ptt.since = now;
+  if (begins || g_ptt.to != to)
+    g_ptt.example = voice::example();
   g_ptt.seen = now;
   g_ptt.to = to;
   g_ptt.level = std::max(0, std::min(100, level));
@@ -883,29 +937,35 @@ void dialogue(const std::string& speaker, int mood, const std::string& line, con
   g_line = Line{speaker, line, you, notes, mood, now};
 }
 
-void notify(const std::string& s)
+void notify(const std::string& s, double seconds)
 {
   // Dispatch's notices go on the notification cards like the rest: the radio card is for what dispatch says out
   // loud (radio::say), which comes with its own card (two cards for one event otherwise, one of them silent).
-  if (!g_notes.empty() && g_notes.back().text == s && core::now() - g_notes.back().at < 2.0)
-    return;
-  g_notes.push_back({s, core::now()});
+  const double now = core::now(), life = seconds > 0.0 ? seconds : langrules::readingTime(lang::tr(s));
+  // The same one while it's still up (a row pressed again and again): that one stays longer, not another under it.
+  for (Note& n : g_notes)
+    if (n.text == s && now - n.at < n.life - 0.5)
+    {
+      n.life = std::max(n.life, now - n.at + life);
+      n.again = now;
+      return;
+    }
+  g_notes.push_back({s, now, life});
 }
 
 // LPDFR's notifications go to its own cards from the start.
 struct RegisterSink
 {
-  RegisterSink() { core::setNotifySink(&notify); }
+  RegisterSink()
+  {
+    core::setNotifySink([](const std::string& s) { notify(s); });
+  }
 } g_registerSink;
 
 void plateCard(const PlateCard& p, double seconds)
 {
   g_plate = p;
-  if (!p.design.empty())
-  {
-    cards::ready("plates/" + p.design);
-    cards::ready("glyphs");
-  }
+  cards::ready(p);
   g_plateAt = core::now();
   g_plateFor = seconds;
 }
@@ -913,7 +973,7 @@ void plateCard(const PlateCard& p, double seconds)
 void idCard(const IdCard& c, double seconds)
 {
   g_card = c;
-  cards::ready(c.cls == "ID" ? "idcard" : "license"), cards::ready(c.sex == "F" ? "woman" : "man");
+  cards::ready(c);
   g_cardAt = core::now();
   g_cardFor = seconds;
 }
@@ -929,8 +989,33 @@ struct Report
 };
 Report g_report;
 
+// A commendation, what it unlocked and the promotion it brought come at one moment: they're shown one after the other,
+// and none of them takes the place of a result you're reading.
+std::deque<Report> g_career;
+constexpr double kCareerCard = 4.0; // s each, while another one waits
+
+bool careerCard(const Report& r)
+{
+  for (const char* t : {"Commendation", "Unlocked", "Promotion"})
+    if (r.whole.rfind(t, 0) == 0)
+      return true;
+  return false;
+}
+
+void nextCareerCard(double now)
+{
+  if (g_career.empty() || now - g_report.at < (careerCard(g_report) ? std::min(kCareerCard, g_report.life) : g_report.life))
+    return;
+  g_report = g_career.front();
+  g_report.at = now;
+  g_career.pop_front();
+  if (!g_career.empty())
+    g_report.life = std::min(g_report.life, kCareerCard);
+}
+
 void drawReport(double now)
 {
+  nextCareerCard(now);
   const Report& r = g_report;
   g_reportEnd = 0.f;
   const float age = float(now - r.at);
@@ -942,8 +1027,8 @@ void drawReport(double now)
   for (const std::string& l : r.lines)
     for (const std::string& part : wrap(lang::tr(l), size, w - 0.034f))
       lines.push_back(part);
-  if (lines.size() > 9)
-    lines.resize(9);
+  if (lines.size() > 14) // (what a hearing did to you is ten or eleven)
+    lines.resize(14);
   const float bodyH = lineH * float(lines.size()) + 0.020f, h = headH + bodyH;
   // Above the subtitle (a one or two line subtitle starts about .765 down; a taller one showing, above that).
   const float bottom = std::min(0.755f, g_dialogueTop - 0.010f);
@@ -1006,14 +1091,16 @@ void report(const std::string& title, const std::vector<std::string>& lines, dou
     all += " " + l;
   for (char& c : all)
     c = char(std::tolower(static_cast<unsigned char>(c)));
+  // (No find: "The judge found no evidence", a weapons charge they're booked for, "You found out 3 of 5 things".)
+  const bool find = r.tag != "CASE CLOSED" && all.find("found nothing") == std::string::npos;
   if (accent)
     r.accent = accent;
-  else if (all.find("positive") != std::string::npos || all.find("contraband") != std::string::npos ||
-           all.find("found") != std::string::npos || all.find("over the legal") != std::string::npos ||
-           all.find("weapon") != std::string::npos)
-    r.accent = 0xFF5A4AFF; // something found: red
   else if (r.tag == "COURT" || r.tag == "BOOKED" || r.tag == "END OF WATCH")
     r.accent = 0xE8C25AFF; // gold
+  else if (find && (all.find("positive") != std::string::npos || all.find("contraband") != std::string::npos ||
+                    all.find("found") != std::string::npos || all.find("over the legal") != std::string::npos ||
+                    all.find("weapon") != std::string::npos))
+    r.accent = 0xFF5A4AFF; // something found: red
   else if (r.tag == "ON PATROL")
     r.accent = 0xFFB23DFF; // amber
   else
@@ -1021,6 +1108,15 @@ void report(const std::string& title, const std::vector<std::string>& lines, dou
   r.lines = lines;
   r.at = core::now();
   r.life = seconds;
+  if (careerCard(r))
+  {
+    g_career.push_back(r);
+    if (g_career.size() > 1)
+      core::log("report: \"%s\" waits for %d other(s)", title.c_str(), int(g_career.size()) - 1);
+    return;
+  }
+  if (careerCard(g_report) && r.at - g_report.at < std::min(kCareerCard, g_report.life))
+    g_career.push_front(g_report); // (it had only just come: once more after this one)
   g_report = r;
 }
 
@@ -1068,8 +1164,380 @@ void drawMarker(double now)
   text(g_marker.sub, x, ly + 0.016f, size * 0.85f, 0xC8D2E6FF, 1);
 }
 
+// ===================================================================================================================
+// The Bare look (bare.h): the same things as words down the left of the screen, and what people say along the bottom.
+namespace
+{
+constexpr uint32_t kSaysDispatch = 0xFFC04DFF, kSaysYou = 0x62DB9AFF, kSaysUnit = 0x8FB8FFFF;
+
+uint32_t bareColor(State s) // as letters on the picture
+{
+  switch (s)
+  {
+  case State::Patrol: return 0x5CDD97FF;
+  case State::Dispatch: return kSaysDispatch;
+  case State::EnRoute: return 0x86B1FFFF;
+  case State::OnScene: return 0xFF8276FF;
+  case State::Pursuit: return 0xFF5B4FFF;
+  case State::Busy: return 0xCBD4E1FF;
+  case State::TrafficStop: return kSaysDispatch;
+  case State::Custody: return 0xCBA9FFFF;
+  case State::Emergency: return 0xFF5B4FFF;
+  }
+  return 0xFFFFFFFF;
+}
+
+const char* bareState(State s)
+{
+  switch (s)
+  {
+  case State::Patrol: return "On patrol";
+  case State::Dispatch: return "New call";
+  case State::EnRoute: return "En route";
+  case State::OnScene: return "On scene";
+  case State::Pursuit: return "Pursuit";
+  case State::Busy: return "Busy";
+  case State::TrafficStop: return "Traffic stop";
+  case State::Custody: return "In custody";
+  case State::Emergency: return "10-99";
+  }
+  return "";
+}
+
+// One of the pieces down the left.
+struct Piece
+{
+  bare::Block block;
+  int worth = 0;           // which ones stay when there isn't room for all
+  float* y = nullptr;      // where it stands: it glides when one comes or goes above it
+  double* waits = nullptr; // no room for it: its time doesn't run
+};
+
+uint32_t between(uint32_t a, uint32_t b, float t)
+{
+  uint32_t c = 0;
+  for (int s : {24, 16, 8, 0})
+    c |= uint32_t(float((a >> s) & 0xFF) + (float((b >> s) & 0xFF) - float((a >> s) & 0xFF)) * t) << s;
+  return c;
+}
+
+Piece bareStatus(double now, float room)
+{
+  static float s_y = -1.f;
+  Piece p;
+  p.worth = 100, p.y = &s_y;
+  const Status& s = g_status;
+  const barerules::Headline h = barerules::headline(bareState(s.state), s.title, s.state == State::TrafficStop || s.state == State::Busy);
+  uint32_t c = bareColor(s.state);
+  if (s.state == State::Pursuit)
+    c = std::fmod(now, 0.9) < 0.45 ? c : 0x86B1FFFF;
+  else if (s.state == State::Dispatch)
+    c = between(c, 0xFFFFFFFF, 0.55f * float(0.5 + 0.5 * std::sin(now * 6.0)));
+  c = between(0xFFFFFFFF, c, std::min(1.f, float(now - g_bar.changedAt) / 0.7f)); // (it lights up when it changes)
+  bare::Block& b = p.block;
+  bare::add(&b, lang::tr(h.head), bare::kHead, c, room);
+  // In custody: how many, when there's more than one (the standard bar's words for it say "in custody" again).
+  const std::string title = s.state == State::Custody ? (s.custody > 1 ? core::fmt("%d prisoners", s.custody) : std::string()) : h.rest;
+  bare::add(&b, barerules::plain(lang::tr(title)), bare::kText, bare::kWhite, room);
+  bare::add(&b, barerules::plain(lang::tr(s.where)), bare::kText, bare::kDim, room);
+  std::string more = s.code3 ? lang::tr("Code 3") : std::string();
+  const auto also = [&](const std::string& t) { more += (more.empty() ? "" : ", ") + t; };
+  if (s.backup)
+    also(lang::tr(s.backup == 1 ? std::string("1 unit with you") : core::fmt("%d units with you", s.backup)));
+  if (s.custody && s.state != State::Custody)
+    also(lang::tr(core::fmt("%d in custody", s.custody)));
+  bare::add(&b, more, bare::kText, bare::kDim, room);
+  if (s.state == State::Dispatch && !s.key.empty())
+    b.lines.push_back({lang::tr("Respond"), bare::kText, bare::kWhite, 0.004f, s.key});
+  bare::add(&b, barerules::plain(lang::tr(s.hint)), bare::kText, bare::lifted(s.hintColor), room, 0.012f);
+  return p;
+}
+
+bool barePtt(double now, float room, Piece* p)
+{
+  static float s_y = -1.f;
+  const bool held = now - g_ptt.seen < 0.15;
+  const bool working = !held && now - g_ptt.seen < 1.2 && g_ptt.heardAt < g_ptt.seen;
+  bool result = !held && now - g_ptt.heardAt < 2.6 && g_ptt.heardAt >= g_ptt.seen - 0.2;
+  // (It went out over the radio: it's there as your transmission.)
+  for (const Transmission& t : g_radio)
+    result = result && !(g_ptt.to.empty() && t.from == g_status.callsign && t.at > g_ptt.heardAt - 0.5);
+  if (!held && !working && !result)
+  {
+    s_y = -1.f;
+    return false;
+  }
+  p->worth = 95, p->y = &s_y;
+  bare::Block& b = p->block;
+  b.alpha = result ? std::min(1.f, float(2.6 - (now - g_ptt.heardAt)) / 0.4f) : 1.f;
+  const bool missed = result && !g_ptt.understood;
+  bare::add(&b, lang::tr(g_ptt.to.empty() ? std::string("You, on the radio") : "You, to " + g_ptt.to), bare::kText,
+            missed ? 0xFF8276FF : g_ptt.to.empty() ? kSaysYou : kSaysUnit, room - 0.030f);
+  if (held)
+    b.level = std::min(1.f, float(g_ptt.level) / 100.f);
+  if (result)
+    bare::add(&b, missed ? lang::tr("Didn't catch that. Hold the button and say it again.") : "\xE2\x80\x9C" + g_ptt.heard + "\xE2\x80\x9D",
+              bare::kText, bare::kWhite, room);
+  else if (working)
+    bare::add(&b, lang::tr("One moment"), bare::kText, bare::kDim, room);
+  else
+    bare::add(&b, lang::tr(g_ptt.example.empty() ? std::string("Speak now") : g_ptt.example), bare::kText, bare::kDim, room);
+  return true;
+}
+
+void bareRadio(double now, float room, std::vector<Piece>* out)
+{
+  pruneRadio(now);
+  int worth = 80;
+  for (auto it = g_radio.rbegin(); it != g_radio.rend(); ++it, worth -= 22) // newest on top
+  {
+    Transmission& t = *it;
+    const float age = float(now - t.at), life = float(radioLife(t.text)), typeTime = float(t.text.size()) / kRadioCps;
+    Piece p;
+    p.worth = worth, p.y = &t.y;
+    p.block.alpha = std::min(std::min(1.f, age / 0.16f), (life - age) / 0.5f);
+    const bool you = t.from == g_status.callsign, dispatch = t.from == "DISPATCH";
+    bare::add(&p.block, lang::tr(you ? std::string("You") : dispatch ? std::string("Dispatch") : t.from, you || dispatch), bare::kText,
+              you ? kSaysYou : dispatch ? kSaysDispatch : kSaysUnit, room);
+    std::vector<std::string> said = bare::wrapped(lang::tr(t.text), bare::kText, room);
+    if (age < typeTime)
+      p.block.shown = typed(said, age, typeTime);
+    for (std::string& l : said)
+      p.block.lines.push_back({std::move(l), bare::kText, bare::kWhite, 0.f, {}});
+    out->push_back(std::move(p));
+  }
+}
+
+bool bareReport(double now, float room, float high, Piece* p)
+{
+  static float s_y = -1.f;
+  nextCareerCard(now);
+  const Report& r = g_report;
+  const float age = float(now - r.at);
+  if (age < 0.f || age > float(r.life))
+  {
+    s_y = -1.f;
+    return false;
+  }
+  p->worth = 90, p->y = &s_y;
+  p->block.alpha = std::min(std::min(1.f, age / 0.16f), (float(r.life) - age) / 0.45f);
+  bare::add(&p->block, lang::tr(r.whole), bare::kText * 1.08f, bare::lifted(r.accent), room);
+  for (const std::string& l : r.lines)
+    bare::add(&p->block, lang::tr(l.rfind("- ", 0) == 0 ? l.substr(2) : l), bare::kText, bare::kWhite, room);
+  while (p->block.lines.size() > 2 && bare::height(p->block) > high) // (what a hearing did to you is ten or eleven lines)
+    p->block.lines.pop_back();
+  return true;
+}
+
+void bareNotes(double now, float room, std::vector<Piece>* out)
+{
+  pruneNotes(now);
+  int worth = 70;
+  for (auto it = g_notes.rbegin(); it != g_notes.rend(); ++it, worth -= 11)
+  {
+    const float age = float(now - it->at);
+    Piece p;
+    p.worth = worth, p.y = &it->y, p.waits = &it->at;
+    p.block.alpha = std::min(std::min(1.f, age / 0.16f), (float(it->life) - age) / 0.5f);
+    const float lit = std::max(0.f, 1.f - float(now - it->again) / 0.7f);
+    bare::add(&p.block, lang::tr(it->text), bare::kText, between(bare::kWhite, bare::kLight, lit), room);
+    out->push_back(std::move(p));
+  }
+}
+
+// One under the other from Y on, for as far as END. Returns where the last one ends.
+float bareStack(std::vector<Piece>& pieces, float x, float y, float end, float dt)
+{
+  constexpr float kGap = 0.020f;
+  std::vector<float> heights;
+  std::vector<int> worth;
+  for (const Piece& p : pieces)
+  {
+    heights.push_back(bare::height(p.block) + kGap);
+    worth.push_back(p.worth);
+  }
+  const std::vector<bool> show = barerules::fits(heights, worth, end - y + kGap);
+  float last = y;
+  for (size_t i = 0; i < pieces.size(); ++i)
+  {
+    Piece& p = pieces[i];
+    if (!show[i])
+    {
+      *p.y = -1.f;
+      if (p.waits)
+        *p.waits += dt;
+      continue;
+    }
+    *p.y = *p.y < 0.f || std::fabs(*p.y - y) < 0.0005f ? y : *p.y + (y - *p.y) * std::min(1.f, dt * 16.f);
+    bare::draw(p.block, x, *p.y);
+    y += heights[i];
+    last = y - kGap;
+  }
+  return last;
+}
+
+// What somebody says to you, in the middle along the bottom. Returns its top edge (1: nobody does).
+float bareTalk(double now)
+{
+  g_dialogueTop = 1.f;
+  if (g_line.at < 0.0)
+    return 1.f;
+  const float age = float(now - g_line.at), typeTime = float(g_line.line.size()) / kTalkCps, life = talkLife();
+  if (age > life)
+    return 1.f;
+  const float a = std::min(std::min(1.f, age / 0.16f), std::min(1.f, (life - age) / 0.45f));
+  constexpr float kRoom = 0.44f, kSaid = 0.0225f, kSaidLine = 0.0290f, kAsked = 0.0175f, kAskedLine = 0.0235f;
+  const uint32_t mood = g_line.mood == 2 ? 0xFF8276FF : g_line.mood == 1 ? kSaysDispatch : g_line.mood < 0 ? kSaysUnit : kSaysYou;
+  std::string who = lang::tr(g_line.speaker, false);
+  if (g_line.mood > 0)
+    who += ", " + barerules::low(barerules::quiet(lang::tr(g_line.mood == 2 ? "HOSTILE" : "NERVOUS")));
+  who += ":";
+  std::vector<std::string> asked, notes;
+  if (!g_line.you.empty())
+    asked = bare::wrapped("\xE2\x80\x9C" + lang::tr(g_line.you) + "\xE2\x80\x9D", kAsked, kRoom);
+  const std::vector<std::string> lines = bare::wrapped(who + " " + lang::tr(g_line.line), kSaid, kRoom);
+  for (const std::string& n : g_line.notes)
+    for (const std::string& l : bare::wrapped(lang::tr(n), kAsked, kRoom))
+      notes.push_back(l);
+  const float h = kAskedLine * float(asked.size() + notes.size()) + kSaidLine * float(lines.size());
+  const float top = (g_under ? 0.978f : 0.940f) - h;
+  float y = top;
+  for (const std::string& l : asked)
+  {
+    bare::words(l, 0.5f, y, kAsked, fade(bare::kDim, a), 1);
+    y += kAskedLine;
+  }
+  // Typed out from where each line will begin; the name is there at once.
+  size_t out = langrules::letters(who) + typed(lines, age, typeTime), name = lines.empty() || lines[0].rfind(who, 0) != 0 ? 0 : who.size();
+  for (const std::string& l : lines)
+  {
+    const float x = 0.5f - bare::width(l, kSaid) * 0.5f;
+    const std::string part = firstChars(l, out);
+    out -= std::min(out, langrules::letters(l));
+    if (name)
+    {
+      bare::words(who, x, y, kSaid, fade(mood, a));
+      if (part.size() > name)
+        bare::words(part.substr(name), x + bare::width(who, kSaid), y, kSaid, fade(bare::kWhite, a));
+      name = 0;
+    }
+    else
+      bare::words(part, x, y, kSaid, fade(bare::kWhite, a));
+    y += kSaidLine;
+  }
+  if (age >= typeTime)
+    for (const std::string& l : notes)
+    {
+      bare::words(l, 0.5f, y, kAsked, fade(kSaysDispatch, a), 1);
+      y += kAskedLine;
+    }
+  return top;
+}
+
+void drawBare(double now)
+{
+  static double s_last = 0;
+  static float s_x = 0.016f;
+  const float dt = float(std::min(0.1, std::max(0.0, now - s_last)));
+  s_last = now;
+  const bool fresh = g_statusNew;
+  g_statusNew = false;
+  if (now - g_marker.at <= 0.25)
+    bare::marker(g_marker.x, g_marker.y + 0.006f * float(std::sin(now * 4.0)), g_marker.label, g_marker.sub, kSaysDispatch);
+  const float talk = bareTalk(now);
+  std::vector<Piece> left, right;
+  Piece one;
+  if (g_under)
+  {
+    // Under the laptop, in two columns, and above what's being said.
+    constexpr float kLeftW = 0.255f, kRightW = 0.240f;
+    const float end = talk < 1.f ? talk - 0.012f : 0.975f;
+    if (barePtt(now, kLeftW, &one))
+      left.push_back(std::move(one)), one = Piece{};
+    bareRadio(now, kLeftW, &left);
+    if (bareReport(now, kRightW, end - kUnder, &one))
+      right.push_back(std::move(one));
+    bareNotes(now, kRightW, &right);
+    bareStack(left, 0.186f, kUnder, end, dt);
+    bareStack(right, 0.455f, kUnder, end, dt);
+    bare::column(0.f, 0.f);
+    return;
+  }
+  // Down the left side, between the game's own bars in the corner (health, stamina, focus) and the map. Beside the menu
+  // while that's open, and beside the start of the shift.
+  constexpr float kRoom = 0.250f, kEnd = 0.755f;
+  const float top = ui::menuUp() ? bare::kMenuTop : ui::isOpen() ? 0.024f : bare::kColumnTop;
+  const float want = ui::menuUp() ? 0.352f : ui::isOpen() ? 0.420f : 0.016f;
+  s_x += (want - s_x) * std::min(1.f, dt * 14.f);
+  if (std::fabs(want - s_x) < 0.001f)
+    s_x = want;
+  // (The menu is where the status was: beside it only what's going on.)
+  if (fresh && (!ui::isOpen() || (g_status.state != State::Patrol && g_status.state != State::Busy)))
+    left.push_back(bareStatus(now, kRoom));
+  if (barePtt(now, kRoom, &one))
+    left.push_back(std::move(one)), one = Piece{};
+  bareRadio(now, kRoom, &left);
+  // (A report takes what those above it leave: too long for that, it would be left out altogether.)
+  float high = kEnd - top;
+  for (const Piece& p : left)
+    high -= p.worth > 90 ? bare::height(p.block) + 0.020f : 0.f;
+  if (bareReport(now, kRoom, high, &one))
+    left.push_back(std::move(one));
+  bareNotes(now, kRoom, &left);
+  const float end = bareStack(left, s_x, top, kEnd, dt);
+  bare::column(top, left.empty() || s_x > 0.1f ? 0.f : end);
+}
+} // namespace
+
+float middleTop()
+{
+  const double now = core::now();
+  const float bar = now - g_bar.drawnAt < 0.25 ? g_bar.end : 0.f;
+  return !bare::on() && (now - g_ptt.seen < 1.2 || now - g_ptt.heardAt < 2.6) ? std::max(bar, 0.148f) : bar; // (push to talk: drawPtt)
+}
+
+std::string shiftLine()
+{
+  return core::now() - g_statusAt > 1.0 ? std::string() : lang::tr(g_status.unit, false) + "   " + g_status.callsign + "   " + g_status.shift;
+}
+
+// Nobody could see it for this long: it's up for as much longer.
+void keepFor(double seconds)
+{
+  for (auto& n : g_notes)
+    n.at += seconds;
+  for (auto& t : g_radio)
+    t.at += seconds;
+  g_report.at += seconds;
+  g_cardAt += seconds;
+  g_plateAt += seconds;
+  if (g_line.at >= 0.0)
+    g_line.at += seconds;
+}
+
 void draw(double now)
 {
+  // A plugin has the screen: nothing shows, and what's up or comes in keeps its time for afterwards.
+  static double s_hiddenAt = 0, s_drawnAt = 0;
+  if (input::screenTaken())
+  {
+    const double by = s_hiddenAt > 0 ? std::min(1.0, now - s_hiddenAt) : 0.0;
+    s_hiddenAt = s_drawnAt = now;
+    keepFor(by);
+    return;
+  }
+  s_hiddenAt = 0;
+  // Back from a pause: what was up is there again, with the time it had left.
+  if (s_drawnAt > 0 && now - s_drawnAt > 1.0)
+    keepFor(now - s_drawnAt);
+  s_drawnAt = now;
+  if (bare::on())
+  {
+    drawBare(now);
+    drawCard(now);
+    drawPlate(now);
+    return;
+  }
   drawMarker(now);
   drawRadio(now);
   drawReport(now);

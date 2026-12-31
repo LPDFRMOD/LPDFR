@@ -18,6 +18,7 @@
 #include "anim.h"
 #include "cuffing.h"
 #include "fleet.h"
+#include "handsup.h"
 #include "police.h"
 #include "sobriety.h"
 #include "codefour.h"
@@ -454,6 +455,7 @@ void grab(Scene& s, double now)
   takeHold(s);
   bool moved = false;
   const int i = chooseGrab(s, &moved);
+  handsup::taken(s.suspect);
   game::clearTasks(s.suspect, false);
   s.stage = Stage::Grab;
   s.base = cuffing::kGrabs[i].path[0];
@@ -484,6 +486,7 @@ void roll(Scene& s, const Lying& l, double now)
   const int i = cuffing::rollFor(l.roll);
   const cuffing::Roll& r = cuffing::kRolls[i];
   const float ground = fleet::onGround(l.hips).z;
+  handsup::taken(s.suspect);
   game::clearTasks(s.suspect, true);
   stiffen(s, false, true);
   const float h = fitToRoll(s.suspect, l, r);
@@ -744,6 +747,7 @@ void walkBehind(Scene& s, double now)
     {
       if (!game::cuffed(s.suspect))
       {
+        handsup::taken(s.suspect);
         game::clearTasks(s.suspect, false);
         playOn(s, false, {handsUpDict(s.suspect), core::joaat("loop")}, 0.6f, 0.f, 1.f, anim::kLoop);
       }
@@ -880,6 +884,7 @@ bool tackle(const Ped& officer, const Ped& runner)
     return false;
   const float fast = game::speed(runner), own = game::speed(officer);
   takeHold(s);
+  handsup::taken(runner);
   game::clearTasks(runner, false);
   stiffen(s, true, true);
   stiffen(s, false, true);
@@ -908,6 +913,7 @@ bool fall(const Ped& who, const Entity& by)
   f.who = who;
   f.clip = {kTackleDict, core::joaat(m.suspect)};
   f.since = core::now();
+  handsup::taken(who);
   game::clearTasks(who, false);
   if (game::has(kCanRagdoll))
     PED::SET_PED_CAN_RAGDOLL(who, FALSE);

@@ -23,8 +23,9 @@ struct Place
 };
 // The radar, bottom right. FALSE while it's being made (a few frames, the first time).
 bool radar(const wraithart::Radar& r, Place* at);
-// The plate reader, standing on the radar.
-void reader(const wraithart::Reader& r, const Place& radarAt);
+// The plate reader, standing on the radar. Returns where it is; no width while it's being made.
+Place reader(const wraithart::Reader& r, const Place& radarAt);
+float aspect(); // the window's height over its width
 
 // Its sounds, in place of LPDFR's.
 void soundPower(bool on);
@@ -37,4 +38,8 @@ namespace platereader
 {
 // What its two windows show. FALSE: it isn't on, or a card you're holding takes its place.
 bool windows(wraithart::Reader* out);
+// Two plates to look at while you choose its size.
+wraithart::Reader sample();
+// The plates themselves over that panel, each as it looks on its car.
+void designs(const wraithart::Reader& shown, const wraith::Place& panel);
 } // namespace platereader

@@ -6,9 +6,13 @@
 // What it costs you is real: points off your record, no promotion or transfer for a while, equipment and units withheld until
 // you've served your probation, a rank, and on a final warning your job. From a suspension up, the shift ends then and there.
 //
+// Your body camera counts, when you have one (footage.cpp): they play it back first. If it shows they came at you, a complaint
+// about force is closed before it gets anywhere; if it shows their hands were up, it's against you. It's there to look at.
+//
 // It's all kept in career.ini. lpdfr.ini: career_discipline = 0 turns it off, career_dismissal = 0 never costs you your job.
 #include "affairs.h"
 
+#include "footage.h"
 #include "mdt.h"
 #include "radio.h"
 #include "townrules.h"
@@ -59,6 +63,8 @@ bool g_told = false;
 int g_warned = 0;           // of the time left
 double g_shift = 0, g_last = 0, g_saveAt = 0; // seconds of this shift
 bool g_served = false;
+int g_dropped = 0; // complaints withdrawn as the career was read, still to be told
+std::vector<long long> g_decided; // what the board has decided on (ids): it isn't opened again when somebody else comes forward
 
 enum class Stage
 {
@@ -163,6 +169,69 @@ std::string aboutIt(const Allegation& a)
   return s;
 }
 
+// ---- What your body camera has of it ----
+const char* momentText(footagerules::Seen s, Kind k)
+{
+  if (s != footagerules::Seen::Down)
+    return footagerules::text(s);
+  switch (k)
+  {
+  case Kind::Gunpoint: return "You aim at a witness";
+  case Kind::Phone: return "You take the phone";
+  case Kind::RunOver:
+  case Kind::Struck: return "Your car hits them";
+  default: return footagerules::text(s);
+  }
+}
+
+std::string momentTime(int at)
+{
+  return at == 0 ? std::string("That moment") : core::fmt(at < 0 ? "%s before" : "%s after", clock(std::abs(at)).c_str());
+}
+
+// 1 it speaks for you, -1 against you, 0 neither.
+int momentWeight(footagerules::Seen s)
+{
+  using footagerules::Seen;
+  if (footagerules::threat(s) || s == Seen::Told || s == Seen::Medics || s == Seen::Explained || s == Seen::Badge)
+    return 1;
+  return s == Seen::GaveUp || s == Seen::Aimed || s == Seen::Left ? -1 : 0;
+}
+
+std::string onCamera(const Allegation& a)
+{
+  std::string s;
+  for (const footagerules::Line& l : footagerules::read(a.camera))
+    s += (s.empty() ? "" : " ") + momentTime(l.at) + ": " + momentText(l.what, a.kind) + ".";
+  return s;
+}
+
+// The picture nearest to that second.
+std::string pictureAt(const std::vector<footage::Picture>& all, int at)
+{
+  const footage::Picture* best = nullptr;
+  for (const footage::Picture& p : all)
+    if (!best || std::abs(p.at - at) < std::abs(best->at - at))
+      best = &p;
+  return best ? best->file : std::string();
+}
+
+// What they say about it, having seen it.
+std::string cameraLine(const Allegation& a)
+{
+  if (!(a.facts & iarules::kOnCamera))
+    return "";
+  const std::string whose = a.facts & iarules::kOtherCamera ? "Another officer's body camera has it, and we've watched it. "
+                                                            : "Your body camera was on, and we've watched it. ";
+  const bool driving = iarules::about(a.kind).area == iarules::Area::Driving;
+  return whose + (a.facts & iarules::kGaveUp                   ? "It shows their hands were up."
+                  : a.facts & iarules::kProvoked               ? "It shows they came at you first."
+                  : a.facts & iarules::kGunfight               ? "It shows the fight you were in."
+                  : driving && a.facts & iarules::kResponding  ? "It shows you were responding with your lights on."
+                  : a.facts & iarules::kWarned                 ? "It shows you warned them."
+                                                               : "It shows what was reported.");
+}
+
 std::string onFilm(const Allegation& a)
 {
   std::string s;
@@ -171,7 +240,7 @@ std::string onFilm(const Allegation& a)
   return s;
 }
 
-std::string whyText(const Finding& f)
+std::string whyText(const Finding& f, const Allegation& a)
 {
   switch (f.why)
   {
@@ -179,10 +248,13 @@ std::string whyText(const Finding& f)
   case Why::Lied: return "You denied what's there for everyone to see. That made it worse.";
   case Why::Believed: return "It was your word against theirs, and they believed you.";
   case Why::Disbelieved: return "They didn't believe you.";
-  case Why::Reasonable: return "What you did afterwards spoke for you.";
-  case Why::Unreasonable: return "Nothing in the file backs that up.";
+  case Why::Reasonable:
+    if (iarules::cameraClears(a))
+      return a.facts & iarules::kProvoked ? "The body camera shows they came at you first, and that spoke for you." : "The body camera shows the fight you were in, and that spoke for you.";
+    return a.facts & iarules::kHurtYou ? "You'd just been hurt yourself, and that spoke for you." : "What you did afterwards spoke for you.";
+  case Why::Unreasonable: return a.facts & iarules::kGaveUp ? "The body camera shows their hands were up." : "Nothing in the file backs that up.";
   case Why::Proven: return "The evidence was enough by itself.";
-  case Why::Thin: return "There wasn't enough to go on.";
+  case Why::Thin: return iarules::cameraClears(a) ? "The body camera shows there was more to it." : "There wasn't enough to go on.";
   case Why::NotThere: return "You weren't there to answer it.";
   }
   return "";
@@ -243,6 +315,11 @@ void carryOut(double now)
   g.past.insert(g.past.begin(), Record{wall(), s, what.empty() ? g_h.all.front().what : what});
   if (g.past.size() > 8)
     g.past.resize(8);
+  for (const Allegation& a : g_h.all)
+  {
+    g_decided.push_back(a.id);
+    g.coming.erase(std::remove_if(g.coming.begin(), g.coming.end(), [&](const OnTheWay& o) { return o.what.id == a.id; }), g.coming.end());
+  }
   g.open.clear();
   g.sitsAt = 0;
   g.left = iarules::kWindow;
@@ -275,9 +352,9 @@ void carryOut(double now)
   }
   career::sanctioned(t.points, s == Sanction::Demotion);
   const int rank = career::rankIndex();
-  if (s == Sanction::Demotion && rank < rankBefore)
+  if (rank < rankBefore) // (the points alone can do it)
     means.push_back(core::fmt("You're back to %s.", careerrules::rank(rank).name));
-  means.push_back(core::fmt("%d points off your record.", t.points));
+  means.push_back(core::fmt("%d XP off your record.", t.points));
   g.hold = std::max(g.hold, t.hold);
   g.top = rank;
   if (s == Sanction::Reprimand)
@@ -315,6 +392,55 @@ iarules::Past past()
   return p;
 }
 
+// The pictures the complaints still need. The others are deleted.
+void keepPictures()
+{
+  std::vector<std::string> all;
+  for (const Allegation& a : g.open)
+    all.push_back(a.stills);
+  for (const OnTheWay& o : g.coming)
+    all.push_back(o.what.stills);
+  footage::keep(all);
+}
+
+// Internal Affairs plays back what a body camera has of it. TRUE: that settles it, and the complaint is closed.
+bool review(Allegation* a)
+{
+  footage::attach(a);
+  if (!iarules::closedByCamera(*a))
+    return false;
+  g_decided.push_back(a->id);
+  core::log("affairs: closed by the body camera: %s (facts %u, %s)", kLogKind[int(a->kind)], a->facts, a->camera.c_str());
+  ui::toast("Complaint closed",
+            {core::fmt("%s.", upper(a->what).c_str()),
+             a->facts & iarules::kProvoked ? "Internal Affairs watched the body camera: they came at you first." : "Internal Affairs watched the body camera: you were in the middle of a fight."},
+            9.0);
+  return true;
+}
+
+// More may turn up on it while a complaint lies there: the ambulance, or you leaving.
+void reviewTick(double now)
+{
+  static double s_next = 0;
+  if (now < s_next || g_h.stage != Stage::None || g_relief.on)
+    return;
+  s_next = now + 5.0;
+  for (size_t i = 0; i < g.open.size(); ++i)
+    if (review(&g.open[i]))
+    {
+      g.open.erase(g.open.begin() + long(i));
+      if (g.sitsAt != 0 && !iarules::caseOpens(points(), g.probation))
+      {
+        g.sitsAt = 0;
+        g.left = iarules::kWindow;
+        g_told = false;
+        core::notify("Your hearing is off: Internal Affairs has nothing left to ask you.");
+      }
+      career::store();
+      return;
+    }
+}
+
 void decide(double now)
 {
   g_h.found.clear();
@@ -329,6 +455,7 @@ void decide(double now)
   core::log("affairs: %d reprimand(s), probation %d, final warning %d: %s", g.reprimands, g.probation, g.finalWarning ? 1 : 0,
             kLogSanction[int(g_h.sanction)]);
   carryOut(now);
+  keepPictures();
 }
 
 void says(const std::string& text)
@@ -348,6 +475,8 @@ void begin()
     return;
   static const char* const kChairs[] = {"Captain Ruiz", "Lieutenant Hale", "Captain Okafor", "Commander Brandt"};
   g_h = Hearing{};
+  for (Allegation& a : g.open)
+    footage::attach(&a);
   g_h.chair = kChairs[size_t(g.open.front().id % 4 + 4) % 4];
   g_h.all = g.open;
   g_h.answers.assign(g_h.all.size(), Answer::None);
@@ -363,7 +492,8 @@ void read()
   const Allegation& a = g_h.all[g_h.at];
   g_h.stage = Stage::Asking;
   says(core::fmt("%s: %s.%s", g_h.all.size() == 1 ? "The allegation" : g_h.at == 0 ? "First" : g_h.at + 1 == g_h.all.size() ? "Last" : "Next", a.what.c_str(),
-                 a.evidence == Evidence::Video ? " There is video of it." : a.evidence == Evidence::Judge ? " The judge sent us the file." : ""));
+                 a.evidence == Evidence::Video ? " There is video of it." : a.evidence == Evidence::Judge ? " The judge sent us the file." : "") +
+       (a.facts & iarules::kOnCamera ? " " + cameraLine(a) : std::string()));
 }
 
 void answer(Answer what)
@@ -384,7 +514,11 @@ void answer(Answer what)
                   if (g_h.stage != Stage::Answering || g_h.at != i)
                     return;
                   const Evidence e = g_h.all[i].evidence;
+                  const unsigned facts = g_h.all[i].facts;
                   says(what == Answer::Admit     ? "Noted. Thank you for being straight with us."
+                       : what == Answer::Justify && iarules::cameraClears(g_h.all[i]) ? "The body camera backs you up on that. Noted."
+                       : what == Answer::Justify && (facts & iarules::kGaveUp) ? "We've seen their hands on that camera. They were up."
+                       : what == Answer::Deny && (facts & iarules::kOnCamera) ? "It's on a body camera. We've all seen it."
                        : what == Answer::Justify ? "We'll look at what you did, and what you did after that."
                        : what == Answer::None    ? "Then we go by what's in the file."
                        : e == Evidence::Video    ? "There's a video. Everybody in this room has seen it."
@@ -500,7 +634,7 @@ void reliefTick(double now)
     else if (now >= g_relief.tell)
     {
       g_relief.tell = now + 45.0;
-      core::notify("You're relieved of duty. Pull over: your shift ends as soon as you stop.");
+      core::notify("Your shift ends as soon as you stop.");
       radio::say(core::fmt("%s, you're relieved of duty. Pull over and hand in your badge.", radio::callsignSpoken().c_str()), true);
     }
     return;
@@ -511,24 +645,29 @@ void reliefTick(double now)
 }
 
 // ---- Complaints ----
-void arrive(const Allegation& a, double now)
+void arrive(Allegation a, double now)
 {
   for (Allegation& had : g.open)
     if (had.id == a.id)
     {
       iarules::merge(&had, a);
+      footage::attach(&had);
       core::notify("Somebody else has come forward: %s.", a.what.c_str());
       career::store();
       return;
     }
+  if (review(&a))
+    return career::store();
   g.open.push_back(a);
   g.lastTrouble = career::shiftsDone();
   core::log("affairs: on file: %s (%d points, %s by %s, facts %u, film \"%s\"); %d points now", kLogKind[int(a.kind)], a.points,
             kLogEvidence[int(a.evidence)], a.by.empty() ? "nobody" : a.by.c_str(), a.facts, a.footage.c_str(), points());
-  ui::toast("Complaint against you",
-            {core::fmt("%s.", upper(a.what).c_str()),
-             a.by.empty() ? evidenceText(a) + "." : core::fmt("From %s. %s.", a.by.c_str(), evidenceText(a).c_str())},
-            9.0);
+  std::vector<std::string> lines = {core::fmt("%s.", upper(a.what).c_str()),
+                                    a.by.empty() ? evidenceText(a) + "." : core::fmt("From %s. %s.", a.by.c_str(), evidenceText(a).c_str())};
+  if (a.facts & (iarules::kOnCamera | iarules::kCameraOff))
+    lines.push_back(!(a.facts & iarules::kOnCamera) ? "Your body camera wasn't recording." : a.facts & iarules::kOtherCamera ? "Another officer's body camera has it."
+                                                                                                                             : "Your body camera has it.");
+  ui::toast("Complaint against you", lines, 9.0);
   if (g.sitsAt == 0 && iarules::caseOpens(points(), g.probation))
   {
     g.sitsAt = wall() + core::randInt(90, 150);
@@ -564,7 +703,7 @@ void waiting(double now, double dt)
     if (pursuit::active() || scene::gunfight())
       return;
     g_told = true;
-    core::notify("Your disciplinary hearing is on. Park a police car and attend on the MDT, under Discipline: the board waits %s.", clock(g.left).c_str());
+    core::notify("Park a police car and open Discipline on the MDT: the board waits %s.", clock(g.left).c_str());
     radio::say(core::fmt("%s, Internal Affairs wants you for a hearing. Attend on your computer when you're clear.", radio::callsignSpoken().c_str()), true);
   }
   // Not while you're busy, and not while you're there.
@@ -617,11 +756,52 @@ void line(ui::Items& items, const std::string& name, const std::string& value, c
   items.push_back(ui::colored(ui::info(name, [value] { return value; }, desc), color));
 }
 
+// The footage, moment by moment, each with the picture of it.
+void openFootage(const Allegation& a)
+{
+  ui::push({"Body camera footage", [a](ui::Items& items) {
+              const std::vector<footage::Picture> pictures = footage::pictures(a.stills);
+              items.push_back(ui::section(a.facts & iarules::kOtherCamera ? "Another officer's camera" : "Your camera"));
+              for (const footagerules::Line& l : footagerules::read(a.camera))
+              {
+                const int weight = momentWeight(l.what);
+                line(items, momentText(l.what, a.kind), momentTime(l.at),
+                     weight > 0 ? "It speaks for you." : weight < 0 ? "It counts against you." : l.at == 0 ? aboutIt(a) : std::string(),
+                     weight > 0 ? ui::kGreen : weight < 0 ? ui::kRed : l.at == 0 ? ui::kAmber : 0u);
+                items.back().picture = pictureAt(pictures, l.at);
+              }
+            }});
+}
+
+void cameraRows(ui::Items& items, const Allegation& a)
+{
+  if (a.facts & iarules::kCameraOff)
+    return line(items, "Your body camera wasn't recording", "", "It has nothing of this. Set to AUTO, it starts by itself on every call, and when you fire your gun or your taser.", ui::kGrey);
+  if (!(a.facts & iarules::kOnCamera))
+    return;
+  ui::Item it = ui::link(a.facts & iarules::kOtherCamera ? "Another officer's body camera" : "Your body camera", onCamera(a), [a] { openFootage(a); });
+  it.picture = pictureAt(footage::pictures(a.stills), 0);
+  items.push_back(ui::colored(it, a.facts & iarules::kGaveUp ? ui::kRed : iarules::cameraClears(a) ? ui::kGreen : ui::kAmber));
+  if (a.facts & iarules::kProvoked)
+    line(items, "It shows they came at you first", "", "It speaks for you: say it was justified.", ui::kGreen);
+  if (a.facts & iarules::kGunfight)
+    line(items, "It shows the fight you were in", "", "Somebody else was coming at you. It speaks for you: say it was justified.", ui::kGreen);
+  if (a.facts & iarules::kWarned)
+    line(items, "It shows you warned them", "", "It speaks for you.", ui::kGreen);
+  if ((a.facts & iarules::kResponding) && iarules::about(a.kind).area == iarules::Area::Driving)
+    line(items, "It shows you had your lights on", "", "You were responding to something. It speaks for you.", ui::kGreen);
+  if (a.facts & iarules::kGaveUp)
+    line(items, "It shows their hands were up", "", "It counts against you.", ui::kRed);
+}
+
 void factRows(ui::Items& items, const Allegation& a)
 {
   const std::string film = onFilm(a);
   line(items, "Evidence", evidenceText(a), film.empty() ? aboutIt(a) : film, a.evidence == Evidence::Video || a.evidence == Evidence::Judge ? ui::kRed : ui::kAmber);
   line(items, "Reported by", a.by.empty() ? std::string("Nobody") : a.by, aboutIt(a), 0u);
+  cameraRows(items, a);
+  if (a.facts & iarules::kHurtYou)
+    line(items, "You'd just been hurt yourself", "", "It speaks for you: say it was justified.", ui::kGreen);
   if (a.facts & iarules::kMedics)
     line(items, "You got them an ambulance", "", "It speaks for you.", ui::kGreen);
   if (a.facts & iarules::kExplained)
@@ -653,9 +833,11 @@ void hearingPage(ui::Items& items)
     if (g_h.stage == Stage::Answering)
       return line(items, "Noted for the record", "", "", ui::kGrey);
     items.push_back(ui::action("Own up to it", "It's held against you, but less than anything else would be.", [] { answer(Answer::Admit); }));
-    items.push_back(ui::action("Say it was justified", "They look at what you did afterwards. An ambulance and a word with the witnesses help. Leaving, or aiming at them, doesn't.",
+    const bool camera = (a.facts & iarules::kOnCamera) != 0;
+    items.push_back(ui::action("Say it was justified", camera ? "They look at what the body camera shows, before and after. An ambulance and a warning help. Hands that were up, or leaving, don't."
+                                                              : "They look at whether you'd just been hurt, and at what you did afterwards. An ambulance and a word with the witnesses help. Leaving, or aiming at them, doesn't.",
                                [] { answer(Answer::Justify); }));
-    items.push_back(ui::action("Deny it", "It can work when it's one person's word against yours. With a video, or a judge's file, it only makes it worse.",
+    items.push_back(ui::action("Deny it", camera ? "It's on a body camera, and they've seen it. It only makes it worse." : "It can work when it's one person's word against yours. With a video, or a judge's file, it only makes it worse.",
                                [] { answer(Answer::Deny); }));
     items.push_back(ui::action("No comment", "They decide on the evidence alone.", [] { answer(Answer::None); }));
     return;
@@ -666,7 +848,7 @@ void hearingPage(ui::Items& items)
     line(items, "The board's decision", sanctionName(g_h.sanction), "What it means for you is below.",
          g_h.sanction == Sanction::None ? ui::kGreen : g_h.sanction == Sanction::Reprimand ? ui::kAmber : ui::kRed);
     for (size_t i = 0; i < g_h.all.size(); ++i)
-      line(items, upper(g_h.all[i].what), g_h.found[i].sustained ? "Sustained" : "Not sustained", whyText(g_h.found[i]),
+      line(items, upper(g_h.all[i].what), g_h.found[i].sustained ? "Sustained" : "Not sustained", whyText(g_h.found[i], g_h.all[i]),
            g_h.found[i].sustained ? ui::kRed : ui::kGreen);
     items.push_back(ui::section("What it means"));
     for (const std::string& m : g_h.means)
@@ -735,62 +917,65 @@ iarules::Allegation make(Kind kind, Vector3 at, const std::string& by, const std
   return a;
 }
 
-void file(const Allegation& a, double delay)
+void file(const Allegation& what, double delay)
 {
-  if (!on())
+  if (!on() || std::find(g_decided.begin(), g_decided.end(), what.id) != g_decided.end())
     return;
   for (OnTheWay& c : g.coming)
-    if (c.what.id == a.id)
+    if (c.what.id == what.id)
     {
-      iarules::merge(&c.what, a);
+      iarules::merge(&c.what, what);
       return career::store();
     }
   if (g.coming.size() >= 8)
     return;
+  Allegation a = what;
+  footage::attach(&a);
   core::log("affairs: %s, %s by %s: with Internal Affairs in %.0f s", kLogKind[int(a.kind)], kLogEvidence[int(a.evidence)],
             a.by.empty() ? "nobody" : a.by.c_str(), delay);
   g.coming.push_back({wall() + (long long)delay, a});
   career::store();
 }
 
+// (With career_discipline = 0 no shift counts toward any of it, so none of it holds either.)
 int withheld(Kit k)
 {
-  return g.probation > 0 && ((g.kits >> int(k)) & 1) ? g.probation : 0;
+  return g_on && g.probation > 0 && ((g.kits >> int(k)) & 1) ? g.probation : 0;
 }
 
 int withheld(Cert c)
 {
-  return g.probation > 0 && ((g.certs >> int(c)) & 1) ? g.probation : 0;
+  return g_on && g.probation > 0 && ((g.certs >> int(c)) & 1) ? g.probation : 0;
 }
 
 int hold()
 {
-  return g.hold;
+  return g_on ? g.hold : 0;
 }
 
 int topRank()
 {
-  return g.hold > 0 ? g.top : careerrules::kRanks - 1;
+  return g_on && g.hold > 0 ? g.top : careerrules::kRanks - 1;
 }
 
 int reprimands()
 {
-  return g.reprimands;
+  return g_on ? g.reprimands : 0;
 }
 
 int probation()
 {
-  return g.probation;
+  return g_on ? g.probation : 0;
 }
 
 bool caseOpen()
 {
-  return g.sitsAt != 0;
+  return g_on && g.sitsAt != 0;
 }
 
 int suspendedSeconds()
 {
-  return int(std::max(0ll, g.suspendedUntil - wall()));
+  return g_on ? int(std::max(0ll, g.suspendedUntil - wall())) : 0;
 }
 
 bool hearing()
@@ -801,6 +986,11 @@ bool hearing()
 bool relieved()
 {
   return g_relief.on;
+}
+
+bool uncounted()
+{
+  return on() && g.probation > 0 && !g_served;
 }
 
 bool statusLine(std::string* title, std::string* where)
@@ -942,6 +1132,17 @@ void load(core::Ini& settings, core::Ini& c)
       g.open.front().points = std::min(5, g.open.front().points + leftOver);
     core::log("affairs: a case from an older version: %d points, %d allegation(s)", old, int(g.open.size()));
   }
+  // Complaints from before threats.cpp was there to tell who was a danger to you.
+  if (c.geti("fair_force", 0) == 0)
+  {
+    const size_t had = g.open.size() + g.coming.size();
+    g.open.erase(std::remove_if(g.open.begin(), g.open.end(), iarules::judgedTooSoon), g.open.end());
+    g.coming.erase(std::remove_if(g.coming.begin(), g.coming.end(), [](const OnTheWay& o) { return iarules::judgedTooSoon(o.what); }), g.coming.end());
+    if (g_dropped = int(had - g.open.size() - g.coming.size()); g_dropped > 0)
+      core::log("affairs: %d complaint(s) over force from before it was judged fairly: dropped, %d points left", g_dropped, points());
+    if (g_dropped > 0 && !iarules::caseOpens(points(), g.probation))
+      g.sitsAt = 0; // (what is left is no case for the board)
+  }
   if (g.open.empty())
     g.sitsAt = 0;
   else if (g.sitsAt == 0 && iarules::caseOpens(points(), g.probation))
@@ -958,6 +1159,7 @@ void save(core::Ini& c)
   c.seti("suspensions", g.suspensions), c.seti("final_warning", g.finalWarning ? 1 : 0);
   c.seti("withheld", int(g.kits)), c.seti("withheld_certs", int(g.certs));
   c.seti("points", points());
+  c.seti("fair_force", 1);
   std::string open, coming, past;
   for (const Allegation& a : g.open)
     open += iarules::write(a) + "|";
@@ -976,9 +1178,18 @@ void tick(double now)
   if (!g_on)
     return;
   g_shift += dt;
+  if (g_dropped > 0 && g_shift > 6.0)
+  {
+    ui::toast("Complaints withdrawn", {g_dropped == 1 ? std::string("Internal Affairs looked again at the complaint against you, and dropped it.")
+                                                     : core::fmt("Internal Affairs looked again at %d complaints against you, and dropped them.", g_dropped),
+                                       g.sitsAt == 0 ? "There's no hearing." : "The rest of your case stays open."}, 10.0);
+    g_dropped = 0;
+    career::store();
+  }
   if (!g_served && g_shift >= double(iarules::kServed))
     served();
   complaints(now);
+  reviewTick(now);
   hearingTick(now);
   waiting(now, dt);
   reliefTick(now);
@@ -1000,6 +1211,7 @@ void shiftStarted()
   g_warned = 0;
   g_shift = 0;
   g_served = false;
+  keepPictures();
   if (!on())
     return;
   if (g.probation > 0)

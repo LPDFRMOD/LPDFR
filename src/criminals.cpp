@@ -233,8 +233,7 @@ void announce(Person& p)
   else
     radio::say(core::fmt("All units, possible sighting of a BOLO suspect in %s. Look for %s.", where.c_str(),
                          lookwords::withArticle(brief).c_str()));
-  core::notify("BOLO sighting: %s, wanted for %s. Look for: %s. The area is on your map.", label(p).c_str(),
-               p.warrant.empty() ? "evading police" : p.warrant.c_str(), p.look.c_str());
+  core::notify("BOLO sighting: %s. Look for: %s.", label(p).c_str(), p.look.c_str());
   save();
 }
 
@@ -326,8 +325,8 @@ void bringOne()
     Vector3 spot;
     float x = 0, y = 0;
     if (!fleet::footSpot(game::vec(here.x + std::cos(a) * d, here.y + std::sin(a) * d, here.z), &spot) ||
-        game::dist(spot, here) < 40.f || (game::dist(spot, here) < 80.f && game::screenPos(spot, &x, &y)))
-      continue;
+        game::dist(spot, here) < 40.f || (game::dist(spot, here) < 120.f && game::screenPos(spot, &x, &y)))
+      continue; // (the spot can be farther off than asked for: up to 140 m)
     g_making = true;
     const uint32_t id = pool[size_t(i)].id;
     const int gen = g_gen;
@@ -375,7 +374,11 @@ void tickOut()
   if (game::dead(ped))
   {
     died(ped);
-    return dropOut();
+    dropOut();
+    // (Nobody else has them: the body goes back to the game. It was kept for good.)
+    if (!contacts::known(ped) && !pursuit::involves(ped) && !backup::medicsWith(ped) && callouts::reasonFor(ped).empty())
+      game::release(ped);
+    return;
   }
   const bool engaged = contacts::isStopped(ped) || contacts::inCustody(ped) || pursuit::involves(ped);
   if (engaged)

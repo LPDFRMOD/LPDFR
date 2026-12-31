@@ -4,13 +4,15 @@
 // out of the vehicle", "hands up", "you're under arrest", and any question on their questions page, said as
 // written ("How much have you had to drink tonight?").
 //
-// Recognition is Windows' own speech recogniser (SAPI, offline), listening only while the button is held, for a
+// Recognition is Windows' own speech recogniser (SAPI, offline, English), listening only while the button is held, for a
 // fixed list of phrases built each time you press it (so it knows the questions for the person you face). The
-// recogniser runs on its own thread; what it heard is carried out on the script thread.
+// recogniser runs on its own thread; what it heard is carried out on the script thread. With free speech on, what the
+// list didn't get goes through the list a second time, alone (SecondLook).
 // lpdfr.ini: voice = 0 turns it off; voice_min_confidence (0-1, default 0.3); voice_log_speech = 1 writes what free
 // speech heard in lpdfr.log (off by default: it's whatever was said in the room, and logs get shared).
 #include "police.h"
 #include "codefour.h"
+#include "evidencescene.h"
 #include "radio.h"
 #include "input.h"
 #include "hud.h"
@@ -19,6 +21,13 @@
 
 #include <atomic>
 #include <mutex>
+
+namespace transport
+{
+// (transport.cpp) TRUE while the unit that is coming can still be sent back: nobody is in its car yet.
+bool canCancel();
+void cancel();
+}
 
 namespace voice
 {
@@ -67,8 +76,16 @@ enum Cmd
   kRadarOff,
   kRadarLock,
   kLookScene,
+  kBagIt,
+  kLightOut,
+  kLightAway,
   kCallBack,
   kNotes,
+  kSpikes,
+  kSpikesHere,
+  kRoadblock,
+  kPit,
+  kK9,
   kDogAfter,
   kDogSniff,
   kDogStay,
@@ -159,11 +176,39 @@ const std::vector<RadioCmd>& radioCmds()
       {kLookScene,
        {"look over the scene", "search the scene", "check the scene", "look for evidence", "search the area",
         "check for evidence", "look around the scene"}},
+      {kBagIt,
+       {"bag it", "bag that", "bag the evidence", "bagging evidence", "I'm bagging it", "I'm bagging the evidence",
+        "collect the evidence", "collecting evidence", "pick up the evidence", "take that as evidence", "bag the gun",
+        "bag the weapon", "bag the casings", "bag the knife", "bag the drugs", "swab the blood", "photograph the evidence",
+        "photograph that"}},
+      {kLightOut,
+       {"flashlight", "flashlight out", "flashlight on", "get my flashlight out", "getting my flashlight out",
+        "take out my flashlight", "take my flashlight out", "taking out my flashlight", "turn on my flashlight",
+        "switch on my flashlight", "I need my flashlight", "I need some light"}},
+      {kLightAway,
+       {"flashlight away", "flashlight off", "put my flashlight away", "putting my flashlight away", "put away my flashlight",
+        "turn off my flashlight", "switch off my flashlight"}},
       {kCallBack,
        {"call the caller back", "get the caller back on the line", "call back the caller", "ring the caller back",
         "can you call the caller back", "what else did the caller say", "contact the caller"}},
       {kNotes,
        {"case notes", "check my notes", "show my case notes", "open my notebook", "open the case notes"}},
+      {kSpikes,
+       {"spike strip", "spikes", "spike strip ahead", "requesting a spike strip", "requesting spikes", "I need a spike strip",
+        "I need spikes", "deploy spikes", "deploy the spikes", "deploy a spike strip", "put down spikes", "put spikes down",
+        "lay down spikes", "get spikes ahead of him", "get spikes ahead of them", "stop sticks", "requesting stop sticks"}},
+      {kSpikesHere,
+       {"lay a spike strip here", "laying a spike strip", "I'm laying a spike strip", "I'm laying spikes", "I'm putting spikes down here"}},
+      {kRoadblock,
+       {"roadblock", "roadblock ahead", "requesting a roadblock", "I need a roadblock", "set up a roadblock",
+        "set up a roadblock ahead", "put a roadblock up ahead", "get a roadblock up ahead", "I need a roadblock up ahead"}},
+      {kPit,
+       {"requesting pit authorization", "request pit authorization", "requesting permission to pit", "permission to pit",
+        "requesting a pit maneuver", "pit maneuver", "requesting pit", "can I pit him", "can I pit them", "am I clear to pit"}},
+      {kK9,
+       {"k nine unit", "canine unit", "requesting a k nine unit", "requesting a canine unit", "requesting k nine",
+        "I need a k nine unit", "I need a k nine", "I need a canine unit", "send a k nine unit", "send a k nine",
+        "send a canine unit", "requesting a dog unit", "send a dog unit"}},
       {kBusy,
        {"ten six", "show me ten six", "I'm ten six", "show me busy", "I'm busy", "show me out of service",
         "out of service", "I'm out of service", "hold my calls", "hold calls", "no calls", "show me unavailable",
@@ -279,7 +324,7 @@ const std::vector<PersonCmd>& personCmds()
         "can I get your ID", "can I get your license", "hand me your license", "hand me your ID", "papers please",
         "I need to see your ID", "I need your license", "driver's license", "what's your name", "what is your name",
         "who are you", "can I get your name", "give me your name", "what's your date of birth"},
-       {"Ask for identification"}},
+       {"Ask for ID", "Ask for identification"}},
       {{"let me have a look at you", "let me take a look at you",
         "I'm going to take a look at your car", "let me look at your car"},
        {"Look them over"}},
@@ -289,7 +334,13 @@ const std::vector<PersonCmd>& personCmds()
         "I need you to step out of the vehicle", "can you step out of the car", "can you step out of the vehicle",
         "would you step out of the car", "go ahead and step out", "step out and face me", "get out now",
         "out of the car now", "open the door and step out"},
-       {"Order out of the vehicle"}},
+       {"Order out", "Order out of the vehicle"}},
+      {{"code five", "code 5", "make it a code five", "make this a code five", "this is a code five", "code five stop",
+        "felony stop", "make it a felony stop", "guns on the car"},
+       {"Make it a Code 5 stop"}},
+      {{"call off the code five", "cancel the code five", "code five is off", "guns down", "guns away", "holster your guns",
+        "lower your guns", "stand down guys"},
+       {"Call off the Code 5"}},
       {{"turn off the engine", "turn off the car", "turn the engine off", "turn the car off", "shut off the engine",
         "shut the engine off", "shut it off", "turn it off", "kill the engine", "cut the engine",
         "switch off the engine", "engine off", "turn off your vehicle", "turn your car off", "turn off the ignition",
@@ -298,7 +349,7 @@ const std::vector<PersonCmd>& personCmds()
       {{"run the plate", "run the plates", "run the registration", "run the tags", "run their plate",
         "check the plate", "check the registration", "check the tags", "dispatch run a plate", "ten twenty eight",
         "is this car stolen"},
-       {"Run the registration"}},
+       {"Run the plate", "Run the registration"}},
       {{"search the vehicle", "search the car", "I'm going to search the car", "I'm going to search your vehicle",
         "I'm searching the vehicle", "let's search the car", "I need to search the car", "I'm going to look in the car",
         "pop the trunk", "open the trunk", "I'm checking the car", "vehicle search", "let me look in your car"},
@@ -310,8 +361,18 @@ const std::vector<PersonCmd>& personCmds()
         "lie down", "get on your knees", "on your knees", "drop the weapon", "drop it", "drop the gun",
         "drop the knife", "put the weapon down", "put it down", "put the gun down", "drop your weapon",
         "police don't move", "don't move", "do not move", "hands on your head", "put your hands on your head",
-        "hands on the wheel", "keep your hands on the wheel", "hands on the steering wheel", "show your hands"},
+        "hands on the wheel", "keep your hands on the wheel", "hands on the steering wheel", "show your hands",
+        "drop the bat", "drop the hammer", "drop whatever's in your hand", "drop it and put your hands up",
+        "drop the weapon and put your hands up", "drop the gun and put your hands up", "drop the knife and put your hands up"},
        {"Hands up"}},
+      {{"walk back to me", "walk backwards to me", "walk backwards", "walk backward", "walk back towards me",
+        "walk backwards towards me", "walk towards me", "walk back", "turn around and walk back to me",
+        "turn around and walk backwards", "turn around and walk backwards to me", "walk back to the sound of my voice",
+        "walk backwards to the sound of my voice", "back up to me", "back up towards me", "keep walking back",
+        "keep coming back", "hands up and walk back to me"},
+       {"Walk back to me"}},
+      {{"put your hands down", "you can put your hands down", "lower your hands", "you can lower your hands", "hands down"},
+       {"Hands down"}},
       {{"pat down", "pat you down", "I'm going to pat you down", "I'm gonna pat you down", "let me pat you down",
         "turn around", "turn around for me", "turn around and face away from me", "face the car",
         "put your hands on the car", "hands on the car", "hands on the hood", "put your hands on the hood",
@@ -350,10 +411,10 @@ const std::vector<PersonCmd>& personCmds()
         "don't go anywhere", "hey stop", "come here", "come over here", "can I talk to you", "can I speak with you",
         "I need to talk to you", "pull over", "pull over now", "pull the car over", "pull it over", "stop the car",
         "stop the vehicle", "pull to the side"},
-       {"Stop", "Pull over", "Stop right there"}},
+       {"Stop", "Pull over", "Stop right there", "Stay there"}},
       {{"that's good right there", "that's far enough", "right there is good", "stop there", "pull in there",
         "that's good stop there", "park there", "park it there"},
-       {"Stop right there"}},
+       {"Stop right there", "Stay there"}},
       {{"move to a safer place", "drive to a safer place", "pull over somewhere safe", "pull over somewhere safer",
         "find somewhere safe to pull over", "stop somewhere safe", "this isn't a safe place to stop",
         "it's not safe to stop here", "you can't stop here", "don't stop here", "move up to the next parking lot",
@@ -374,16 +435,17 @@ const std::vector<PersonCmd>& personCmds()
        {"Follow me"}},
       {{"stay here", "wait here", "stay put", "don't move from here", "stay where you are", "remain here",
         "sit tight", "wait right here", "stand here", "stand right there", "have a seat", "sit down",
-        "sit on the curb", "take a seat on the curb"},
-       {"Stay here"}},
+        "sit on the curb", "take a seat on the curb", "stay there"},
+       {"Stay here", "Stay there"}},
       {{"I've got you", "I got you", "I'm holding you", "I'm taking you", "grab him", "grab her", "escort",
         "I'll escort you", "come with me", "take him by the arm", "take her by the arm", "take them by the arm"},
        {"Take by the arm"}},
-      {{"I'm letting go", "I'm letting go of you", "I'll let go of you", "let go of him", "let go of her"}, {"Let go"}},
+      {{"I'm letting go", "I'm letting go of you", "I'll let go of you", "let go of him", "let go of her"},
+       {"Let go of the arm", "Let go"}},
       {{"get in the car", "get in the back", "get in the back of the car", "get in the vehicle",
         "get in the cruiser", "get in the patrol car", "in the car", "in you go", "watch your head",
         "mind your head", "into the car", "step into the car", "put him in the car", "put her in the car"},
-       {"Put in the police car", "Put in vehicle"}},
+       {"Put in vehicle", "Put in the police car"}},
       {{"get out of the patrol car", "out of the cruiser", "step out of the cruiser", "take him out",
         "take her out"},
        {"Take out of your vehicle"}},
@@ -552,11 +614,12 @@ struct Phrase
 };
 struct Heard
 {
-  int id;
-  float confidence;
-  int level; // SAPI's own: -1 low, 0 normal, 1 high
+  int id = -1; // the command; -2 free speech, -3 something, but no words
+  float confidence = 0.f;
+  int level = -1; // SAPI's own: -1 low, 0 normal, 1 high
   std::string text;
-  ULONGLONG at; // when (GetTickCount64)
+  ULONGLONG at = 0; // when (GetTickCount64)
+  bool second = false; // only on the second look
 };
 
 std::mutex g_mx;
@@ -621,6 +684,18 @@ template <typename T> void release(T*& p)
   p = nullptr;
 }
 
+// What an event holds (SpClearEvent).
+void freeEvent(const SPEVENT& e)
+{
+  if (e.elParamType == SPET_LPARAM_IS_OBJECT || e.elParamType == SPET_LPARAM_IS_TOKEN)
+  {
+    if (e.lParam)
+      reinterpret_cast<IUnknown*>(e.lParam)->Release();
+  }
+  else if ((e.elParamType == SPET_LPARAM_IS_POINTER || e.elParamType == SPET_LPARAM_IS_STRING) && e.lParam)
+    CoTaskMemFree(reinterpret_cast<void*>(e.lParam));
+}
+
 void fail(const char* why, HRESULT hr, bool retry = false)
 {
   g_retry = retry;
@@ -634,6 +709,301 @@ constexpr ULONGLONG kInterest = (1ULL << SPEI_RECOGNITION) | (1ULL << SPEI_FALSE
                                 (1ULL << SPEI_HYPOTHESIS) |
                                 (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2);
 std::atomic<int> g_level{0}; // the microphone's level (0..100) while listening
+std::atomic<bool> g_twice{false};     // what isn't understood gets a second look
+std::atomic<bool> g_noEnglish{false}; // Windows has speech recognition, but not for English
+
+// "409;9": the languages a recogniser is for, as Windows writes them down. English, whichever country's?
+bool english(const wchar_t* languages)
+{
+  for (const wchar_t* p = languages; p && *p;)
+  {
+    wchar_t* end = nullptr;
+    if ((std::wcstoul(p, &end, 16) & 0x3FF) == 0x09)
+      return true;
+    p = wcschr(p, L';');
+    p = p ? p + 1 : nullptr;
+  }
+  return false;
+}
+
+bool english(ISpObjectToken* t)
+{
+  ISpDataKey* attributes = nullptr;
+  wchar_t* languages = nullptr;
+  const bool is = SUCCEEDED(t->OpenKey(L"Attributes", &attributes)) && attributes &&
+                  SUCCEEDED(attributes->GetStringValue(L"Language", &languages)) && english(languages);
+  if (languages)
+    CoTaskMemFree(languages);
+  release(attributes);
+  return is;
+}
+
+// The recogniser to use: Windows' default when that's an English one (every phrase here is), else another English one,
+// the American first. None: there's none for English on this PC.
+ISpObjectToken* englishRecogniser(ISpObjectTokenCategory* cat)
+{
+  wchar_t* id = nullptr;
+  ISpObjectToken* token = nullptr;
+  if (SUCCEEDED(cat->GetDefaultTokenId(&id)) &&
+      SUCCEEDED(CoCreateInstance(kClsidToken, nullptr, CLSCTX_ALL, kIidToken, reinterpret_cast<void**>(&token))) &&
+      (FAILED(token->SetId(nullptr, id, FALSE)) || !english(token)))
+    release(token);
+  if (id)
+    CoTaskMemFree(id);
+  IEnumSpObjectTokens* list = nullptr;
+  if (!token && SUCCEEDED(cat->EnumTokens(nullptr, L"Language=409", &list)) && list)
+  {
+    ISpObjectToken* t = nullptr;
+    ULONG n = 0;
+    while (!token && list->Next(1, &t, &n) == S_OK && n == 1 && t)
+    {
+      if (english(t))
+        token = t;
+      else
+        t->Release();
+      t = nullptr;
+    }
+  }
+  release(list);
+  return token;
+}
+
+// The three rules of the command list, each: [opener] phrase [closer].
+struct CommandList
+{
+  ISpRecoGrammar* grammar = nullptr;
+  SPSTATEHANDLE rules[3] = {};
+  std::vector<std::wstring> openers[3], closers[3];
+
+  HRESULT start(ISpRecoContext* ctx)
+  {
+    const HRESULT hr = ctx->CreateGrammar(1, &grammar);
+    if (FAILED(hr))
+      return hr;
+    const wchar_t* const kRuleNames[3] = {L"radio", L"person", L"questions"};
+    for (int g = 0; g < 3; ++g)
+    {
+      grammar->GetRule(kRuleNames[g], DWORD(g + 1), SPRAF_TopLevel | SPRAF_Active | SPRAF_Dynamic, TRUE, &rules[g]);
+      for (const char* o : g ? kPersonOpeners : kRadioOpeners)
+        openers[g].push_back(widen(o));
+      for (const char* c : g ? kPersonClosers : kRadioClosers)
+        closers[g].push_back(widen(c));
+    }
+    return hr;
+  }
+
+  // Not listening afterwards: the rules are to be switched on again.
+  HRESULT fill(const std::vector<Phrase>& phrases)
+  {
+    grammar->SetRuleState(nullptr, nullptr, SPRS_INACTIVE);
+    for (int g = 0; g < 3; ++g)
+    {
+      grammar->ClearRule(rules[g]);
+      // start -> [opener] -> phrase (carries the command) -> [closer] -> end
+      SPSTATEHANDLE afterOpener = nullptr, afterPhrase = nullptr;
+      grammar->CreateNewState(rules[g], &afterOpener);
+      grammar->CreateNewState(rules[g], &afterPhrase);
+      grammar->AddWordTransition(rules[g], afterOpener, nullptr, nullptr, SPWT_LEXICAL, 1.0f, nullptr);
+      for (const std::wstring& o : openers[g])
+        grammar->AddWordTransition(rules[g], afterOpener, o.c_str(), L" ", SPWT_LEXICAL, 0.5f, nullptr);
+      int added = 0;
+      for (const Phrase& p : phrases)
+        if (p.group == g)
+        {
+          SPPROPERTYINFO prop = {};
+          prop.pszName = L"id";
+          prop.ulId = 1;
+          prop.vValue.vt = VT_I4;
+          prop.vValue.lVal = p.id;
+          if (SUCCEEDED(grammar->AddWordTransition(afterOpener, afterPhrase, p.text.c_str(), L" ", SPWT_LEXICAL, 1.0f, &prop)))
+            ++added;
+        }
+      if (!added)
+      {
+        // An empty rule won't commit: a word nobody says, heard as nothing.
+        SPPROPERTYINFO prop = {};
+        prop.pszName = L"id";
+        prop.ulId = 1;
+        prop.vValue.vt = VT_I4;
+        prop.vValue.lVal = -1;
+        grammar->AddWordTransition(afterOpener, afterPhrase, L"xylophone zeppelin quasar", L" ", SPWT_LEXICAL, 0.01f, &prop);
+      }
+      grammar->AddWordTransition(afterPhrase, nullptr, nullptr, nullptr, SPWT_LEXICAL, 1.0f, nullptr);
+      for (const std::wstring& c : closers[g])
+        grammar->AddWordTransition(afterPhrase, nullptr, c.c_str(), L" ", SPWT_LEXICAL, 0.5f, nullptr);
+    }
+    return grammar->Commit(0);
+  }
+};
+
+// The command in a result of the list, with the words. FALSE: none.
+bool commandIn(ISpRecoResult* r, Heard* h)
+{
+  SPPHRASE* ph = nullptr;
+  if (FAILED(r->GetPhrase(&ph)) || !ph)
+    return false;
+  h->id = ph->ullGrammarID == 2 ? -2 : ph->pProperties ? int(ph->pProperties->vValue.lVal) : -1;
+  h->confidence = ph->Rule.SREngineConfidence;
+  h->level = ph->Rule.Confidence;
+  h->at = GetTickCount64();
+  if (h->id == -2)
+  {
+    // Dictation has no phrase of ours behind it: how sure it is of its words, on average. 1 when it doesn't say.
+    float sum = 0.f;
+    const ULONG n = ph->pElements ? ph->Rule.ulCountOfElements : 0;
+    for (ULONG i = 0; i < n; ++i)
+      sum += ph->pElements[i].SREngineConfidence;
+    if (sum > 0.f)
+      h->confidence = sum / float(n);
+    else if (h->confidence <= 0.f)
+      h->confidence = 1.f;
+  }
+  wchar_t* text = nullptr;
+  if (SUCCEEDED(r->GetText(SP_GETWHOLEPHRASE, SP_GETWHOLEPHRASE, TRUE, &text, nullptr)) && text)
+  {
+    h->text = narrow(text);
+    CoTaskMemFree(text);
+  }
+  CoTaskMemFree(ph);
+  return true;
+}
+
+int wordCount(const std::string& text)
+{
+  int n = 0;
+  for (size_t i = 0; i < text.size(); ++i)
+    n += text[i] != ' ' && (i == 0 || text[i - 1] == ' ') ? 1 : 0;
+  return n;
+}
+
+// The recogniser drops whatever it isn't 0.6 sure of, and a short "code four" often gets no more than 0.5. Most talk that
+// isn't on the list stays under 0.36 there, so from this on it's believed, when it's something that's easily put right.
+constexpr float kSure = 0.4f;
+// What can't be taken back, calls everybody out or sends them all away still has to be as sure as the recogniser wants it:
+// "when you're done we can leave" was "you're done" at 0.51, "you're good at this" was "you're good" at 0.45, "he's got a
+// new car" was "he's got a gun" at 0.44. The words "code four" themselves: no small talk came nearer to them than 0.40.
+constexpr float kSureCostly = 0.6f, kSureCode4 = 0.45f;
+
+float sureEnough(const Heard& h)
+{
+  switch (h.id)
+  {
+  case kCode4:
+    return h.text.find("code four") != std::string::npos ? kSureCode4 : kSureCostly;
+  case kShots:
+  case kCancel:
+  case kDecline:
+    return kSureCostly;
+  default:
+    break;
+  }
+  if (h.id >= kPersonBase && size_t(h.id - kPersonBase) < personCmds().size())
+    for (const char* costly : {"Arrest", "Uncuff", "Release", "Let go with a warning", "Let go of the arm", "Book suspect"})
+      if (personCmds()[size_t(h.id - kPersonBase)].labels.front() == costly)
+        return kSureCostly;
+  return kSure;
+}
+
+// The second look. Free speech listens next to the command list, and it takes commands away from it: "code four" was
+// written down as "coach for", or the two left each other so unsure that nothing came out at all. So when no command was
+// heard, the same sound, as it was recorded from the microphone, goes through the list alone: a recogniser of its own on
+// this same thread, which never has a microphone, only that recording. It takes a few hundredths of a second.
+struct SecondLook
+{
+  static constexpr double kShortest = 0.25, kLongest = 9.0; // s of sound: a cough, or a story: no command either way
+  static constexpr ULONGLONG kPatience = 1200;              // ms
+  static constexpr ULONGLONG kEvents = (1ULL << SPEI_RECOGNITION) | (1ULL << SPEI_FALSE_RECOGNITION) | (1ULL << SPEI_END_SR_STREAM) |
+                                       (1ULL << SPEI_RESERVED1) | (1ULL << SPEI_RESERVED2);
+
+  ISpRecognizer* reco = nullptr;
+  ISpRecoContext* ctx = nullptr;
+  CommandList list;
+  bool filled = false; // with the phrases as they are now
+
+  bool start(ISpObjectToken* engine)
+  {
+    if (SUCCEEDED(CoCreateInstance(kClsidInprocReco, nullptr, CLSCTX_ALL, kIidRecognizer, reinterpret_cast<void**>(&reco))) &&
+        SUCCEEDED(reco->SetRecognizer(engine)) && SUCCEEDED(reco->SetRecoState(SPRST_INACTIVE)) &&
+        SUCCEEDED(reco->CreateRecoContext(&ctx)) && SUCCEEDED(ctx->SetNotifyWin32Event()) &&
+        SUCCEEDED(ctx->SetInterest(kEvents, kEvents)) &&
+        SUCCEEDED(list.start(ctx)))
+    {
+      reco->SetPropertyNum(L"AdaptationOn", 0); // (it learns your voice from the microphone, not from everything twice)
+      return true;
+    }
+    stop();
+    return false;
+  }
+
+  void stop()
+  {
+    release(list.grammar), release(ctx), release(reco);
+  }
+
+  // FOUND: what the first listening made of it, replaced by the command when there is one (TRUE).
+  bool look(ISpRecoResult* first, const std::vector<Phrase>& phrases, Heard* found)
+  {
+    SPRECORESULTTIMES times = {};
+    if (!reco || phrases.empty() || FAILED(first->GetResultTimes(&times)))
+      return false;
+    const double seconds = double(times.ullLength) / 1e7;
+    ISpStreamFormat* sound = nullptr;
+    if (seconds < kShortest || seconds > kLongest || FAILED(first->GetAudio(0, 0, &sound)) || !sound)
+      return false;
+    if (!filled && FAILED(list.fill(phrases)))
+    {
+      sound->Release();
+      return false;
+    }
+    filled = true;
+    Heard command;
+    bool got = false, over = FAILED(reco->SetInput(sound, TRUE)) || FAILED(list.grammar->SetRuleState(nullptr, nullptr, SPRS_ACTIVE)) ||
+                             FAILED(reco->SetRecoState(SPRST_ACTIVE));
+    const ULONGLONG from = GetTickCount64();
+    while (!over && !g_quit && GetTickCount64() - from < kPatience)
+    {
+      WaitForSingleObject(ctx->GetNotifyEventHandle(), 20);
+      over = events(&got, &command);
+    }
+    reco->SetRecoState(SPRST_INACTIVE_WITH_PURGE);
+    list.grammar->SetRuleState(nullptr, nullptr, SPRS_INACTIVE);
+    bool late = true;
+    Heard rest;
+    events(&late, &rest); // (what is still in the queue belongs to this sound, not to the next)
+    sound->Release();
+    // A long sentence that free speech wrote down isn't a command of two words.
+    if (!got || (found->id == -2 && wordCount(found->text) > 2 * wordCount(command.text) + 2))
+      return false;
+    *found = command;
+    return true;
+  }
+
+private:
+  // TRUE: the recording is through. The first command in it counts, if it's sure enough of it.
+  bool events(bool* got, Heard* found)
+  {
+    bool over = false;
+    SPEVENT e;
+    ULONG n = 0;
+    while (SUCCEEDED(ctx->GetEvents(1, &e, &n)) && n == 1)
+    {
+      if (e.eEventId == SPEI_END_SR_STREAM)
+        over = true;
+      else if ((e.eEventId == SPEI_RECOGNITION || e.eEventId == SPEI_FALSE_RECOGNITION) && e.elParamType == SPET_LPARAM_IS_OBJECT &&
+               e.lParam && !*got)
+      {
+        Heard h;
+        if (commandIn(reinterpret_cast<ISpRecoResult*>(e.lParam), &h) && h.id >= 0 && h.confidence >= sureEnough(h))
+        {
+          *found = h;
+          *got = over = true;
+        }
+      }
+      freeEvent(e);
+    }
+    return over;
+  }
+};
 
 void recogniser()
 {
@@ -643,21 +1013,28 @@ void recogniser()
   ISpObjectToken* token = nullptr;
   IUnknown* audio = nullptr;
   ISpRecoContext* ctx = nullptr;
-  ISpRecoGrammar* grammar = nullptr;
+  CommandList commands;
+  g_noEnglish = false;
   HRESULT hr = CoCreateInstance(kClsidInprocReco, nullptr, CLSCTX_ALL, kIidRecognizer, reinterpret_cast<void**>(&reco));
   if (FAILED(hr))
     return fail("no speech recogniser", hr), CoUninitialize();
-  // The default recogniser (Windows' desktop speech recognition) and the default microphone.
-  wchar_t* id = nullptr;
+  // An English recogniser (Windows' desktop speech recognition) and the default microphone. One for another language
+  // would load the list and never hear a word of it.
   if (SUCCEEDED(CoCreateInstance(kClsidTokenCategory, nullptr, CLSCTX_ALL, kIidTokenCategory,
                                  reinterpret_cast<void**>(&cat))) &&
-      SUCCEEDED(cat->SetId(L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Recognizers", FALSE)) &&
-      SUCCEEDED(cat->GetDefaultTokenId(&id)) &&
-      SUCCEEDED(CoCreateInstance(kClsidToken, nullptr, CLSCTX_ALL, kIidToken, reinterpret_cast<void**>(&token))) &&
-      SUCCEEDED(token->SetId(nullptr, id, FALSE)))
+      SUCCEEDED(cat->SetId(L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\Recognizers", FALSE)))
+  {
+    token = englishRecogniser(cat);
+    if (!token)
+    {
+      g_noEnglish = true;
+      fail("Windows has no speech recogniser for English", S_FALSE);
+      release(cat), release(reco);
+      CoUninitialize();
+      return;
+    }
     reco->SetRecognizer(token);
-  if (id)
-    CoTaskMemFree(id);
+  }
   // The microphones Windows offers speech recognition, and the one you picked (if it's still there).
   std::wstring want;
   {
@@ -723,10 +1100,10 @@ void recogniser()
   }
   reco->SetRecoState(SPRST_INACTIVE);
   if (FAILED(hr = reco->CreateRecoContext(&ctx)) || FAILED(hr = ctx->SetNotifyWin32Event()) ||
-      FAILED(hr = ctx->SetInterest(kInterest, kInterest)) || FAILED(hr = ctx->CreateGrammar(1, &grammar)))
+      FAILED(hr = ctx->SetInterest(kInterest, kInterest)) || FAILED(hr = commands.start(ctx)))
   {
     fail("the recogniser wouldn't start", hr);
-    release(grammar), release(ctx), release(audio), release(micToken), release(audioCat), release(token), release(cat),
+    release(commands.grammar), release(ctx), release(audio), release(micToken), release(audioCat), release(token), release(cat),
         release(reco);
     CoUninitialize();
     return;
@@ -736,23 +1113,11 @@ void recogniser()
   ISpRecoGrammar* dictation = nullptr;
   if (g_freeSpeech && SUCCEEDED(ctx->CreateGrammar(2, &dictation)) && FAILED(dictation->LoadDictation(nullptr, SPLO_STATIC)))
     release(dictation);
-  // (kInterest is defined above the function.)
-  SPSTATEHANDLE rules[3] = {};
-  const wchar_t* const kRuleNames[3] = {L"radio", L"person", L"questions"};
-  for (int g = 0; g < 3; ++g)
-    grammar->GetRule(kRuleNames[g], DWORD(g + 1), SPRAF_TopLevel | SPRAF_Active | SPRAF_Dynamic, TRUE, &rules[g]);
-  std::vector<std::wstring> openers[3], closers[3];
-  for (const char* o : kRadioOpeners)
-    openers[0].push_back(widen(o));
-  for (const char* c : kRadioClosers)
-    closers[0].push_back(widen(c));
-  for (int g = 1; g < 3; ++g)
-  {
-    for (const char* o : kPersonOpeners)
-      openers[g].push_back(widen(o));
-    for (const char* c : kPersonClosers)
-      closers[g].push_back(widen(c));
-  }
+  // What free speech takes from the list is looked at a second time (the sound of each result is kept for that).
+  SecondLook again;
+  const bool twice = dictation && token && SUCCEEDED(ctx->SetAudioOptions(SPAO_RETAIN_AUDIO, nullptr, nullptr)) && again.start(token);
+  g_twice = twice;
+  std::vector<Phrase> phrases; // the list as it is
   g_state = 1;
   const HANDLE ev = ctx->GetNotifyEventHandle();
   bool listening = false;
@@ -760,59 +1125,20 @@ void recogniser()
   HRESULT lost = S_OK;    // the microphone went away
   while (!g_quit && SUCCEEDED(lost))
   {
-    std::vector<Phrase> fresh;
     bool rebuild = false;
     {
       std::lock_guard<std::mutex> lock(g_mx);
       if (g_grammarNew)
       {
-        fresh.swap(g_grammar);
+        phrases.swap(g_grammar);
         g_grammarNew = false;
         rebuild = true;
       }
     }
     if (rebuild)
     {
-      grammar->SetRuleState(nullptr, nullptr, SPRS_INACTIVE);
-      for (int g = 0; g < 3; ++g)
-      {
-        grammar->ClearRule(rules[g]);
-        // start -> [opener] -> phrase (carries the command) -> [closer] -> end
-        SPSTATEHANDLE afterOpener = nullptr, afterPhrase = nullptr;
-        grammar->CreateNewState(rules[g], &afterOpener);
-        grammar->CreateNewState(rules[g], &afterPhrase);
-        grammar->AddWordTransition(rules[g], afterOpener, nullptr, nullptr, SPWT_LEXICAL, 1.0f, nullptr);
-        for (const std::wstring& o : openers[g])
-          grammar->AddWordTransition(rules[g], afterOpener, o.c_str(), L" ", SPWT_LEXICAL, 0.5f, nullptr);
-        int added = 0;
-        for (const Phrase& p : fresh)
-          if (p.group == g)
-          {
-            SPPROPERTYINFO prop = {};
-            prop.pszName = L"id";
-            prop.ulId = 1;
-            prop.vValue.vt = VT_I4;
-            prop.vValue.lVal = p.id;
-            if (SUCCEEDED(grammar->AddWordTransition(afterOpener, afterPhrase, p.text.c_str(), L" ", SPWT_LEXICAL,
-                                                     1.0f, &prop)))
-              ++added;
-          }
-        if (!added)
-        {
-          // An empty rule won't commit: a word nobody says, heard as nothing.
-          SPPROPERTYINFO prop = {};
-          prop.pszName = L"id";
-          prop.ulId = 1;
-          prop.vValue.vt = VT_I4;
-          prop.vValue.lVal = -1;
-          grammar->AddWordTransition(afterOpener, afterPhrase, L"xylophone zeppelin quasar", L" ", SPWT_LEXICAL,
-                                     0.01f, &prop);
-        }
-        grammar->AddWordTransition(afterPhrase, nullptr, nullptr, nullptr, SPWT_LEXICAL, 1.0f, nullptr);
-        for (const std::wstring& c : closers[g])
-          grammar->AddWordTransition(afterPhrase, nullptr, c.c_str(), L" ", SPWT_LEXICAL, 0.5f, nullptr);
-      }
-      const HRESULT committed = grammar->Commit(0);
+      again.filled = false; // (filled when it's needed)
+      const HRESULT committed = commands.fill(phrases);
       if (FAILED(committed))
       {
         std::lock_guard<std::mutex> lock(g_mx);
@@ -829,7 +1155,7 @@ void recogniser()
     if (want != listening)
     {
       listening = want;
-      grammar->SetRuleState(nullptr, nullptr, want ? SPRS_ACTIVE : SPRS_INACTIVE);
+      commands.grammar->SetRuleState(nullptr, nullptr, want ? SPRS_ACTIVE : SPRS_INACTIVE);
       if (dictation)
         dictation->SetDictationState(want ? SPRS_ACTIVE : SPRS_INACTIVE);
       const HRESULT set = reco->SetRecoState(want ? SPRST_ACTIVE : SPRST_INACTIVE);
@@ -849,33 +1175,11 @@ void recogniser()
       else if (e.eEventId == SPEI_RECOGNITION && e.elParamType == SPET_LPARAM_IS_OBJECT && e.lParam && !cut)
       {
         ISpRecoResult* r = reinterpret_cast<ISpRecoResult*>(e.lParam);
-        SPPHRASE* ph = nullptr;
-        if (SUCCEEDED(r->GetPhrase(&ph)) && ph)
+        Heard h;
+        if (commandIn(r, &h))
         {
-          Heard h;
-          h.id = ph->ullGrammarID == 2 ? -2 : ph->pProperties ? int(ph->pProperties->vValue.lVal) : -1;
-          h.confidence = ph->Rule.SREngineConfidence;
-          h.level = ph->Rule.Confidence;
-          h.at = GetTickCount64();
-          if (h.id == -2)
-          {
-            // Dictation has no phrase of ours behind it: how sure it is of its words, on average. 1 when it doesn't say.
-            float sum = 0.f;
-            const ULONG n = ph->pElements ? ph->Rule.ulCountOfElements : 0;
-            for (ULONG i = 0; i < n; ++i)
-              sum += ph->pElements[i].SREngineConfidence;
-            if (sum > 0.f)
-              h.confidence = sum / float(n);
-            else if (h.confidence <= 0.f)
-              h.confidence = 1.f;
-          }
-          wchar_t* text = nullptr;
-          if (SUCCEEDED(r->GetText(SP_GETWHOLEPHRASE, SP_GETWHOLEPHRASE, TRUE, &text, nullptr)) && text)
-          {
-            h.text = narrow(text);
-            CoTaskMemFree(text);
-          }
-          CoTaskMemFree(ph);
+          if (twice && (h.id < 0 || h.level < 0))
+            h.second = again.look(r, phrases, &h);
           std::lock_guard<std::mutex> lock(g_mx);
           g_heard.push_back(h);
         }
@@ -896,23 +1200,27 @@ void recogniser()
         g_level = int(e.wParam);
       else if (e.eEventId == SPEI_FALSE_RECOGNITION && !cut)
       {
+        Heard h;
+        ISpRecoResult* r = e.elParamType == SPET_LPARAM_IS_OBJECT ? reinterpret_cast<ISpRecoResult*>(e.lParam) : nullptr;
+        if (!r || !commandIn(r, &h) || h.id < 0 || h.confidence < sureEnough(h))
+        {
+          h = Heard();
+          h.id = -3;
+          if (twice && r)
+            h.second = again.look(r, phrases, &h);
+        }
+        h.at = GetTickCount64();
         std::lock_guard<std::mutex> lock(g_mx);
-        g_heard.push_back({-3, 0.f, -1, "", GetTickCount64()});
+        g_heard.push_back(h);
       }
-      // Free what the event holds (SpClearEvent).
-      if (e.elParamType == SPET_LPARAM_IS_OBJECT || e.elParamType == SPET_LPARAM_IS_TOKEN)
-      {
-        if (e.lParam)
-          reinterpret_cast<IUnknown*>(e.lParam)->Release();
-      }
-      else if ((e.elParamType == SPET_LPARAM_IS_POINTER || e.elParamType == SPET_LPARAM_IS_STRING) && e.lParam)
-        CoTaskMemFree(reinterpret_cast<void*>(e.lParam));
+      freeEvent(e);
     }
   }
   if (FAILED(lost))
     fail("the microphone stopped working", lost, true);
   reco->SetRecoState(SPRST_INACTIVE);
-  release(dictation), release(grammar), release(ctx), release(audio), release(micToken), release(audioCat), release(token),
+  again.stop();
+  release(dictation), release(commands.grammar), release(ctx), release(audio), release(micToken), release(audioCat), release(token),
       release(cat), release(reco);
   if (SUCCEEDED(co))
     CoUninitialize();
@@ -1024,7 +1332,7 @@ bool pttHeld()
     if (padFn()(&pad) && (pad.buttons & g_padButton))
       held = true;
   }
-  held = held && !ui::menuUp();
+  held = held && !ui::menuUp() && !input::screenTaken();
   // Held for 20 s straight: taken for stuck, ignored until it's let go.
   static double s_since = 0;
   static bool s_stuck = false;
@@ -1097,6 +1405,18 @@ std::vector<std::string> keyWords(const std::string& text)
   return out;
 }
 
+// "Road block", as free speech writes it, is a roadblock; "block the road" is traffic.
+std::string asSaid(const std::string& text)
+{
+  std::string t = " " + spoken(text) + " ";
+  for (const auto& w : {std::make_pair(" road block ", " roadblock "), std::make_pair(" k 9 ", " k nine "),
+                        std::make_pair(" k9 ", " k nine "), std::make_pair(" k-9 ", " k nine "), std::make_pair(" code 4 ", " code four "),
+                        std::make_pair(" code 3 ", " code three "), std::make_pair(" code 2 ", " code two ")})
+    for (size_t at; (at = t.find(w.first)) != std::string::npos;)
+      t.replace(at, strlen(w.first), w.second);
+  return t;
+}
+
 // Free speech matched to the phrase list: the phrase sharing the most of its key words with what was said.
 // -1 when nothing comes close.
 // Said to the radio: it starts with a radio word ("dispatch", "control", a ten-code...) or asks for what only
@@ -1104,13 +1424,23 @@ std::vector<std::string> keyWords(const std::string& text)
 // to dispatch, not to them.
 bool radioIntent(const std::string& said)
 {
-  const std::string t = " " + spoken(said) + " ";
-  for (const char* k : {" dispatch ", " control ", " central ", " radio ", " ten ", " all units ", " show me "})
+  const std::string t = asSaid(said);
+  for (const char* k : {" dispatch ", " hey dispatch ", " okay dispatch ", " control ", " central ", " radio ", " ten ", " all units "})
     if (t.find(k) != std::string::npos && t.find(k) < 4)
       return true;
+  // "Show me ten six" is for dispatch, "show me your hands" for the one in front of you: the next word tells.
+  const size_t show = t.find(" show me ");
+  if (show < 4 && show + 9 < t.size())
+  {
+    const std::string next = t.substr(show + 9);
+    if (next.rfind("your ", 0) != 0 && next.rfind("some ", 0) != 0 && next.rfind("the ", 0) != 0)
+      return true;
+  }
   for (const char* k : {" backup ", " back up ", " units ", " unit ", " swat ", " ems ", " ambulance ", " medic ",
                         " tow ", " wrecker ", " transport ", " air support ", " helicopter ", " chopper ", " code three ",
-                        " code four ", " code 3 ", " code 4 ", " shots fired ", " officer down ", " ten four ", " radar "})
+                        " code four ", " code 3 ", " code 4 ", " shots fired ", " officer down ", " ten four ", " radar ",
+                        " spikes ", " spike strip ", " stop sticks ", " roadblock ", " to pit ", " pit maneuver ", " pit authorization ",
+                        " k nine unit ", " canine unit "})
     if (t.find(k) != std::string::npos)
       return true;
   return false;
@@ -1118,11 +1448,20 @@ bool radioIntent(const std::string& said)
 
 int nearest(const std::string& said, std::string* phrase, float* score)
 {
-  const std::vector<std::string> a = keyWords(said);
+  const std::string whole = asSaid(said);
+  const std::vector<std::string> a = keyWords(whole);
   if (a.empty())
     return -1;
+  // "We are code four here": those two words say it all, in whatever short sentence. ("We're not code four" isn't one.)
+  if (whole.find(" code four ") != std::string::npos && wordCount(whole) <= 6)
+  {
+    if (whole.find(" not ") != std::string::npos)
+      return -1;
+    *phrase = "code four";
+    *score = 1.f;
+    return kCode4;
+  }
   const bool radioOnly = radioIntent(said);
-  const std::string whole = " " + spoken(said) + " ";
   int best = -1;
   float bestScore = 0.f;
   for (const Known& k : g_known)
@@ -1222,9 +1561,37 @@ bool listStale(const Ped& t)
   return !g_built || !(t == g_builtFor) || contacts::voiceQuestions(t) != g_questions;
 }
 
-void runRadio(int id)
+// A row of the chase's menu by its name: the first of LABELS it has now.
+bool tacticsRow(std::initializer_list<const char*> labels)
+{
+  ui::Items items;
+  tactics::addRows(items);
+  for (const char* want : labels)
+    for (const ui::Item& it : items)
+      if (!it.header && it.select && it.label == want)
+      {
+        it.select();
+        return true;
+      }
+  return false;
+}
+
+// A line of that menu that only tells you something ("PIT authorized").
+bool tacticsAllowed(const char* label)
+{
+  ui::Items items;
+  tactics::addRows(items);
+  return std::any_of(items.begin(), items.end(), [&](const ui::Item& it) { return it.label == label; });
+}
+
+const std::vector<std::string> kPlateRow = {"Run the plate", "Run the registration"};
+const std::vector<std::string> kNameRow = {"Ask for ID", "Ask for identification"};
+
+// SAID: your words, where they make a difference.
+void runRadio(int id, const std::string& said)
 {
   using backup::Type;
+  const std::string words = asSaid(said);
   switch (Cmd(id))
   {
   case kBackup3: backup::request(Type::Patrol3); break;
@@ -1247,12 +1614,18 @@ void runRadio(int id)
   case kTow: tow::requestLooking(); break;
   case kShots: scene::shotsFired(); break;
   case kLookScene: cases::searchScene(); break;
+  case kBagIt: evidencescene::bag(); break;
+  case kLightOut: evidencescene::light(true); break;
+  case kLightAway: evidencescene::light(false); break;
   case kCallBack: cases::callBack(); break;
   case kNotes: cases::openNotes(); break;
   case kBusy: callouts::setBusy(true); break;
   case kAvailable: callouts::setBusy(false); break;
   case kCode4:
   {
+    // "Code four" itself ends the call you're on, when nobody on it is left. "Units can clear" only sends the units.
+    const bool closed = words.find(" code four ") != std::string::npos && callouts::codeFour();
+    const radio::Answered once(closed); // dispatch has said "code four, back in service"
     const int air = codefour::sign() ? 1 : 0; // four fingers up: Air One goes by itself after that
     if (backup::count() + backup::emsCount() > air) // an ambulance alone too
       backup::dismiss();
@@ -1263,8 +1636,12 @@ void runRadio(int id)
   case kCancel:
     if (backup::count() + backup::emsCount() > 0)
       backup::dismiss();
+    else if (tow::canCancel())
+      tow::cancel();
+    else if (transport::canCancel())
+      transport::cancel();
     else
-      radio::say(core::fmt("Copy %s, disregard.", radio::callsignSpoken().c_str()));
+      radio::say(core::fmt("Copy %s, disregard.", radio::callsignSpoken().c_str()), true);
     break;
   case kDecline:
     if (callouts::pending())
@@ -1273,7 +1650,7 @@ void runRadio(int id)
       core::notify("Dispatch: no call waiting for you.");
     break;
   case kOnScene:
-    radio::say(core::fmt("Copy %s, show you on scene.", radio::callsignSpoken().c_str()));
+    radio::say(core::fmt("Copy %s, show you on scene.", radio::callsignSpoken().c_str()), true);
     break;
   case kAck:
     radio::say("Ten four.", true);
@@ -1303,15 +1680,17 @@ void runRadio(int id)
   }
   case kRunPlate:
   {
-    const Ped who = contacts::voiceTarget();
-    if (!game::exists(who) || !contacts::voiceAction(who, {"Run the registration"}))
-      core::notify("Dispatch: no plate to run. Stop a car or stand by one first.");
+    // Of the one you're talking to, else of the car in front of you.
+    const Ped who = contacts::voiceTarget(), ahead = contacts::interactionTarget();
+    if ((!game::exists(who) || !contacts::voiceAction(who, kPlateRow)) &&
+        (!game::exists(ahead) || !game::inVehicle(ahead) || !contacts::voiceAction(ahead, kPlateRow)))
+      core::notify("Dispatch: no plate to run. Get behind a car or stand by one first.");
     break;
   }
   case kRunName:
   {
     const Ped who = contacts::voiceTarget();
-    if (!game::exists(who) || !contacts::voiceAction(who, {"Ask for identification"}))
+    if (!game::exists(who) || !contacts::voiceAction(who, kNameRow))
       core::notify("Dispatch: no one to run. Face the person first.");
     break;
   }
@@ -1322,6 +1701,31 @@ void runRadio(int id)
       core::notify("Dispatch: no call waiting for you.");
     break;
   case kPursuitUnits: pursuit::requestUnits(); break;
+  // As the rows of the chase's menu do it (where there's none, what those would tell you).
+  case kSpikes:
+    if (!career::refused(careerrules::Kit::Spikes) && !tacticsRow({"Spike strip ahead", "Lay a spike strip here"}))
+      core::notify("Spikes are for a suspect in a vehicle.");
+    break;
+  case kSpikesHere:
+    if (!career::refused(careerrules::Kit::Spikes) && !tacticsRow({"Lay a spike strip here"}))
+      core::notify("Get out to lay a spike strip.");
+    break;
+  case kRoadblock:
+    if (!career::refused(careerrules::Kit::Roadblock) && !tacticsRow({"Roadblock ahead"}))
+      core::notify("A roadblock is for a suspect in a vehicle.");
+    break;
+  case kPit:
+    if (career::refused(careerrules::Kit::Pit) || tacticsRow({"Request PIT authorization"}))
+      break;
+    if (pursuit::active() && tacticsAllowed("PIT authorized"))
+      radio::say(core::fmt("%s, PIT is authorized, use caution.", radio::callsignSpoken().c_str()), true);
+    else
+      core::notify("PIT is for a suspect in a vehicle.");
+    break;
+  case kK9:
+    if (!career::refused(careerrules::Kit::K9))
+      k9::request();
+    break;
   case kDogAfter: k9partner::sendAfter(); break;
   case kDogSniff: k9partner::sniff(); break;
   case kDogStay: k9partner::stay(); break;
@@ -1332,10 +1736,10 @@ void runRadio(int id)
   }
 }
 
-// Said to your dog, not over the radio.
+// Said to your dog, or to yourself (your flashlight, something to bag): not over the radio.
 bool toDog(int id)
 {
-  return id >= kDogAfter && id <= kDogHeel;
+  return (id >= kDogAfter && id <= kDogHeel) || (id >= kBagIt && id <= kLightAway);
 }
 
 // What you've said so far, with someone in front of you: a radio command, or it starts the way one does.
@@ -1374,12 +1778,14 @@ bool rpReply(const std::string& said)
     return false;
   };
   auto pick = [](std::initializer_list<const char*> l) { return std::string(*(l.begin() + core::randInt(0, int(l.size()) - 1))); };
-  hud::heard(said, true);
+  const bool thanks = has({"thank", "thanks", "appreciate"}), check = has({"radio"}) && has({"check"});
+  const bool toPerson = !toRadio && facingSomeone();
+  hud::heard(toPerson || thanks || check ? said : std::string(), toPerson || thanks || check);
   if (toRadio)
     handToRadio();
-  if (toRadio || !facingSomeone())
+  if (!toPerson)
     hud::radio(radio::callsign(), said); // your transmission, on the radio card
-  if (!toRadio && game::exists(g_talkingTo) && !game::dead(g_talkingTo))
+  if (toPerson)
   {
     const int mood = persona::of(g_talkingTo).attitude; // 0 calm, 1 nervous, 2 hostile
     std::string line;
@@ -1410,36 +1816,43 @@ bool rpReply(const std::string& said)
            : mood == 1 ? pick({"I... I don't know.", "Um, I'm not sure what you mean.", "Is that important?", "I'd rather not say."})
                        : pick({"I'm not sure, officer.", "Hmm, I don't really know.", "Can you say that another way?", "I don't think so."});
     else
+      // It may have been an order that wasn't understood: nobody says "sure, officer" and then stands there.
       line = mood == 2 ? pick({"Uh huh.", "Whatever you say.", "Can I go now?", "Is this going to take long?"})
-           : mood == 1 ? pick({"O-okay.", "Alright, officer.", "Sure, sure.", "Okay... yeah."})
-                       : pick({"Okay.", "Sure, officer.", "Alright.", "Understood."});
+           : mood == 1 ? pick({"Um, I'm not sure what you mean.", "Is that important?"})
+                       : pick({"Can you say that another way?", "I'm not sure, officer."});
     radio::pedSay(g_talkingTo, line, true);
     hud::dialogue(persona::name(g_talkingTo), mood, line, said);
     core::log("voice: roleplay to %s, answered \"%s\"", persona::name(g_talkingTo).c_str(), line.c_str());
     return true;
   }
-  // Nobody in front of you: it went out on the radio.
+  // Nobody in front of you: it went out on the radio. What dispatch can't make anything of isn't acknowledged: a "Copy"
+  // to a "code four" that wasn't understood had you wait for something that never came.
   radio::chirp();
   const std::string cs = radio::callsignSpoken();
   std::string line;
-  if (has({"thank", "thanks", "appreciate"}))
+  if (thanks)
     line = pick({"Copy, anytime.", "Anytime.", "Copy that."});
-  else if (has({"radio"}) && has({"check"}))
+  else if (check)
     line = core::fmt("%s, loud and clear.", cs.c_str());
   else
-    line = pick({"Copy.", "Ten four.", "Copy that, standing by.", "Dispatch copies."});
+    line = core::fmt("%s, say again.", cs.c_str());
   if (line.find(cs) == std::string::npos && core::chance(0.5f))
     line = cs + ", " + line;
   radio::say(line, true);
-  core::log("voice: roleplay on the radio, dispatch \"%s\"", line.c_str());
+  core::log("voice: %s on the radio, dispatch \"%s\"", thanks || check ? "roleplay" : "not understood", line.c_str());
   return true;
 }
+
+ULONGLONG g_lastCommand = 0; // when the last one was understood (GetTickCount64)
 
 void carryOut(Heard h)
 {
   const radio::SaidIt said; // your own voice did the talking
   if (h.id == -3)
   {
+    // The breath after a command isn't something you said.
+    if (h.at < g_lastCommand + 1500)
+      return;
     core::log("voice: heard something, but no command");
     hud::heard("", false);
     return;
@@ -1449,8 +1862,18 @@ void carryOut(Heard h)
     // Free speech: matched to the nearest command on the list.
     std::string phrase;
     float score = 0.f;
-    const int id = nearest(h.text, &phrase, &score);
+    int id = nearest(h.text, &phrase, &score);
     const bool unsure = h.level < 0 && h.confidence < g_minConfidence;
+    // For what's costly, words that only come near it have to be clear ones: "were good friends", at 0.02, was "we're good
+    // here" and sent the units away.
+    Heard like;
+    like.id = id;
+    like.text = phrase;
+    if (!unsure && id >= 0 && score < 0.8f && h.confidence < kSureCostly && sureEnough(like) > kSure)
+    {
+      core::log("voice: free speech: not sure enough for \"%s\" (match %.2f, confidence %.2f)", phrase.c_str(), score, h.confidence);
+      id = -1;
+    }
     const std::string said = g_logSpeech ? " \"" + h.text + "\"" : std::string();
     if (unsure)
       core::log("voice: free speech%s not understood (confidence %.2f)", said.c_str(), h.confidence);
@@ -1461,6 +1884,8 @@ void carryOut(Heard h)
     if (unsure)
     {
       hud::heard("", false);
+      if (!facingSomeone() && wordCount(h.text) >= 2)
+        radio::say(core::fmt("%s, say again.", radio::callsignSpoken().c_str()), true);
       return;
     }
     if (id < 0)
@@ -1474,23 +1899,24 @@ void carryOut(Heard h)
     h.level = 0;
   }
   else
-    core::log("voice: heard \"%s\" (command %d, confidence %.2f, level %d)", h.text.c_str(), h.id, h.confidence,
-              h.level);
+    core::log("voice: heard \"%s\" (command %d, confidence %.2f, level %d)%s", h.text.c_str(), h.id, h.confidence,
+              h.level, h.second ? ", on the second look" : "");
   if (h.id < 0 || (h.level < 0 && h.confidence < g_minConfidence))
   {
     hud::heard("", false);
     return;
   }
+  g_lastCommand = h.at;
   hud::heard(h.text, true);
   if (toDog(h.id))
-    return runRadio(h.id);
+    return runRadio(h.id, h.text);
   if (h.id < kRadioCount)
     hud::radio(radio::callsign(), h.text); // your transmission, on the radio card
   if (h.id < kRadioCount)
   {
     handToRadio();
     radio::chirp();
-    runRadio(h.id);
+    runRadio(h.id, h.text);
     return;
   }
   if (!game::exists(g_talkingTo))
@@ -1582,8 +2008,8 @@ void tick(double now)
       g_toldOff = false;
       std::lock_guard<std::mutex> lock(g_mx);
       g_loggedFailure.clear();
-      core::log("voice: ready, microphone: %s, free speech %s (hold %c or the pad's push-to-talk button and speak)",
-                g_micName.c_str(), g_freeSpeech ? "on" : "off", g_key);
+      core::log("voice: ready, microphone: %s, free speech %s%s (hold %c or the pad's push-to-talk button and speak)",
+                g_micName.c_str(), g_freeSpeech ? "on" : "off", g_twice ? " with a second look" : "", g_key);
     }
     else
     {
@@ -1601,8 +2027,9 @@ void tick(double now)
     if (g_state == -1 && !g_toldOff && duty::on() && pttHeld())
     {
       g_toldOff = true;
-      core::notify(g_retry ? "Voice commands: no microphone found. Plug one in, or pick another in Settings."
-                           : "Voice commands are off: Windows' speech recognition isn't available (see lpdfr.log).");
+      core::notify(g_noEnglish ? "Voice commands need Windows' English speech: Windows Settings > Time & language > Speech."
+                   : g_retry   ? "Voice commands: no microphone found. Plug one in, or pick another in Settings."
+                               : "Voice commands are off: Windows' speech recognition isn't available (see lpdfr.log).");
     }
     return;
   }
@@ -1730,6 +2157,51 @@ void setMic(int index)
     g_quit = true;
     g_listen = false;
   }
+}
+
+std::string example()
+{
+  // Every one of these is a phrase of the list.
+  const auto say = [](const char* phrase) { return core::fmt("Try \"%s\"", phrase); };
+  if (callouts::pending())
+    return say("show me en route");
+  const Ped p = contacts::voiceTarget();
+  const bool facing = game::exists(p) && !game::dead(p);
+  if (facing && contacts::isStopped(p))
+  {
+    if (!persona::identified(p))
+      return say("license and registration");
+    if (game::inVehicle(p))
+      return say(contacts::plateRun(p) ? "step out of the vehicle" : "run the plate");
+    return say(contacts::highRisk(p) ? "walk back to me" : "you're free to go"); // (no letting go in a high-risk stop)
+  }
+  if (pursuit::active())
+  {
+    Vehicle heli;
+    if (career::unlocked(careerrules::Kit::Air) && !backup::airUnit(&heli))
+      return say("requesting air support");
+    if (career::unlocked(careerrules::Kit::Spikes) && tacticsAllowed("Spike strip ahead"))
+      return say("I need a spike strip");
+    return say("requesting units for the pursuit");
+  }
+  if (contacts::custodyCount() > 0 && !transport::allTaken())
+    return say("I need a transport");
+  std::string title, where;
+  float away = 0.f;
+  bool code3 = false;
+  const bool scene = callouts::status(&title, &away, &where, &code3) == 3;
+  if (callouts::wrappingUp() || (scene && callouts::suspectsLeft() == 0))
+    return say("code four");
+  if (facing && !contacts::inCustody(p))
+    return say("can I talk to you");
+  const Ped ahead = contacts::interactionTarget();
+  if (!scene && game::exists(ahead) && game::inVehicle(ahead) && !contacts::inCustody(ahead))
+    return say("traffic stop");
+  if (callouts::busy())
+    return say("show me ten eight");
+  if (!scene && backup::count() > 0)
+    return say("units can clear");
+  return say("requesting backup");
 }
 
 bool freeSpeech()

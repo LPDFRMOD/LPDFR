@@ -34,6 +34,8 @@ for tr in lang/*.tsv; do
   mkdir -p "$OUT/mods/lpdfr/lang"
   cp "$tr" "$OUT/mods/lpdfr/lang/"
 done
+mkdir -p "$OUT/mods/lpdfr/cards"
+cp -r cards/. "$OUT/mods/lpdfr/cards/"
 cp "$CACHE/bin/ViceHook.dll" "$CACHE/LICENSE" "$CACHE/NOTICE.md" "$OUT/ViceHook/"
 cp tools/installer/install.ps1 tools/installer/install.bat "$OUT/"
 cp README.md LICENSE "$OUT/"
@@ -44,10 +46,6 @@ for ex in sdk/lpdfr/examples/*/; do
   mkdir -p "$OUT/sdk/lpdfr/examples/$name"
   find "$ex" -maxdepth 1 -type f -exec cp {} "$OUT/sdk/lpdfr/examples/$name/" \;
 done
-# The Bodycam plugin, built, ready to drop into mods\lpdfr\plugins.
-bash sdk/lpdfr/examples/bodycam/build.sh >/dev/null
-mkdir -p "$OUT/plugins"
-cp sdk/lpdfr/examples/bodycam/build/Bodycam.dll "$OUT/plugins/"
 # The C++ example builds against ViceHook's SDK headers: those (and their licence) go with it.
 mkdir -p "$OUT/sdk/vicehook"
 cp -r sdk/vicehook/inc sdk/vicehook/ViceHook.def sdk/vicehook/LICENSE sdk/vicehook/NOTICE.md "$OUT/sdk/vicehook/"

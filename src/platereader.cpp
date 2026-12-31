@@ -10,6 +10,7 @@
 //
 // In career mode it is something you're given once you've made enough stops (career.cpp). lpdfr.ini: plate_reader=0
 // leaves it off, plate_reader_tags=0 leaves out the plate over a car that was just read.
+#include "cards.h"
 #include "carlook.h"
 #include "fleet.h"
 #include "hud.h"
@@ -56,7 +57,7 @@ struct Shown // what a camera's window shows
   platerules::Window w;
   Vehicle car;
   std::string plate, status;
-  hud::PlateCard card; // (its stickers)
+  hud::PlateCard card; // the plate itself: its design and its stickers
 } g_shown[2];
 
 struct Mark
@@ -244,7 +245,7 @@ void announce(Read& r)
   lines.push_back(otherWay(r.car) ? core::fmt("%s, driving the other way.", whereIs(r.car).c_str()) : whereIs(r.car) + ".");
   lines.push_back(r.about);
   lines.push_back(r.parked ? (stolen ? "Nobody is in it. Get out and call a tow truck to recover it." : "Nobody is in it.")
-                  : stolen ? "Pull it over, and expect trouble: this is a felony stop."
+                  : stolen ? "Pull it over, and expect trouble: this is a Code 5 stop."
                            : "Pull it over and check who is driving.");
   hud::report(stolen ? "Plate reader: Stolen car" : "Plate reader: Wanted owner", lines, 10.0, 0xFF5A4AFF);
   // Dispatch confirms it, as they have to before you may act on a reader.
@@ -318,6 +319,8 @@ void read(const Vehicle& v, int side, double now)
     g_shown[side].plate = r->plate;
     g_shown[side].status = r->status;
     g_shown[side].card = plates::card(v, rec.registration == "Valid");
+    g_shown[side].card.design = plates::designOf(v, true);
+    cards::ready(g_shown[side].card);
   }
   // Somebody you've stopped or are after already: you know about their car.
   const bool known = contacts::ownerOf(v).valid() || (driven && (contacts::known(driver) || pursuit::involves(driver)));
@@ -335,8 +338,6 @@ void pointTo(const Vehicle& v, const ui::Plate& pl)
 
 bool inSight(const Vehicle& v, double now)
 {
-  if (g_noSight)
-    return true;
   for (size_t i = 0; i < g_hidden.size();)
   {
     if (now >= g_hidden[i].second)
@@ -346,6 +347,8 @@ bool inSight(const Vehicle& v, double now)
     else
       ++i;
   }
+  if (g_noSight) // (the ones still waiting for their plate are in the list above all the same)
+    return true;
   ++g_looks;
   if (game::clearLos(game::me(), v))
   {
@@ -368,18 +371,24 @@ bool on()
   return g_on;
 }
 
-void start()
+// On with a radar that comes on by itself: nobody asked, so nothing is said about what's still locked.
+void startQuietly()
 {
   if (!g_loaded)
     load();
   g_on = enabled && career::unlocked(careerrules::Kit::PlateReader);
+  if (g_on)
+    g_shown[0] = g_shown[1] = Shown{};
+}
+
+void start()
+{
+  startQuietly();
   if (enabled && !g_on && !g_toldLocked)
   {
     g_toldLocked = true; // (once a shift)
     core::notify("Plate reader: %s", career::unlockText(careerrules::Kit::PlateReader).c_str());
   }
-  if (g_on)
-    g_shown[0] = g_shown[1] = Shown{};
 }
 
 void stop()
@@ -471,6 +480,7 @@ bool windows(wraithart::Reader* out)
     c.month = s.card.month;
     c.year = core::fmt("%02d", s.card.year % 100);
     c.expired = s.card.expired;
+    c.art = cards::can(s.card);
     const double age = now - s.w.at;
     if (s.w.hit == Hit::Clear || age >= std::max(8.0, platerules::holds(s.w.hit)))
       continue;
@@ -484,6 +494,50 @@ bool windows(wraithart::Reader* out)
   return true;
 }
 
+namespace
+{
+// A plate as it is on the car: the picture of its design with its characters, and the year's sticker, red when it has run
+// out. (cards::can has said yes.)
+void design(const hud::PlateCard& c, float x, float y, float w, float h, float aspect, float alpha)
+{
+  if (alpha <= 0.f || !cards::plate(c, x, y, w, h, aspect, alpha))
+    return;
+  const uint32_t a = uint32_t(255.f * std::min(1.f, alpha));
+  const float sw = w * 0.115f, sh = h * 0.19f, sx = x + w * 0.855f, sy = y + h * 0.055f, size = sh * 0.86f;
+  drawRect(sx, sy, sw, sh, (c.expired ? 0xC8342B00u : c.year % 2 ? 0x2F6FD600u : 0x2FA05A00u) | a);
+  drawTextFont(core::fmt("%02d", c.year % 100).c_str(), sx + sw * 0.5f, sy + sh * 0.5f - size * 0.62f, size, 0xFFFFFF00u | a, 1, 1);
+}
+
+const hud::PlateCard& sampleCard(int side)
+{
+  static const hud::PlateCard s_two[2] = {{"AH3 76Y", "", "MAY", 2027, false, "LeonidaFlamingo"}, {"K42 9TB", "", "MAY", 2028, false, "LeonidaOranges"}};
+  return s_two[side];
+}
+bool g_sample = false; // the panel shows those two
+} // namespace
+
+wraithart::Reader sample()
+{
+  wraithart::Reader r = wraithart::sample();
+  for (int side = 0; side < 2; ++side)
+    r.camera[side].art = cards::can(sampleCard(side));
+  g_sample = true;
+  return r;
+}
+
+void designs(const wraithart::Reader& shown, const wraith::Place& panel)
+{
+  const bool two = g_sample;
+  g_sample = false;
+  if (panel.w <= 0.f)
+    return;
+  const float kx = panel.w / wraithart::kReaderW, ky = panel.h / wraithart::kReaderH;
+  for (int side = 0; side < 2; ++side)
+    if (shown.camera[side].art)
+      design(two ? sampleCard(side) : g_shown[side].card, panel.x + wraithart::kPlateX[side] * kx, panel.y + wraithart::kPlateY * ky,
+             wraithart::kPlateW * kx, wraithart::kPlateH * ky, wraith::aspect(), float(shown.camera[side].shown) / 10.f);
+}
+
 // Its panel, on top of the radar's: x and w the radar's, bottom where this one ends. sizing: you're choosing
 // its size, so it shows when it's off too.
 void draw(const Sized& z, float x, float bottom, float w, bool sizing)
@@ -491,7 +545,9 @@ void draw(const Sized& z, float x, float bottom, float w, bool sizing)
   if ((!g_on && !sizing) || hud::cardShowing())
     return; // (a license or a plate you're holding takes this place)
   const double now = core::now();
-  constexpr float headH = 0.026f, winH = 0.066f;
+  // (Taller where there are pictures of the plates: 12 by 6 inches, as they are.)
+  const bool art = !cards::shown("LeonidaOranges").empty();
+  const float headH = 0.026f, plateH = art ? 0.056f : 0.034f, winH = plateH + 0.032f;
   const float y = bottom - headH - winH;
   const bool blink = std::fmod(now, 0.5) < 0.25;
   const bool hit = (platerules::serious(g_shown[0].w.hit) && now - g_shown[0].w.at < 12.0) ||
@@ -513,14 +569,19 @@ void draw(const Sized& z, float x, float bottom, float w, bool sizing)
   for (int side = 0; side < 2; ++side)
   {
     const Shown& s = g_shown[side];
-    const float left = x + cw * float(side) + 0.009f, pw = cw - 0.018f, py = wy + 0.007f, ph = 0.034f;
+    const float left = x + cw * float(side) + 0.009f, pw = cw - 0.018f, py = wy + 0.007f, ph = plateH;
     const bool any = !s.plate.empty(), bad = any && platerules::serious(s.w.hit);
     const bool fresh = any && now - s.w.at < std::max(8.0, platerules::holds(s.w.hit));
     if (bad && fresh)
       z.rect(x + cw * float(side) + 0.003f, wy + 0.003f, cw - 0.006f, winH - 0.006f, blink ? 0x8A1018E0 : 0x2A0508E0);
-    if (any)
+    if (any && cards::can(s.card))
     {
-      // The plate as it is: white, green letters, the orange sun between the halves.
+      const float wide = std::min(pw, ph * 2.f * wraith::aspect());
+      design(s.card, z.X(left + (pw - wide) * 0.5f), z.Y(py), wide * z.k, ph * z.k, wraith::aspect(), fresh ? 1.f : 0.6f);
+    }
+    else if (any)
+    {
+      // No picture for it: white, green letters, the orange sun between the halves.
       z.rect(left, py, pw, ph, fresh ? 0xF7F8F4FF : 0x8C9296FF);
       z.rect(left, py, pw, 0.0035f, fresh ? 0x0B6B45FF : 0x355A4AFF);
       const size_t space = s.plate.find(' ');
@@ -550,6 +611,8 @@ void draw(const Sized& z, float x, float bottom, float w, bool sizing)
 
 void tick(double now)
 {
+  if (!g_loaded) // before the radar is ever on: the menu shows these settings, and saves them both when you change one
+    load();
   if (!duty::on())
     return;
   // A stolen car on its way with the tow truck: it goes back to its owner.
@@ -589,7 +652,7 @@ void tick(double now)
       }
     }
   }
-  const bool hidden = mdt::up() || ui::isOpen();
+  const bool hidden = mdt::up() || ui::isOpen() || input::screenTaken();
   for (size_t i = g_marks.size(); i-- > 0;)
   {
     Mark& m = g_marks[i];

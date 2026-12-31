@@ -3,6 +3,7 @@
 // over; when someone fights or shoots they take them on; in a foot chase they run the suspect down. Settings
 // (Partner) or the radio page brings one; they go home when your shift ends. lpdfr.ini: partner=1.
 #include "arrestscene.h"
+#include "codefive.h"
 #include "police.h"
 #include "radio.h"
 #include "fleet.h"
@@ -198,13 +199,6 @@ template <size_t N> std::string pick(const char* const (&lines)[N])
   return lines[size_t(core::randInt(0, int(N) - 1))];
 }
 
-const char* compassWord(Vector3 from, Vector3 to)
-{
-  static const char* const k[] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
-  const float a = std::atan2(to.x - from.x, to.y - from.y) * 57.2958f; // 0 north, 90 east
-  return k[int(std::fmod(a + 360.f + 22.5f, 360.f) / 45.f) % 8];
-}
-
 void informTick(double now)
 {
   const Ped self = game::me();
@@ -220,15 +214,18 @@ void informTick(double now)
     tell(kMedic, Entity{}, pick({"You're hit! Hang on, I'm getting you a medic.", "You're bleeding, partner. EMS is on the way.",
                                  "Stay with me, I called for a medic."}),
          now, true);
-    backup::request(backup::Type::Ems);
+    if (backup::emsCount() == 0) // (one that's out already comes to you too)
+      backup::request(backup::Type::Ems);
     return;
   }
   // Outnumbered with nobody coming: they call for backup.
   {
-    int armed = int(scene::attackers().size());
+    // (Each once: a gunman of the call who shoots at you is on both lists, and one of them alone was "too many".)
+    std::vector<Ped> armed = scene::attackers();
     for (const Ped& h : callouts::hostiles())
-      armed += game::exists(h) && !game::dead(h) && game::armed(h) ? 1 : 0;
-    if (armed >= 2 && backup::count() == 0 && now >= g_nextBackupCall)
+      if (game::exists(h) && !game::dead(h) && game::armed(h) && std::find(armed.begin(), armed.end(), h) == armed.end())
+        armed.push_back(h);
+    if (armed.size() >= 2 && backup::count() == 0 && now >= g_nextBackupCall)
     {
       g_nextBackupCall = now + 180.0;
       g_told.erase(std::remove_if(g_told.begin(), g_told.end(), [](const std::pair<int, Entity>& t) { return t.first == kBackup; }),
@@ -287,9 +284,9 @@ void informTick(double now)
   else
     g_lastCrime.clear();
 
-  // A runner who just bailed out of the car.
+  // A runner who just bailed out of the car. (Not one who was on foot from the start.)
   for (const Ped& r : pursuit::runnersOnFoot())
-    if (game::exists(r) &&
+    if (game::exists(r) && persona::conduct(r).fledVehicle &&
         tell(kBailed, r, pick({"They're out of the car, they're running!", "Bailout! We've got a runner!", "Driver's on foot!"}), now,
              true))
       return;
@@ -302,6 +299,8 @@ void informTick(double now)
     if (t.valid() && contacts::isStopped(t))
       who = t;
   }
+  if (codefive::working())
+    return; // (one voice gives the orders there)
   if (who.valid() && game::exists(who) && game::dist(game::pos(g_p), game::pos(who)) < 14.f)
   {
     if (!(who == g_stopDriver))
@@ -361,7 +360,7 @@ void informTick(double now)
       return;
     if (inCar && persona::vehicle(game::vehicleOf(who), who).contraband && core::chance(0.6f) &&
         tell(kStash, who, pick({"I can see something stuffed under the passenger seat. Might be worth a search.",
-                                "There's a baggie by the gear stick. Just saying.",
+                                "There's a baggie by the gear shift. Just saying.",
                                 "Back seat's got a bag they keep looking at."}),
              now))
       return;
@@ -486,8 +485,15 @@ void bring()
   bringOne(false);
 }
 
-// Partners who've gone home: they walk off and are taken away once out of sight.
-std::vector<Ped> g_goingHome;
+// Partners who've gone home: they walk off (out of the car first, once it stands still) and are taken away once out of
+// sight.
+struct GoingHome
+{
+  Ped ped;
+  bool walking = false;
+  double next = 0;
+};
+std::vector<GoingHome> g_goingHome;
 
 void sendHome()
 {
@@ -507,20 +513,20 @@ void sendHome()
     }
     else
     {
-      if (game::inVehicle(g_p))
-        game::leaveVehicle(g_p);
-      game::wander(g_p);
-      g_goingHome.push_back(g_p);
+      if (!game::inVehicle(g_p))
+        game::clearTasks(g_p, false); // (a fight or a chase they were in)
+      g_goingHome.push_back({g_p});
     }
   }
   g_p = Ped{};
 }
 
-void goingHomeTick()
+void goingHomeTick(double now)
 {
   for (size_t i = 0; i < g_goingHome.size();)
   {
-    Ped p = g_goingHome[i];
+    GoingHome& h = g_goingHome[i];
+    Ped p = h.ped;
     // (80 m off they went even while you watched them walk away: now only out of your view, or 200 m off.)
     if (!game::exists(p) || !game::inSight(p) || game::distTo(p) > 200.f)
     {
@@ -532,13 +538,31 @@ void goingHomeTick()
       g_goingHome.erase(g_goingHome.begin() + long(i));
       continue;
     }
+    if (now >= h.next && !game::dead(p))
+    {
+      h.next = now + 1.0;
+      // (Told to walk off at once, that took the place of getting out, and they stayed in the seat.)
+      if (game::inVehicle(p))
+      {
+        if (game::speed(game::vehicleOf(p)) < 1.f)
+        {
+          game::leaveVehicle(p);
+          h.next = now + 3.0;
+        }
+      }
+      else if (!h.walking)
+      {
+        h.walking = true;
+        game::wander(p);
+      }
+    }
     ++i;
   }
 }
 
 void tick(double now)
 {
-  goingHomeTick();
+  goingHomeTick(now);
   const bool on = duty::on();
   if (on && !g_wasOnDuty && enabled && !present())
     bring();
@@ -582,7 +606,20 @@ void tick(double now)
   if (g_cuffing.valid() && (!game::exists(g_p) || game::dead(g_p)))
     g_cuffing = Ped{};
   if (!game::exists(g_p))
+  {
+    if (g_p.valid()) // the game took them away: off the map too
+    {
+      const bool fell = g_downAt > 0; // (the coroner or an ambulance has them: another one comes, as below)
+      core::log("partner: gone from the world%s", fell ? " (fallen, taken away)" : "");
+      game::blipRemove(g_blip);
+      game::unclaim(g_p);
+      g_p = Ped{};
+      g_downAt = 0;
+      if (fell && on && enabled)
+        bringOne(true);
+    }
     return;
+  }
   if (game::dead(g_p))
   {
     if (!g_toldDown)
@@ -673,8 +710,9 @@ void tick(double now)
     {
       game::clearTasks(fists, true);
       contacts::stop(fists, false, true); // pinned after swinging at you: high risk
-      game::handsUp(fists, g_p, 15000);
-      contacts::hold(fists, 15.0);
+      contacts::disarm(fists);
+      game::handsUp(fists, g_p, -1);
+      contacts::hold(fists, 1.0);
       persona::conduct(fists).fought = true;
       scene::calmed(fists);
       // Forget who hurt you last, or the next scrape would be put on them again.
@@ -726,7 +764,15 @@ void tick(double now)
     }
     return;
   }
-  // 2. A suspect running on foot: after them; caught, they give up.
+  // The fight is over: they stop shooting. (Standing close to you nothing else told them to, and they went on at someone
+  // who had given up.)
+  if (g_doing == Doing::Fight && !inCar)
+  {
+    if (!arrestscene::busy(g_p))
+      game::clearTasks(g_p, false);
+    g_doing = Doing::Follow, g_retaskAt = now;
+  }
+  // 2. A suspect running on foot: after them; caught, they are cuffed.
   const Ped runner = game::inVehicle(self) ? Ped{} : nearestRunner(120.f);
   if (runner.valid())
   {
@@ -744,11 +790,15 @@ void tick(double now)
       g_cuffUntil = now + 35.0;
       return;
     }
-    if (reach < 2.2f)
+    if (reach < 2.2f && pursuit::forceSurrender(runner))
     {
-      pursuit::forceSurrender(runner);
-      core::notify("Your partner caught %s!", persona::name(runner).c_str());
-      g_doing = Doing::Follow;
+      // They stood there: your partner takes hold of them and cuffs them (they used to walk back to you and leave them).
+      game::clearTasks(g_p, false);
+      contacts::hold(runner, 35.0);
+      const bool played = arrestscene::start(g_p, runner, 0.5);
+      core::log("partner: caught %s, cuffs them%s", game::ref(runner).c_str(), played ? "" : " (without the clips)");
+      g_cuffing = runner;
+      g_cuffUntil = now + 35.0;
       return;
     }
     if (g_doing != Doing::Chase || g_target != runner || now >= g_retaskAt)
@@ -771,24 +821,32 @@ void tick(double now)
       return;
     }
     const float d = game::distTo(g_p);
+    // (A seat the car doesn't have counts as free too.)
+    const bool room = game::seatFree(mine, 0) && game::passengerSeats(mine) != 0;
     if ((d > 40.f || (game::speed(mine) > 6.f && d > 8.f)) && (!game::inSight(g_p) || d > 60.f))
     {
       // Left behind: they catch up off screen (sat in the seat). While you can still see them running for the car
       // they keep running for it.
-      if (game::seatFree(mine, 0))
+      if (room)
         game::seatIn(g_p, mine, 0);
       g_doing = Doing::Ride;
       return;
     }
     if (g_doing != Doing::Ride || now >= g_retaskAt)
     {
-      if (game::seatFree(mine, 0))
+      if (room)
         game::enterVehicle(g_p, mine, 0, d > 8.f ? 2.f : 1.f);
       g_doing = Doing::Ride, g_retaskAt = now + 4.0;
     }
     return;
   }
-  // 4. A car you pulled over: cover its passenger side.
+  // 4. A Code 5 stop: behind cover with a gun on them, like the units (codefive.cpp).
+  if (!inCar && codefive::officer(g_p, contacts::lastVehicle(), false, now))
+  {
+    g_doing = Doing::Cover, g_retaskAt = now + 1.0;
+    return;
+  }
+  // A car you pulled over: cover its passenger side.
   const Ped driver = contacts::stoppedDriverNear(35.f);
   if (driver.valid() && game::inVehicle(driver))
   {
@@ -835,14 +893,18 @@ void tick(double now)
     if (d > 80.f && !game::inSight(g_p))
     {
       // Far behind and out of view: put them somewhere out of sight 15-30 m back and let them run up; next to you
-      // only when there's nowhere hidden.
+      // only when there's nowhere hidden, and not where you're looking.
+      const Vector3 beside = game::offset(self, 1.6f, -2.f, 0.f);
+      float x = 0, y = 0;
       if (fleet::hiddenSpot(&spot))
       {
         game::teleport(g_p, spot);
         game::follow(g_p, self, game::vec(1.5f, -1.5f, 0.f), 3.f);
       }
+      else if (!game::screenPos(beside, &x, &y))
+        game::teleport(g_p, beside);
       else
-        game::teleport(g_p, game::offset(self, 1.6f, -2.f, 0.f));
+        game::follow(g_p, self, game::vec(1.5f, -1.5f, 0.f), 3.f); // (they come on foot meanwhile)
     }
     else if (d > 3.f)
       game::follow(g_p, self, game::vec(1.5f, -1.5f, 0.f), d > 15.f ? 3.f : d > 6.f ? 2.f : 1.f);
@@ -869,14 +931,19 @@ void clear()
 {
   sendHome();
   g_downAt = 0;
-  for (Ped& p : g_goingHome)
-    if (game::exists(p))
+  for (GoingHome& h : g_goingHome)
+    if (Ped& p = h.ped; game::exists(p))
     {
       game::unclaim(p);
       if (game::inSight(p))
       {
+        // In your view they walk on, they don't vanish.
         game::ignoreWorld(p, false);
-        game::release(p); // in your view they walk on, they don't vanish
+        if (!game::dead(p) && !game::inVehicle(p) && !h.walking)
+          game::wander(p);
+        else if (!game::dead(p) && game::inVehicle(p) && game::speed(game::vehicleOf(p)) < 1.f)
+          game::leaveVehicle(p);
+        game::release(p);
       }
       else
         game::removePed(p);

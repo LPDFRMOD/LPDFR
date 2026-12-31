@@ -34,6 +34,8 @@ struct Status
   std::string key;                   // a button to show with the hint or the call (respond...)
 };
 void statusBar(const Status& s);
+std::string shiftLine(); // "VCPD   1 Vice 1   1:24", for a menu that covers the bar ("" off duty)
+float middleTop();       // the middle of the screen's top edge is free from here on (the standard look)
 const char* stateName(State s);
 uint32_t stateColor(State s);
 
@@ -55,8 +57,9 @@ void listening(const std::string& to, int level);
 // What push to talk heard (understood false: it couldn't make it out).
 void heard(const std::string& text, bool understood);
 
-// A notification. Dispatch's go out as radio transmissions, the rest as cards on the right.
-void notify(const std::string& text);
+// A notification, a card on the right. It stays as long as it takes to read, or SECONDS. The same text while it's still
+// up keeps that card there instead of adding another.
+void notify(const std::string& text, double seconds = 0.0);
 
 // A Leonida driver license, as the person hands it over.
 struct IdCard
@@ -65,6 +68,7 @@ struct IdCard
   bool donor = false;
   std::string status;   // "Valid", "Suspended"... (not printed: read through dispatch)
   std::string document; // the card's own number
+  bool safe = false;    // SAFE DRIVER is printed on it (no hint at what dispatch will say)
   std::string until21;  // the day they turn 21, on the card of someone younger
 };
 void idCard(const IdCard& c, double seconds = 10.0);
@@ -85,7 +89,8 @@ bool cardShowing();
 
 // A report: the result of something you did (a search, a breathalyzer, a booking, a K9 sniff, a court case),
 // on a card in the HUD's style: a header with a coloured tag and the title, then the lines. accent 0: picked from
-// the title. One at a time; a new one replaces the last.
+// the title. One at a time; a new one replaces the last. Only a commendation, something unlocked and a promotion wait
+// for each other.
 void report(const std::string& title, const std::vector<std::string>& lines, double seconds = 8.0, uint32_t accent = 0);
 
 // A marker over something in the world you should look at (a patrol event's suspect): a bobbing chevron at the

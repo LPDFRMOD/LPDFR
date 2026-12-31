@@ -286,6 +286,11 @@ bool on()
   return g_on != 0;
 }
 
+void reload()
+{
+  g_on = -1;
+}
+
 bool can(const Vehicle& theirs, std::string* why)
 {
   auto no = [&](const char* text) {

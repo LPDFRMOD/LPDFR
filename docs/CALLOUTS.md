@@ -12,13 +12,13 @@ Both use the same call format.
 
 LPDFR reads its calls in this order. A later section with the same `[id]` replaces an earlier one:
 
-1. LPDFR's built-in calls (35 of them; their ids are listed at the end of this page).
+1. LPDFR's built-in calls (59 of them; their ids are listed at the end of this page).
 2. `mods\lpdfr\callouts.ini`, your own edits.
 3. Every `.ini` in `mods\lpdfr\callouts\`, in alphabetical order (name a pack `zz-...` to load it last).
 4. Calls registered through the API.
 
 To turn off a built-in call, add its section with `enabled=0`. After editing the files, choose
-**Settings → Reload callouts.ini** (or `lpdfr reload` in the ViceHook console). Anything wrong (a key or
+**Settings > Calls and patrol > Reload callouts.ini** (or `lpdfr reload` in the ViceHook console). Anything wrong (a key or
 kind that doesn't exist, a twist that isn't understood, a call left out) is reported in `lpdfr.log` and
 `ViceHook.log` with the file and the line. Save the files as UTF-8.
 
@@ -187,4 +187,6 @@ end)
 suspicious, assault, armed, stolen, warrant, shots, drunk, shoplifter, reckless, dui, hitrun, fight,
 domestic, trespass, racing, officer, burglary, robbery, carjacking, vandalism, noise, panhandler,
 crisis, roadrage, wrongway, asleep, drugdeal, barfight, driveoff, felon, brandishing, getaway,
-harassment, hitrunped, streettakeover
+harassment, hitrunped, streettakeover, pursesnatch, mugging, carbreakin, atm, prowler, squatters,
+metaltheft, fireworks, dumping, kidnap, clerk, gang, parking, crowd, suspended, phonedriver, driveby,
+vanjack, armedrage, wanderer, binfire, rubbishfire, debrisfire, carfire

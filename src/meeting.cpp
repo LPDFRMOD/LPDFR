@@ -11,6 +11,7 @@
 
 #include "affairs.h"
 #include "fleet.h"
+#include "footage.h"
 #include "phone.h"
 #include "radio.h"
 #include "witness.h"
@@ -244,7 +245,9 @@ void letGo()
     {
       const int seconds = std::max(5, int(g.stageAt - g.filmFrom));
       g = Meeting{};
-      return witness::hasVideo(p, affairs::make(iarules::Kind::Gunpoint, game::pos(p), ""), seconds);
+      const iarules::Allegation a = affairs::make(iarules::Kind::Gunpoint, game::pos(p), "");
+      footage::mark(a.id, p, false);
+      return witness::hasVideo(p, a, seconds);
     }
     if (!yours() && !contacts::known(p))
     {
@@ -277,12 +280,13 @@ void giveUp(bool hadGun, double now)
   const Ped p = g.ped;
   phone::drop(p);
   core::log("meeting %s: gives up%s", game::ref(p).c_str(), hadGun ? ", there was a gun" : "");
-  if (hadGun && !contacts::disarm(p))
+  const bool dropped = contacts::disarm(p); // (a gun, or whatever else they came with)
+  if (hadGun && !dropped)
     persona::conduct(p).weaponFound = true; // (in their jacket)
   game::clearTasks(p, !game::ragdoll(p));
   contacts::stop(p, false, true);
-  game::handsUp(p, game::me(), 20000);
-  contacts::hold(p, 20.0);
+  game::handsUp(p, game::me(), -1); // (contacts sees to it that they stay up)
+  contacts::hold(p, 1.0);
   core::notify(!hadGun   ? "They've had enough and put their hands up."
                : g.drawn ? "They've dropped the gun and put their hands up. Cuff them."
                          : "They give up. There's a gun in their jacket: cuff them.");
@@ -833,7 +837,8 @@ End tick(double now)
   if (g.end == End::None && yours())
   {
     core::log("meeting %s: yours to deal with now", game::ref(p).c_str());
-    done(End::Fought, now);
+    // (Someone who came to thank you didn't fight you.)
+    done(hostile() ? End::Fought : g.stage == Stage::Greeted ? End::Friendly : End::Missed, now);
     g.stage = Stage::Going, g.stageAt = now - 60.0;
   }
   if (g.end == End::None)

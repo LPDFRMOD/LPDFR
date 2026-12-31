@@ -658,7 +658,7 @@ inline void lay(Canvas& c, const Stamp& s, float opacity = 1.f)
 }
 
 // ---- The radar ----
-constexpr float kRadarW = 715.f, kRadarH = 230.f, kReaderW = 500.f, kReaderH = 200.f;
+constexpr float kRadarW = 715.f, kRadarH = 230.f;
 constexpr Color kLit{242, 70, 24, 1}, kLitGlow{235, 62, 15, 0.5f}, kUnlit{0, 0, 0, 1}, kWhite{255, 255, 255, 1};
 
 // Both are made in steps of a few thousandths of a second (a frame each): begin(), then more() until it says it's done.
@@ -879,21 +879,11 @@ public:
     for (int side = 0; side < 2; ++side)
     {
       const Camera& a = r.camera[side];
-      const std::string all = a.plate + "|" + a.month + a.year + (a.expired ? "!" : "");
-      if (m_text[side] != all)
+      if (!a.art)
       {
-        m_text[side] = all;
-        m_plate[side] = m_blank;
-        if (side == 0)
-          m_plate[side].x = int(31.5f * s + 0.5f);
-        else
-          m_plate[side].x = int(261.5f * s + 0.5f);
-        m_plate[side].y = int(48.25f * s + 0.5f);
-        letters(m_plate[side].c, a.plate);
-        if (!a.plate.empty())
-          stickers(m_plate[side].c, a);
+        plate(side, a);
+        lay(out, m_plate[side], float(a.shown) / 10.f);
       }
-      lay(out, m_plate[side], float(a.shown) / 10.f);
       const float x = side == 0 ? 135.f : 365.f;
       if (a.lit)
         middle(out, a.word, x, 175.5f, 18, kLit, &kLitGlow);
@@ -905,8 +895,24 @@ public:
   float s = 0.f;
 
 private:
-  static constexpr float kW = 207.f, kH = 103.5f; // a plate's size
+  static constexpr float kW = kPlateW, kH = kPlateH;
   static constexpr Color kGreen{11, 79, 51, 1}, kSun{240, 138, 36, 1};
+
+  // Stamps what's on it, when that's something else than before.
+  void plate(int side, const Camera& a)
+  {
+    const std::string all = a.plate + "|" + a.month + a.year + (a.expired ? "!" : "");
+    if (m_text[side] != all)
+    {
+      m_text[side] = all;
+      m_plate[side] = m_blank;
+      m_plate[side].x = int(kPlateX[side] * s + 0.5f);
+      m_plate[side].y = int(kPlateY * s + 0.5f);
+      letters(m_plate[side].c, a.plate);
+      if (!a.plate.empty())
+        stickers(m_plate[side].c, a);
+    }
+  }
 
   void middle(Canvas& c, const std::string& t, float x, float base, float size, const Color& ink, const Color* glow = nullptr) const
   {

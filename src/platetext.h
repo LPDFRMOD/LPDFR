@@ -30,4 +30,10 @@ inline std::string tidy(const char* raw, int cap = 8)
   }
   return out.find_first_not_of("- ") == std::string::npos ? std::string() : out;
 }
+
+// Eight zeros: what the game has on a car it has only just made. Its real plate comes a moment later.
+inline bool unmade(const std::string& text)
+{
+  return text == "00000000";
+}
 } // namespace platetext

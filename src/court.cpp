@@ -2,15 +2,31 @@
 // minutes later, and you hear how it went: charges dropped, a plea deal, a fine, probation, jail or prison, by
 // how serious the charges are and the person's record. The cases of this game are on the police computer.
 #include "api.h"
+#include "evidence.h"
+#include "evidencepages.h"
+#include "evidencewords.h"
 #include "police.h"
 
 #include <algorithm>
 #include <cctype>
 
+namespace career
+{
+void strongCase(); // (career.cpp) somebody convicted on a strong case
+}
+
 namespace court
 {
 namespace
 {
+// Career mode, with their evidence (evidence.h): how each charge stood when the judge had it, and what came of it.
+struct Point
+{
+  std::string charge;
+  int strength = 0; // 0 to 100 (evidencerules::level says it in a word)
+  bool stands = false;
+  std::string why; // a sentence
+};
 struct Case
 {
   std::string name;
@@ -22,6 +38,10 @@ struct Case
   std::string outcome; // "Sentenced to 18 months in state prison"
   std::string detail;  // the plea, which charges stuck
   bool convicted = false;
+  bool filmed = false; // the arrest is on a body camera
+  int folder = 0;      // the evidence handed in with them (evidence.h)
+  int strength = -1;   // of the whole case, once it was decided on the evidence (-1: it wasn't, or not yet)
+  std::vector<Point> points; // ... and each charge
 };
 std::vector<Case> g_cases;
 int g_convictions = 0;
@@ -68,8 +88,85 @@ std::string months(int m)
   return core::fmt("%d month%s", m, m == 1 ? "" : "s");
 }
 
+void sentence(Case& c, const std::vector<std::string>& stand, const std::string& thrownOut, const std::string& settled = "");
+
+// How serious they are together.
+struct Grave
+{
+  int total = 0, worst = 0;
+};
+Grave grave(const std::vector<std::string>& charges)
+{
+  Grave g;
+  for (const std::string& ch : charges)
+  {
+    const int w = weight(ch);
+    g.total += w;
+    g.worst = std::max(g.worst, w);
+  }
+  return g;
+}
+
+// Career mode: every charge stands or falls with what there is behind it at this moment (what the lab found since the
+// arrest counts too). FALSE: there's no evidence to go by.
+bool onEvidence(Case& c)
+{
+  if (c.folder == 0 || !career::enabled())
+    return false;
+  const std::vector<evidence::Weighed> all = evidence::weighed(c.folder);
+  if (all.empty())
+    return false;
+  c.decided = true;
+  c.strength = evidence::strength(c.folder);
+  std::vector<std::string> stand, out, bogus;
+  std::string log;
+  const Point* best = nullptr;
+  c.points.reserve(all.size());
+  for (const evidence::Weighed& w : all)
+  {
+    const float chance = evidencerules::outChance(w.nothing ? 0 : w.strength, career::investigator());
+    Point p;
+    p.charge = w.charge;
+    p.strength = w.nothing ? 0 : w.strength;
+    p.stands = !w.nothing && core::randFloat(0.f, 1.f) >= chance;
+    p.why = p.stands ? w.held : w.lost;
+    c.points.push_back(p);
+    (p.stands ? stand : out).push_back(p.charge);
+    if (w.nothing)
+      bogus.push_back(p.charge);
+    // What the verdict is about: the most serious one that stands, else the most serious of all.
+    const Point& now = c.points.back();
+    if (!best || (now.stands && !best->stands) || (now.stands == best->stands && weight(now.charge) > weight(best->charge)))
+      best = &now;
+    log += core::fmt("%s%s %d %s", log.empty() ? "" : ", ", w.charge.c_str(), p.strength, p.stands ? "stands" : "out");
+  }
+  core::log("court: %s: on the evidence in folder %d (%d): %s", c.name.c_str(), c.folder, c.strength, log.c_str());
+  evidence::decided(c.folder);
+  if (!bogus.empty())
+    career::bogusCharges(chargelist::names(bogus), severity(bogus) >= 5);
+  if (stand.empty())
+  {
+    c.outcome = "Case thrown out";
+    c.detail = best->why;
+    return true;
+  }
+  std::string lost;
+  if (!out.empty())
+  {
+    const auto first = std::find_if(c.points.begin(), c.points.end(), [](const Point& p) { return !p.stands; });
+    lost = " " + core::fmt("Thrown out: %s.", chargelist::names(out).c_str()) + (out.size() == 1 ? " " + first->why : std::string());
+  }
+  sentence(c, stand, lost, " " + best->why);
+  // (Any warrant is a strong case: this is for the ones you worked for.)
+  if (evidencerules::level(best->strength) >= evidencerules::Level::Strong && evidence::yourWork(c.folder))
+    career::strongCase();
+  return true;
+}
+
 void decide(Case& c)
 {
+  if (onEvidence(c))
+    return;
   c.decided = true;
   // In career mode the judge looks at what there is behind each charge you added.
   const chargelist::Heard heard =
@@ -86,15 +183,8 @@ void decide(Case& c)
     return;
   }
   const std::string thrownOut = heard.out.empty() ? std::string() : " Thrown out, no evidence: " + chargelist::names(heard.out) + ".";
-  int total = 0, worst = 0;
-  for (const std::string& ch : heard.stand)
-  {
-    const int w = weight(ch);
-    total += w;
-    worst = std::max(worst, w);
-  }
-  // Most cases end in a plea; a thin case (one minor charge) may be dropped; a record makes it worse.
-  const int score = worst + (total - worst) / 2 + std::min(c.priors, 4);
+  const int worst = grave(heard.stand).worst;
+  // A thin case (one minor charge) may be dropped.
   int dropChance = heard.stand.size() == 1 && worst <= 2 ? 25 : worst <= 3 ? 8 : 3;
   // Drunk driving: the field test alone is an officer's word, a breath test is a number, and the two together hold.
   if (worst <= 3)
@@ -109,6 +199,8 @@ void decide(Case& c)
       }
   if (career::investigator())
     dropChance /= 2;
+  if (c.filmed) // (hard to argue with)
+    dropChance /= 2;
   if (core::randInt(0, 99) < dropChance)
   {
     c.outcome = "Charges dropped";
@@ -116,6 +208,14 @@ void decide(Case& c)
                                   : "Dismissed at the first hearing.";
     return;
   }
+  sentence(c, heard.stand, thrownOut);
+}
+
+// Most cases end in a plea; a record makes it worse.
+void sentence(Case& c, const std::vector<std::string>& stand, const std::string& thrownOut, const std::string& settled)
+{
+  const Grave g = grave(stand);
+  const int score = g.worst + (g.total - g.worst) / 2 + std::min(c.priors, 4);
   c.convicted = true;
   ++g_convictions;
   const bool plea = core::chance(0.7f);
@@ -133,9 +233,9 @@ void decide(Case& c)
     c.outcome = core::fmt("%d years in state prison", core::randInt(6, 25));
   if (c.priors >= 3 && score >= 5)
     c.outcome += " (habitual offender)";
-  c.detail = plea ? "Pleaded guilty" + std::string(heard.stand.size() > 1 ? " to the main charge, the rest dropped." : ".")
+  c.detail = plea ? "Pleaded guilty" + std::string(stand.size() > 1 ? " to the main charge, the rest dropped." : ".")
                   : "Found guilty at trial.";
-  c.detail += thrownOut;
+  c.detail += settled + thrownOut;
 }
 } // namespace
 
@@ -148,7 +248,7 @@ int severity(const std::vector<std::string>& charges)
 }
 
 void file(const std::string& name, const std::vector<std::string>& charges, int priors,
-          std::vector<chargelist::Proof> proof)
+          std::vector<chargelist::Proof> proof, bool filmed, int folder)
 {
   // Nothing to answer for: released at the station, no case.
   if (charges.empty() || (charges.size() == 1 && charges[0].rfind("No charges", 0) == 0))
@@ -157,6 +257,8 @@ void file(const std::string& name, const std::vector<std::string>& charges, int 
   c.name = name;
   c.charges = charges;
   c.proof = std::move(proof);
+  c.filmed = filmed;
+  c.folder = folder;
   c.priors = priors;
   c.filedAt = core::now();
   c.hearingAt = c.filedAt + core::randFloat(150.f, 360.f);
@@ -167,7 +269,7 @@ void file(const std::string& name, const std::vector<std::string>& charges, int 
     auto old = std::find_if(g_cases.begin(), g_cases.end(), [](const Case& k) { return k.decided; });
     g_cases.erase(old != g_cases.end() ? old : g_cases.begin());
   }
-  core::log("court: case filed against %s, %d charge(s), %d prior(s)", name.c_str(), int(charges.size()), priors);
+  core::log("court: case filed against %s, %d charge(s), %d prior(s)%s", name.c_str(), int(charges.size()), priors, filmed ? ", the arrest is on a body camera" : "");
 }
 
 void tick(double now)
@@ -197,6 +299,151 @@ int convictions()
   return g_convictions;
 }
 
+// ---- "Court cases" ----
+namespace
+{
+std::string chargesText(size_t n)
+{
+  return n == 1 ? std::string("1 charge") : core::fmt("%d charges", int(n));
+}
+
+std::string hearingText(double at)
+{
+  const int s = std::max(0, int(at - core::now()));
+  return s ? core::fmt("Hearing in %d:%02d", s / 60, s % 60) : std::string("The hearing is about to start");
+}
+
+// Career mode: it's decided, or will be, on what's in their folder. Any other case is one row, as it always was.
+bool withEvidence(const Case& c)
+{
+  return !c.points.empty() || (!c.decided && c.folder != 0 && career::enabled() && evidence::folder(c.folder) && !evidence::weighed(c.folder).empty());
+}
+
+// "Pleaded guilty." of "Pleaded guilty. The gun settled it. ..." (the charges say the rest)
+std::string plea(const Case& c)
+{
+  return c.convicted ? c.detail.substr(0, c.detail.find('.') + 1) : std::string("There's no case left without a charge that stands.");
+}
+
+void addRecord(const Case& c, ui::Items& items)
+{
+  if (c.folder != 0 && evidence::folder(c.folder))
+    items.push_back(ui::link("The evidence", "Everything that went to court with them.", [folder = c.folder] { evidencepages::openFolder(folder); }));
+  if (c.priors)
+    items.push_back(ui::info("Prior arrests", [n = c.priors] { return core::fmt("%d", n); }, "A record makes the sentence worse."));
+}
+
+void buildWaiting(const Case& c, ui::Items& items)
+{
+  ui::Item when = ui::info(hearingText(c.hearingAt), [] { return std::string(); }, "You're told how it went as soon as it's over.");
+  when.under = "The judge decides on every charge by itself.";
+  items.push_back(when);
+  const int strength = evidence::strength(c.folder);
+  items.push_back(evidencepages::strengthRow("The case", strength, evidencewords::outlook(strength)));
+  bool any = false;
+  for (const evidence::Item& i : evidence::items(c.folder))
+  {
+    if (i.state != evidence::State::Lab || i.kind == evidence::Kind::Swab)
+      continue;
+    if (!any)
+      any = true, items.push_back(ui::section("Still at the lab"));
+    const bool late = i.labDone > c.hearingAt;
+    ui::Item it = ui::colored(ui::info(i.what, [done = i.labDone] { return evidencewords::clock(done - core::now()); },
+                                       late ? "What the lab finds after the hearing doesn't count any more." : "A match makes the case stronger."),
+                              ui::kAmber);
+    it.icon = evidencewords::icon(i.kind);
+    it.under = late ? "Not back before the hearing" : "Back before the hearing";
+    items.push_back(it);
+  }
+  items.push_back(ui::section("Charges"));
+  for (const evidence::Weighed& w : evidence::weighed(c.folder))
+    items.push_back(evidencepages::chargeRow(w));
+  items.push_back(ui::section("On file"));
+  addRecord(c, items);
+}
+
+void buildHeard(const Case& c, ui::Items& items)
+{
+  ui::Item how = ui::colored(ui::info(c.outcome, [] { return std::string(); }), c.convicted ? ui::kGreen : ui::kAmber);
+  how.under = plea(c);
+  items.push_back(how);
+  for (const bool stands : {true, false})
+  {
+    bool any = false;
+    for (const Point& p : c.points)
+    {
+      if (p.stands != stands)
+        continue;
+      if (!any)
+        any = true, items.push_back(ui::section(stands ? "What stood" : "Thrown out"));
+      const std::string lacked = stands ? std::string() : evidencepages::lacked(c.folder, p.charge);
+      items.push_back(evidencepages::strengthRow(p.charge, p.strength, lacked.empty() ? p.why : p.why + " What would have helped: " + lacked + "."));
+    }
+  }
+  items.push_back(ui::section("On file"));
+  addRecord(c, items);
+}
+
+// (The hearing's time is what tells one from another with the same name.)
+void openCase(const std::string& name, double hearingAt)
+{
+  ui::push({name, [name, hearingAt](ui::Items& items) {
+              const auto c = std::find_if(g_cases.begin(), g_cases.end(), [&](const Case& k) { return k.hearingAt == hearingAt && k.name == name; });
+              if (c == g_cases.end() || !withEvidence(*c))
+              {
+                ui::Item gone = ui::info("This case isn't there any more", [] { return std::string(); });
+                gone.under = "Go back for the others.";
+                items.push_back(gone);
+              }
+              else if (c->decided)
+                buildHeard(*c, items);
+              else
+                buildWaiting(*c, items);
+              if (items.back().header) // (there was nothing more)
+                items.pop_back();
+            }});
+}
+
+ui::Item evidenceRow(const Case& c)
+{
+  const std::function<void()> go = [name = c.name, at = c.hearingAt] { openCase(name, at); };
+  if (c.decided)
+  {
+    ui::Item it = ui::colored(ui::link(c.name, chargelist::names(c.charges) + ".", go), c.convicted ? ui::kGreen : ui::kAmber);
+    it.value = [convicted = c.convicted] { return std::string(convicted ? "Convicted" : "Thrown out"); };
+    it.under = c.convicted ? c.outcome : c.points.size() == 1 ? c.points[0].why : std::string("Not one charge stood");
+    return it;
+  }
+  const int strength = evidence::strength(c.folder);
+  ui::Item it = ui::link(c.name, std::string(evidencewords::outlook(strength)) + ".", go);
+  it.value = [strength] { return std::string(evidencewords::word(strength)); };
+  it.meter = strength;
+  it.under = hearingText(c.hearingAt) + ", " + chargesText(c.charges.size());
+  return it;
+}
+
+ui::Item plainRow(const Case& c)
+{
+  std::string list;
+  for (const std::string& ch : c.charges)
+    list += (list.empty() ? "" : "; ") + ch;
+  const double at = c.hearingAt;
+  const bool decided = c.decided;
+  const std::string outcome = c.outcome;
+  return ui::colored(ui::info(c.name,
+                              [decided, outcome, at] {
+                                if (decided)
+                                  return outcome;
+                                const int s = std::max(0, int(at - core::now()));
+                                return core::fmt("hearing in %d:%02d", s / 60, s % 60);
+                              },
+                              (decided ? c.detail + " " : std::string("Awaiting the hearing. ")) + "Charges: " + list +
+                                  (c.priors ? core::fmt(". %d prior arrest%s.", c.priors, c.priors == 1 ? "" : "s") : std::string(".")) +
+                                  (c.filmed ? " The arrest is on a body camera." : "")),
+                     !decided ? 0u : c.convicted ? ui::kGreen : ui::kAmber);
+}
+} // namespace
+
 void open()
 {
   ui::push({"Court cases", [](ui::Items& items) {
@@ -207,27 +454,23 @@ void open()
                                          "comes up a few minutes later."));
                 return;
               }
-              for (auto it = g_cases.rbegin(); it != g_cases.rend(); ++it)
+              if (std::none_of(g_cases.begin(), g_cases.end(), withEvidence))
               {
-                const Case& c = *it;
-                std::string list;
-                for (const std::string& ch : c.charges)
-                  list += (list.empty() ? "" : "; ") + ch;
-                const double at = c.hearingAt;
-                const bool decided = c.decided;
-                const std::string outcome = c.outcome;
-                items.push_back(ui::colored(
-                    ui::info(c.name,
-                             [decided, outcome, at] {
-                               if (decided)
-                                 return outcome;
-                               const int s = std::max(0, int(at - core::now()));
-                               return core::fmt("hearing in %d:%02d", s / 60, s % 60);
-                             },
-                             (decided ? c.detail + " " : std::string("Awaiting the hearing. ")) + "Charges: " + list +
-                                 (c.priors ? core::fmt(". %d prior arrest%s.", c.priors, c.priors == 1 ? "" : "s")
-                                           : std::string("."))),
-                    !decided ? 0u : c.convicted ? ui::kGreen : ui::kAmber));
+                for (auto it = g_cases.rbegin(); it != g_cases.rend(); ++it)
+                  items.push_back(plainRow(*it));
+                return;
+              }
+              for (const bool heard : {false, true})
+              {
+                bool any = false;
+                for (auto it = g_cases.rbegin(); it != g_cases.rend(); ++it)
+                {
+                  if (it->decided != heard)
+                    continue;
+                  if (!any)
+                    any = true, items.push_back(ui::section(heard ? "Decided" : "Waiting for the hearing"));
+                  items.push_back(withEvidence(*it) ? evidenceRow(*it) : plainRow(*it));
+                }
               }
             }});
 }

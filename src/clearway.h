@@ -11,7 +11,7 @@
 
 namespace clearway
 {
-extern bool enabled; // lpdfr.ini backup_clear_traffic (Settings > World)
+extern bool enabled; // lpdfr.ini backup_clear_traffic (Settings > Lights, traffic and stations)
 void saveSettings();
 // Who asks: what is done is counted apart for each, so each one's line in the log says what was done for it.
 enum Who

@@ -65,11 +65,6 @@ Sign g;
 Offer g_offer;
 bool g_loaded = false, g_enabled = true, g_plain = false, g_asked = false, g_have = false, g_said = false;
 
-bool yes(uint64_t r)
-{
-  return (r & 0xFF) != 0;
-}
-
 void load()
 {
   if (g_loaded)
@@ -407,7 +402,7 @@ bool waits()
 
 std::string hudLine()
 {
-  return on() ? "Signalling Air One: code 4" : "";
+  return on() ? "Signaling Air One: code 4" : "";
 }
 
 bool busy(const Ped& who)
@@ -537,7 +532,7 @@ void tick(double now)
     n.still = game::speed(self) < 0.5f && !busyHands();
     n.side = cuffing::turn(facing(heli) - game::heading(self));
     // Not with a gun out, in the middle of a word, with a menu open, or while someone waits for you in front of you.
-    n.free = can() && !game::armed(self) && !ui::isOpen() && !ui::menuUp() && !radio::asking() && !radio::youTalking() &&
+    n.free = can() && !input::screenTaken() && !game::armed(self) && !ui::isOpen() && !ui::menuUp() && !radio::asking() && !radio::youTalking() &&
              !voice::transmitting() && contacts::stoppedCount() == 0;
   }
   const bool now4 = g_offer.step(n, now);

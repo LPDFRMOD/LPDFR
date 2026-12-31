@@ -1,6 +1,7 @@
 #include "input.h"
 
 #include "game.h"
+#include "navrules.h"
 #include "padhold.h"
 
 #include <algorithm>
@@ -69,6 +70,7 @@ bool g_extraOn = false, g_extraFired = false;
 volatile bool g_down[256] = {};
 volatile LONG g_presses[256] = {};
 double g_repeatAt[256] = {};
+int g_repeats[256] = {}; // how often a held key has gone on by itself
 double g_seenAt[256] = {}; // the last event of each key: a held key goes on sending them
 volatile LONG g_keysDown = 0;
 double g_lastKeyboard = -10;
@@ -103,14 +105,19 @@ std::string g_typed;
 
 Buttons g_padPrev = 0;
 double g_padRepeatAt = 0;
+int g_padRepeats = 0;
+navrules::Tap g_shoulderTaps[2]; // LB, RB
+double g_pagesAt = -10;          // the last frame they were the menu's
+bool g_shoulders = true;         // they can be kept from the game
 // Pad presses as ViceHook reports them (VK_GAMEPAD_A ... as key events, the moment they happen), counted between
 // frames, so a quick tap is never missed at a low frame rate. Used once any have come in.
 volatile LONG g_padTaps[0xDA - 0xC3 + 1] = {};
 volatile LONG g_padEvents = 0;
-constexpr DWORD kVkPadA = 0xC3, kVkPadB = 0xC4, kVkDpadUp = 0xCB, kVkDpadDown = 0xCC, kVkDpadLeft = 0xCD,
+constexpr DWORD kVkPadA = 0xC3, kVkPadB = 0xC4, kVkPadRB = 0xC7, kVkPadLB = 0xC8, kVkDpadUp = 0xCB, kVkDpadDown = 0xCC, kVkDpadLeft = 0xCD,
                 kVkDpadRight = 0xCE;
 int g_stickPrevY = 0, g_stickPrevX = 0;
 double g_stickRepeatAt = 0;
+int g_stickRepeats = 0;
 
 using PadFn = BOOL (*)(VhPad*);
 PadFn padFn()
@@ -143,8 +150,8 @@ bool menuKey(DWORD vk)
   return vk >= '1' && vk <= '5';
 }
 
-// Presses of a key since the last frame (each one counts), or 1 for a held key's repeat.
-int kbCount(int vk, double now, bool repeat)
+// Presses of a key since the last frame (each one counts), or a held key's steps, which come faster the longer it's down.
+int kbCount(int vk, double now, bool* held)
 {
   vk &= 0xFF;
   if (vk == 0)
@@ -152,10 +159,11 @@ int kbCount(int vk, double now, bool repeat)
   const LONG n = InterlockedExchange(&g_presses[vk], 0);
   if (n > 0)
   {
-    g_repeatAt[vk] = now + 0.35;
+    g_repeatAt[vk] = now + navrules::kFirst;
+    g_repeats[vk] = 0;
     return int(std::min<LONG>(n, 8));
   }
-  if (repeat && g_down[vk] && now >= g_repeatAt[vk])
+  if (g_down[vk] && now >= g_repeatAt[vk])
   {
     // Only while it's really still down: a key-up lost to Alt-Tab or the console must not scroll on and on.
     if (!stillDown(vk, now))
@@ -163,8 +171,10 @@ int kbCount(int vk, double now, bool repeat)
       g_down[vk] = false;
       return 0;
     }
-    g_repeatAt[vk] = now + 0.07;
-    return 1;
+    const int n = g_repeats[vk]++;
+    g_repeatAt[vk] = now + navrules::pause(n);
+    *held = true;
+    return navrules::rows(n);
   }
   return 0;
 }
@@ -278,6 +288,34 @@ void watch(Buttons pressed)
       s_told[i] = true;
       core::log("pad: button %04X is LPDFR's now, and the game took it for %s", unsigned(pressed), padhold::kActions[i].name);
     }
+}
+
+// With no modifier a button of LPDFR's may sit on LB or RB by itself: then the two flip nothing.
+bool shouldersFree()
+{
+  return g_modifier || (std::find(std::begin(g_pad), std::end(g_pad), kLB) == std::end(g_pad) &&
+                        std::find(std::begin(g_pad), std::end(g_pad), kRB) == std::end(g_pad));
+}
+
+// LB and RB in this frame, by the pad as it was and is. ALONE: the menu is up, and these are the pad's own presses.
+void shoulders(Buttons b, Buttons was, bool alone, int quickLB, int quickRB, double now)
+{
+  const Buttons bits[] = {kLB, kRB};
+  const int quick[] = {quickLB, quickRB};
+  for (int i = 0; i < 2; ++i)
+  {
+    // (The gas may be down: you're driving.)
+    const bool others = (b & ~(bits[i] | kRT)) != 0;
+    if (g_shoulderTaps[i].tick((b & bits[i]) != 0, alone && !others, quick[i] > 0 && !(was & bits[i]), now))
+      g_nav.turn += i ? 1 : -1;
+  }
+}
+
+// Whatever they are doing now flips nothing.
+void spoilShoulders()
+{
+  for (navrules::Tap& t : g_shoulderTaps)
+    t.was = t.spoiled = true;
 }
 
 // The d-pad, A and B (or some of them) are LPDFR's in this frame.
@@ -412,8 +450,22 @@ void tick(double now, bool menuOpen)
     f = false;
   g_contextHeld = g_extraFired = false;
   g_nav = Nav{};
+  if (screenTaken()) // nothing pressed now is LPDFR's, nor later on
+  {
+    for (volatile LONG& press : g_presses)
+      InterlockedExchange(&press, 0);
+    for (volatile LONG& tap : g_padTaps)
+      InterlockedExchange(&tap, 0);
+    InterlockedExchange(&g_sharedTaps, 0);
+    VhPad pad{};
+    PadFn fn = padFn();
+    g_padPrev = fn && fn(&pad) ? buttonsOf(pad) : 0;
+    spoilShoulders();
+    return;
+  }
   if (g_capture >= 0)
   {
+    spoilShoulders(); // (one of them may be the button you're binding)
     const bool escape = InterlockedExchange(&g_presses[VK_ESCAPE], 0) > 0;
     if (now >= g_captureUntil || escape)
       g_capture = -1;
@@ -467,6 +519,11 @@ void tick(double now, bool menuOpen)
         g_ctx[3] = kbAny = true;
       if (kbPressed(VK_RETURN, now, false))
         g_ctx[2] = kbAny = true;
+      // They're the panel's while it's up: Up isn't your phone then, nor 1 to 5 another weapon.
+      for (int vk : {VK_UP, VK_DOWN, VK_RIGHT, VK_RETURN})
+        blockGameKey(vk);
+      for (int vk : kCtxKeys)
+        blockGameKey(vk);
     }
   }
   else
@@ -489,8 +546,8 @@ void tick(double now, bool menuOpen)
         InterlockedExchange(&g_presses[vk], 0);
         g_repeatAt[vk] = now + 1.0;
       }
-    g_nav.upN = kbCount(VK_UP, now, true) + kbCount(VK_NUMPAD8, now, true);
-    g_nav.downN = kbCount(VK_DOWN, now, true) + kbCount(VK_NUMPAD2, now, true);
+    g_nav.upN = kbCount(VK_UP, now, &g_nav.held) + kbCount(VK_NUMPAD8, now, &g_nav.held);
+    g_nav.downN = kbCount(VK_DOWN, now, &g_nav.held) + kbCount(VK_NUMPAD2, now, &g_nav.held);
     g_nav.up = g_nav.upN > 0;
     g_nav.down = g_nav.downN > 0;
     g_nav.left = kbPressed(VK_LEFT, now, true) | kbPressed(VK_NUMPAD4, now, true);
@@ -541,6 +598,7 @@ void tick(double now, bool menuOpen)
   if (!fn || !fn(&pad))
   {
     g_padPrev = 0;
+    spoilShoulders();
     return;
   }
   // A key held down repeats about every 30 ms after half a second; a missed key-up (focus lost) must not
@@ -555,6 +613,7 @@ void tick(double now, bool menuOpen)
     if ((pressed & kept) && !(pressed & ~kept))
       watch(pressed);
   }
+  shoulders(b, was, !echo && now - g_pagesAt < 0.25 && shouldersFree(), tapsOf(kVkPadLB), tapsOf(kVkPadRB), now);
   if (echo)
     return;
   // Any pad button pressed, a stick pushed or a trigger pulled: you're on the pad (the prompts show its buttons).
@@ -578,15 +637,18 @@ void tick(double now, bool menuOpen)
   auto held = [&](Buttons bit) {
     if (edge(bit))
     {
-      g_padRepeatAt = now + 0.35;
-      return true;
+      g_padRepeatAt = now + navrules::kFirst;
+      g_padRepeats = 0;
+      return 1;
     }
     if ((b & bit) && now >= g_padRepeatAt)
     {
-      g_padRepeatAt = now + 0.08;
-      return true;
+      const int n = g_padRepeats++;
+      g_padRepeatAt = now + navrules::pause(n);
+      g_nav.held = true;
+      return navrules::rows(n);
     }
-    return false;
+    return 0;
   };
 
   const bool modHeld = g_modifier == 0 || (b & g_modifier);
@@ -621,13 +683,16 @@ void tick(double now, bool menuOpen)
       const int n = tapsOf(vk);
       if (n > 0)
       {
-        g_padRepeatAt = now + 0.35;
+        g_padRepeatAt = now + navrules::kFirst;
+        g_padRepeats = 0;
         return n;
       }
       if ((b & bit) && (was & bit) && now >= g_padRepeatAt)
       {
-        g_padRepeatAt = now + 0.08;
-        return 1;
+        const int k = g_padRepeats++;
+        g_padRepeatAt = now + navrules::pause(k);
+        g_nav.held = true;
+        return navrules::rows(k);
       }
       return 0;
     };
@@ -642,9 +707,10 @@ void tick(double now, bool menuOpen)
   }
   else
   {
-    p.up = held(kDpadUp);
-    p.down = held(kDpadDown);
-    p.upN = p.up, p.downN = p.down;
+    p.upN = held(kDpadUp);
+    p.downN = held(kDpadDown);
+    p.up = p.upN > 0;
+    p.down = p.downN > 0;
     p.left = edge(kDpadLeft);
     p.right = edge(kDpadRight);
     p.ok = edge(kA);
@@ -659,15 +725,18 @@ void tick(double now, bool menuOpen)
   {
     if (sy != g_stickPrevY)
     {
-      g_stickRepeatAt = now + 0.35;
+      g_stickRepeatAt = now + navrules::kFirst;
+      g_stickRepeats = 0;
       (sy > 0 ? p.up : p.down) = true;
       ++(sy > 0 ? p.upN : p.downN);
     }
     else if (now >= g_stickRepeatAt)
     {
-      g_stickRepeatAt = now + 0.09;
+      const int n = g_stickRepeats++;
+      g_stickRepeatAt = now + navrules::pause(n);
+      g_nav.held = true;
       (sy > 0 ? p.up : p.down) = true;
-      ++(sy > 0 ? p.upN : p.downN);
+      (sy > 0 ? p.upN : p.downN) += navrules::rows(n);
     }
   }
   if (sx != 0 && sx != g_stickPrevX && !steering)
@@ -675,7 +744,7 @@ void tick(double now, bool menuOpen)
   g_stickPrevY = sy;
   g_stickPrevX = sx;
 
-  if (p.up || p.down || p.left || p.right || p.ok || p.back)
+  if (p.up || p.down || p.left || p.right || p.ok || p.back || g_nav.turn)
   {
     g_device = Device::Pad;
     g_nav.pad = true;
@@ -699,6 +768,7 @@ void reset()
   }
   for (volatile LONG& tap : g_padTaps)
     InterlockedExchange(&tap, 0);
+  InterlockedExchange(&g_sharedTaps, 0);
   InterlockedExchange(&g_keysDown, 0);
   InterlockedExchange(&g_kbTouched, 0);
   for (bool& f : g_fired)
@@ -709,6 +779,7 @@ void reset()
   VhPad pad{};
   PadFn fn = padFn();
   g_padPrev = fn && fn(&pad) ? buttonsOf(pad) : 0; // a button held right now isn't a new press
+  spoilShoulders();
 }
 
 void contextPromptUp()
@@ -849,14 +920,35 @@ std::string promptAdjust()
   return device() == Device::Pad ? "D-pad left/right" : "Left/Right";
 }
 
+std::string promptPages()
+{
+  if (device() != Device::Pad)
+    return "PgUp/PgDn";
+  return g_shoulders && shouldersFree() ? padLabel("LB") + "/" + padLabel("RB") : std::string();
+}
+
 const char* actionName(Action a)
 {
   return kActionNames[int(a)];
 }
 
-void keepPad()
+void keepPad(bool pages)
 {
-  keep(padhold::kAll, true);
+  if (!pages || !shouldersFree())
+    return keep(padhold::kAll, true);
+  // LB is the weapon wheel in the game and RB cover or the handbrake: they flip pages only where they can be kept from it.
+  // (ViceHook 0.31 and newer. By its name: LPDFR loads with an older one too.)
+  using Fn = BOOL (*)(HMODULE, const char*, uint32_t);
+  static Fn fn = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleA("ViceHook.dll"), "holdGamePad"));
+  const bool can = fn && fn(g_module, "LPDFR's menu", kLB | kRB);
+  static int s_said = -1;
+  if (s_said != int(can))
+    core::log("menu: LB and RB %s", can ? "flip its pages" : "stay the game's: ViceHook can't keep them");
+  s_said = can;
+  g_shoulders = can;
+  if (can)
+    g_pagesAt = core::now();
+  keep(padhold::kAll | (can ? padhold::kShoulders : 0u), true);
 }
 
 void setBlockWhileHeld(bool on)
@@ -911,6 +1003,16 @@ std::string contextMoveHint()
     return up + "/" + down.substr(dpad.size());
   // (The D-pad's name last: in front, the whole text would draw as one D-pad.)
   return up.rfind(dpad, 0) == 0 ? down + "/" + up : up + "/" + down;
+}
+
+std::string modifierName()
+{
+  return g_modifier ? padLabel(padButton(g_modifier)->label) : std::string();
+}
+
+std::string padButtonName(const std::string& name, const std::string& def)
+{
+  return padLabel(padButton(parsePad(name, parsePad(def, 0)))->label);
 }
 
 std::string holdLabel()

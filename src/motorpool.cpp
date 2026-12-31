@@ -23,6 +23,7 @@ struct Pattern
   bool hasLook = false;
 };
 std::vector<Pattern> g_models;
+bool g_unread = false; // lpdfr.ini was held by another program: the list in it isn't known yet
 constexpr float kLotRange = 60.f;
 int g_carBlip = 0;
 
@@ -35,6 +36,8 @@ void saveModels()
 {
   core::Ini ini;
   ini.load(iniPath());
+  if (ini.unread)
+    return;
   std::string list;
   for (const Pattern& m : g_models)
     list += (list.empty() ? "" : ",") +
@@ -46,6 +49,8 @@ void saveModels()
 
 bool addModel(uint64_t m, uint64_t look)
 {
+  if (g_unread)
+    motorpool::load(); // (else this one would be written over the others)
   if (!m || g_models.size() >= 8)
     return false;
   for (Pattern& p : g_models)
@@ -182,6 +187,9 @@ void load()
 {
   core::Ini ini;
   ini.load(iniPath());
+  g_unread = ini.unread;
+  if (g_unread)
+    return;
   g_clerkAt = game::vec(ini.getf("motorpool_x", -2614.3f), ini.getf("motorpool_y", -3537.4f),
                         ini.getf("motorpool_z", 9.3f));
   g_models.clear();

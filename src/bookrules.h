@@ -14,7 +14,7 @@ namespace bookrules
 constexpr int kAtOnce = 2;           // officers outside at the same time
 constexpr float kNearest = 9.f, kFarthest = 75.f; // from you, where they may come out
 constexpr float kReach = 2.2f;       // this near they have them by the arm
-constexpr double kWalkIn = 110.0;    // the way in takes this long at the very most
+constexpr double kWalkIn = 110.0;    // the way in shouldn't take longer: after this, out of your sight is enough
 constexpr double kMenuWait = 45.0;   // so long an officer waits while you're still in the menu (their charges)
 
 // A place on foot by the station, for the door.
@@ -47,12 +47,19 @@ inline bool parked(bool onFoot, double still)
   return onFoot || still > 3.0;
 }
 
-// Somebody inside the station as far as you can tell. AFTER: seconds since they set off in; UNSEEN: seconds you haven't seen them.
+// Somebody inside the station as far as you can tell. AFTER: seconds since they set off in; UNSEEN: seconds you haven't seen
+// them. (Never while you look at them, however long it takes.)
 inline bool inside(double after, double unseen, bool atDoor, float fromYou)
 {
   if (after > kWalkIn)
-    return true;
+    return unseen > 0.3;
   return after > 2.0 && unseen > 0.3 && (atDoor || fromYou > 40.f || (unseen > 6.0 && fromYou > 15.f));
+}
+
+// On the way in and not getting anywhere: something else is tried. STILL: seconds since they were last 2 m from here.
+inline bool stuck(double still, float toDoor)
+{
+  return still > 12.0 && toDoor > 3.f;
 }
 
 // Seconds an officer gets to walk this far, before it's done another way.

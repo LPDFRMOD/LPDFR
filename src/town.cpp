@@ -4,11 +4,13 @@
 // investigators, a news crew and onlookers. Kept in mods\lpdfr\town.txt.
 // lpdfr.ini: neighbourhood_memory, hotspots, crime_scenes (1/0), grudges (2 all, 1 nobody comes with a gun, 0 only words), memory_after_minutes (20), scene_after_minutes (30).
 #include "police.h"
+#include "booking.h"
 #include "fleet.h"
 #include "radio.h"
 #include "mdt.h"
 #include "meeting.h"
 #include "townrules.h"
+#include "waitrules.h"
 
 #include <ctime>
 
@@ -288,6 +290,8 @@ void observe(double now)
     {
       if (byYou(o.ped))
         family(o, Memory::KinKilled, 0.6f);
+      else
+        townrules::forget(g_town, o.model, o.first, o.last), g_dirty = true;
     }
     else if (o.custody)
       family(o, Memory::KinJailed, 0.45f);
@@ -375,13 +379,18 @@ bool unseenSpot(Vector3 here, Vector3* out)
   return false;
 }
 
+double betweenVisits()
+{
+  return g_memoryAfter > 0 ? 240.0 : 20.0;
+}
+
 void findVisitor(double now)
 {
   const bool slow = !game::inVehicle(game::me()) || game::speed(game::myVehicle()) < 2.f;
   if (!slow)
     g_slowSince = now;
   std::string going;
-  if (now - g_slowSince < 6.0 || now - g_lastVisit < (g_memoryAfter > 0 ? 240.0 : 20.0) || meeting::on() || ui::isOpen() || mdt::up() ||
+  if (now - g_slowSince < 6.0 || now - g_lastVisit < betweenVisits() || meeting::on() || ui::isOpen() || mdt::up() ||
       callouts::active() || callouts::pending() || callouts::in1099() || contacts::custodyCount() > 0 || scene::gunfight() ||
       scene::fistfight() || ambient::status(&going))
     return;
@@ -409,7 +418,7 @@ void findVisitor(double now)
 }
 
 // How it went, for the next time.
-void visited(meeting::End how, double now)
+void visited(meeting::End how, const Ped& who, double now)
 {
   if (how == meeting::End::None)
     return;
@@ -418,6 +427,21 @@ void visited(meeting::End how, double now)
     g_lastGun = now;
   if (how == meeting::End::Fought)
     g_lastFight = now;
+  if (game::exists(who) && game::dead(who))
+  {
+    // They died of it: nobody who comes again.
+    if (byYou(who))
+    {
+      if (std::find(g_settled.begin(), g_settled.end(), who) == g_settled.end()) // (it may just have been)
+        dossier(who, now); // (their family is told when you part: observe)
+    }
+    else
+    {
+      townrules::forget(g_town, g_visitor.model, g_visitor.first, g_visitor.last);
+      g_dirty = true;
+    }
+    return;
+  }
   for (size_t i = 0; i < g_town.residents.size(); ++i)
   {
     townrules::Resident& r = g_town.residents[i];
@@ -511,12 +535,16 @@ void endAftermath()
   for (Ped& p : g_aftermath.people)
     if (game::exists(p))
     {
+      if (!contacts::known(p) && (transport::carrying(p) || booking::has(p))) // (booked: they're on their way to jail)
+        continue;
       game::unclaim(p);
+      if (contacts::known(p) || pursuit::involves(p)) // (one you stopped or took in is yours, not the scene's)
+        continue;
       const bool seen = game::inSight(p);
       game::release(p);
-      if (!seen && !contacts::known(p))
+      if (!seen)
         game::removePed(p);
-      else if (seen)
+      else
         game::wander(p);
     }
   for (Vehicle& v : g_aftermath.cars)
@@ -695,7 +723,8 @@ void tick(double now)
   static double s_next = 0, s_slow = 0, s_marks = 0, s_last = -100;
   if (!duty::on())
     return;
-  visited(meeting::tick(now), now);
+  const Ped visitor = meeting::with();
+  visited(meeting::tick(now), visitor, now);
   if (now < s_next)
     return;
   s_next = now + 0.5;
@@ -706,6 +735,8 @@ void tick(double now)
     // Nobody starts swinging in the first five minutes of a shift, or comes with a gun in the first fifteen.
     g_lastFight = std::max(g_lastFight, now - meetrules::kFightAgain + 300.0);
     g_lastGun = std::max(g_lastGun, now - meetrules::kGunAgain + 900.0);
+    // Nor does anybody wait at the door for you (13 of 16 shifts began with one within six seconds).
+    g_lastVisit = std::max(g_lastVisit, now - betweenVisits() + waitrules::kFirstVisit);
   }
   s_last = now;
   watch();

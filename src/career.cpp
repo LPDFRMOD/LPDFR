@@ -7,11 +7,15 @@
 // What's held against you and what the board does about it is affairs.cpp's; who saw it and films it, witness.cpp's.
 #include "affairs.h"
 #include "carranks.h"
+#include "evidence.h"
 #include "fleet.h"
+#include "footage.h"
 #include "police.h"
 #include "radio.h"
 #include "careerrules.h"
+#include "threats.h"
 #include "witness.h"
+#include "xpbar.h"
 
 #include <ctime>
 
@@ -31,15 +35,21 @@ struct State
   long long transferAt = 0;
   duty::Stats casual; // done on shifts with career mode off: left out of the career
   std::string department, transferTo;
+  std::string lastDept; // who you worked for last, when it wasn't your own department
 } g;
 bool g_loaded = false, g_unlocks = true;
 bool g_mode = true;       // career mode: your choice when going on duty
 
 duty::Stats g_counted;    // of this casual shift, what's been put in g.casual
-std::vector<std::pair<Ped, double>> g_threats; // hostile or armed lately: force against them is justified
+bool g_deptNoted = false; // who this shift is for has been put in g
+bool g_shiftOwed = false; // a shift began before career.ini could be read: whether it's a casual one is known then
+careerrules::Sheet g_told; // the record as the XP bar knows it
+int g_cases = 0;           // strong cases since then (court.cpp)
+bool g_barKnows = false;   // ... on this shift
 std::vector<std::pair<Ped, int>> g_judged;     // 1 injury counted, 2 death counted
 std::vector<Ped> g_clean;                        // seen unhurt on this shift
 std::vector<std::pair<Ped, double>> g_fresh;   // hurt just now, and when: looked at again before it counts
+std::vector<Ped> g_rightly;                    // hurt with every reason to
 
 struct Figure
 {
@@ -61,16 +71,26 @@ std::wstring path()
   return core::dataDir() + L"career.ini";
 }
 
+void save();
+
 void load()
 {
-  if (g_loaded)
+  static double s_again = 0;
+  if (g_loaded || core::now() < s_again)
     return;
-  g_loaded = true;
-  core::Ini ini;
-  ini.load(core::iniPath());
-  g_unlocks = ini.geti("career_unlocks", 1) != 0;
-  core::Ini c;
+  core::Ini c, ini;
   c.load(path());
+  ini.load(core::iniPath()); // (your record is in there, and whether there are hearings)
+  if (c.unread || ini.unread)
+  {
+    // There, but another program has it: asked for again in a moment. Until then nothing is saved, or a career that starts
+    // at nothing would be written over yours.
+    if (s_again == 0)
+      core::log("career: %s couldn't be read: trying again, and nothing is saved until then", c.unread ? "career.ini" : "lpdfr.ini");
+    s_again = core::now() + 1.0;
+    return;
+  }
+  g_unlocks = ini.geti("career_unlocks", 1) != 0;
   g.bolo = c.geti("bolo", 0), g.assists = c.geti("assists", 0);
   g.bonus = c.geti("bonus", 0), g.penalty = c.geti("penalty", 0);
   g.rankSeen = c.geti("rank_seen", -1);
@@ -79,14 +99,29 @@ void load()
   g.transferShift = c.geti("transfer_shift", -100);
   g.transferAt = std::atoll(c.get("transfer_at", "0").c_str());
   g.department = c.get("department"), g.transferTo = c.get("transfer_to");
+  // (The list of departments to move to had the tow truck in it once. Nobody works there.)
+  if (g.department.rfind("Tow truck", 0) == 0)
+    g.department.clear();
+  if (g.transferTo.rfind("Tow truck", 0) == 0)
+    g.transferTo.clear(), g.transferAt = 0;
+  g.lastDept = c.get("last_department");
   g_mode = c.geti("mode", 1) != 0;
   for (const Figure& f : kFigures)
     g.casual.*(f.stat) = c.geti(f.key, 0);
   affairs::load(ini, c);
+  g_loaded = true;
+  if (g_shiftOwed && !g_mode)
+  {
+    ++g.casual.shifts;
+    save();
+  }
+  g_shiftOwed = false;
 }
 
 void save()
 {
+  if (!g_loaded)
+    return;
   core::Ini c;
   c.load(path());
   c.seti("bolo", g.bolo), c.seti("assists", g.assists);
@@ -95,7 +130,7 @@ void save()
   c.seti("certs", g.certs), c.seti("awards", g.awards), c.seti("unlocked", g.kit);
   c.seti("transfer_shift", g.transferShift);
   c.set("transfer_at", std::to_string(g.transferAt));
-  c.set("department", g.department), c.set("transfer_to", g.transferTo);
+  c.set("department", g.department), c.set("transfer_to", g.transferTo), c.set("last_department", g.lastDept);
   c.seti("mode", g_mode ? 1 : 0);
   for (const Figure& f : kFigures)
     c.seti(f.key, g.casual.*(f.stat));
@@ -163,8 +198,20 @@ std::string carsFrom(int from, int to)
   return out;
 }
 
+// The courses you can take at rank TO and couldn't at rank FROM.
+std::string coursesFrom(const careerrules::Sheet& s, int from, int to)
+{
+  std::string out;
+  for (int i = 0; i < int(Cert::Count); ++i)
+    if (!((g.certs >> i) & 1) && careerrules::eligible(Cert(i), s, to) && !careerrules::eligible(Cert(i), s, from))
+      out += (out.empty() ? "" : ", ") + std::string(careerrules::course(Cert(i)).name);
+  return out;
+}
+
 void foldCasual()
 {
+  if (!g_loaded)
+    return; // (counted once it can be kept)
   const duty::Stats& now = duty::shift();
   bool changed = false;
   for (const Figure& f : kFigures)
@@ -176,6 +223,38 @@ void foldCasual()
   g_counted = now;
   if (changed)
     save();
+}
+
+// The promotion that has come about.
+void promoted(int r)
+{
+  std::vector<std::string> lines = {std::string("You've made ") + careerrules::rank(r).name + "."};
+  if (const std::string cars = carsFrom(g.rankSeen + 1, r); g_unlocks && !cars.empty())
+    lines.push_back(core::fmt("You can now drive: %s.", cars.c_str()));
+  if (const std::string courses = coursesFrom(sheet(), g.rankSeen, r); !courses.empty())
+    lines.push_back(core::fmt("Course open on the Career page: %s.", courses.c_str()));
+  g.rankSeen = r;
+  save();
+  ui::toast("Promotion", lines, 10.0);
+  radio::say(core::fmt("%s, congratulations on making %s.", radio::callsignSpoken().c_str(), careerrules::rank(r).name));
+}
+
+// The XP bar hears where you stand, and what for: whatever the record counts, there is no other way to earn any.
+void tellBar(int r)
+{
+  const careerrules::Sheet s = sheet();
+  const xprules::Standing is{careerrules::xp(s), s.shifts, r, affairs::hold()};
+  if (!g_barKnows)
+  {
+    xprules::Standing was = is;
+    was.rank = std::min(r, g.rankSeen); // (a promotion nobody has told you about, by the shift that has just begun)
+    xpbar::start(was);
+    g_barKnows = true;
+    g_told = s;
+  }
+  xpbar::tell(is, xprules::between(g_told, s, g_cases));
+  g_told = s;
+  g_cases = 0;
 }
 
 void progress()
@@ -213,69 +292,33 @@ void progress()
     gives = k.gives;
   }
   if (opened.size() == 1)
-  {
-    core::notify("Unlocked: %s.", opened[0].c_str());
     ui::toast("Unlocked: " + opened[0], {gives}, 9.0);
-  }
   else if (!opened.empty())
-  {
-    core::notify("Your record unlocked %d things: see Career in the police menu.", int(opened.size()));
     ui::toast("Unlocked", opened, 10.0);
-  }
   const int r = rankNow();
   if (first)
     g.rankSeen = r, changed = true;
-  else if (r > g.rankSeen)
-  {
-    std::vector<std::string> lines = {std::string("You've made ") + careerrules::rank(r).name + "."};
-    if (const std::string cars = carsFrom(g.rankSeen + 1, r); g_unlocks && !cars.empty())
-      lines.push_back(core::fmt("You can now drive: %s.", cars.c_str()));
-    g.rankSeen = r;
-    changed = true;
-    ui::toast("Promotion", lines, 10.0);
-    radio::say(core::fmt("%s, congratulations on making %s.", radio::callsignSpoken().c_str(), careerrules::rank(r).name));
-  }
+  tellBar(r);
   if (changed)
     save();
+  if (r > g.rankSeen && xpbar::reached(r)) // (as the bar rolls over to it)
+    promoted(r);
 }
 
-bool threat(const Ped& p)
-{
-  for (const auto& t : g_threats)
-    if (t.first == p)
-      return true;
-  return false;
-}
-
-// Force that nothing justified: someone you hurt or killed who hadn't been hostile or armed.
+// Force that nothing justified: someone you hurt or killed who was no danger to you or anybody else (threats.cpp).
 void watchForce(double now)
 {
   // Just come on duty (or back from a gap): who's hurt already isn't this shift's doing.
   static double s_last = -100;
   const bool priming = now - s_last > 5.0;
   s_last = now;
-  std::vector<Ped> hostile = callouts::hostiles();
-  for (const auto& list : {pursuit::fighters(), scene::attackers(), scene::brawlers(), dispatch::hostiles()})
-    hostile.insert(hostile.end(), list.begin(), list.end());
   std::vector<Ped> around = game::nearbyPeds(70.f, 48);
-  for (const Ped& p : around)
-    if (game::armed(p))
-      hostile.push_back(p);
-  for (const Ped& p : hostile)
-  {
-    bool had = false;
-    for (auto& t : g_threats)
-      if (t.first == p)
-        t.second = now, had = true;
-    if (!had)
-      g_threats.push_back({p, now});
-  }
-  g_threats.erase(std::remove_if(g_threats.begin(), g_threats.end(),
-                                 [now](const std::pair<Ped, double>& t) { return now - t.second > 60.0; }),
-                  g_threats.end());
   for (const Ped& p : game::casualties(game::pos(game::me()), 70.f))
     around.push_back(p);
   const Vehicle car = game::myVehicle();
+  static Vehicle s_car; // yours, also just after you got out
+  if (game::exists(car))
+    s_car = car;
   if (priming)
     g_clean.clear();
   for (const Ped& p : around)
@@ -301,19 +344,37 @@ void watchForce(double now)
     const bool dead = game::dead(p);
     const int level = dead ? 2 : 1;
     const bool custody = contacts::inCustody(p);
-    const bool justified = !custody && threat(p);
     const bool involved =
         !witness::saw(p) && // (somebody who saw it and stayed isn't one of your suspects)
         (contacts::known(p) || pursuit::involves(p) || pursuit::lost(p) || !callouts::reasonFor(p).empty());
+    const threats::Danger danger = threats::of(p);
+    const auto f = std::find_if(g_fresh.begin(), g_fresh.end(), [&](const auto& e) { return e.first == p; });
+    // (You swung first, and all they did was fight back: that isn't a reason.)
+    const bool started = !involved && threatrules::youStarted(danger.why, f == g_fresh.end() ? -1.0 : f->second, danger.since);
+    const bool rightly = std::find(g_rightly.begin(), g_rightly.end(), p) != g_rightly.end();
+    std::string why; // it's justified
+    if (level > (judged ? *judged : 0))
+    {
+      const Entity killer = dead ? game::killerOf(p) : Entity{};
+      if (!custody && !started && danger.why != threatrules::Why::None)
+        why = threatrules::about(danger.why).text;
+      else if (byCar && !threats::yourDoing(p))
+        why = "it wasn't your driving";
+      else if (game::exists(killer) && !(killer == game::me()) && !(killer == s_car) && !(killer == p) && !byCar)
+        why = "it was " + game::ref(killer) + " who killed them";
+      else if (dead && threatrules::ofTheirWounds(rightly, threats::attackedAgo(now)))
+        why = "they died of what you did when they were a danger";
+    }
+    const bool justified = !why.empty();
     double hurtFor = 0;
     if (!dead && !(judged && *judged >= level))
     {
-      auto f = std::find_if(g_fresh.begin(), g_fresh.end(), [&](const auto& e) { return e.first == p; });
       if (f == g_fresh.end())
       {
         if (g_fresh.size() > 100)
           g_fresh.erase(g_fresh.begin());
         g_fresh.push_back({p, now});
+        footage::saw(footagerules::Seen::Hit, p);
       }
       else
         hurtFor = now - f->second;
@@ -329,7 +390,20 @@ void watchForce(double now)
     if (g_judged.size() > 200)
       g_judged.erase(g_judged.begin());
     if (found == Finding::Settled)
+    {
+      if (!justified)
+        continue;
+      if (!rightly)
+        g_rightly.push_back(p);
+      if (g_rightly.size() > 100)
+        g_rightly.erase(g_rightly.begin());
+      if (priming)
+        continue;
+      core::log("career: %s %s by you, and nothing comes of it: %s", game::ref(p).c_str(), dead ? "killed" : "hurt", why.c_str());
+      if (dead && threatrules::about(danger.why).car && why == threatrules::about(danger.why).text)
+        witness::standsUp(p, why);
       continue;
+    }
     // (The mark of your car or your blows stays on someone: one first seen already marked was hurt before.)
     if (priming || std::find(g_clean.begin(), g_clean.end(), p) == g_clean.end())
       continue;
@@ -350,11 +424,11 @@ void requestTransfer(const std::string& to)
     return core::notify("Not while you're on probation.");
   if (sheet().shifts - g.transferShift < 2)
     return core::notify("Serve two shifts before asking to move again.");
-  if (to == g.department)
+  if (duty::shortName(to) == duty::shortName(g.department))
     return core::notify("That's your department already.");
   g.transferTo = to;
   g.transferAt = wall() + core::randInt(90, 200);
-  core::notify("Transfer request to %s filed.", to.c_str());
+  core::notify("Transfer request to %s filed.", duty::shortName(to).c_str());
   save();
 }
 } // namespace
@@ -367,29 +441,37 @@ void tick(double now)
   s_watch = now + 0.25;
   load();
   if (!g_mode)
-  {
-    static double s_fold = 0;
-    if (now >= s_fold)
-      s_fold = now + 3.0, foldCasual();
-    return;
-  }
+    return foldCasual(); // (at once: closed before it's left out, the game would count it toward your career)
   if (affairs::on())
     watchForce(now);
   affairs::tick(now);
+  if (g_loaded)
+    progress();
   if (now < s_slow)
     return;
   s_slow = now + 3.0;
-  if (g.department.empty() && !affairs::relieved()) // (they've just let you go: the next one takes you on)
-    g.department = duty::department(), save();
-  progress();
+  if (!affairs::relieved()) // (they've just let you go: the next one takes you on)
+  {
+    if (g.department.empty())
+      g.department = duty::department(), save();
+    if (g_loaded && !g_deptNoted) // (once: a transfer during the shift starts the next one there)
+    {
+      g_deptNoted = true;
+      const std::string dept = duty::department(),
+                        other = duty::shortName(dept) == duty::shortName(g.department) ? std::string() : dept;
+      if (other != g.lastDept)
+        g.lastDept = other, save();
+    }
+  }
   if (g.transferAt != 0 && wall() >= g.transferAt)
   {
     g.transferAt = 0;
     if (careerrules::transferApproved(rankNow(), affairs::reprimands(), core::randFloat(0.f, 1.f)))
     {
       g.department = g.transferTo;
+      g.lastDept.clear();
       g.transferShift = sheet().shifts;
-      ui::toast("Transfer approved", {"From your next shift you're with " + g.department + "."}, 10.0);
+      ui::toast("Transfer approved", {"From your next shift you're with " + duty::shortName(g.department) + "."}, 10.0);
     }
     else
       ui::toast("Transfer refused", {"Try again later. A clean record helps."}, 8.0);
@@ -408,8 +490,8 @@ void modeRow(ui::Items& items, std::function<void()> changed)
 {
   load();
   items.push_back(ui::toggle("Career mode", &g_mode,
-                             "On: ranks, certifications, hearings and transfers, and equipment and units that you unlock; this "
-                             "shift counts toward them. Off: just play, with everything open; nothing this shift counts.",
+                             "On: this shift counts, and cars, equipment and units open with your rank and record. Off: "
+                             "everything is open and nothing counts.",
                              [changed] {
                                save();
                                if (changed)
@@ -421,12 +503,15 @@ void shiftStarted()
 {
   load();
   g_counted = duty::Stats{};
+  g_deptNoted = g_barKnows = false;
   affairs::shiftStarted();
   // (Who is hurt is looked at afresh. What's been reported stays reported.)
   g_judged.clear();
   g_clean.clear();
   g_fresh.clear();
-  if (!g_mode)
+  g_rightly.clear();
+  g_shiftOwed = !g_loaded;
+  if (g_loaded && !g_mode)
   {
     ++g.casual.shifts;
     save();
@@ -438,6 +523,9 @@ void shiftEnded()
   load();
   if (!g_mode)
     foldCasual();
+  else if (const int r = rankNow(); g_loaded && g.rankSeen >= 0 && r > g.rankSeen) // (the bar had no chance to get to it)
+    promoted(r);
+  xpbar::clear();
   affairs::shiftEnded();
 }
 
@@ -462,7 +550,8 @@ void assisted(const std::string& unit)
   if (!g_mode)
     return;
   ++g.assists;
-  core::notify("Assist logged: you backed up %s.", unit.c_str());
+  if (!xpbar::on()) // (they've thanked you, and the bar says the rest)
+    core::notify("Assist logged: you backed up %s.", unit.c_str());
   save();
 }
 
@@ -564,7 +653,7 @@ bool standing(std::string* rank, std::string* next, float* part)
   const careerrules::Rank &from = careerrules::rank(r), &to = careerrules::rank(r + 1);
   if (points < to.xp)
   {
-    *next = core::fmt("%d of %d points to %s", points, to.xp, to.name);
+    *next = core::fmt("%d of %d XP to %s", points, to.xp, to.name);
     *part = float(points - from.xp) / float(to.xp - from.xp);
   }
   else
@@ -628,8 +717,20 @@ void recovered()
   load();
   if (!g_mode)
     return;
-  g.bonus += 10;
+  g.bonus += careerrules::kStolenCar;
   save();
+}
+
+// Somebody was convicted, and your evidence was why (court.cpp).
+void strongCase()
+{
+  load();
+  if (!g_mode)
+    return;
+  ++g_cases;
+  g.bonus += xprules::kStrongCase;
+  save();
+  core::log("career: a conviction on a strong case: %d XP", xprules::kStrongCase);
 }
 
 bool has(Cert c)
@@ -668,6 +769,12 @@ std::string homeDepartment()
 {
   load();
   return g_mode ? g.department : std::string();
+}
+
+std::string lastDepartment()
+{
+  load();
+  return g_mode ? g.lastDept : std::string();
 }
 
 int suspendedSeconds()
@@ -748,15 +855,26 @@ void open()
               };
               std::string next = "You hold the top rank.";
               if (r + 1 < careerrules::kRanks)
-                next = core::fmt("Next: %s at %d points and %d shifts (you have %d and %d).",
+                next = core::fmt("Next: %s at %d XP and %d shifts (you have %d and %d).",
                                  careerrules::rank(r + 1).name, careerrules::rank(r + 1).xp,
                                  careerrules::rank(r + 1).shifts, points, s.shifts);
               text("Rank", careerrules::rank(r).name, next, ui::kBlue);
               text("Department", g.department.empty() ? std::string("-") : duty::shortName(g.department),
-                   "Where the go-on-duty page starts you.", 0u);
-              text("Record", core::fmt("%d points", points),
-                   core::fmt("BOLO arrests %d. Assists %d. Reprimands %d.", s.bolo, s.assists, affairs::reprimands()), 0u);
-              affairs::rows(items);
+                   "Your own department, until a transfer. You can work a shift for anyone.", 0u);
+              // What one of each is worth, asked of the sum itself.
+              const auto worth = [](int careerrules::Sheet::* stat) {
+                careerrules::Sheet one;
+                one.*stat = 1;
+                return careerrules::xp(one);
+              };
+              using Sheet = careerrules::Sheet;
+              text("Record", core::fmt("%d XP", points),
+                   core::fmt("XP: arrest %d, call %d, pursuit %d, citation %d, warning %d, stop %d, BOLO arrest %d, assist %d, "
+                             "commendation %d. You have %d BOLO arrests and %d assists.",
+                             worth(&Sheet::arrests), worth(&Sheet::callouts), worth(&Sheet::pursuits), worth(&Sheet::citations),
+                             worth(&Sheet::warnings), worth(&Sheet::stops), worth(&Sheet::bolo), worth(&Sheet::assists),
+                             worth(&Sheet::commendations), s.bolo, s.assists) +
+                       (evidence::used() ? " " + core::fmt("A conviction on evidence you found is worth %d XP.", xprules::kStrongCase) : std::string()), 0u);
               if (g_unlocks)
               {
                 items.push_back(ui::section("Equipment and units"));
@@ -796,7 +914,7 @@ void open()
                 else if (careerrules::eligible(Cert(i), s, r))
                   items.push_back(ui::action(std::string("Take the course: ") + c.name, c.gives, [i] {
                     g.certs |= 1 << i;
-                    g.bonus += 40;
+                    g.bonus += careerrules::kCourse;
                     core::notify("You're certified: %s.", careerrules::course(Cert(i)).name);
                     save();
                   }));
@@ -819,9 +937,10 @@ void open()
               else
               {
                 static int s_dept = 0;
-                std::vector<std::string> names, labels;
-                for (const auto& d : duty::departmentList())
-                  names.push_back(d.first), labels.push_back(duty::shortName(d.first));
+                const std::vector<std::string> names = duty::agencyNames();
+                std::vector<std::string> labels;
+                for (const std::string& d : names)
+                  labels.push_back(duty::shortName(d));
                 if (names.empty())
                   return;
                 s_dept = std::max(0, std::min(int(names.size()) - 1, s_dept));

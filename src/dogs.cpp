@@ -195,7 +195,7 @@ bool bringDown(const Ped& dog, const Ped& who)
   }
   const bool fell = arrestscene::fall(who, dog);
   if (!fell)
-    game::handsUp(who, game::me(), 20000);
+    game::handsUp(who, game::me(), -1);
   letGo(dog);
   if (ready())
   {

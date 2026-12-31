@@ -1,10 +1,12 @@
 // Fires and the fire department. A fire call is an ordinary callout (callouts.cpp: kind=fire), which lights it here:
 // a real one, started as the game starts them (a petrol bomb's blast). The fire department is called from the scene or
-// the radio page: a truck drives in from out of sight, the crew get out, and the fire is put out a bit at a time. On a
+// the police menu: a truck drives in from out of sight, the crew get out, and the fire is put out a bit at a time. On a
 // fire call they wait until the road is closed and people are back. It also comes for fires the game starts itself (a
 // crash, an explosion). A call's fire never goes out by itself: it is relit wherever it dies, and left alone it spreads.
+#include "anim.h"
 #include "clearway.h"
 #include "fleet.h"
+#include "mdt.h"
 #include "offroad.h"
 #include "police.h"
 #include "radio.h"
@@ -64,6 +66,16 @@ float g_best = 1e9f;
 int g_step = 0, g_moved = 0;
 bool g_stand = false; // no fire truck in this game: a stand-in vehicle came
 
+// Down on a knee by the fire: the game's own clips, played as the medics' and the coroner's are. (The scenario they belong
+// to, "kneel, inspect ground", never played on the medics: they stood there.)
+// ambient@scenarios@kneel@inspect@ground@male_a@average@...
+constexpr uint32_t kKneelIn = 0xB925A009u, kKneelBase = 0x6B4DB6F4u;
+constexpr anim::Clip kKneelDown{kKneelIn, 0x5055E0ADu};   // enter_front_rf, 5.0 s: they stand about for the first half
+constexpr anim::Clip kKneelStay{kKneelBase, 0x44E21C90u}; // base, goes round
+int g_kneel = 0;       // 0: they don't, 1: turning to the fire, 2: going down, 3: down
+double g_kneelAt = 0;  // when the next of these begins
+bool g_kneelAsked = false; // the clips are in memory (or asked for)
+
 int firesAt(Vector3 at, float radius)
 {
   return game::has(kFireCount) ? FIRE::GET_NUMBER_OF_FIRES_IN_RANGE(at, radius) : 0;
@@ -94,8 +106,13 @@ bool spared(const Vehicle& v)
 
 void light(Spot& s, double now, bool loud)
 {
-  if (!game::has(kExplosion) || now < s.next || !clearOfPeople(s.at))
+  if (!game::has(kExplosion) || now < s.next)
     return;
+  if (!clearOfPeople(s.at))
+  {
+    s.next = now + 0.5; // (not looked for every frame while somebody stands there)
+    return;
+  }
   s.next = now + 6.0;
   FIRE::ADD_EXPLOSION(s.at, kMolotov, 0.1f, loud ? TRUE : FALSE, FALSE, 0.f);
 }
@@ -176,9 +193,84 @@ void putOut(Vector3 at, float radius)
     FIRE::STOP_FIRE_IN_RANGE(at, radius);
 }
 
+bool kneelReady()
+{
+  g_kneelAsked = true;
+  const bool in = anim::ready(kKneelIn), base = anim::ready(kKneelBase);
+  return in && base;
+}
+
+// The ones at the fire (the driver stays at the wheel).
+std::vector<Ped> atTheFire()
+{
+  std::vector<Ped> out;
+  for (size_t i = 1; i < g_crew.size(); ++i)
+    if (game::exists(g_crew[i]) && !game::dead(g_crew[i]) && !game::inVehicle(g_crew[i]))
+      out.push_back(g_crew[i]);
+  return out;
+}
+
+// They stop where they are and turn to the fire; kneelTick takes them down.
+void kneel(double now)
+{
+  constexpr uint64_t kTurnTo = 0x6780E0C26C46C5C8ull; // TASK_ACHIEVE_HEADING
+  for (const Ped& p : atTheFire())
+  {
+    game::clearTasks(p, false);
+    const Vector3 a = game::pos(p);
+    float to = std::atan2(-(g_target.x - a.x), g_target.y - a.y) * 57.29578f;
+    if (game::has(kTurnTo))
+      TASK::TASK_ACHIEVE_HEADING(p, game::headingToGame(to < 0.f ? to + 360.f : to), 1200);
+  }
+  kneelReady();
+  g_kneel = 1;
+  g_kneelAt = now + 1.2;
+}
+
+void kneelTick(double now)
+{
+  if (g_kneel < 1 || g_kneel > 2 || now < g_kneelAt || !kneelReady())
+    return;
+  anim::How how;
+  int down = 0;
+  const std::vector<Ped> crew = atTheFire();
+  for (const Ped& p : crew)
+    if (g_kneel == 1)
+    {
+      game::standStill(p, -1);
+      how.from = 0.52f, how.in = 0.4f, how.flags = anim::kHoldEnd;
+      anim::play(p, kKneelDown, how);
+    }
+    else
+    {
+      down += anim::playing(p, kKneelDown) ? 1 : 0;
+      how.in = 0.3f, how.flags = anim::kLoop;
+      anim::play(p, kKneelStay, how);
+    }
+  if (g_kneel == 2)
+    core::log("fire: %d of %d firefighters down on a knee", down, int(crew.size()));
+  ++g_kneel;
+  g_kneelAt = now + 2.3;
+}
+
+// On their feet again: done, or let go.
+void kneelEnd()
+{
+  if (g_kneel > 0)
+    for (const Ped& p : g_crew)
+      for (anim::Clip c : {kKneelDown, kKneelStay})
+        anim::stop(p, c);
+  g_kneel = 0;
+}
+
 void putAway()
 {
   game::blipRemove(g_truckBlip);
+  kneelEnd();
+  if (g_kneelAsked)
+    for (uint32_t d : {kKneelIn, kKneelBase})
+      anim::drop(d);
+  g_kneelAsked = false;
   const bool yours = game::exists(g_truck) && (game::myVehicle() == g_truck || contacts::lastVehicle() == g_truck);
   const bool seen = game::exists(g_truck) && game::distTo(g_truck) < 300.f && game::inSight(g_truck);
   for (Ped& p : g_crew)
@@ -200,6 +292,8 @@ void putAway()
   if (game::exists(g_truck))
   {
     elights::keep(g_truck, false);
+    if (!yours)
+      game::siren(g_truck, false); // (let go on its way in, it would wail on)
     if (yours || seen)
       game::release(g_truck);
     else
@@ -400,6 +494,7 @@ void truckTick(double now)
   }
   case Truck::Working:
   {
+    kneelTick(now);
     if (now < g_nextTask)
       break;
     if (g_step == 0 && !g_ready && g_fire && in < kPatience && game::dist(g_spot, g_target) < 25.f)
@@ -431,6 +526,7 @@ void truckTick(double now)
           game::runTo(g_crew[i], at);
       }
       g_step = 1;
+      g_stageAt = now; // (the wait for the road doesn't count as time spent on the fire)
       g_nextTask = now + 7.0;
     }
     else if (g_fire && game::dist(g_spot, g_target) < 25.f && !g_spots.empty())
@@ -440,13 +536,12 @@ void truckTick(double now)
       g_spots.pop_back();
       putOut(at, g_spots.empty() ? 6.f : 2.f);
       if (g_step == 1)
-        for (size_t i = 1; i < g_crew.size(); ++i)
-          game::scenario(g_crew[i], game::scene::kKneelInspectGround);
+        kneel(now);
       ++g_step;
       if (g_spots.empty())
       {
         g_step = 4; // all of it: the last look round
-        g_nextTask = now + 3.0;
+        g_nextTask = now + (g_kneel == 1 ? 6.0 : 3.0); // (a small fire: they are only just going down on a knee)
       }
       else
         g_nextTask = now + 4.0;
@@ -457,8 +552,7 @@ void truckTick(double now)
       static const float kReach[] = {2.f, 5.f, 14.f};
       putOut(g_target, kReach[g_step - 1]);
       if (g_step == 1)
-        for (size_t i = 1; i < g_crew.size(); ++i)
-          game::scenario(g_crew[i], game::scene::kKneelInspectGround);
+        kneel(now);
       ++g_step;
       g_nextTask = now + 5.0;
     }
@@ -479,6 +573,7 @@ void truckTick(double now)
       }
       radio::unit("Fire unit", "Fire is out. We're clearing.");
       core::notify("The fire is out.");
+      kneelEnd();
       for (const Ped& p : g_crew)
         game::clearTasks(p, false);
       for (size_t i = 1; i < g_crew.size(); ++i)
@@ -612,13 +707,30 @@ void request()
   radio::call("I need the fire department at my location.", [] { call(); });
 }
 
+// Something is burning that they could come for: the fire call's, a car near you or the ground around you. Looked at twice
+// a second while the menu is open.
+bool wanted()
+{
+  static double s_next = 0;
+  static bool s_yes = false;
+  const double now = core::now();
+  if (now < s_next && s_next - now < 1.0)
+    return s_yes || g_fire;
+  s_next = now + 0.5;
+  s_yes = firesAt(game::pos(game::me()), 45.f) > 0;
+  for (const Vehicle& v : game::nearbyVehicles(90.f, 40))
+    s_yes = s_yes || onFire(v);
+  return s_yes || g_fire;
+}
+
 void addRows(ui::Items& items)
 {
-  if (sent())
+  if (sent() || !wanted())
     return;
   items.push_back(ui::section("Fire"));
   items.push_back(ui::action("Request the fire department", "A fire truck comes to the fire call, or to a fire near you.", [] {
-    ui::close();
+    if (!mdt::up())
+      ui::close();
     request();
   }));
 }

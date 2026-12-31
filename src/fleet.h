@@ -174,8 +174,13 @@ void inBackground(std::function<void()> job);
 // the police cars it sees in that department's area; you can pick the model and livery in Settings.
 void load(const core::Ini& ini);
 void save(core::Ini& ini);
-// lpdfr.ini's switches (whole_car_presets, backup_builder, drawn_unit_lights) are read again when next needed.
+// lpdfr.ini's switches (whole_car_presets, backup_builder, units_keep_rolling, drawn_unit_lights, copy_my_car) are read
+// again when next needed.
 void reload();
+// LPDFR is put away ("lpdfr off", a reload), after everything else: upkeep isn't called any more, and after a reload the
+// builder never goes on with the job it was in. So a car still hidden while its parts go on (it would stay there unseen for
+// good) and whatever that job had made so far are taken away, crews included. The preview too.
+void clear();
 // Every few seconds on duty: notes what the local police drive.
 void learnTick(double now, const std::string& code);
 // The department's car first (your choice, then the model seen in its area), then the defaults.

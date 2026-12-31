@@ -1,4 +1,4 @@
-// Police computer: the people and vehicles you ran this session, newest first.
+// People and plates you ran: the people and vehicles you ran this session, newest first.
 #include "police.h"
 
 namespace records
@@ -146,7 +146,7 @@ bool car(const Vehicle& v, std::string* value, std::string* detail, bool* flagge
 
 void open()
 {
-  ui::push({"Police computer", [](ui::Items& items) {
+  ui::push({"People and plates you ran", [](ui::Items& items) {
               if (g_entries.empty())
               {
                 items.push_back(ui::info("No checks yet", [] {

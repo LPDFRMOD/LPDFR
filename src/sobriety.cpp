@@ -5,7 +5,10 @@
 // and moved along their side of the clip (as in arrestscene.cpp). In between you're free to walk about and watch.
 //
 //   the test:     Come (both to a place with room), Eyes, Come, Tell, Walk [Lost, Back], Come, Show, Leg [Down, Again]
-//   the breath:   Come, Breath
+//   the breath:   Come, Breath; without the clips (through a car's window, their hands cuffed): Hold
+//   a DNA swab:   Come, Swab (your half of the breath clip, as far as the raised hand); in a car: Hold
+//
+// The breath tester itself, its screen and what's heard of it, is in pbt.cpp.
 #include "sobriety.h"
 
 #include <algorithm>
@@ -15,6 +18,7 @@
 #include "anim.h"
 #include "arrestscene.h"
 #include "fleet.h"
+#include "pbt.h"
 #include "police.h"
 #include "radio.h"
 
@@ -53,6 +57,8 @@ enum class Stage
   Again,
   Close,  // a moment before it's over
   Breath,
+  Swab,
+  Hold,
   Over
 };
 
@@ -69,7 +75,8 @@ struct Test
 {
   Ped who;
   Vehicle car;
-  bool breath = false, on = false;
+  bool breath = false, on = false, plain = false; // (PLAIN: no clips, you just hold it out to them)
+  bool swab = false; // (with BREATH: where they stand, and nobody walks anywhere)
   Stage stage = Stage::Over, then = Stage::Over; // (THEN: after Come)
   State result = State::None;
   std::string why;
@@ -106,7 +113,7 @@ void load()
 
 const char* const kLogStages[] = {"coming", "the eyes", "telling them how to walk", "the walk", "off the line", "coming back",
                                   "showing the one-leg stand", "one leg", "the foot is down", "one leg again", "the end",
-                                  "the breathalyzer", "over"};
+                                  "the breathalyzer", "the swab", "holding it out to them", "over"};
 const char* stageName(Stage s)
 {
   return kLogStages[int(s)];
@@ -354,7 +361,7 @@ void show(bool on)
 void makeThing()
 {
   const int gen = g_gen;
-  const bool breath = g.breath;
+  const bool breath = g.breath && !g.swab; // (the pen is about as thin as a swab)
   fleet::inBackground([gen, breath] {
     const uint64_t key = game::modelKey(breath ? "prop_am_breathalyser_01a" : "prop_am_ped_pen_01a");
     const Ped self = game::me();
@@ -390,7 +397,8 @@ void measure()
   Vector3 hand, head;
   if (!anim::bone(game::me(), "skel_r_hand", &hand) || !anim::bone(g.who, "skel_head", &head))
     return;
-  const Vector3 low = game::pos(g.thing), top = game::offset(g.thing, g.breath ? 0.f : 0.08f, 0.f, g.breath ? 0.127f : 0.f);
+  const bool tester = g.breath && !g.swab;
+  const Vector3 low = game::pos(g.thing), top = game::offset(g.thing, tester ? 0.f : 0.08f, 0.f, tester ? 0.127f : 0.f);
   const At you = seenFrom(g.who, game::me());
   core::log("sobriety: held up: %.2f m from your wrist, %.2f m from their head, its top %.2f m over its middle or foot; the wrist %.2f m over your "
             "middle; you stand %.2f right, %.2f ahead of them, turned %.0f; they face %.0f off",
@@ -443,6 +451,8 @@ void finish(const std::string& why)
   g.on = false;
   g.stage = Stage::Over;
   g.over = core::now();
+  if (g.breath && !g.swab && !why.empty())
+    pbt::away();
   core::log("sobriety %s: %s after %.1f s%s%s%s", game::ref(g.who).c_str(), why.empty() ? "done" : "broken off", g.over - g.since,
             why.empty() ? "" : " during ", why.empty() ? "" : stageName(was), why.empty() ? "" : (": " + why).c_str());
 }
@@ -462,7 +472,7 @@ std::string trouble(double now)
     return "They're gone.";
   if (game::dead(self) || game::inVehicle(self))
     return "You left them.";
-  if (game::inVehicle(g.who))
+  if (game::inVehicle(g.who) && !g.plain)
     return "They got in a vehicle.";
   if (pursuit::involves(g.who) || game::fleeing(g.who))
     return "They're running.";
@@ -474,9 +484,9 @@ std::string trouble(double now)
     if (scene::shootingLately(p) && game::distTo(p) < 60.f)
       return "Someone is shooting.";
   // You may walk about while they do their part, but not away.
-  if (game::distTo(g.who) < 14.f)
+  if (game::distTo(g.who) < (g.plain ? 5.f : 14.f))
     g.awayAt = now;
-  else if (now - g.awayAt > 4.0)
+  else if (now - g.awayAt > (g.plain ? 1.5 : 4.0))
     return "You walked away.";
   return {};
 }
@@ -513,6 +523,7 @@ bool heard(double now)
 
 // ---- Each part ----
 // They go to their place and face you; you step up in front of them.
+void without(bool loaded, double now);
 void coming(double now)
 {
   const Ped self = game::me();
@@ -532,7 +543,12 @@ void coming(double now)
         if (!choose(false))
           return finish("There's no room for it here.");
         g.place.x = them.x, g.place.y = them.y;
-        g.clues = sobrietyrules::clues(g.bac, persona::of(g.who).attitude == 1, g.seed, false);
+        if (g.then != Stage::Show) // (what they've walked already counts)
+        {
+          g.clues = sobrietyrules::clues(g.bac, persona::of(g.who).attitude == 1, g.seed, false);
+          if (g.then == Stage::Tell)
+            g.then = Stage::Show;
+        }
       }
     }
     if (off < 0.55f || late || g.breath || (off < 1.f && in > 6.0))
@@ -589,8 +605,13 @@ void coming(double now)
   if (g.closeAt == 0 && g.there && now - g.thereAt > 4.0 && !g.called)
   {
     g.called = true;
-    core::notify("Walk up to %s to go on with the test.", persona::name(g.who).c_str());
+    if (g.swab)
+      core::notify("Walk up to %s to take the sample.", persona::name(g.who).c_str());
+    else
+      core::notify("Walk up to %s to go on with the test.", persona::name(g.who).c_str());
   }
+  if (g.breath && !clips && in > 12.0)
+    return without(false, now);
   if (in > 60.0 || (g.breath && in > 12.0) || (!clips && in > 15.0))
     clips ? finish("You didn't walk up to them.") : unplayed("the clips didn't load");
 }
@@ -757,19 +778,57 @@ void leg(double now, float dt, bool again)
   to(Stage::Down, now);
 }
 
+constexpr const char* kBlowInto = "Take a deep breath and blow into this until I tell you to stop.";
+constexpr float kPuffFrom = 4.1f, kPuffLate = 5.3f; // of the clip, s: it's at their mouth from 5 to 11
+
+// The clips can't be had: you hold it out to them all the same.
+void without(bool loaded, double now)
+{
+  core::log("sobriety %s: the clips %s: without them", game::ref(g.who).c_str(), loaded ? "don't play" : "didn't load");
+  tidy();
+  const bool told = g.told, spoken = g.spoken;
+  g.plain = true;
+  to(Stage::Hold, now);
+  g.told = told, g.spoken = spoken;
+}
+
+constexpr const char* kOpenUp = "Open your mouth for me. I'm taking a DNA sample.";
+void holding(double now)
+{
+  const double in = now - g.stageAt;
+  if (g.swab)
+  {
+    say(kOpenUp);
+    if (in > 3.0)
+      finish("");
+    return;
+  }
+  say(kBlowInto);
+  pbt::show();
+  if ((g.spoken && in > 1.4) || in > 6.0)
+    pbt::blow(9.f);
+  if (pbt::read() || in > 20.0)
+    finish("");
+}
+
 void breathing(double now, float dt)
 {
   if (!g.begun)
   {
     g.begun = true;
-    say("Take a deep breath and blow into this until I tell you to stop.");
+    say(kBlowInto);
     takeHold();
     begin(g.you, game::me(), kBreathDict, kOfficerClip, kBreathFrom, kBreathFull, 0.4f);
   }
   if (!step(g.you, now, dt))
-    return unplayed("the clips don't play");
+    return without(true, now);
   place(kStand);
   show(g.you.t >= kDeviceOut && g.you.t < kDeviceIn);
+  // Close up on your screen as it comes out. They blow while it's at their mouth, once you've told them to.
+  if (g.you.t >= kDeviceOut)
+    pbt::show();
+  if (g.you.t >= kPuffFrom && (g.spoken || g.you.t >= kPuffLate))
+    pbt::blow(kBreathRead + 1.2f - g.you.t); // (time for a second try; you put it away after 16.6)
   if (g.you.t > 8.f)
     measure();
   if (!g.them.clip.name && g.you.t >= kBlowFrom && g.you.t < kBlowTo)
@@ -779,7 +838,7 @@ void breathing(double now, float dt)
   else if (g.them.clip.name && g.you.t >= kBlowTo)
     letThemStand();
   // It's read: that's the result. You put it away meanwhile.
-  if (g.you.t >= kBreathRead && g.result == State::Busy)
+  if (g.you.t >= kBreathRead && (pbt::read() || g.you.t >= kBreathRead + 1.5f) && g.result == State::Busy)
   {
     g.result = State::Done;
     core::log("sobriety %s: the breathalyzer is read", game::ref(g.who).c_str());
@@ -788,7 +847,62 @@ void breathing(double now, float dt)
     finish("");
 }
 
-bool open(const Ped& who, const Vehicle& car, bool breath)
+// The swab: your hand goes up to their mouth as it does with the tester, stays there for a moment, and that's it.
+constexpr float kSwabRate = 1.25f, kSwabTo = 8.6f;
+void swabbing(double now, float dt)
+{
+  if (!g.begun)
+  {
+    if (game::armed(game::me())) // (it stays where it is: that's yours to put away)
+      return finish("You had a weapon in your hand.");
+    g.begun = true;
+    say(kOpenUp);
+    takeHold();
+    begin(g.you, game::me(), kBreathDict, kOfficerClip, kBreathFrom, kBreathFull, 0.4f, kSwabRate);
+  }
+  if (!step(g.you, now, dt))
+    return without(true, now);
+  place(kStand);
+  show(g.you.t >= kDeviceOut && g.you.t < kSwabTo);
+  if (g.you.t > 7.f)
+    measure();
+  if (g.you.t >= kSwabTo)
+    finish("");
+}
+
+// The tester, for the one who's going to blow. Some don't blow hard enough the first time: the ones who'd rather not most of
+// all, and the drunk ones more than the sober.
+void ready()
+{
+  const uint64_t roll = core::mix64(g.seed ^ uint64_t(int64_t(core::now() * 10.0)));
+  const int odds = persona::of(g.who).attitude == 1 ? 50 : drunk() ? 25 : 8;
+  pbt::begin(g.bac, roll, int((roll >> 8) % 100) < odds);
+}
+
+// Held out to them, without the clips.
+bool openPlain(const Ped& who, bool swab = false)
+{
+  load();
+  const Ped self = game::me();
+  if (g.on || !game::exists(who) || game::dead(who) || game::inVehicle(self) || game::ragdoll(who) || game::knockedOut(who) || game::distTo(who) > 5.f)
+    return false;
+  ++g_gen;
+  g = Test();
+  g.who = who;
+  g.breath = g.plain = g.on = true;
+  g.bac = persona::of(who).bac;
+  g.seed = core::mix64(who.a ^ core::mix64(who.b));
+  g.since = g.stageAt = g.awayAt = core::now();
+  g.result = State::Busy;
+  g.stage = Stage::Hold;
+  g.swab = swab;
+  if (!swab)
+    ready();
+  core::log("sobriety %s: %s, held out to them", game::ref(who).c_str(), swab ? "a swab" : "the breathalyzer");
+  return true;
+}
+
+bool open(const Ped& who, const Vehicle& car, bool breath, bool swab = false)
 {
   load();
   const Ped self = game::me();
@@ -801,7 +915,7 @@ bool open(const Ped& who, const Vehicle& car, bool breath)
     why = logOnly("you're at it already");
   else if (game::inVehicle(who) || game::inVehicle(self))
     why = logOnly("in a vehicle");
-  else if (game::cuffed(who))
+  else if (game::cuffed(who) && !swab)
     why = logOnly("they're cuffed");
   else if (arrestscene::busy(self) || arrestscene::busy(who))
     why = logOnly("your hands are on someone");
@@ -816,6 +930,7 @@ bool open(const Ped& who, const Vehicle& car, bool breath)
     g.who = who;
     g.car = car;
     g.breath = breath;
+    g.swab = swab;
     g.bac = persona::of(who).bac;
     g.seed = core::mix64(who.a ^ core::mix64(who.b));
     g.since = g.stageAt = g.awayAt = core::now();
@@ -833,16 +948,18 @@ bool open(const Ped& who, const Vehicle& car, bool breath)
   }
   if (*why)
   {
-    core::log("sobriety %s: %s not played: %s", game::ref(who).c_str(), breath ? "the breathalyzer is" : "the test is", why);
+    core::log("sobriety %s: %s not played: %s", game::ref(who).c_str(), swab ? "the swab is" : breath ? "the breathalyzer is" : "the test is", why);
     return false;
   }
   g.clues = sobrietyrules::clues(g.bac, persona::of(who).attitude == 1, g.seed, breath || g.line);
   g.on = true;
   g.result = State::Busy;
   g.stage = Stage::Come;
-  g.then = breath ? Stage::Breath : Stage::Eyes;
+  g.then = swab ? Stage::Swab : breath ? Stage::Breath : Stage::Eyes;
   wantAll(breath);
   makeThing();
+  if (breath && !swab)
+    ready();
   return true;
 }
 } // namespace
@@ -859,6 +976,16 @@ bool start(const Ped& who, const Vehicle& car)
 bool breath(const Ped& who)
 {
   return open(who, Vehicle{}, true);
+}
+
+bool holdOut(const Ped& who)
+{
+  return openPlain(who);
+}
+
+bool swab(const Ped& who)
+{
+  return open(who, Vehicle{}, true, true) || openPlain(who, true);
 }
 
 Clues clues(const Ped& who)
@@ -898,6 +1025,8 @@ std::string hudLine()
 {
   if (!g.on)
     return {};
+  if (g.swab)
+    return "Taking a DNA sample";
   if (g.breath)
     return "Breathalyzer";
   switch (g.stage == Stage::Come ? g.then : g.stage)
@@ -940,6 +1069,7 @@ void tick(double now)
 {
   const float dt = float(std::max(0.0, std::min(0.1, now - g_last)));
   g_last = now;
+  pbt::tick(now);
   g_swaying.erase(std::remove_if(g_swaying.begin(), g_swaying.end(), [](const Ped& p) { return !game::exists(p); }), g_swaying.end());
   if (now >= g_nextSway)
   {
@@ -961,7 +1091,10 @@ void tick(double now)
     return;
   }
   if (const std::string bad = trouble(now); !bad.empty())
+  {
+    pbt::away();
     return finish(g.result == State::Done ? std::string() : bad); // (the breathalyzer was read already)
+  }
   switch (g.stage)
   {
   case Stage::Come: return coming(now);
@@ -983,6 +1116,8 @@ void tick(double now)
       finish("");
     return;
   case Stage::Breath: return breathing(now, dt);
+  case Stage::Swab: return swabbing(now, dt);
+  case Stage::Hold: return holding(now);
   case Stage::Over: return;
   }
 }
@@ -991,6 +1126,7 @@ void clear()
 {
   if (g.on)
     finish("Cleared away.");
+  pbt::clear();
   g = Test();
   while (!g_swaying.empty())
   {

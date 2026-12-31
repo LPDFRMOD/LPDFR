@@ -16,11 +16,12 @@ struct Job
 {
   pullride::Ride ride;
   Do told = Do::Nothing;
-  double toldAt = 0, planAt = 0, crowdAt = 0;
+  double toldAt = 0, planAt = 0, crowdAt = 0, stepAt = 0;
   std::vector<Entity> near_; // cars and people about, and the room they take up
   std::vector<roomrules::Box> cars;
   std::vector<pathdrive::Body> bodies;
   int frames = 0;            // it took to find the place
+  double away = 0;           // s the last step came late: the game was paused
 };
 
 // lpdfr.ini smart_pull_over (1): FALSE is the old way, the game's side of the road.

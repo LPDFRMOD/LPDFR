@@ -33,6 +33,8 @@ struct Nav
   // How many steps up / down this frame: every press counts, even several between two frames (the game can run
   // at 15-20 frames a second, and taps between frames used to be merged into one or lost).
   int upN = 0, downN = 0;
+  bool held = false; // those steps are a direction that is still held down, no new press
+  int turn = 0;      // LB / RB: the page before (-1) or after (1) this one
   bool pad = false; // some of it came from the pad
 };
 
@@ -48,8 +50,9 @@ void tick(double now, bool menuOpen);
 void reset();
 // After the menu closed: keeps the key or button that closed it from the game while it's still down. FALSE once it's up.
 bool blockHeldMenuKeys();
-// A menu of LPDFR's is up: the d-pad, A and B are its own in this frame, whatever way the launcher reads the pad.
-void keepPad();
+// A menu of LPDFR's is up: the d-pad, A and B are its own in this frame, whatever way the launcher reads the pad. PAGES: LB
+// and RB too, which flip its pages.
+void keepPad(bool pages = false);
 
 // TRUE once in the frame the action was triggered.
 bool pressed(Action a);
@@ -62,6 +65,7 @@ std::string prompt(Action a);
 std::string promptOk();
 std::string promptBack();
 std::string promptAdjust();
+std::string promptPages(); // the two that flip a page ("": this pad's can't be kept from the game)
 const char* actionName(Action a);
 
 // Rebinding in game: the next key (or pad button) pressed becomes the action's binding. Escape cancels.
@@ -93,6 +97,9 @@ std::string contextPrompt(int slot);
 // The same buttons for the prompt bar: the arrows and Enter on a keyboard, your own bindings on a pad.
 std::string contextHint(int slot);
 std::string contextMoveHint(); // up and down as one label
+std::string modifierName();    // "LT" ("" none set)
+// A button as lpdfr.ini has it ("RS") by its name on the pad in use: R3. DEF for one that isn't known.
+std::string padButtonName(const std::string& name, const std::string& def);
 std::string holdLabel();       // "Hold LT" / "Hold right mouse" ("" with no modifier set)
 
 // For plugins (sdk/lpdfr: getPromptKey, shareKey). The Context prompts say they're up each frame they are; promptKey is
@@ -102,6 +109,10 @@ void contextPromptUp();
 int promptKey();
 void shareKey(int vk);
 constexpr double kSharedTap = 0.25; // seconds, LPDFR_SHARED_TAP in lpdfr.h
+
+// For plugins (sdk/lpdfr: takeScreen). One has the screen: LPDFR draws nothing on it and none of the buttons are LPDFR's.
+inline bool g_screenTaken = false;
+inline bool screenTaken() { return g_screenTaken; }
 
 // A box on the MDT is typed in: the keyboard is its. LPDFR's own keys on it do nothing, and what's typed comes from
 // typed(): UTF-8, a backspace as '\b', once.

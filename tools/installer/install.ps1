@@ -94,6 +94,21 @@ if (Test-Path (Join-Path $ModsDir 'LPDFR.asi.disabled')) {
     Write-Host 'Note: LPDFR.asi.disabled is there too (a copy you turned off before). You can delete it.'
 }
 
+# The pictures of the driver license and the plates, into mods\lpdfr\cards
+$cards = Join-Path $ModsDir 'lpdfr\cards'
+New-Item -ItemType Directory -Force $cards | Out-Null
+Copy-Item (Join-Path $here 'mods\lpdfr\cards\*') $cards -Recurse -Force -ErrorAction SilentlyContinue
+
+# The translations that come with LPDFR, into mods\lpdfr\lang. One the player has changed is kept beside the new one, as .old.
+$lang = Join-Path $ModsDir 'lpdfr\lang'
+Get-ChildItem (Join-Path $here 'mods\lpdfr\lang') -Filter *.tsv -ErrorAction SilentlyContinue | ForEach-Object {
+    New-Item -ItemType Directory -Force $lang | Out-Null
+    $to = Join-Path $lang $_.Name
+    if ((Test-Path $to) -and (Get-Sha256 $to) -ne (Get-Sha256 $_.FullName)) { Copy-Item $to "$to.old" -Force }
+    Copy-Item $_.FullName $to -Force
+    Write-Host "Translation $($_.BaseName) installed."
+}
+
 # ViceHook
 $target = Join-Path $ModsDir 'ViceHook.dll'
 $put = $false
@@ -115,7 +130,7 @@ if (-not (Test-Path $target)) {
         }
     } else {
         Write-Host 'The ViceHook.dll there is not an official ViceHook release (another mod may have put its own build there): kept as it is.'
-        Write-Host "LPDFR needs ViceHook 0.15.0 or newer. If LPDFR doesn't start, copy ViceHook\ViceHook.dll from this zip over it."
+        Write-Host "LPDFR needs ViceHook $bundled or newer. If LPDFR doesn't start, copy ViceHook\ViceHook.dll from this zip over it."
     }
 }
 if ($put) {

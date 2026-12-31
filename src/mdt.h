@@ -30,7 +30,8 @@ void open();
 void openAt(const std::string& tab); // on this tab
 void close();
 bool up();     // open, or its camera is on its way there or back (not while it's out of the way of your gun)
-bool usable(); // parked at the wheel of a police car, and closed
+bool usable();
+std::string whyNot(); // what's in the way of it, as a sentence ("": nothing) // parked at the wheel of a police car, and closed
 int key();     // its key (0: none)
 std::string padName(); // its buttons on a pad, "LT + B" ("" none)
 

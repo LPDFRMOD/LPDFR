@@ -3,7 +3,9 @@
 // docs/SDK.md is the reference.
 #include "api.h"
 
+#include "codefive.h"
 #include "core.h"
+#include "footage.h"
 #include "hud.h"
 #include "input.h"
 #include "police.h"
@@ -83,10 +85,15 @@ std::string moduleName(HMODULE m)
     return "a plugin";
   const wchar_t* name = wcsrchr(path, L'\\');
   name = name ? name + 1 : path;
-  std::string out;
-  for (const wchar_t* c = name; *c; ++c)
-    out += *c < 128 ? char(*c) : '?';
-  return out;
+  // (One of mods\lpdfr\plugins runs from a copy called "<number>-MyPlugin.dll": it's known by its own name.)
+  static const std::wstring kCopies = L"\\LPDFR\\plugins\\";
+  if (size_t(name - path) >= kCopies.size() && _wcsnicmp(name - kCopies.size(), kCopies.c_str(), kCopies.size()) == 0)
+  {
+    const size_t digits = wcsspn(name, L"0123456789");
+    if (digits && name[digits] == L'-')
+      name += digits + 1;
+  }
+  return core::toUtf8(name);
 }
 
 int copyOut(const std::string& s, char* buf, int cap)
@@ -119,6 +126,12 @@ LpdfrEntity lent(const Entity& e)
   return out;
 }
 
+// Someone to arrest, chase or suspect: a plugin may hand over a car, the player or nobody at all.
+bool person(const Entity& e)
+{
+  return game::isPed(e) && !game::isPlayer(e);
+}
+
 // ---- The player's status (what the status bar shows) ----
 int status()
 {
@@ -140,7 +153,7 @@ int status()
   if (contacts::stoppedCount(&traffic) > 0)
   {
     const Ped driver = contacts::stoppedDriverNear(150.f);
-    if (driver.valid() && contacts::highRisk(driver))
+    if (driver.valid() && (contacts::highRisk(driver) || codefive::on()))
       return LPDFR_STATUS_FELONY_STOP;
     return traffic ? LPDFR_STATUS_TRAFFIC_STOP : LPDFR_STATUS_DETAINED;
   }
@@ -323,7 +336,7 @@ void fArrestPed(LpdfrEntity p)
 {
   const Ped ped = ent(p);
   run([ped] {
-    if (game::exists(ped) && !game::dead(ped) && !contacts::inCustody(ped))
+    if (person(ped) && !game::dead(ped) && !contacts::inCustody(ped))
       contacts::arrest(ped);
   });
 }
@@ -339,10 +352,10 @@ void fMarkSuspect(LpdfrEntity p, int suspect)
 {
   const Ped ped = ent(p);
   run([ped, suspect] {
-    if (suspect)
-      contacts::addSuspect(ped);
-    else
+    if (!suspect)
       contacts::dropSuspect(ped);
+    else if (person(ped))
+      contacts::addSuspect(ped);
   });
 }
 void fSetPersonRecord(LpdfrEntity p, const LpdfrPersonRecord* r)
@@ -391,7 +404,10 @@ void fStartPursuit(LpdfrEntity p, const char* reason)
 {
   const Ped ped = ent(p);
   const std::string why = reason && *reason ? reason : "Fleeing suspect";
-  run([ped, why] { pursuit::start(ped, why.c_str()); });
+  run([ped, why] {
+    if (person(ped))
+      pursuit::start(ped, why.c_str());
+  });
 }
 int fIsPursuitActive()
 {
@@ -453,7 +469,8 @@ int fRegisterCalloutsIni(const char* ini, const char* source)
     return 0;
   const HMODULE plugin = isPlugin(from) ? from : g_loading;
   const std::string text = ini;
-  for (size_t at = 0; plugin && at < text.size();)
+  // (A file saved with a byte order mark has it in front of its first [id].)
+  for (size_t at = text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? 3 : 0; plugin && at < text.size();)
   {
     const size_t end = std::min(text.find('\n', at), text.size());
     const size_t open = text.find_first_not_of(" \t", at);
@@ -551,7 +568,8 @@ int fGetCallout(LpdfrCalloutInfo* out)
 }
 int fAddCalloutSuspect(LpdfrEntity p)
 {
-  return callouts::addSuspect(ent(p)) ? 1 : 0; // only bookkeeping (and a blip on the next frame): safe at once
+  // Only bookkeeping (and a blip on the next frame): safe at once.
+  return person(ent(p)) && callouts::addSuspect(ent(p)) ? 1 : 0;
 }
 
 int fAddMenuItem(HMODULE plugin, const LpdfrMenuItem* item)
@@ -641,15 +659,15 @@ void cleanUp(HMODULE plugin)
           game::release(m.e);
         else
         {
-          Vehicle v = m.e;
-          if (game::removeVehicle(v))
+          Entity x = m.e; // (or a prop that was tracked)
+          if (game::isVehicle(x) ? game::removeVehicle(x) : game::removeObject(x))
             ++cars;
         }
       }
       g_made.erase(g_made.begin() + long(i));
     }
   if (people || cars)
-    core::log("plugin cleanup: %d person(s), %d vehicle(s) removed", people, cars);
+    core::log("plugin cleanup: %d person(s), %d vehicle(s) or prop(s) removed", people, cars);
 }
 
 LpdfrEntity fSpawnPed(HMODULE plugin, uint64_t model, LpdfrVec3 at, float heading)
@@ -832,6 +850,48 @@ int fIsTyping()
 {
   return input::typing() ? 1 : 0;
 }
+HMODULE g_screenPlugin = nullptr; // whose the screen and the buttons are
+void fTakeScreen(HMODULE plugin, int take)
+{
+  if (!plugin || (!take && plugin != g_screenPlugin))
+    return;
+  g_screenPlugin = take ? plugin : nullptr;
+  input::g_screenTaken = take != 0;
+}
+// ---- Who's with you, and your body camera ----
+int fGetOfficers(LpdfrEntity* out, int cap)
+{
+  int n = 0;
+  const auto add = [&](const Ped& p) {
+    if (out && n < cap)
+      out[n] = lent(p);
+    ++n;
+  };
+  const Ped mine = partner::present() ? partner::ped() : Ped{};
+  if (game::exists(mine))
+    add(mine);
+  for (const Ped& p : backup::officers())
+    if (!(p == mine))
+      add(p);
+  return n;
+}
+HMODULE g_cameraPlugin = nullptr; // whose camera you wear
+void fBodyCamera(HMODULE plugin, const LpdfrBodyCamera* c)
+{
+  if (!plugin || (!c && plugin != g_cameraPlugin) || (c && c->size < sizeof(LpdfrBodyCamera)))
+    return;
+  g_cameraPlugin = c ? plugin : nullptr;
+  footage::Camera now;
+  if (c)
+  {
+    now.there = c->on != 0;
+    now.recording = c->on && c->recording;
+    now.buffered = c->buffered > 0.f ? double(std::min(c->buffered, 120.f)) : 0.0; // (not a number: none)
+    now.officers = c->officers > 0;
+    now.officersRecording = c->officers > 1;
+  }
+  footage::camera(now);
+}
 
 const LpdfrApi kApi = {
     sizeof(LpdfrApi), LPDFR_API_VERSION,
@@ -850,7 +910,8 @@ const LpdfrApi kApi = {
     fSpawnPed, fSpawnVehicle, fTrack, fUntrack, fLocalVehicleModel,
     fGetPluginDir,
     fGetLightBar, fSetLightBar, fTakeSiren, fGetPromptKey, fShareKey, fIsMenuOpen, fCloseMenu,
-    fIsTyping,
+    fIsTyping, fTakeScreen,
+    fGetOfficers, fBodyCamera,
 };
 
 // ---- Plugins: the DLLs in mods\lpdfr\plugins\ ----
@@ -878,6 +939,8 @@ bool forget(HMODULE m)
   scriptUnregister(m);
   fTakeSiren(m, 0);
   fShareKey(m, 0);
+  fTakeScreen(m, 0);
+  fBodyCamera(m, nullptr);
   for (const Sub& x : g_subs)
     if (x.plugin == m)
       dropSub(x.id);
@@ -1181,7 +1244,7 @@ std::string field(const std::string& j, const char* key)
   std::string v = j.substr(at, std::min(j.find_first_of(",}", at), j.size()) - at);
   while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r' || v.back() == '\n'))
     v.pop_back();
-  return v;
+  return v == "null" ? std::string() : v;
 }
 
 struct Request
@@ -1386,7 +1449,7 @@ void tick(double now)
     emit("lpdfr.status", statusJson());
   }
 
-  // Plugins that were unloaded: their rows and calls go (their code is gone).
+  // Plugins that were unloaded: their rows and calls go (their code is gone), and what they made.
   if (now >= g_nextPrune)
   {
     g_nextPrune = now + 1.0;
@@ -1394,6 +1457,15 @@ void tick(double now)
       fTakeSiren(g_sirenPlugin, 0);
     if (g_keyPlugin && !loaded(g_keyPlugin))
       fShareKey(g_keyPlugin, 0);
+    if (g_screenPlugin && !loaded(g_screenPlugin))
+      fTakeScreen(g_screenPlugin, 0);
+    if (g_cameraPlugin && !loaded(g_cameraPlugin))
+      fBodyCamera(g_cameraPlugin, nullptr);
+    for (size_t i = 0; i < g_made.size();)
+      if (loaded(g_made[i].plugin))
+        ++i;
+      else
+        cleanUp(g_made[i].plugin), i = 0; // (takes all of that plugin's out of the list)
     g_rows.erase(std::remove_if(g_rows.begin(), g_rows.end(),
                                 [](const MenuRow& r) { return !alive(r.plugin, reinterpret_cast<const void*>(r.item.onSelect)); }),
                  g_rows.end());
@@ -1412,6 +1484,9 @@ void unloadPlugins()
   // Just before a reload unloads LPDFR: every plugin is taken away with all it added and made.
   for (Plugin& pl : g_plugins)
     unloadOne(pl, "reload");
+  // (What .asi plugins had LPDFR make: nobody would remember it after the reload.)
+  while (!g_made.empty())
+    cleanUp(g_made.front().plugin);
   // What .asi plugins subscribed to by a prefix runs through LPDFR's code: it ends with it. They subscribe again on
   // the next lpdfr.ready.
   for (const std::unique_ptr<Filter>& f : g_filters)

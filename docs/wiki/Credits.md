@@ -11,8 +11,8 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
 - **VCPDFR**: the police mod LPDFR is forked from (duty, uniforms, armory, motor pool, callouts, stops,
   arrests, backup). GPL-3.0.
 - **ViceHook** ([0x000NULL/vicehook](https://github.com/0x000NULL/vicehook), MIT) and its SDK. Its native database
-  comes from ScriptHook VI (CC BY 4.0). The release zip includes the official, unchanged `ViceHook.dll`, with its
-  `LICENSE` and `NOTICE.md` (MinHook's BSD licence and the NativeDB's CC BY 4.0).
+  comes from ScriptHook VI (CC BY 4.0). It isn't in LPDFR's zip: get it from its own
+  [releases](https://github.com/0x000NULL/vicehook/releases/latest).
 - **MenyooVI**: the way duty weapons are handed over.
 - **vicerpf** ([0x000NULL/vicerpf](https://github.com/0x000NULL/vicerpf), MIT): reads the game's archives. It was
   used to read each police model's own vehicle data, which `tools/gen_agency_recipes.py` turns into
@@ -38,6 +38,9 @@ LPDFR is licensed under **GPL-3.0-or-later** (see `LICENSE`). It builds on the w
   GPL-3.0): the idea of drawing emergency lights into the world each frame.
 - **Lightbar** by keiranross ([keiranross/lightbar](https://github.com/keiranross/lightbar), GPL-3.0): the
   light bar stages, ported from Luau to C++ (`src/lightbar.cpp`).
+- **Im2Slothy** ([github.com/Im2Slothy](https://github.com/Im2Slothy)): the driver license and the license plates from pictures,
+  with the plate that's really on the car (`src/cards.cpp`, `src/platestyles.inc`), and the menu's words in the middle of
+  their rows.
 - **CopHolster** by DutchxArms ([dutchxarms/GTA6-Copholster](https://github.com/dutchxarms/GTA6-Copholster)):
   the idea for the duty holster and which animations it uses. LPDFR's version is its own code.
 - **GTA VI Rich Presence** by michaelpopi1

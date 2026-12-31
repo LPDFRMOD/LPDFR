@@ -16,9 +16,29 @@ struct Item
   uint32_t color = 0; // label colour, 0 = default
   std::string* text = nullptr; // a row you type in (only on a screen that takes typing: the MDT)
   std::string hint;            // what it says while it's empty
+  std::string picture;         // beside it while it's highlighted: a file, shown on the MDT only
+  std::string under;           // a smaller line under the label
+  int icon = 0;                // rowart.h's, in front of the label
+  int meter = -1;              // 0 to 100: a bar at the row's end (how strong a case is, evidencewords.h)
+  bool opens = false; // a page of its own: an arrow stands behind the value
+  int now = 0;        // what it's worth on the menu's first page at this moment (0: it isn't for that page; mainmenu.cpp)
 };
 
 using Items = std::vector<Item>;
+
+// Item::now, the first page's order: what's most urgent is on top, and with more of them than fit the last ones stay on
+// their own page only.
+namespace worth
+{
+constexpr int kSafeAgain = 100, kHelp = 98;            // back in service after a 10-99; a 10-99 while you're shot at
+constexpr int kAnswer = 96, kDecline = 95;             // the call waiting for you
+constexpr int kSendDog = 92, kSendK9 = 91;             // after somebody who runs
+constexpr int kAir = 90, kSpikes = 89, kRoadblock = 88, kPursuitUnits = 87, kPit = 86;
+constexpr int kNotes = 84, kEndCall = 83;              // the call you're on
+constexpr int kBook = 80, kSearch = 78, kDogSniff = 76, kK9Sniff = 75, kInteract = 74, kDriver = 73, kTransport = 70;
+constexpr int kAssist = 68, kFreeAgain = 66, kOpenRoad = 64, kLight = 62, kLook = 60;
+constexpr int kRequest = 40, kMdt = 30;                // nothing is going on
+}
 
 Item action(std::string label, std::string desc, std::function<void()> fn);
 Item info(std::string label, std::function<std::string()> value, std::string desc = "");
@@ -29,15 +49,22 @@ Item number(std::string label, int* v, int lo, int hi, int step, const char* uni
 Item choice(std::string label, std::vector<std::string> options, int* index, std::string desc,
             std::function<void(int)> chosen = {});
 Item link(std::string label, std::string desc, std::function<void()> open);
+// The same with something said on the right: how things stand on that page.
+Item link(std::string label, std::string desc, std::function<std::string()> value, std::function<void()> open);
 Item section(std::string label);
 // A box to type in; Enter (or a click) runs `submit`.
 Item field(std::string label, std::string* text, std::string hint, std::string desc, std::function<void()> submit);
 Item colored(Item it, uint32_t color);
 
+// The row you were on when you come back to a page: forgotten, kept while the menu is up, or kept for the shift.
+enum class Keep { No, Open, Shift };
+
 struct Page
 {
   std::string title;
   std::function<void(Items&)> build;
+  Keep keep = Keep::No;
+  std::function<std::vector<Page>()> beside; // the pages LB and RB (Page Up, Page Down, Tab) flip through, this one among them
 };
 
 void open(const Page& root);
@@ -45,6 +72,9 @@ void show(const Page& page);
 void push(const Page& page);
 void pop();
 void close();
+void forgetRows(); // Keep::Shift: another shift
+// How many of MORE, from the first on, fit on one screen above these rows (each drawn as the look in use has it).
+int fits(const Items& rows, const Items& more);
 bool isOpen();
 // The page showing ("" with the menu closed) and its highlighted row (-1 closed).
 std::string pageTitle();
@@ -61,6 +91,7 @@ struct View
   const Items* items = nullptr;
   int sel = 0;
   int* scroll = nullptr;
+  bool flips = false; // there are pages beside this one
 };
 struct Host
 {

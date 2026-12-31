@@ -9,6 +9,7 @@
 // https://github.com/paulohenriquekavasouza/vicenativeels; licenses/ViceNativeELS-LICENSE.txt). They use fixed
 // addresses of game build 1.0.2.1 (PE stamp 1794606036): on any other build, or when the code there doesn't look
 // like code, nothing is called.
+#include "fleet.h"
 #include "police.h"
 
 #include <cstring>
@@ -179,10 +180,14 @@ double g_next = 0;
 
 void keep(const Vehicle& v, bool on)
 {
+  const bool had = std::find(g_keep.begin(), g_keep.end(), v) != g_keep.end();
   g_keep.erase(std::remove_if(g_keep.begin(), g_keep.end(), [&](const Vehicle& k) { return k == v || !game::exists(k); }),
                g_keep.end());
-  if (on && game::exists(v))
-    g_keep.push_back(v);
+  if (!on || !game::exists(v))
+    return;
+  g_keep.push_back(v);
+  if (!had)
+    g_next = 0; // whether it has lights of its own is looked at before any are drawn on it
 }
 
 // Emergency lights drawn into the world each frame on Code 3 units near you (DRAW_LIGHT_WITH_RANGE: red and blue
@@ -232,26 +237,29 @@ void tick(double now)
     ini.load(core::iniPath());
     g_drawn = ini.geti("drawn_unit_lights", 1) != 0 ? 1 : 0;
   }
+  if (now >= g_next)
+  {
+    g_next = now + 1.0;
+    for (const Vehicle& v : g_keep)
+      if (game::exists(v))
+      {
+        ensureLit(v);
+        const bool own = lightBar(v) == 1;
+        const bool listed = std::find(g_ownLights.begin(), g_ownLights.end(), v) != g_ownLights.end();
+        if (own && !listed)
+          g_ownLights.push_back(v);
+        else if (!own && listed)
+          g_ownLights.erase(std::remove(g_ownLights.begin(), g_ownLights.end(), v), g_ownLights.end());
+      }
+  }
   // Drawn only on a car with no light set of its own (its lights would be the real ones, and drawn ones beside
-  // them looked off): checked each second.
+  // them looked off): checked each second. Not on one that's still taking its parts either: its light bar may be the
+  // next one on, and until they all are it can be out of sight.
   if (g_drawn)
     for (const Vehicle& v : g_keep)
-      if (game::exists(v) && std::find(g_ownLights.begin(), g_ownLights.end(), v) == g_ownLights.end())
+      if (game::exists(v) && std::find(g_ownLights.begin(), g_ownLights.end(), v) == g_ownLights.end() && !fleet::held(v) &&
+          !fleet::building(v))
         drawLights(v, now);
-  if (now < g_next)
-    return;
-  g_next = now + 1.0;
-  for (const Vehicle& v : g_keep)
-    if (game::exists(v))
-    {
-      ensureLit(v);
-      const bool own = lightBar(v) == 1;
-      const bool listed = std::find(g_ownLights.begin(), g_ownLights.end(), v) != g_ownLights.end();
-      if (own && !listed)
-        g_ownLights.push_back(v);
-      else if (!own && listed)
-        g_ownLights.erase(std::remove(g_ownLights.begin(), g_ownLights.end(), v), g_ownLights.end());
-    }
 }
 
 // lpdfr.ini is read again (called by fleet::reload).

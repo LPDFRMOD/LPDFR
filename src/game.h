@@ -71,6 +71,8 @@ bool isCop(const Ped& p);
 bool inVehicle(const Ped& p);
 Vehicle vehicleOf(const Ped& p);
 Ped driverOf(const Vehicle& v);
+// Who or what the game says killed them: a person, or a car (nothing where it can't say).
+Entity killerOf(const Ped& p);
 bool seatFree(const Vehicle& v, int seat);
 bool seatIn(const Ped& p, const Vehicle& v, int seat);
 bool fleeing(const Ped& p);
@@ -85,10 +87,6 @@ namespace scene
 constexpr uint32_t kClipboard = 0xD5BA327Du;   // Stand Clipboard Inventory (male)
 constexpr uint32_t kPoliceGuard = 0x797321EBu; // Police Guard
 constexpr uint32_t kNotebook = 0x34609DACu;    // Write Notebook
-// Kneeling over something on the ground and looking it over (a medic over a patient). Named from the game's own
-// data: scenario/info/kneel.zmt lists the scenario, its conditional anims (kneel_ca.zmt) play the clip dictionaries
-// ambient@scenarios@kneel@inspect@ground@male_a / @female_a (a man's and a woman's).
-constexpr uint32_t kKneelInspectGround = 0x0E726ECFu;
 }
 void scenario(const Ped& p, uint32_t hash);
 void turnToFace(const Ped& p, const Entity& target);

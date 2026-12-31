@@ -4,6 +4,7 @@
 #include <cmath>
 #include <unordered_map>
 
+#include "bare.h"
 #include "lang.h"
 #include "langrules.h"
 #include "menurows.h"
@@ -41,6 +42,7 @@ struct Cmd
   std::vector<float> points;
 };
 std::vector<Cmd> g_cmds;
+std::vector<std::pair<std::string, std::string>> g_prompts; // the Bare look's, bottom right
 
 void run(const Cmd& c)
 {
@@ -236,6 +238,105 @@ void hints(float x, float right, const Info& info, bool sub)
     x += kw + ww + across(0.030f);
   }
 }
+
+// ---- The Bare look: the choices as a plain list ----
+float wide(const std::string& s, float size)
+{
+  return bare::width(s, size);
+}
+float shrunk(const std::string& s, float size, float room)
+{
+  const float w = wide(s, size);
+  return w <= room ? size : std::max(size * 0.60f, size * room / w);
+}
+
+void drawBare(const ui::View& view, const Info& info, double now)
+{
+  const ui::Items& items = *view.items;
+  const int last = int(items.size()) - 1;
+  const float x = across(0.0285f), right = across(kRight), w = right - x;
+  const bool sub = view.path.size() > 1;
+  auto say = [](const std::string& s, float sx, float sy, float size, uint32_t color, int align = 0) { text(s, sx, sy, size, color, align, 3); };
+  say(lang::tr(sub ? view.path.back() : "Start of shift"), x, 0.040f, bare::kHead * 1.12f, kWhite);
+  say(info.callsign, right, 0.0465f, bare::kText, 0xBCC8DBFF, 2);
+  float y = 0.084f;
+  if (!info.rank.empty())
+  {
+    const std::string rank = lang::tr(info.rank), next = lang::tr(info.next);
+    say(rank, x, y, bare::kText, 0xF0CF72FF);
+    const float room = w - wide(rank, bare::kText) - 0.010f;
+    if (room > 0.f)
+      say(next, right, y + 0.0012f, shrunk(next, bare::kSmall, room), 0xBCC8DBFF, 2);
+    y += 0.036f;
+  }
+  else
+    y += 0.010f;
+  constexpr float kGap = 0.016f;
+  const float rowH = std::min(0.0385f, (0.800f - kGap - y) / float(std::max(1, last + 1)));
+  for (int i = 0; i <= last; ++i)
+  {
+    const ui::Item& it = items[size_t(i)];
+    const Shown s = shownOf(it);
+    const bool sel = i == view.sel, start = i == last, off = !it.hint.empty();
+    if (start)
+      y += kGap;
+    if (sel)
+      rect(0.f, y, right + across(0.016f), rowH, bare::kBlue);
+    const float mid = y + rowH * 0.5f;
+    const std::string label = lang::tr(it.label);
+    const float ls = shrunk(label, bare::kText, start || s.value.empty() ? w : w * 0.46f);
+    say(label, x, mid - ls * 0.62f, ls, start && off ? 0xBCC8DBFF : kWhite);
+    float edge = right;
+    if (off && !start)
+    {
+      const std::string tag = lang::tr(it.hint);
+      say(tag, edge, mid - bare::kText * 0.62f, bare::kText, sel ? kWhite : 0xFFC04DFF, 2);
+      edge -= wide(tag, bare::kText) + 0.008f;
+    }
+    if (!sub && !s.toggle && !it.adjust && it.select && !start) // (it opens a page)
+    {
+      say("\xE2\x80\xBA", edge, mid - bare::kText * 0.62f, bare::kText, sel ? kWhite : 0x9FB0C8FF, 2);
+      edge -= 0.010f;
+    }
+    if (!s.value.empty() && s.value != ">")
+    {
+      std::string value = s.toggle ? lang::tr(s.value == lang::tr("ON") ? "On" : "Off") : s.value;
+      if (sel && it.adjust && !s.toggle)
+        value = "\xE2\x80\xB9 " + value + " \xE2\x80\xBA";
+      const float size = shrunk(value, bare::kText, edge - x - wide(label, ls) - 0.012f);
+      say(value, edge, mid - size * 0.62f, size, sel ? kWhite : off ? 0x9FB0C8FF : 0xD3DCEAFF, 2);
+    }
+    y += rowH;
+  }
+  y += 0.016f;
+  const ui::Item& at = items[size_t(std::max(0, std::min(last, view.sel)))];
+  for (const std::string& l : bare::wrapped(lang::tr(at.desc), bare::kSmall, w))
+  {
+    if (y > 0.935f)
+      break;
+    say(l, x, y, bare::kSmall, 0xD3DCEAFF);
+    y += 0.0215f;
+  }
+  if (!info.busy.empty())
+  {
+    const std::string s = lang::tr(info.busy);
+    const float size = bare::kText, tw = wide(s, size), bx = shiftstage::middle(aspect()) - (tw + across(0.030f)) * 0.5f, by = 0.930f;
+    for (const float sx : {-1.f, 1.f})
+      for (const float sy : {-1.f, 1.f})
+        say(s, bx + across(0.001f) * sx, by + 0.001f * sy, size, 0x000000C0);
+    say(s, bx, by, size, kWhite);
+    dots(bx + across(0.012f) + tw, by + size * 0.62f, 0.006f, kGold, now);
+  }
+  const bool pad = input::device() == input::Device::Pad;
+  if (at.select)
+    g_prompts.push_back({input::promptOk(), "Select"});
+  if (at.adjust)
+    g_prompts.push_back({input::promptAdjust(), "Change"});
+  g_prompts.push_back({pad ? input::promptBack() : std::string("Esc"), sub ? "Back" : "Leave"});
+  if (info.canLook)
+    g_prompts.push_back({pad ? "RS" : "Mouse", "Turn"});
+  bare::prompts(g_prompts, 1.f);
+}
 } // namespace
 
 float aspect()
@@ -260,6 +361,7 @@ float aspect()
 void draw(const ui::View& view, const Info& info, float shade, double now)
 {
   g_cmds.clear();
+  g_prompts.clear();
   if (!view.items || view.items->empty())
     return;
   measuredTick();
@@ -268,6 +370,8 @@ void draw(const ui::View& view, const Info& info, float shade, double now)
   if (shade > 0.f)
     rect(0.f, 0.f, 1.f, 1.f, faded(0x04070EFF, shade));
   backdrop();
+  if (bare::on())
+    return drawBare(view, info, now);
   const float x = across(kLeft), right = across(kRight), w = right - x;
   const bool sub = view.path.size() > 1; // a page behind the first
 
@@ -398,10 +502,22 @@ void draw(const ui::View& view, const Info& info, float shade, double now)
 void cover(const Cover& c, float alpha, double now)
 {
   g_cmds.clear();
+  g_prompts.clear();
   if (alpha <= 0.f)
     return;
   measuredTick();
   rect(0.f, 0.f, 1.f, 1.f, faded(0x04070EFF, alpha));
+  if (bare::on())
+  {
+    const float x = across(0.0285f);
+    text(lang::tr(c.title), x, 0.812f, 0.0320f, faded(kWhite, alpha), 0, 3);
+    text(c.callsign, x, 0.854f, bare::kText, faded(0xBCC8DBFF, alpha), 0, 3);
+    const std::string s = lang::tr(c.line);
+    text(s, x, 0.886f, bare::kText, faded(0xD3DCEAFF, alpha), 0, 3);
+    if (!s.empty())
+      dots(x + bare::width(s, bare::kText) + across(0.010f), 0.886f + bare::kText * 0.62f, 0.006f, faded(kGold, alpha), now);
+    return;
+  }
   const float x = across(kLeft);
   shield(x, 0.780f, 0.050f * std::min(1.f, alpha * 1.2f));
   text(lang::tr(c.title), x + across(0.056f), 0.772f, 0.0480f, faded(kWhite, alpha), 0, 2);
@@ -416,10 +532,12 @@ void redraw()
 {
   for (const Cmd& c : g_cmds)
     run(c);
+  bare::prompts(g_prompts, 1.f);
 }
 
 void clear()
 {
   g_cmds.clear();
+  g_prompts.clear();
 }
 } // namespace shiftpanel

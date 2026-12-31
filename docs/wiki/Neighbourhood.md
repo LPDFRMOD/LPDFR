@@ -11,12 +11,12 @@ All of this happens while you're on duty, career mode or not.
     aim at one of them and they [send it in](Career-and-BOLOs.md#discipline).
   - Very rarely someone comes with a **gun**, over blood only. When they stop and put a hand in their jacket you have
     a few seconds: talk to them, order them to give up at gunpoint, or get to cover.
-  - Nobody comes while you're on a stop, a call or a chase, or have someone in custody.
+  - Nobody comes in the first two minutes of a shift, or while you're on a stop, a call or a chase, or have someone in custody.
   - `grudges` in `lpdfr.ini` sets how far it goes: `2` everything, `1` nobody brings a gun, `0` words only.
 - **Police presence.** Speeding drivers lift off when they see your police car. Two people dealing on a
   corner break up when you roll in; one of them is holding something, if you can stop them.
 - **Priority patrol areas.** Calls, chases and shootings build up in an area. Enough of them make it a
-  priority area (marked on the map and listed under the police computer), where more happens. It cools off
+  priority area (marked on the map, and listed under *Calls and dispatch > Priority patrol areas*), where more happens. It cools off
   over a few days.
 - **Flag-downs.** Someone calls out to you, walks to your window, or flashes their headlights behind you.
   Stop, and they tell you what's wrong.
@@ -26,7 +26,7 @@ All of this happens while you're on duty, career mode or not.
   investigators, a news crew and onlookers. There is no tape or flowers.
 - **Rolling backup.** On some traffic stops another car pulls alongside and asks if you're good. Press the
   context button for a thumbs up and it carries on; say nothing and it stays with you.
-- **Smarter traffic.** A driver you pull over picks a free spot, steers round things and slows behind
-  whatever is ahead. Passing traffic slows at your stop or parked cruiser.
+- **Smarter traffic.** A driver you pull over picks a free spot nearby, steers round things, slows behind
+  whatever is ahead and doesn't sit out a red light. Passing traffic slows at your stop or parked cruiser.
 
 Switches are in [Settings](Settings.md).

@@ -48,7 +48,7 @@ LAPTOP = 0x9CCD770E
 FINISH_SLOTS = {0x1FD596CB, 0xC22B0BD3, 0xDD9E4400}
 # The paints offered, from the shared record's own two lists: factory paint, name, and the game's colour of it.
 PLAIN, SECOND = 0x7B31961F, 0xB4E88FD5  # the finish of the first list and of the second
-PAINTS = [(0x4002B3C3, 'Black', PLAIN), (0x44B6C2AF, 'Graphite', PLAIN), (0xA9256C46, 'Grey', PLAIN),
+PAINTS = [(0x4002B3C3, 'Black', PLAIN), (0x44B6C2AF, 'Graphite', PLAIN), (0xA9256C46, 'Gray', PLAIN),
           (0xBD1097EF, 'Silver', PLAIN), (0x72650815, 'White', PLAIN), (0xE521267A, 'Slate blue', PLAIN),
           (0x997369CD, 'Navy', SECOND), (0x629D3612, 'Dark red', SECOND)]
 SHARED = 0xCB8A390B

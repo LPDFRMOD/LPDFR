@@ -7,12 +7,16 @@
 // may let it go), give them your name and badge number (it counts for you), ask them to step back, or take the phone off them:
 // that video is gone, and what you just did is a complaint of its own.
 //
+// With good reason to (threats.cpp) nobody reports you, and if they came at you with a car, somebody who saw it says so.
+//
 // Nobody there: nobody reports it. A death is still looked into, and now and then traced to you.
 #include "witness.h"
 
 #include "affairs.h"
+#include "footage.h"
 #include "phone.h"
 #include "radio.h"
+#include "threats.h"
 #include "witnessrules.h"
 
 #include <algorithm>
@@ -61,6 +65,11 @@ struct Hurt // somebody you hurt, who may report it once they're back on their f
 std::vector<Hurt> g_hurt;
 double g_next = 0;
 double g_lastSaid = -100; // that somebody is filming
+struct Ally // somebody who says you had no choice
+{
+  Ped p;
+  double at = 0;
+} g_ally;
 
 const char* const kLogStage[] = {"shocked", "filming", "sending it", "calling", "held", "done"};
 
@@ -70,6 +79,8 @@ const char* const kFilming[] = {"This is all on video. All of it.", "What's your
                                 "Everybody's going to see this.", "I'm not going anywhere. Public street."};
 const char* const kCalling[] = {"Yes, hello? I want to report an officer. I just saw it happen.", "I need to report a police officer. Yes, right now. I'm standing here.",
                                 "Hi, I just watched a cop hurt somebody who wasn't doing anything."};
+const char* const kNoChoice[] = {"That car came right at you! You had no choice, officer. I'll tell anybody who asks.",
+                                 "They tried to run you over! I saw the whole thing!", "Oh my God. They were trying to kill you with that car. Are you okay?"};
 const char* const kSending[] = {"There. Let's see what Internal Affairs says.", "Sent. Good luck explaining that one.", "It's sent. You can't take that back."};
 
 double when() // the time (what's said back to you comes later)
@@ -213,6 +224,8 @@ void watch(Watcher& w, double now)
     if (w.stage != Stage::Calling)
       radio::pedSay(w.p, "You're pointing a gun at me? It's all on camera! All of it!", true), w.sayAt = now + 8.0;
     Allegation a = affairs::make(Kind::Gunpoint, game::pos(w.p), "");
+    footage::saw(footagerules::Seen::Aimed, w.p);
+    footage::mark(a.id, w.p, false);
     a.what = w.stage == Stage::Calling ? "you pointed your gun at someone who was reporting you" : a.what;
     w.about.push_back(a);
     core::log("witness %s: you aim at them", game::ref(w.p).c_str());
@@ -294,7 +307,7 @@ bool step(Watcher& w, double now)
 {
   if (!game::exists(w.p) || game::dead(w.p))
   {
-    // Whoever is dead tells nobody. Someone who's only gone got home with it.
+    // Whoever is dead or gone before it was sent tells nobody.
     if (!game::exists(w.p) && w.stage != Stage::Going && (w.seconds >= witnessrules::kLeast || w.role == Role::Call))
       core::log("witness: gone before it was sent");
     phone::drop(w.p);
@@ -360,18 +373,20 @@ void explain(const Ped& p)
   if (!w || radio::asking())
     return;
   w->explained = true;
-  radio::youSay(backup::emsCount() > 0 ? "Listen to me. I know how that looked. The ambulance is on its way, and I'm going to answer for it."
-                                       : "Listen to me. I know how that looked, and I'm not going to hide from it.",
+  radio::youSay(footage::recording()      ? "Listen to me. I know how that looked. It's all on my body camera, and they're going to see every second of it."
+                : backup::emsCount() > 0 ? "Listen to me. I know how that looked. The ambulance is on its way, and I'm going to answer for it."
+                                         : "Listen to me. I know how that looked, and I'm not going to hide from it.",
                 [p] {
                   Watcher* w = find(p);
                   if (!w || w->stage == Stage::Going || w->stage == Stage::Held || !game::exists(p) || game::dead(p))
                     return;
                   const double now = when();
                   w->facts |= iarules::kExplained;
+                  footage::saw(footagerules::Seen::Explained, p);
                   note(*w, Shot::Explained, now);
                   const bool medics = (w->facts & iarules::kMedics) || backup::emsCount() > 0;
                   const bool lets = !(w->facts & iarules::kAimed) &&
-                                    witnessrules::persuaded(w->death, medics, game::armed(game::me()), w->temper, core::randFloat(0.f, 1.f));
+                                    witnessrules::persuaded(w->death, medics, game::armed(game::me()), w->temper, core::randFloat(0.f, 1.f), footage::recording());
                   core::log("witness %s: you tell them what happened: %s", game::ref(p).c_str(), lets ? "they let it go" : "they go on");
                   if (!lets)
                   {
@@ -397,6 +412,7 @@ void giveBadge(const Ped& p)
     if (!w)
       return;
     w->facts |= iarules::kBadge;
+    footage::saw(footagerules::Seen::Badge, p);
     note(*w, Shot::Badge, when());
     radio::pedSay(p, "Good. I will.", true);
   });
@@ -439,6 +455,7 @@ void takePhone(const Ped& p)
     for (Allegation& a : w->about)
       a.evidence = iarules::Evidence::Statement;
     w->about.push_back(affairs::make(Kind::Phone, game::pos(p), ""));
+    footage::mark(w->about.back().id, p, false);
     report(*w, false);
     radio::pedSay(p, "That's my phone! You can't do that! I'm going to report you for this!", true);
     core::notify("The video is gone. They're going to report that you took their phone.");
@@ -483,7 +500,10 @@ void happened(const Ped& victim, Kind kind)
   const Vector3 at = game::pos(victim);
   const bool death = iarules::death(kind);
   // Somebody you hurt who was filming you, or calling: it's what they report, too.
-  const Allegation a = affairs::make(kind, at, "");
+  Allegation a = affairs::make(kind, at, "");
+  footage::mark(a.id, victim, true);
+  if (threats::hurtLately(now))
+    a.facts |= iarules::kHurtYou;
   if (Watcher* v = find(victim); v && !death)
     v->about.push_back(a);
   // Those at it already have this as well.
@@ -532,9 +552,24 @@ void happened(const Ped& victim, Kind kind)
   {
     Allegation t = a;
     t.evidence = iarules::Evidence::Traced;
-    t.facts = backup::emsCount() > 0 ? iarules::kMedics : 0u;
+    t.facts |= backup::emsCount() > 0 ? iarules::kMedics : 0u;
     affairs::file(t, core::randFloat(120.f, 240.f));
   }
+}
+
+void standsUp(const Ped& victim, const std::string& why)
+{
+  if (!affairs::on() || !game::exists(victim))
+    return;
+  core::notify("You had good reason: %s. Nobody reports you.", why.c_str());
+  float best = witnessrules::kSees;
+  Ally ally;
+  for (const Ped& p : game::nearbyPeds(50.f, 48))
+    if (const float d = game::dist(game::pos(p), game::pos(victim));
+        d < best && fits(p, victim) && !game::claimed(p) && !contacts::known(p) && !pursuit::involves(p) && !game::armed(p) && !find(p) && game::clearLos(p, victim))
+      best = d, ally = {p, core::now() + core::randFloat(1.5f, 3.f)};
+  if (ally.p.valid())
+    g_ally = ally;
 }
 
 void hasVideo(const Ped& p, const Allegation& a, int seconds)
@@ -598,6 +633,12 @@ std::vector<callouts::Person> people()
 void tick(double now)
 {
   phone::tick(now);
+  if (g_ally.at != 0 && now >= g_ally.at && !radio::asking())
+  {
+    if (now - g_ally.at < 6.0 && game::exists(g_ally.p) && !game::dead(g_ally.p) && !find(g_ally.p) && game::distTo(g_ally.p) < 30.f)
+      radio::pedSay(g_ally.p, kNoChoice[size_t(core::randInt(0, 2))], true);
+    g_ally = Ally{};
+  }
   for (size_t i = 0; i < g_hurt.size();)
   {
     const Hurt h = g_hurt[i];
@@ -630,6 +671,7 @@ void clear()
     letGo(w, true);
   g_list.clear();
   g_hurt.clear();
+  g_ally = Ally{};
   phone::clear();
 }
 } // namespace witness
